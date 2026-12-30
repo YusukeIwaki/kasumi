@@ -31,7 +31,7 @@ main が変わるたびに、release ビルドを [`canary` プレリリース](
 | `kasumi-linux-{amd64,arm64}-musl.tar.gz` | Alpine 3.22 以降 | `webkit2gtk-4.1` |
 | `kasumi-macos-{arm64,amd64}.tar.gz` | macOS(Apple シリコン、Intel) | なし |
 
-中身は `kasumi` というバイナリ 1 つ。JavaScriptCore と TLS は OS のものを使うので、Linux ではパッケージが要る。`arm64` は、Apple シリコンの Mac の Docker で Rosetta を使わずに動く。
+中身は `kasumi` というバイナリ 1 つ。どのコミットのビルドかは `kasumi --version` で分かる。JavaScriptCore と TLS は OS のものを使うので、Linux ではパッケージが要る。`arm64` は、Apple シリコンの Mac の Docker で Rosetta を使わずに動く。
 
 ```dockerfile
 FROM debian:bookworm-slim

@@ -3,7 +3,8 @@
 import { resolve } from "node:path";
 import { BidiClient } from "./bidi";
 
-const BINARY = process.env.KASUMI_BIN ?? resolve(import.meta.dir, "../../target/debug/kasumi");
+/** The kasumi binary under test. */
+export const BINARY = process.env.KASUMI_BIN ?? resolve(import.meta.dir, "../../target/debug/kasumi");
 
 export interface Kasumi {
   bidi: BidiClient;

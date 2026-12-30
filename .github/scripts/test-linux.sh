@@ -32,6 +32,7 @@ for image in $images; do
   echo "::group::start on $image"
   docker run --rm -v "$PWD/dist:/dist:ro" --entrypoint sh "$image" -euc "
     $install
+    /dist/kasumi --version
     /dist/kasumi --port 0 > /tmp/stdout &
     sleep 2
     cat /tmp/stdout
