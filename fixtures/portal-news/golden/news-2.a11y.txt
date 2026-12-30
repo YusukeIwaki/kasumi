@@ -1,0 +1,94 @@
+RootWebArea "港町の市場 新しい屋根が完成 - かすみニュース" focused
+  banner
+    paragraph
+      link "かすみポータル"
+        StaticText "かすみポータル"
+    list
+      listitem level=1
+        link "メール"
+          StaticText "メール"
+      listitem level=1
+        link "ショッピング"
+          StaticText "ショッピング"
+      listitem level=1
+        link "ヘルプ"
+          StaticText "ヘルプ"
+  navigation "カテゴリ"
+    list
+      listitem level=1
+        link "主要"
+          StaticText "主要"
+      listitem level=1
+        link "経済"
+          StaticText "経済"
+      listitem level=1
+        link "地域"
+          StaticText "地域"
+  main
+    article
+      heading "港町の朝市に新しい屋根が完成、雨の日も営業へ" level=1
+        StaticText "港町の朝市に新しい屋根が完成、雨の日も営業へ"
+      paragraph
+        time
+          StaticText "12/30(水) 18:21"
+        StaticText " "
+        StaticText "みなと新報"
+      image "港町の市場 新しい屋根が完成のイメージ"
+      paragraph
+        StaticText "港町の朝市で進められていた屋根の架け替え工事が終わり、30日に完成式が開かれた。これまで雨の日は休みになることが多かったが、今後は天候にかかわらず店が開く。"
+      paragraph
+        link "記事全文を読む"
+          StaticText "記事全文を読む"
+      paragraph
+        button "コメント253件"
+          StaticText "コメント 253"
+      region "ココがポイント"
+        heading "ココがポイント" level=2
+          StaticText "ココがポイント"
+        list
+          listitem level=1
+            ListMarker "• "
+            StaticText "工事は半年で完了"
+          listitem level=1
+            ListMarker "• "
+            StaticText "出店数は40から52に増える"
+          listitem level=1
+            ListMarker "• "
+            StaticText "年明け最初の市は1月4日"
+  complementary "アクセスランキング"
+    heading "アクセスランキング" level=2
+      StaticText "アクセスランキング"
+    list
+      listitem level=1
+        ListMarker "1. "
+        link "週末は広く晴れ 朝は冷え込み"
+          StaticText "週末は広く晴れ 朝は冷え込み"
+      listitem level=1
+        ListMarker "2. "
+        link "図書館バス 山あいの集落へ"
+          StaticText "図書館バス 山あいの集落へ"
+      listitem level=1
+        ListMarker "3. "
+        link "路面電車に新型車両 来春から"
+          StaticText "路面電車に新型車両 来春から"
+      listitem level=1
+        ListMarker "4. "
+        link "商店街の時計台 30年ぶり修理"
+          StaticText "商店街の時計台 30年ぶり修理"
+      listitem level=1
+        ListMarker "5. "
+        link "高校生がつくる駅弁 発売へ"
+          StaticText "高校生がつくる駅弁 発売へ"
+  contentinfo
+    list
+      listitem level=1
+        link "プライバシーポリシー"
+          StaticText "プライバシーポリシー"
+      listitem level=1
+        link "利用規約"
+          StaticText "利用規約"
+      listitem level=1
+        link "ご意見・ご要望"
+          StaticText "ご意見・ご要望"
+    paragraph
+      StaticText "© Kasumi Portal"

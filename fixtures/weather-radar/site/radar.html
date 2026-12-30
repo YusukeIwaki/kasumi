@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>福岡市の雨雲レーダー - かすみ天気</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <p class="logo"><a href="/">かすみ天気</a></p>
+</header>
+<main>
+  <h1>福岡市の雨雲レーダー</h1>
+  <p id="status" role="status">読み込み中</p>
+  <div class="radar">
+    <img id="frame" width="640" height="480" alt="">
+    <div class="controls" role="group" aria-label="時刻の操作">
+      <button type="button" id="prev">前の時刻</button>
+      <input type="range" id="slider" min="0" max="6" step="1" value="0" aria-label="時刻">
+      <button type="button" id="next">次の時刻</button>
+      <button type="button" id="play" aria-pressed="false">再生</button>
+    </div>
+  </div>
+  <section aria-labelledby="here-heading">
+    <h2 id="here-heading">福岡市中央区の雨</h2>
+    <p id="here"></p>
+    <table>
+      <caption>10分ごとの雨の強さ</caption>
+      <thead>
+        <tr><th scope="col">時刻</th><th scope="col">雨量(mm/h)</th><th scope="col">強さ</th></tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </section>
+  <section aria-labelledby="legend-heading">
+    <h2 id="legend-heading">凡例</h2>
+    <ul class="legend">
+      <li><span class="swatch weak"></span>弱い雨 (1mm/h 未満)</li>
+      <li><span class="swatch moderate"></span>やや強い雨 (10mm/h 以上)</li>
+      <li><span class="swatch heavy"></span>激しい雨 (30mm/h 以上)</li>
+    </ul>
+  </section>
+  <p><a href="/">福岡市の天気に戻る</a></p>
+</main>
+<footer><small>© Kasumi Weather</small></footer>
+<script src="/radar.js"></script>
+</body>
+</html>

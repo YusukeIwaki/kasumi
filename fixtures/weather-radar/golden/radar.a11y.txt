@@ -1,0 +1,100 @@
+RootWebArea "福岡市の雨雲レーダー - かすみ天気" focused
+  banner
+    paragraph
+      link "かすみ天気"
+        StaticText "かすみ天気"
+  main
+    heading "福岡市の雨雲レーダー" level=1
+      StaticText "福岡市の雨雲レーダー"
+    status
+      StaticText "15:00 (現在) の雨雲"
+    image "15:00 の雨雲レーダー画像"
+    group "時刻の操作"
+      button "前の時刻" disabled
+        StaticText "前の時刻"
+      slider "時刻" value="0"
+      button "次の時刻"
+        StaticText "次の時刻"
+      button "再生"
+        StaticText "再生"
+    region "福岡市中央区の雨"
+      heading "福岡市中央区の雨" level=2
+        StaticText "福岡市中央区の雨"
+      paragraph
+        StaticText "15:00 ごろ: 降っていない (0mm/h)"
+      table "10分ごとの雨の強さ"
+        caption
+          StaticText "10分ごとの雨の強さ"
+        rowgroup
+          row
+            columnheader "時刻"
+              StaticText "時刻"
+            columnheader "雨量(mm/h)"
+              StaticText "雨量(mm/h)"
+            columnheader "強さ"
+              StaticText "強さ"
+        rowgroup
+          row
+            rowheader "15:00"
+              StaticText "15:00"
+            cell "0"
+              StaticText "0"
+            cell "降っていない"
+              StaticText "降っていない"
+          row
+            rowheader "15:10"
+              StaticText "15:10"
+            cell "0"
+              StaticText "0"
+            cell "降っていない"
+              StaticText "降っていない"
+          row
+            rowheader "15:20"
+              StaticText "15:20"
+            cell "0.5"
+              StaticText "0.5"
+            cell "弱い雨"
+              StaticText "弱い雨"
+          row
+            rowheader "15:30"
+              StaticText "15:30"
+            cell "4"
+              StaticText "4"
+            cell "雨"
+              StaticText "雨"
+          row
+            rowheader "15:40"
+              StaticText "15:40"
+            cell "12"
+              StaticText "12"
+            cell "やや強い雨"
+              StaticText "やや強い雨"
+          row
+            rowheader "15:50"
+              StaticText "15:50"
+            cell "32"
+              StaticText "32"
+            cell "激しい雨"
+              StaticText "激しい雨"
+          row
+            rowheader "16:00"
+              StaticText "16:00"
+            cell "8"
+              StaticText "8"
+            cell "雨"
+              StaticText "雨"
+    region "凡例"
+      heading "凡例" level=2
+        StaticText "凡例"
+      list
+        listitem level=1
+          StaticText "弱い雨 (1mm/h 未満)"
+        listitem level=1
+          StaticText "やや強い雨 (10mm/h 以上)"
+        listitem level=1
+          StaticText "激しい雨 (30mm/h 以上)"
+    paragraph
+      link "福岡市の天気に戻る"
+        StaticText "福岡市の天気に戻る"
+  contentinfo
+    StaticText "© Kasumi Weather"

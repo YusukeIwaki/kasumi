@@ -1,0 +1,156 @@
+RootWebArea "福岡市の天気 - かすみ天気" focused
+  banner
+    paragraph
+      link "かすみ天気"
+        StaticText "かすみ天気"
+    search
+      searchbox "地名・郵便番号を入力"
+      button "検索"
+        StaticText "検索"
+  navigation "現在位置"
+    list
+      listitem level=1
+        link "天気トップ"
+          StaticText "天気トップ"
+      listitem level=1
+        link "九州"
+          StaticText "九州"
+      listitem level=1
+        link "福岡県"
+          StaticText "福岡県"
+      listitem level=1
+        StaticText "福岡市"
+  main
+    heading "福岡市の天気" level=1
+      StaticText "福岡市の天気"
+    region "今日明日の天気"
+      heading "今日明日の天気" level=2
+        StaticText "今日明日の天気"
+      paragraph
+        StaticText "2026年12月30日 18時00分発表"
+      heading "12月30日(水)" level=3
+        StaticText "12月30日(水)"
+      image "曇り"
+      StaticText "曇り"
+      paragraph
+        StaticText "最高 12℃"
+        StaticText " "
+        StaticText "最低 2℃"
+      table "時間ごとの降水確率"
+        caption
+          StaticText "時間ごとの降水確率"
+        row
+          rowheader "時間"
+            StaticText "時間"
+          cell "0-6"
+            StaticText "0-6"
+          cell "6-12"
+            StaticText "6-12"
+          cell "12-18"
+            StaticText "12-18"
+          cell "18-24"
+            StaticText "18-24"
+        row
+          rowheader "降水"
+            StaticText "降水"
+          cell "---"
+            StaticText "---"
+          cell "---"
+            StaticText "---"
+          cell "---"
+            StaticText "---"
+          cell "30％"
+            StaticText "30％"
+      heading "12月31日(木)" level=3
+        StaticText "12月31日(木)"
+      image "曇時々雨"
+      StaticText "曇時々雨"
+      paragraph
+        StaticText "最高 11℃"
+        StaticText " "
+        StaticText "最低 6℃"
+      table "時間ごとの降水確率"
+        caption
+          StaticText "時間ごとの降水確率"
+        row
+          rowheader "時間"
+            StaticText "時間"
+          cell "0-6"
+            StaticText "0-6"
+          cell "6-12"
+            StaticText "6-12"
+          cell "12-18"
+            StaticText "12-18"
+          cell "18-24"
+            StaticText "18-24"
+        row
+          rowheader "降水"
+            StaticText "降水"
+          cell "40％"
+            StaticText "40％"
+          cell "90％"
+            StaticText "90％"
+          cell "90％"
+            StaticText "90％"
+          cell "70％"
+            StaticText "70％"
+    region "週間天気"
+      heading "週間天気" level=2
+        StaticText "週間天気"
+      table
+        rowgroup
+          row
+            columnheader "日付"
+              StaticText "日付"
+            columnheader "1月1日(金)"
+              StaticText "1月1日(金)"
+            columnheader "1月2日(土)"
+              StaticText "1月2日(土)"
+            columnheader "1月3日(日)"
+              StaticText "1月3日(日)"
+            columnheader "1月4日(月)"
+              StaticText "1月4日(月)"
+        row
+          rowheader "天気"
+            StaticText "天気"
+          cell "雨のち曇"
+            StaticText "雨のち曇"
+          cell "曇り"
+            StaticText "曇り"
+          cell "曇り"
+            StaticText "曇り"
+          cell "曇一時雨"
+            StaticText "曇一時雨"
+        row
+          rowheader "気温(℃)"
+            StaticText "気温(℃)"
+          cell "10 / 2"
+            StaticText "10 / 2"
+          cell "8 / 2"
+            StaticText "8 / 2"
+          cell "7 / 3"
+            StaticText "7 / 3"
+          cell "11 / 4"
+            StaticText "11 / 4"
+        row
+          rowheader "降水確率(％)"
+            StaticText "降水確率(％)"
+          cell "60"
+            StaticText "60"
+          cell "30"
+            StaticText "30"
+          cell "30"
+            StaticText "30"
+          cell "50"
+            StaticText "50"
+    region "雨雲レーダー"
+      heading "雨雲レーダー" level=2
+        StaticText "雨雲レーダー"
+      paragraph
+        link "福岡市周辺の雨雲レーダー"
+          image "福岡市周辺の雨雲レーダー"
+      paragraph
+        link "雨雲の動きを見る"
+          StaticText "雨雲の動きを見る"
+  contentinfo
+    StaticText "© Kasumi Weather"

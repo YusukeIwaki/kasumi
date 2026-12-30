@@ -1,0 +1,141 @@
+RootWebArea "かすみポータル" focused
+  banner
+    paragraph
+      link "かすみポータル"
+        StaticText "かすみポータル"
+    list
+      listitem level=1
+        link "メール"
+          StaticText "メール"
+      listitem level=1
+        link "ショッピング"
+          StaticText "ショッピング"
+      listitem level=1
+        link "ヘルプ"
+          StaticText "ヘルプ"
+  search
+    searchbox "検索したいキーワードを入力してください"
+    button "検索"
+      StaticText "検索"
+  navigation "主なサービス"
+    heading "主なサービス" level=2
+      StaticText "主なサービス"
+    list
+      listitem level=1
+        link "ニュース"
+          StaticText "ニュース"
+      listitem level=1
+        link "天気・災害"
+          StaticText "天気・災害"
+      listitem level=1
+        link "スポーツ"
+          StaticText "スポーツ"
+      listitem level=1
+        link "ファイナンス"
+          StaticText "ファイナンス"
+      listitem level=1
+        link "番組表"
+          StaticText "番組表"
+      listitem level=1
+        link "路線情報"
+          StaticText "路線情報"
+      listitem level=1
+        link "地図"
+          StaticText "地図"
+  main
+    region "ニュース"
+      heading "ニュース" level=2
+        StaticText "ニュース"
+      tablist "ニュースのカテゴリ"
+        tab "主要" selected
+          link "主要"
+            StaticText "主要"
+        tab "経済"
+          link "経済"
+            StaticText "経済"
+        tab "地域"
+          link "地域"
+            StaticText "地域"
+      tabpanel "主要"
+        paragraph
+          time
+            StaticText "12/30(水) 19:12"
+          StaticText "更新"
+        list
+          listitem level=1
+            article
+              link "週末は広く晴れ 朝は冷え込み コメント数"
+                heading "週末は広く晴れ 朝は冷え込み" level=3
+                  StaticText "週末は広く晴れ 朝は冷え込み"
+                generic "コメント数"
+                  StaticText "78"
+          listitem level=1
+            article
+              link "港町の市場 新しい屋根が完成 コメント数"
+                heading "港町の市場 新しい屋根が完成" level=3
+                  StaticText "港町の市場 新しい屋根が完成"
+                generic "コメント数"
+                  StaticText "253"
+          listitem level=1
+            article
+              link "図書館バス 山あいの集落へ NEW コメント数"
+                heading "図書館バス 山あいの集落へ" level=3
+                  StaticText "図書館バス 山あいの集落へ"
+                StaticText "NEW"
+                generic "コメント数"
+                  StaticText "128"
+          listitem level=1
+            article
+              link "路面電車に新型車両 来春から コメント数"
+                heading "路面電車に新型車両 来春から" level=3
+                  StaticText "路面電車に新型車両 来春から"
+                generic "コメント数"
+                  StaticText "282"
+          listitem level=1
+            article
+              link "商店街の時計台 30年ぶり修理 NEW コメント数"
+                heading "商店街の時計台 30年ぶり修理" level=3
+                  StaticText "商店街の時計台 30年ぶり修理"
+                StaticText "NEW"
+                generic "コメント数"
+                  StaticText "47"
+          listitem level=1
+            article
+              link "高校生がつくる駅弁 発売へ コメント数"
+                heading "高校生がつくる駅弁 発売へ" level=3
+                  StaticText "高校生がつくる駅弁 発売へ"
+                generic "コメント数"
+                  StaticText "555"
+      list
+        listitem level=1
+          link "もっと見る"
+            StaticText "もっと見る"
+        listitem level=1
+          link "トピックス一覧"
+            StaticText "トピックス一覧"
+    region "おすすめの記事"
+      heading "おすすめの記事" level=2
+        StaticText "おすすめの記事"
+      article
+        link "港町の朝市に新しい屋根が完成、雨の日も営業へ みなと新報"
+          heading "港町の朝市に新しい屋根が完成、雨の日も営業へ" level=3
+            StaticText "港町の朝市に新しい屋根が完成、雨の日も営業へ"
+          StaticText "みなと新報"
+      article
+        link "地元の高校生が考えた駅弁、1月から発売 みなと新報"
+          heading "地元の高校生が考えた駅弁、1月から発売" level=3
+            StaticText "地元の高校生が考えた駅弁、1月から発売"
+          StaticText "みなと新報"
+  contentinfo
+    list
+      listitem level=1
+        link "プライバシーポリシー"
+          StaticText "プライバシーポリシー"
+      listitem level=1
+        link "利用規約"
+          StaticText "利用規約"
+      listitem level=1
+        link "ご意見・ご要望"
+          StaticText "ご意見・ご要望"
+    paragraph
+      StaticText "© Kasumi Portal"
