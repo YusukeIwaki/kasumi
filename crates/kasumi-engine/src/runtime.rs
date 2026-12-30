@@ -185,7 +185,7 @@ fn realm(page: &Rc<RefCell<Page>>) -> JsContext {
             Err(_) => Err("host: the page is busy".into()),
         }),
     );
-    if let Err(exception) = js.evaluate(js::PRELUDE) {
+    if let Err(exception) = js.evaluate_shared(js::PRELUDE) {
         js::report(&exception);
     }
     js

@@ -15,6 +15,9 @@ use std::ptr;
 pub type HostFunction = Box<dyn FnMut(&[Value]) -> Result<Value, String>>;
 
 thread_local! {
+    /// The scripts of `evaluate_shared`, by the address of their text.
+    static SHARED_SCRIPTS: RefCell<HashMap<usize, ffi::JSScriptRef>> = RefCell::new(HashMap::new());
+
     /// Host functions by the address of the global context they belong to.
     static HOST_FUNCTIONS: RefCell<HashMap<usize, HostFunction>> = RefCell::new(HashMap::new());
 
@@ -162,8 +165,8 @@ impl Context {
         if let Some(function) = self.helpers.get(&key) {
             return Ok(*function);
         }
-        let value =
-            self.run(source).map_err(|thrown| Exception { text: self.stringify(thrown) })?;
+        // Every context that uses the helper evaluates the same text.
+        let value = self.run_shared(source)?;
         // SAFETY: `value` is a live value of this context; a null exception
         // pointer is allowed. The function is protected for as long as it is
         // in `helpers`.
@@ -177,6 +180,58 @@ impl Context {
         };
         self.helpers.insert(key, function);
         Ok(function)
+    }
+
+    /// Evaluates a script that every context of this thread evaluates, such
+    /// as the one that sets a context up. It is parsed once, and the contexts
+    /// share its source text instead of each keeping a copy.
+    pub fn evaluate_shared(&mut self, source: &'static str) -> Result<Value, Exception> {
+        let result = self.run_shared(source)?;
+        // SAFETY: as in `evaluate`.
+        Ok(unsafe { copy_out(self.raw, result) })
+    }
+
+    fn run_shared(&mut self, source: &'static str) -> Result<ffi::JSValueRef, Exception> {
+        let script = SHARED_SCRIPTS.with(|scripts| {
+            let mut scripts = scripts.borrow_mut();
+            if let Some(script) = scripts.get(&(source.as_ptr() as usize)) {
+                return Ok(*script);
+            }
+            let text = JsString::new(source);
+            let mut message: ffi::JSStringRef = ptr::null_mut();
+            // SAFETY: the group and `text` are valid, a null URL is allowed, and
+            // `message` is a valid out-pointer. The script is kept for as long
+            // as the thread lives, like the group it belongs to.
+            let script = GROUP.with(|group| unsafe {
+                ffi::JSScriptCreateFromString(
+                    *group,
+                    ptr::null_mut(),
+                    1,
+                    text.raw,
+                    &mut message,
+                    ptr::null_mut(),
+                )
+            });
+            if script.is_null() {
+                // A script that does not parse comes with the reason.
+                let text = if message.is_null() {
+                    "the script does not parse".to_owned()
+                } else {
+                    JsString { raw: message }.to_string()
+                };
+                return Err(Exception { text });
+            }
+            scripts.insert(source.as_ptr() as usize, script);
+            Ok(script)
+        })?;
+        let mut exception: ffi::JSValueRef = ptr::null();
+        // SAFETY: `script` belongs to this context's group; a null `this` means the global object.
+        let result =
+            unsafe { ffi::JSScriptEvaluate(self.raw, script, ptr::null(), &mut exception) };
+        if result.is_null() {
+            return Err(Exception { text: self.stringify(exception) });
+        }
+        Ok(result)
     }
 
     /// Evaluates a classic script. `Err` carries the value it threw.
