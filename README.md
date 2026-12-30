@@ -23,13 +23,13 @@ AI エージェントが使うための超軽量ブラウザエンジン。
 
 ## canary ビルド
 
-main が変わるたびに、release ビルドを [`canary` プレリリース](https://github.com/YusukeIwaki/kasumi/releases/tag/canary)に置き直している(`.github/workflows/canary.yml`)。どれも全テストを通したもの。
+main が変わるたびに、release ビルドを [`canary` プレリリース](https://github.com/YusukeIwaki/kasumi/releases/tag/canary)に置き直している(`.github/workflows/canary.yml`)。その環境で全テストを通したものだけを置く。例外は `kasumi-macos-arm64` で、Intel のランナーでクロスコンパイルしており、実行しての確認はしていない(同じソースの `amd64` 版でテストしている)。
 
 | ファイル | 動く環境 | 実行時に必要なパッケージ |
 | --- | --- | --- |
 | `kasumi-linux-{amd64,arm64}-gnu.tar.gz` | Debian 12 以降、Ubuntu 24.04 以降 | `libjavascriptcoregtk-4.1-0`、`ca-certificates` |
 | `kasumi-linux-{amd64,arm64}-musl.tar.gz` | Alpine 3.22 以降 | `webkit2gtk-4.1` |
-| `kasumi-macos-arm64.tar.gz` | macOS(Apple シリコン) | なし |
+| `kasumi-macos-{arm64,amd64}.tar.gz` | macOS(Apple シリコン、Intel) | なし |
 
 中身は `kasumi` というバイナリ 1 つ。JavaScriptCore と TLS は OS のものを使うので、Linux ではパッケージが要る。`arm64` は、Apple シリコンの Mac の Docker で Rosetta を使わずに動く。
 
