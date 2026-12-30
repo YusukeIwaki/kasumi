@@ -1,0 +1,25 @@
+RootWebArea "Template" focused
+  heading "Template" level=1
+    StaticText "Template"
+  paragraph
+    StaticText "Templates are not rendered"
+  LayoutTable
+    LayoutTableRow
+      LayoutTableCell "Real row"
+        StaticText "Real row"
+    LayoutTableRow
+      LayoutTableCell "Cell from a template"
+        StaticText "Cell from a template"
+      LayoutTableCell "Second cell"
+        StaticText "Second cell"
+  article
+    heading "Card title" level=2
+      StaticText "Card title"
+    paragraph
+      StaticText "Card text"
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "Real item"
+  paragraph
+    StaticText "children of the template element: 0, children of its content: 2, innerHTML starts with: <article>"

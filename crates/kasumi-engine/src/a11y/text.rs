@@ -28,7 +28,8 @@ impl RenderedText {
     }
 
     /// The text as exposed in the accessibility tree. Chromium leaves out a
-    /// lone space that sits next to an inline-block box such as a form control.
+    /// lone space that sits next to an inline-block box, such as a form
+    /// control, or next to an svg.
     pub fn exposed(&self, node: NodeId) -> Option<&str> {
         let rendered = self.0.get(node.index())?.as_ref()?;
         rendered.exposed.then_some(rendered.text.as_str())
@@ -41,7 +42,7 @@ struct Line {
     last_text: Option<usize>,
     /// A space here would collapse away: the line is empty or already ends with one.
     after_space: bool,
-    /// The previous thing on the line is an inline-block box.
+    /// The previous thing on the line is an inline-block box or an svg.
     after_inline_block: bool,
 }
 
@@ -171,7 +172,9 @@ impl Walker<'_> {
                 let mut inner = Line::start();
                 self.element_children(node, &mut inner);
                 self.end_line(&mut inner);
-                let inline_block = display == Display::InlineBlock;
+                // Chromium keeps a lone space next to an image, but not next
+                // to an inline-block box or an svg.
+                let inline_block = display == Display::InlineBlock || name == "svg";
                 if inline_block
                     && let Some(last) = line.last_text
                     && self.runs[last].text == " "

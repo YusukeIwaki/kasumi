@@ -445,12 +445,19 @@
 
   const camelToKebab = (name) => name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 
+  const HTML_NAMESPACE = "http://www.w3.org/1999/xhtml";
+
   class Element extends Node {
     get nodeName() {
       return this.tagName;
     }
     get tagName() {
-      return call("name", this[ID]).toUpperCase();
+      // DOM §4.9: uppercase for HTML elements only.
+      const name = call("name", this[ID]);
+      return this.namespaceURI === HTML_NAMESPACE ? name.toUpperCase() : name;
+    }
+    get namespaceURI() {
+      return call("namespace", this[ID]);
     }
     get localName() {
       return call("name", this[ID]);
@@ -721,6 +728,20 @@
     define(name, tags);
   }
 
+  // HTML §4.12.3: what is written inside a template is in its `content`, not
+  // among its children.
+  Object.defineProperty(define("HTMLTemplateElement", ["template"]).prototype, "content", {
+    configurable: true,
+    get() {
+      return wrap(call("content", this[ID]));
+    },
+  });
+
+  // Elements of the other namespaces have no interfaces of their own yet.
+  class SVGElement extends Element {}
+  class MathMLElement extends Element {}
+  Object.assign(globalThis, { SVGElement, MathMLElement });
+
   // Tables (HTML §4.9): the row and cell helpers.
   const insertAt = (parent, items, index, child) => {
     if (index < -1 || index > items.length) throw new DOMException("The index is out of range.", "IndexSizeError");
@@ -826,8 +847,8 @@
     createElement(name) {
       return wrap(call("createElement", String(name)));
     }
-    createElementNS(_namespace, name) {
-      return this.createElement(name);
+    createElementNS(namespace, name) {
+      return wrap(call("createElement", String(name), String(namespace)));
     }
     createTextNode(data) {
       return wrap(call("createText", String(data)));
@@ -852,6 +873,9 @@
   const create = (id) => {
     switch (call("type", id)) {
       case 1:
+        if (call("namespace", id) !== HTML_NAMESPACE) {
+          return new (call("namespace", id).endsWith("svg") ? SVGElement : MathMLElement)(KEY, id);
+        }
         return new (elementTypes.get(call("name", id)) ?? HTMLElement)(KEY, id);
       case 3:
         return new Text(KEY, id);

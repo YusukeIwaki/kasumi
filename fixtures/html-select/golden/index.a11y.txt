@@ -1,0 +1,54 @@
+RootWebArea "Select parsing" focused
+  heading "Select parsing" level=1
+    StaticText "Select parsing"
+  combobox "Omitted end tags" value="Three"
+    MenuListPopup
+      option "One"
+      option "Two"
+      option "Three" selected
+  combobox "Groups" value="a1"
+    MenuListPopup
+      group "Group A"
+        option "a1" selected
+        option "a2"
+      group "Group B"
+        option "b1"
+  combobox "Separator" value="Above"
+    MenuListPopup
+      option "Above" selected
+      separator
+      option "Below"
+  combobox "Other tags inside" value="Bold and italic"
+    MenuListPopup
+      option "Bold and italic" selected
+      option "Paragraph option"
+  paragraph
+    StaticText "Between"
+  combobox "Nested select start tag" value="Outer"
+    MenuListPopup
+      option "Outer" selected
+  option "Not an option of a second select"
+  paragraph
+    StaticText "After the nested select"
+  combobox "Closed by input" value="Before input"
+    MenuListPopup
+      option "Before input" selected
+  textbox "Input after select"
+  paragraph
+    StaticText "After the input"
+  combobox "Not closed by textarea" value="Before textarea"
+    MenuListPopup
+      option "Before textarea" selected
+  paragraph
+    StaticText "After the textarea"
+  LayoutTable
+    LayoutTableRow
+      LayoutTableCell "Cell option"
+        combobox "In a cell" value="Cell option"
+          MenuListPopup
+            option "Cell option" selected
+    LayoutTableRow
+      LayoutTableCell "Next row"
+        StaticText "Next row"
+  paragraph
+    StaticText "After the table"

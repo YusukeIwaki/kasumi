@@ -3,8 +3,9 @@
 //! The insertion modes are folded into one set of rules: "in head" while no body
 //! content has been seen, then "in body" with the table modes handled inline.
 
+use super::foreign;
 use super::tokenizer::{Token, Tokenizer};
-use crate::dom::{Document, Element, NodeData, NodeId};
+use crate::dom::{Document, Element, Namespace, NodeData, NodeId};
 
 /// §13.1.2 Void elements: never have content or an end tag.
 const VOID: &[&str] = &[
@@ -131,6 +132,24 @@ const BUTTON_SCOPE: &[&str] = &["button", "caption", "table", "td", "th", "marqu
 const HEADINGS: &[&str] = &["h1", "h2", "h3", "h4", "h5", "h6"];
 const TABLE_SECTIONS: &[&str] = &["tbody", "thead", "tfoot"];
 
+/// The current nodes of the table insertion modes: what is inserted there
+/// and is not part of a table is foster parented (§13.2.6.1).
+const TABLE_CONTEXT: &[&str] = &["table", "tbody", "thead", "tfoot", "tr"];
+
+/// Elements the table insertion modes insert in place (§13.2.6.4.9 "in table").
+const TABLE_CONTENT: &[&str] = &[
+    "caption", "col", "colgroup", "form", "script", "style", "tbody", "td", "template", "tfoot",
+    "th", "thead", "tr",
+];
+
+/// What "generate implied end tags" closes (§13.2.6.3).
+const IMPLIED_END: &[&str] =
+    &["dd", "dt", "li", "optgroup", "option", "p", "rb", "rp", "rt", "rtc"];
+
+/// Elements that end the default scope (§13.2.4.2 "has an element in scope").
+const SCOPE: &[&str] =
+    &["applet", "caption", "html", "table", "td", "th", "marquee", "object", "template"];
+
 /// An entry of the list of active formatting elements (§13.2.4.3).
 #[derive(Clone, Copy, PartialEq)]
 enum Formatting {
@@ -159,7 +178,9 @@ struct Builder {
 /// An HTML parser that pauses at every `</script>`, so that the script can run
 /// against the tree as built so far (§13.2.6.4.4, "an end tag whose tag name is script").
 pub(crate) struct Parser {
-    tokens: std::iter::Peekable<Tokenizer>,
+    tokens: Tokenizer,
+    /// A token read ahead.
+    peeked: Option<Token>,
     builder: Builder,
 }
 
@@ -171,9 +192,10 @@ impl Parser {
     /// `in_body`: start as if `<body>` had been seen, as fragment parsing does.
     fn with_body(source: &str, in_body: bool) -> Self {
         let mut document = Document::new();
-        let mut tokens = Tokenizer::new(source).peekable();
-        if matches!(tokens.peek(), Some(Token::Doctype)) {
-            tokens.next();
+        let mut tokens = Tokenizer::new(source);
+        let mut peeked = tokens.next();
+        if matches!(peeked, Some(Token::Doctype)) {
+            peeked = None;
             document.append(Document::ROOT, NodeData::Doctype);
         }
         // §13.2.6.4.2-3: the html and head elements exist even when their tags are omitted.
@@ -193,13 +215,16 @@ impl Parser {
         if in_body {
             builder.body();
         }
-        Parser { tokens, builder }
+        Parser { tokens, peeked, builder }
     }
 
     /// Parses until a script element is complete and returns it, or until the
     /// end of the input and returns `None`.
     pub fn run(&mut self) -> Option<NodeId> {
-        for token in self.tokens.by_ref() {
+        loop {
+            // The tokenizer reads markup differently inside SVG and MathML.
+            self.tokens.foreign = self.builder.current_is_foreign();
+            let Some(token) = self.peeked.take().or_else(|| self.tokens.next()) else { break };
             self.builder.process(token);
             if let Some(script) = self.builder.script_ready.take() {
                 return Some(script);
@@ -239,7 +264,7 @@ impl Builder {
             .get_or_insert_with(|| self.document.append(self.html, element("body", Vec::new())))
     }
 
-    /// Where new nodes go: the current node (§13.2.4.3).
+    /// The current node (§13.2.4.3).
     fn current(&mut self) -> NodeId {
         match self.open.last() {
             Some(node) => *node,
@@ -247,8 +272,81 @@ impl Builder {
         }
     }
 
+    /// The name of an HTML element. Empty for SVG and MathML elements, so that
+    /// rules about HTML elements never apply to their namesakes (`a`, `title`).
     fn name(&self, node: NodeId) -> &str {
-        self.document.element(node).map_or("", |element| element.name.as_str())
+        match self.document.element(node) {
+            Some(element) if element.namespace == Namespace::Html => element.name.as_str(),
+            _ => "",
+        }
+    }
+
+    fn current_is_foreign(&self) -> bool {
+        self.open
+            .last()
+            .and_then(|node| self.document.element(*node))
+            .is_some_and(|element| element.namespace != Namespace::Html)
+    }
+
+    /// Whether `node` ends every scope: the foreign elements among the scope
+    /// markers of §13.2.4.2, and `template`.
+    fn is_scope_boundary(&self, node: NodeId) -> bool {
+        self.document.element(node).is_some_and(|element| {
+            foreign::is_html_integration_point(element)
+                || foreign::is_text_integration_point(element)
+                || element.is_html("template")
+        })
+    }
+
+    /// §13.2.4.2 "has an element in scope".
+    fn in_scope(&self, name: &str) -> bool {
+        for node in self.open.iter().rev() {
+            if self.name(*node) == name {
+                return true;
+            }
+            if SCOPE.contains(&self.name(*node)) || self.is_scope_boundary(*node) {
+                return false;
+            }
+        }
+        false
+    }
+
+    /// §13.2.6.3 "generate implied end tags", except for `except`.
+    fn generate_implied_end_tags(&mut self, except: &str) {
+        while let Some(node) = self.open.last() {
+            let name = self.name(*node);
+            if !IMPLIED_END.contains(&name) || name == except {
+                break;
+            }
+            self.open.pop();
+        }
+    }
+
+    /// §13.2.6.1 "the appropriate place for inserting a node": the parent, and
+    /// the child to insert before (`None` for the end). `table_content` says
+    /// that the node may stay inside a table; otherwise, when the current node
+    /// is a table part, the place is before the table (foster parenting).
+    fn place(&mut self, table_content: bool) -> (NodeId, Option<NodeId>) {
+        let target = self.current();
+        if table_content || !TABLE_CONTEXT.contains(&self.name(target)) {
+            return (self.document.content_or_self(target), None);
+        }
+        let last = |builder: &Builder, name: &str| {
+            builder.open.iter().rposition(|node| builder.name(*node) == name)
+        };
+        let Some(table) = last(self, "table") else {
+            return (target, None);
+        };
+        if let Some(template) = last(self, "template")
+            && template > table
+        {
+            return (self.document.content_or_self(self.open[template]), None);
+        }
+        match self.document.node(self.open[table]).parent {
+            Some(parent) => (parent, Some(self.open[table])),
+            None if table > 0 => (self.open[table - 1], None),
+            None => (self.body(), None),
+        }
     }
 
     fn current_is(&self, names: &[&str]) -> bool {
@@ -256,12 +354,32 @@ impl Builder {
     }
 
     fn insert(&mut self, name: &str, attributes: Vec<(String, String)>) -> NodeId {
-        let parent = self.current();
-        let node = self.document.append(parent, element(name, attributes));
+        let hidden_input = name == "input"
+            && attributes
+                .iter()
+                .any(|(key, value)| key == "type" && value.eq_ignore_ascii_case("hidden"));
+        let (parent, before) = self.place(TABLE_CONTENT.contains(&name) || hidden_input);
+        let node = self.document.insert_new(parent, before, element(name, attributes));
         if !VOID.contains(&name) {
             self.open.push(node);
         }
         node
+    }
+
+    /// §13.2.6.1 "insert a foreign element".
+    fn insert_foreign(
+        &mut self,
+        name: &str,
+        attributes: Vec<(String, String)>,
+        namespace: Namespace,
+        self_closing: bool,
+    ) {
+        let (parent, before) = self.place(false);
+        let element = foreign::element(name, attributes, namespace);
+        let node = self.document.insert_new(parent, before, NodeData::Element(element));
+        if !self_closing {
+            self.open.push(node);
+        }
     }
 
     /// "in body", a start tag "html" or "body": add only the attributes that are missing.
@@ -276,13 +394,106 @@ impl Builder {
         }
     }
 
+    /// §13.2.6 "tree construction dispatcher": whether `token` is processed
+    /// by the rules for foreign content rather than the HTML ones.
+    fn is_for_foreign_content(&self, token: &Token) -> bool {
+        let Some(current) = self.open.last().and_then(|node| self.document.element(*node)) else {
+            return false;
+        };
+        if current.namespace == Namespace::Html {
+            return false;
+        }
+        let start_tag = match token {
+            Token::StartTag { name, .. } => Some(name.as_str()),
+            _ => None,
+        };
+        let text = matches!(token, Token::Text(_));
+        if foreign::is_text_integration_point(current)
+            && (text || start_tag.is_some_and(|name| !["mglyph", "malignmark"].contains(&name)))
+        {
+            return false;
+        }
+        if current.namespace == Namespace::MathMl
+            && current.name == "annotation-xml"
+            && start_tag == Some("svg")
+        {
+            return false;
+        }
+        if foreign::is_html_integration_point(current) && (text || start_tag.is_some()) {
+            return false;
+        }
+        true
+    }
+
+    /// Pops the foreign elements a token breaks out of
+    /// (§13.2.6.5, a start tag whose tag name is one of "b", "big", …).
+    fn break_out_of_foreign_content(&mut self) {
+        while let Some(element) = self.open.last().and_then(|node| self.document.element(*node)) {
+            if element.namespace == Namespace::Html
+                || foreign::is_text_integration_point(element)
+                || foreign::is_html_integration_point(element)
+            {
+                break;
+            }
+            self.open.pop();
+        }
+    }
+
+    /// §13.2.6.5 The rules for parsing tokens in foreign content.
+    fn foreign_content(&mut self, token: Token) {
+        match token {
+            Token::Doctype => {}
+            Token::Comment(data) => {
+                let parent = self.current();
+                self.document.append(parent, NodeData::Comment(data));
+            }
+            Token::Text(text) => {
+                let parent = self.current();
+                self.document.append_text(parent, &text);
+            }
+            Token::StartTag { name, attributes, self_closing } => {
+                if foreign::breaks_out(&name, &attributes) {
+                    self.break_out_of_foreign_content();
+                    return self.start_tag(name, attributes, self_closing);
+                }
+                let namespace = self
+                    .open
+                    .last()
+                    .and_then(|node| self.document.element(*node))
+                    .map_or(Namespace::Html, |element| element.namespace);
+                self.insert_foreign(&name, attributes, namespace, self_closing);
+            }
+            Token::EndTag { name } => {
+                if name == "br" || name == "p" {
+                    self.break_out_of_foreign_content();
+                    return self.end_tag(&name);
+                }
+                for index in (0..self.open.len()).rev() {
+                    let Some(element) = self.document.element(self.open[index]) else { return };
+                    // The first node that is an HTML element handles the tag.
+                    if element.namespace == Namespace::Html {
+                        return self.end_tag(&name);
+                    }
+                    if element.name.eq_ignore_ascii_case(&name) {
+                        self.open.truncate(index);
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
     fn process(&mut self, token: Token) {
+        if self.is_for_foreign_content(&token) {
+            return self.foreign_content(token);
+        }
         let skip_newline = std::mem::take(&mut self.skip_newline);
         match token {
             Token::Doctype => {}
             Token::Comment(data) => {
                 let parent = match (self.open_in_head, self.body) {
                     (Some(node), _) => node,
+                    _ if !self.open.is_empty() => self.place(true).0,
                     (None, None) => self.head,
                     (None, Some(_)) => self.current(),
                 };
@@ -293,7 +504,9 @@ impl Builder {
                     if skip_newline { text.strip_prefix('\n').unwrap_or(&text) } else { &text };
                 self.text(text);
             }
-            Token::StartTag { name, attributes } => self.start_tag(name, attributes),
+            Token::StartTag { name, attributes, self_closing } => {
+                self.start_tag(name, attributes, self_closing);
+            }
             Token::EndTag { name } => self.end_tag(&name),
         }
     }
@@ -306,27 +519,55 @@ impl Builder {
             self.document.append_text(node, text);
             return;
         }
+        let whitespace = text.chars().all(|c| c.is_ascii_whitespace());
         // Whitespace before the body does not start it.
-        if self.body.is_none() && text.chars().all(|c| c.is_ascii_whitespace()) {
+        if self.body.is_none() && self.open.is_empty() && whitespace {
             return;
         }
+        // §13.2.6.4.10 "in table text": whitespace stays in the table, other
+        // text is foster parented.
+        if whitespace && self.current_is(TABLE_CONTEXT) {
+            let parent = self.current();
+            return self.document.append_text(parent, text);
+        }
         self.reconstruct_formatting();
-        let parent = self.current();
-        self.document.append_text(parent, text);
+        let (parent, before) = self.place(false);
+        self.document.insert_text(parent, before, text);
     }
 
-    fn start_tag(&mut self, name: String, attributes: Vec<(String, String)>) {
+    fn start_tag(&mut self, name: String, attributes: Vec<(String, String)>, self_closing: bool) {
         let name = name.as_str();
+        let in_template = self.open.iter().any(|node| self.name(*node) == "template");
         match name {
+            // §13.2.6.4.7: ignored while a template is open.
+            "html" | "head" | "body" if in_template => return,
             "html" => return self.add_attributes(self.html, attributes),
             "head" if self.body.is_none() => return,
             "body" => {
                 let body = self.body();
                 return self.add_attributes(body, attributes);
             }
+            // §13.2.6.4.4 "in head", a start tag whose tag name is "template".
+            // The contents are parsed into a fragment of their own.
+            "template" => {
+                self.open_in_head = None;
+                let node = if self.body.is_none() && self.open.is_empty() {
+                    self.document.append(self.head, element(name, attributes))
+                } else {
+                    let (parent, before) = self.place(true);
+                    self.document.insert_new(parent, before, element(name, attributes))
+                };
+                let content = self.document.create(NodeData::Fragment);
+                if let Some(template) = self.document.element_mut(node) {
+                    template.content = Some(content);
+                }
+                self.open.push(node);
+                self.formatting.push(Formatting::Marker);
+                return;
+            }
             _ => {}
         }
-        if self.body.is_none() && HEAD_CONTENT.contains(&name) {
+        if self.body.is_none() && self.open.is_empty() && HEAD_CONTENT.contains(&name) {
             let node = self.document.append(self.head, element(name, attributes));
             if !VOID.contains(&name) {
                 self.open_in_head = Some(node);
@@ -345,13 +586,31 @@ impl Builder {
             _ if HEADINGS.contains(&name) && self.current_is(HEADINGS) => {
                 self.open.pop();
             }
+            // Inside a select, a new option or group ends the ones before it.
+            "option" if self.in_scope("select") => self.generate_implied_end_tags("optgroup"),
+            "optgroup" | "hr" if self.in_scope("select") => self.generate_implied_end_tags(""),
             "option" | "optgroup" => {
                 if self.current_is(&["option"]) {
                     self.open.pop();
                 }
-                if name == "optgroup" && self.current_is(&["optgroup"]) {
-                    self.open.pop();
-                }
+            }
+            // A select cannot contain a select or an input: they end it.
+            "select" if self.in_scope("select") => {
+                self.close_until(|open| open == "select", |_| false);
+                return;
+            }
+            "input" if self.in_scope("select") => {
+                self.close_until(|open| open == "select", |_| false);
+            }
+            // "in table", a start tag whose tag name is "table": the open table ends.
+            "table" if self.current_is(TABLE_CONTEXT) => {
+                self.close_until(|open| open == "table", |_| false);
+            }
+            // §13.2.6.4.7: the element is in the SVG or MathML namespace.
+            "svg" | "math" => {
+                self.reconstruct_formatting();
+                let namespace = if name == "svg" { Namespace::Svg } else { Namespace::MathMl };
+                return self.insert_foreign(name, attributes, namespace, self_closing);
             }
             "button" => {
                 // A button cannot contain a button.
@@ -417,11 +676,21 @@ impl Builder {
             "p" => {
                 if !self.close_p() {
                     // An end tag "p" with no p in button scope: act as if "<p>" came first.
-                    let parent = self.current();
-                    self.document.append(parent, element("p", Vec::new()));
+                    let (parent, before) = self.place(false);
+                    self.document.insert_new(parent, before, element("p", Vec::new()));
                 }
             }
-            "br" => self.start_tag("br".into(), Vec::new()),
+            "br" => self.start_tag("br".into(), Vec::new(), false),
+            // §13.2.6.4.4 "in head", an end tag whose tag name is "template".
+            "template" => {
+                if self.close_until(|open| open == "template", |_| false) {
+                    while let Some(entry) = self.formatting.pop() {
+                        if entry == Formatting::Marker {
+                            break;
+                        }
+                    }
+                }
+            }
             _ if HEADINGS.contains(&name) => {
                 self.close_until(|open| HEADINGS.contains(&open), |open| open == "table");
             }
@@ -485,7 +754,7 @@ impl Builder {
                 self.open.truncate(index);
                 return true;
             }
-            if barrier(name) {
+            if barrier(name) || self.is_scope_boundary(self.open[index]) {
                 return false;
             }
         }
@@ -495,7 +764,12 @@ impl Builder {
     /// "Clear the stack back to a table context": pops until the current node is
     /// one of `names`. Does nothing if none of them is open.
     fn pop_until(&mut self, names: &[&str]) {
-        if let Some(index) = self.open.iter().rposition(|node| names.contains(&self.name(*node))) {
+        // A template is a table context of its own.
+        let found = self.open.iter().rposition(|node| {
+            let name = self.name(*node);
+            names.contains(&name) || name == "template"
+        });
+        if let Some(index) = found {
             self.open.truncate(index + 1);
         }
     }
@@ -513,8 +787,18 @@ impl Builder {
     }
 
     fn clone_element(&mut self, node: NodeId, parent: NodeId) -> NodeId {
+        self.clone_element_before(node, parent, None)
+    }
+
+    fn clone_element_before(
+        &mut self,
+        node: NodeId,
+        parent: NodeId,
+        before: Option<NodeId>,
+    ) -> NodeId {
         let data = self.document.element(node).cloned().map(NodeData::Element);
-        self.document.append(parent, data.unwrap_or(NodeData::Comment(String::new())))
+        let data = data.unwrap_or(NodeData::Comment(String::new()));
+        self.document.insert_new(parent, before, data)
     }
 
     /// §13.2.4.3 Reconstruct the active formatting elements: reopen the ones
@@ -532,8 +816,8 @@ impl Builder {
             let Formatting::Element(node) = self.formatting[index] else {
                 continue;
             };
-            let parent = self.current();
-            let clone = self.clone_element(node, parent);
+            let (parent, before) = self.place(false);
+            let clone = self.clone_element_before(node, parent, before);
             self.open.push(clone);
             self.formatting[index] = Formatting::Element(clone);
         }

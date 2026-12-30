@@ -1,0 +1,67 @@
+RootWebArea "Inline SVG and MathML" focused
+  heading "Inline SVG and MathML" level=1
+    StaticText "Inline SVG and MathML"
+  paragraph
+    StaticText "Before "
+    image
+    StaticText " after the icon"
+  image "Labelled graphic"
+    StaticText "Text in svg"
+  paragraph
+    StaticText "Self-closing tags do not swallow what follows"
+  SvgRoot
+    paragraph
+      StaticText "Paragraph in foreignObject"
+    button "Button in foreignObject"
+      StaticText "Button in foreignObject"
+  image
+  paragraph
+    StaticText "A paragraph breaks out of svg"
+  paragraph
+    StaticText "After breakout"
+  image
+  paragraph
+    StaticText "What the parser built:"
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "svg namespace: http://www.w3.org/2000/svg"
+    listitem level=1
+      ListMarker "• "
+      StaticText "svg tag name: svg"
+    listitem level=1
+      ListMarker "• "
+      StaticText "viewBox keeps its case: 0 0 20 20"
+    listitem level=1
+      ListMarker "• "
+      StaticText "children of the icon: circle path"
+    listitem level=1
+      ListMarker "• "
+      StaticText "children of a self-closing circle: 0"
+    listitem level=1
+      ListMarker "• "
+      StaticText "foreignObject: foreignObject in http://www.w3.org/2000/svg"
+    listitem level=1
+      ListMarker "• "
+      StaticText "paragraph in foreignObject: http://www.w3.org/1999/xhtml"
+    listitem level=1
+      ListMarker "• "
+      StaticText "children of the last svg: style script #text"
+    listitem level=1
+      ListMarker "• "
+      StaticText "style in svg is an element with text: http://www.w3.org/2000/svg 1"
+    listitem level=1
+      ListMarker "• "
+      StaticText "CDATA section: <b>cdata</b>"
+    listitem level=1
+      ListMarker "• "
+      StaticText "math namespace: http://www.w3.org/1998/Math/MathML"
+    listitem level=1
+      ListMarker "• "
+      StaticText "children of math: mi mo mfrac mtext annotation-xml"
+    listitem level=1
+      ListMarker "• "
+      StaticText "children of mtext: #text B in http://www.w3.org/1999/xhtml"
+    listitem level=1
+      ListMarker "• "
+      StaticText "span in annotation-xml: http://www.w3.org/1999/xhtml"

@@ -192,7 +192,11 @@ pub(super) fn from_content(builder: &Builder, id: NodeId, skip: Option<NodeId>) 
             }
             let block = !display.is_inline_level() && display != Display::Contents;
             output.pending_space |= block || element.name == "br";
-            if let Some(label) =
+            if element.name == "select" {
+                // AccName 2C: an embedded combobox stands for its chosen option.
+                let chosen = super::roles::select(builder, *child, element).value;
+                output.push(chosen.as_deref().unwrap_or(""));
+            } else if let Some(label) =
                 element.attribute("aria-label").filter(|label| !label.trim().is_empty())
             {
                 output.push(label);

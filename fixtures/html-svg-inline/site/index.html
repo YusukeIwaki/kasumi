@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Inline SVG and MathML</title>
+</head>
+<body>
+<h1>Inline SVG and MathML</h1>
+<p>Before <svg width="20" height="20" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="green"/><path d="M2 2L18 18"/></svg> after the icon</p>
+<svg width="120" height="40" role="img" aria-label="Labelled graphic"><title>Title in svg</title><rect width="120" height="40" fill="navy"/><text x="10" y="25" fill="white">Text in svg</text></svg>
+<p>Self-closing tags do not swallow what follows</p>
+<svg width="200" height="60"><foreignObject width="200" height="60"><p>Paragraph in foreignObject</p><button>Button in foreignObject</button></foreignObject></svg>
+<svg width="50" height="20"><desc>Description</desc><g><rect width="50" height="20"/></g><p>A paragraph breaks out of svg</p></svg>
+<p>After breakout</p>
+<svg id="raw" width="10" height="10"><style>.unused { fill: red }</style><script type="text/plain">document.title = "not run";</script><![CDATA[<b>cdata</b>]]></svg>
+<div hidden><math id="math"><mi>x</mi><mo>=</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><mtext>text <b>bold</b></mtext><annotation-xml encoding="text/html"><span>html</span></annotation-xml></math></div>
+<p>What the parser built:</p>
+<ul id="report"></ul>
+<script>
+  const report = (label, value) => {
+    const item = document.createElement("li");
+    item.textContent = label + ": " + value;
+    document.getElementById("report").appendChild(item);
+  };
+  const names = (parent) => Array.from(parent.childNodes, (node) => node.nodeName).join(" ");
+  const icon = document.querySelector("svg");
+  report("svg namespace", icon.namespaceURI);
+  report("svg tag name", icon.tagName);
+  report("viewBox keeps its case", icon.getAttribute("viewBox"));
+  report("children of the icon", names(icon));
+  report("children of a self-closing circle", icon.firstChild.childNodes.length);
+  const foreign = document.querySelectorAll("svg")[2].firstChild;
+  report("foreignObject", foreign.localName + " in " + foreign.namespaceURI);
+  report("paragraph in foreignObject", foreign.firstChild.namespaceURI);
+  const raw = document.getElementById("raw");
+  report("children of the last svg", names(raw));
+  report("style in svg is an element with text", raw.firstChild.namespaceURI + " " + raw.firstChild.childNodes.length);
+  report("CDATA section", raw.lastChild.nodeValue);
+  const math = document.getElementById("math");
+  report("math namespace", math.namespaceURI);
+  report("children of math", names(math));
+  report("children of mtext", names(math.childNodes[3]) + " in " + math.childNodes[3].lastChild.namespaceURI);
+  report("span in annotation-xml", math.lastChild.firstChild.namespaceURI);
+</script>
+</body>
+</html>

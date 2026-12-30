@@ -120,6 +120,16 @@ BiDi:
 - **フォーカス**は `Page::focused` にあり、`focus()` / `blur()`、`document.activeElement`、a11y ツリーの `focused` がこれを見る。Chromium と同じく、要素にフォーカスがあるときも `RootWebArea` は `focused` のまま。
 - ポインタが動いただけでは何も発火しない(`pointermove` / `mousemove` / `mouseover` などは未実装)。`pointerMove` の `duration` は待たずに飛ぶ。`pause` の `duration` はセッションのスレッドが待つ。
 
+## HTML パーサ
+
+`html/tree_builder.rs` は、仕様の挿入モードを 1 組の規則に畳んだ作りになっている。正しさは Chromium の DOM との一致で確かめる(`bun tools/dom-diff.ts <fixture>` が、直列化した文書の差分を出す)。
+
+- 表の中に置かれた表以外の内容は、表の前に移す(フォスターペアレンティング)。挿入先は `Builder::place` が決める。
+- `select` は現行の仕様と Chromium に合わせ、専用の挿入モードを持たない。中の `option` / `optgroup` / `hr` が前の `option` や `optgroup` を閉じ、`select` と `input` の開始タグが `select` を閉じる。それ以外のタグは中に入る。
+- `template` の中身は、要素の子ではなく `Element::content` が指すフラグメントに入る。スクリプトからは `content`、直列化(`innerHTML`)もそちらを見る。
+- SVG と MathML の要素は `Element::namespace` で区別する。名前が同じでも HTML の要素としては扱わない(`a`、`title`、`script` など)。SVG の中の `script` は実行しない。MathML は a11y のロールが未対応で、中身だけが出る。
+- 未対応: `frameset`、`document.write`。
+
 ## kasumi: 拡張
 
 標準の BiDi に無い機能は `kasumi:` プレフィックスのモジュールに置く。

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Select parsing</title>
+</head>
+<body>
+<h1>Select parsing</h1>
+<select aria-label="Omitted end tags"><option>One<option>Two<option selected>Three</select>
+<select aria-label="Groups"><optgroup label="Group A"><option>a1<option>a2<optgroup label="Group B"><option>b1</select>
+<select aria-label="Separator"><option>Above<hr><option>Below</select>
+<select aria-label="Other tags inside"><option><b>Bold</b> and <i>italic</i><option><p>Paragraph option</p></select>
+<p>Between</p>
+<div><select aria-label="Nested select start tag"><option>Outer<select><option>Not an option of a second select</select></div>
+<p>After the nested select</p>
+<div><select aria-label="Closed by input"><option>Before input<input aria-label="Input after select"></select></div>
+<p>After the input</p>
+<div><select aria-label="Not closed by textarea"><option>Before textarea<textarea aria-label="Textarea in the option"></textarea></select></div>
+<p>After the textarea</p>
+<table><tr><td><select aria-label="In a cell"><option>Cell option<tr><td>Next row</td></tr></table>
+<p>After the table</p>
+</body>
+</html>

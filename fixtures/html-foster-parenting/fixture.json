@@ -1,0 +1,4 @@
+{
+  "description": "表の中に置かれた表以外の内容(文字、p、a、input、b、button)が表の前に移動されること(フォスターペアレンティング)。",
+  "pages": [{ "name": "index", "path": "/", "a11y": "pass", "image": "pass" }]
+}

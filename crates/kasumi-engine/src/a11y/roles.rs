@@ -311,7 +311,7 @@ fn input(element: &Element) -> Native {
 
 /// A `select` is a combobox with a popup of options, or a listbox when it
 /// shows several rows (HTML-AAM).
-fn select(builder: &Builder, id: NodeId, element: &Element) -> Native {
+pub(super) fn select(builder: &Builder, id: NodeId, element: &Element) -> Native {
     let document = builder.document;
     let multiple = element.attribute("multiple").is_some();
     let rows: u32 = element.attribute("size").and_then(|size| size.parse().ok()).unwrap_or(0);
@@ -329,14 +329,41 @@ fn select(builder: &Builder, id: NodeId, element: &Element) -> Native {
         .or((!options.is_empty()).then_some(0));
 
     let mut value = None;
-    let mut nodes = Vec::new();
-    for (index, (node, option)) in options.iter().enumerate() {
+    let mut index = 0;
+    // The popup mirrors the structure of the select: options, groups of
+    // options, and separators.
+    fn items(
+        document: &Document,
+        parent: NodeId,
+        disabled: bool,
+        option_node: &mut impl FnMut(NodeId, &Element, bool) -> AxNode,
+    ) -> Vec<AxNode> {
+        let mut nodes = Vec::new();
+        for child in &document.node(parent).children {
+            let Some(element) = document.element(*child) else { continue };
+            match element.name.as_str() {
+                "option" => nodes.push(option_node(*child, element, disabled)),
+                "optgroup" => {
+                    let mut group = AxNode::new("group");
+                    group.name = element.attribute("label").map(str::to_owned);
+                    let disabled = disabled || element.attribute("disabled").is_some();
+                    group.children = items(document, *child, disabled, option_node);
+                    nodes.push(group);
+                }
+                "hr" => nodes.push(AxNode::new("separator")),
+                _ => nodes.extend(items(document, *child, disabled, option_node)),
+            }
+        }
+        nodes
+    }
+    let mut option_node = |node: NodeId, option: &Element, in_disabled_group: bool| {
         let label = match option.attribute("label") {
             Some(label) => label.to_owned(),
-            None => collapse(&text_content(document, *node)).trim().to_owned(),
+            None => collapse(&text_content(document, node)).trim().to_owned(),
         };
         let selected =
             if is_listbox { option.attribute("selected").is_some() } else { shown == Some(index) };
+        index += 1;
         if selected && !is_listbox {
             value = Some(label.clone());
         }
@@ -344,15 +371,12 @@ fn select(builder: &Builder, id: NodeId, element: &Element) -> Native {
         if selected {
             ax.set("selected");
         }
-        let in_disabled_group =
-            document.parent_element(*node).and_then(|parent| document.element(parent)).is_some_and(
-                |parent| parent.name == "optgroup" && parent.attribute("disabled").is_some(),
-            );
         if option.attribute("disabled").is_some() || in_disabled_group {
             ax.set("disabled");
         }
-        nodes.push(ax);
-    }
+        ax
+    };
+    let nodes = items(document, id, false, &mut option_node);
     if is_listbox {
         return Native { role: Some("listbox"), value: None, children: Some(nodes) };
     }

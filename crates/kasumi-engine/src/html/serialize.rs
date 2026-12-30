@@ -1,6 +1,6 @@
 //! Serializing HTML fragments (HTML Standard §13.3).
 
-use crate::dom::{Document, NodeData, NodeId};
+use crate::dom::{Document, Namespace, NodeData, NodeId};
 
 const VOID: &[&str] = &[
     "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track",
@@ -14,7 +14,8 @@ const RAW_TEXT: &[&str] =
 /// The serialization of the children of `node` (`innerHTML`).
 pub(crate) fn inner(document: &Document, node: NodeId) -> String {
     let mut output = String::new();
-    for child in &document.node(node).children {
+    // A template serializes its template contents.
+    for child in &document.node(document.content_or_self(node)).children {
         write(document, *child, &mut output);
     }
     output
@@ -40,7 +41,7 @@ fn write(document: &Document, node: NodeId, output: &mut String) {
                 output.push('"');
             }
             output.push('>');
-            if VOID.contains(&element.name.as_str()) {
+            if element.namespace == Namespace::Html && VOID.contains(&element.name.as_str()) {
                 return;
             }
             output.push_str(&inner(document, node));
@@ -53,7 +54,9 @@ fn write(document: &Document, node: NodeId, output: &mut String) {
                 .node(node)
                 .parent
                 .and_then(|parent| document.element(parent))
-                .is_some_and(|parent| RAW_TEXT.contains(&parent.name.as_str()));
+                .is_some_and(|parent| {
+                    parent.namespace == Namespace::Html && RAW_TEXT.contains(&parent.name.as_str())
+                });
             if raw { output.push_str(text) } else { escape(text, false, output) }
         }
         NodeData::Comment(text) => {

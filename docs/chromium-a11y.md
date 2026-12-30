@@ -10,7 +10,8 @@
 - 名前の無い `section` と `role="region"` はランドマークにならない。名前の無い `form` は `form` として出る。
 - `visibility: hidden` の要素は出ないが、子孫が `visible` に戻していればその部分は出る。
 - チェックボックスやラジオボタンに結び付いた `label` は、**ラベル自身もその中のテキストも出ない**(コントロールの名前と重複するため)。テキスト入力などに結び付いた `label` は `LabelText` として出る。
-- インラインブロックの箱(ボタン、入力欄など)に隣り合う**空白だけのテキスト**は出ない。リンクや画像に隣り合う空白は `StaticText " "` として出る。
+- インラインブロックの箱(ボタン、入力欄など)や `svg` に隣り合う**空白だけのテキスト**は出ない。リンクや画像(`img`)に隣り合う空白は `StaticText " "` として出る。
+- インラインの `svg` は、中に出すものが無ければ名前なしの `image`、あれば `SvgRoot`(`role` があればそのロール)。中で出るのは `text` の文字(`StaticText`)と `foreignObject` の中の HTML だけで、図形、`title`、`desc`、`text` の外の文字は出ない。
 - `br` は `LineBreak`、行ボックスは `InlineTextBox` になるが、どちらも正規化で落としている。
 
 ## ロール
@@ -20,7 +21,7 @@
 - `caption` `thead` `tfoot` `th` などを持たない表は**レイアウト用の表**とみなされ、`LayoutTable` / `LayoutTableRow` / `LayoutTableCell` になる。`aria-label` を付けても変わらない。それらが無くても、セルの半数以上に枠線があるか、表と違う背景色が付いていればデータ用の表になる(セルが 1 つだけの表を除く)。
 - `display: list-item` の要素は、タグに関係なく `listitem` になる。
 - リストマーカーは、持ち主が `listitem` のときだけ `ListMarker`。`role` で別のロールになった `li` では、同じ文字列が `StaticText` として出る。
-- `select` は `combobox` > `MenuListPopup` > `option`。`multiple` か `size` が 2 以上なら `listbox` > `option`。
+- `select` は `combobox` > `MenuListPopup` > `option`。`multiple` か `size` が 2 以上なら `listbox` > `option`。`optgroup` は `label` を名前にした `group` として `option` を包み、`select` の中の `hr` は `separator` になる。
 - `details` は `group`、`summary` は `DisclosureTriangle`(開いていれば `expanded`)。`address` も `group`。
 - `dl` / `dt` / `dd` は `DescriptionList` / `term` / `definition`。`figcaption` は `Figcaption`、`abbr` は `Abbr`、`legend` は `Legend`。
 - `b` `i` `small` `span` `pre` は `generic`。
@@ -28,6 +29,7 @@
 ## 名前
 
 - `aria-label` は連続する空白を 1 つにまとめるが、**前後の空白は取り除かない**。
+- 中身から名前を作るとき(セルなど)、中にある `select` は `aria-label` ではなく**選ばれている選択肢の文字**で数える。
 - 内容から作る名前も前後を取り除かない。ブロックの境界は空白 1 つになる。リストマーカーは含まれない。
 - `label` から作る名前は、空白をまとめたうえで前後を取り除く。
 - `label` はボタンにも効き、内容より優先される。

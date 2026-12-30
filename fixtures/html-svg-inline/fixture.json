@@ -1,0 +1,4 @@
+{
+  "description": "外来コンテンツ(インラインの SVG と MathML)のパース: 自己終了タグ、foreignObject、HTML のタグによる脱出、CDATA、svg の中の style / script。パーサが作った木は、ページのスクリプトが名前空間や子の並びを書き出して確かめる(MathML は a11y が未対応なので隠してある)。",
+  "pages": [{ "name": "index", "path": "/", "a11y": "pass", "image": "failing" }]
+}

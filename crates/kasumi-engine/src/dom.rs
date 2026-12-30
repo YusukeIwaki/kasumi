@@ -29,10 +29,34 @@ pub(crate) enum NodeData {
     Comment(String),
 }
 
+/// The namespace of an element (Infra §8).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(crate) enum Namespace {
+    #[default]
+    Html,
+    Svg,
+    MathMl,
+}
+
+impl Namespace {
+    pub fn uri(self) -> &'static str {
+        match self {
+            Namespace::Html => "http://www.w3.org/1999/xhtml",
+            Namespace::Svg => "http://www.w3.org/2000/svg",
+            Namespace::MathMl => "http://www.w3.org/1998/Math/MathML",
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct Element {
-    /// Lowercase tag name.
+    /// The local name: lowercase for HTML elements, as the standards spell it
+    /// for SVG ones (`foreignObject`).
     pub name: String,
+    pub namespace: Namespace,
+    /// The template contents of a `template` element (HTML §4.12.3): a
+    /// fragment that holds what is written between its tags.
+    pub content: Option<NodeId>,
     /// In source order; names are lowercase and unique.
     pub attributes: Vec<(String, String)>,
     /// The value of a form control once a script or the user has changed it
@@ -44,7 +68,19 @@ pub(crate) struct Element {
 
 impl Element {
     pub fn new(name: String, attributes: Vec<(String, String)>) -> Self {
-        Element { name, attributes, value: None, checked: None }
+        Element {
+            name,
+            namespace: Namespace::Html,
+            content: None,
+            attributes,
+            value: None,
+            checked: None,
+        }
+    }
+
+    /// Whether this is the HTML element named `name`.
+    pub fn is_html(&self, name: &str) -> bool {
+        self.namespace == Namespace::Html && self.name == name
     }
 
     /// The current value of an input: the changed value, else the `value` attribute.
@@ -128,6 +164,45 @@ impl Document {
         self.append(parent, NodeData::Text(text.to_owned()));
     }
 
+    /// Inserts a new node into `parent` before `reference`, or at the end.
+    pub fn insert_new(
+        &mut self,
+        parent: NodeId,
+        reference: Option<NodeId>,
+        data: NodeData,
+    ) -> NodeId {
+        let node = self.create(data);
+        self.insert_before(parent, node, reference);
+        node
+    }
+
+    /// Inserts character data into `parent` before `reference`, or at the end,
+    /// merging with a text node that comes right before.
+    pub fn insert_text(&mut self, parent: NodeId, reference: Option<NodeId>, text: &str) {
+        let Some(reference) = reference else {
+            return self.append_text(parent, text);
+        };
+        let siblings = &self.nodes[parent.0].children;
+        let previous = siblings
+            .iter()
+            .position(|child| *child == reference)
+            .and_then(|index| index.checked_sub(1))
+            .map(|index| siblings[index]);
+        if let Some(previous) = previous
+            && let NodeData::Text(existing) = &mut self.nodes[previous.0].data
+        {
+            existing.push_str(text);
+            return;
+        }
+        self.insert_new(parent, Some(reference), NodeData::Text(text.to_owned()));
+    }
+
+    /// Where the children of `node` are written to and read from by the
+    /// parser and the serializer: the template contents for a template.
+    pub fn content_or_self(&self, node: NodeId) -> NodeId {
+        self.element(node).and_then(|element| element.content).unwrap_or(node)
+    }
+
     pub fn contains(&self, id: NodeId) -> bool {
         id.0 < self.nodes.len()
     }
@@ -195,6 +270,16 @@ impl Document {
     /// `deep`. The copy is not in the tree.
     pub fn import(&mut self, source: &Document, node: NodeId, deep: bool) -> NodeId {
         let copy = self.create(Self::copy_data(&source.node(node).data));
+        // HTML §4.12.3: the contents of a template are copied only by a deep copy.
+        if let Some(content) = source.element(node).and_then(|element| element.content) {
+            let content = match deep {
+                true => self.import(source, content, true),
+                false => self.create(NodeData::Fragment),
+            };
+            if let Some(element) = self.element_mut(copy) {
+                element.content = Some(content);
+            }
+        }
         if deep {
             for child in &source.node(node).children {
                 let child = self.import(source, *child, true);
@@ -208,6 +293,15 @@ impl Document {
     /// DOM §4.4 Clone a node. The copy is not in the tree.
     pub fn clone_subtree(&mut self, node: NodeId, deep: bool) -> NodeId {
         let copy = self.create(Self::copy_data(&self.nodes[node.0].data));
+        if let Some(content) = self.element(node).and_then(|element| element.content) {
+            let content = match deep {
+                true => self.clone_subtree(content, true),
+                false => self.create(NodeData::Fragment),
+            };
+            if let Some(element) = self.element_mut(copy) {
+                element.content = Some(content);
+            }
+        }
         if deep {
             for child in self.nodes[node.0].children.clone() {
                 let child = self.clone_subtree(child, true);

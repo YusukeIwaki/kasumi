@@ -1,9 +1,9 @@
 //! HTML parsing (HTML Standard §13.2).
 //!
-//! A subset. Not implemented: foster parenting of misplaced table content, the
-//! select insertion modes beyond option handling, templates, foreign content
-//! (SVG, MathML), frameset, `document.write`, and encoding detection.
+//! A subset. Not implemented: frameset, `document.write`, and scripts in SVG
+//! (they are parsed but not run).
 
+mod foreign;
 mod named_references;
 mod tokenizer;
 mod tree_builder;

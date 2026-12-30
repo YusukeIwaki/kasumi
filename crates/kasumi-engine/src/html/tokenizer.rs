@@ -6,7 +6,7 @@ use super::named_references::{LEGACY, NAMED};
 
 pub(crate) enum Token {
     Doctype,
-    StartTag { name: String, attributes: Vec<(String, String)> },
+    StartTag { name: String, attributes: Vec<(String, String)>, self_closing: bool },
     EndTag { name: String },
     Text(String),
     Comment(String),
@@ -19,6 +19,10 @@ pub(crate) struct Tokenizer {
     /// §13.2.5.3 RAWTEXT, §13.2.5.4 script data): the tag name, and whether
     /// character references are decoded.
     raw_text: Option<(String, bool)>,
+    /// Set by the tree builder while the current node is an SVG or MathML
+    /// element: `style`, `script` and `title` are then ordinary elements, and
+    /// CDATA sections are text (§13.2.5.42 Markup declaration open state).
+    pub foreign: bool,
 }
 
 const WHITESPACE: [char; 5] = ['\t', '\n', '\u{c}', '\r', ' '];
@@ -27,7 +31,12 @@ impl Tokenizer {
     pub fn new(source: &str) -> Self {
         // §13.2.3.5: newlines are normalized before tokenization.
         let normalized = source.replace("\r\n", "\n").replace('\r', "\n");
-        Tokenizer { input: normalized.chars().collect(), position: 0, raw_text: None }
+        Tokenizer {
+            input: normalized.chars().collect(),
+            position: 0,
+            raw_text: None,
+            foreign: false,
+        }
     }
 
     fn peek(&self, offset: usize) -> Option<char> {
@@ -38,6 +47,10 @@ impl Tokenizer {
         text.chars()
             .enumerate()
             .all(|(i, expected)| self.peek(i).is_some_and(|c| c.eq_ignore_ascii_case(&expected)))
+    }
+
+    fn starts_with(&self, text: &str) -> bool {
+        text.chars().enumerate().all(|(i, expected)| self.peek(i) == Some(expected))
     }
 
     fn take_while(&mut self, keep: impl Fn(char) -> bool) -> String {
@@ -88,11 +101,14 @@ impl Tokenizer {
             .to_ascii_lowercase();
 
         let mut attributes: Vec<(String, String)> = Vec::new();
+        let mut self_closing = false;
         loop {
-            self.take_while(|c| WHITESPACE.contains(&c) || c == '/');
+            let skipped = self.take_while(|c| WHITESPACE.contains(&c) || c == '/');
             match self.peek(0) {
                 None => break,
                 Some('>') => {
+                    // §13.2.5.40 Self-closing start tag state
+                    self_closing = skipped.ends_with('/');
                     self.position += 1;
                     break;
                 }
@@ -131,13 +147,14 @@ impl Tokenizer {
             return Token::EndTag { name };
         }
         self.raw_text = match name.as_str() {
+            _ if self.foreign => None,
             "title" | "textarea" => Some((name.clone(), true)),
             "style" | "script" | "xmp" | "iframe" | "noembed" | "noframes" | "noscript" => {
                 Some((name.clone(), false))
             }
             _ => None,
         };
-        Token::StartTag { name, attributes }
+        Token::StartTag { name, attributes, self_closing }
     }
 }
 
@@ -162,6 +179,11 @@ impl Iterator for Tokenizer {
             Some('!') if self.starts_with_ignore_case("<!--") => {
                 self.position += 4;
                 Some(Token::Comment(self.take_past("-->")))
+            }
+            // §13.2.5.69 CDATA section state
+            Some('!') if self.foreign && self.starts_with("<![CDATA[") => {
+                self.position += 9;
+                Some(Token::Text(self.take_past("]]>")))
             }
             Some('!') if self.starts_with_ignore_case("<!doctype") => {
                 self.take_past(">");

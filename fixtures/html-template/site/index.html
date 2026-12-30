@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Template</title>
+<template id="in-head"><p>Template in head</p></template>
+</head>
+<body>
+<h1>Template</h1>
+<template id="row"><tr><td>Cell from a template</td><td>Second cell</td></tr></template>
+<template id="card"><article><h2>Card title</h2><p>Card text</p></article><template><p>Nested template</p></template></template>
+<p>Templates are not rendered</p>
+<table><tbody id="rows"><template><tr><td>Template in tbody</td></tr></template><tr><td>Real row</td></tr></tbody></table>
+<div id="target"></div>
+<ul><template><li>Template in list</li></template><li>Real item</li></ul>
+<p id="report"></p>
+<script>
+  const card = document.getElementById("card");
+  document.getElementById("target").appendChild(card.content.cloneNode(true));
+  document.getElementById("rows").appendChild(document.getElementById("row").content.cloneNode(true));
+  document.getElementById("report").textContent =
+    "children of the template element: " + card.childNodes.length +
+    ", children of its content: " + card.content.childNodes.length +
+    ", innerHTML starts with: " + card.innerHTML.slice(0, 9);
+</script>
+</body>
+</html>

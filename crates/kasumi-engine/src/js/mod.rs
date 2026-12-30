@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use crate::css::{self, Selector};
-use crate::dom::{Document, Element, NodeData, NodeId};
+use crate::dom::{Document, Element, Namespace, NodeData, NodeId};
 use crate::net::url::{self, Url};
 use crate::style::{self, AuthorStyles};
 use crate::{JsException, JsValue, a11y, html};
@@ -207,6 +207,11 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
             JsValue::Number(f64::from(kind))
         }
         "name" => JsValue::String(element(&page.document, node(0)?)?.name),
+        "namespace" => {
+            JsValue::String(element(&page.document, node(0)?)?.namespace.uri().to_owned())
+        }
+        // The template contents of a template element.
+        "content" => optional_node(element(&page.document, node(0)?)?.content),
         "parent" => optional_node(page.document.node(node(0)?).parent),
         "children" => node_list(page.document.node(node(0)?).children.iter().copied()),
         "data" => match &page.document.node(node(0)?).data {
@@ -223,14 +228,27 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
             JsValue::Undefined
         }
         "createElement" => {
-            let name = string(0)?.to_ascii_lowercase();
+            // The optional second argument is the namespace, for createElementNS.
+            let namespace = match arguments.get(1) {
+                Some(JsValue::String(uri)) if uri == Namespace::Svg.uri() => Namespace::Svg,
+                Some(JsValue::String(uri)) if uri == Namespace::MathMl.uri() => Namespace::MathMl,
+                _ => Namespace::Html,
+            };
+            // Only HTML element names are case-insensitive.
+            let name = match namespace {
+                Namespace::Html => string(0)?.to_ascii_lowercase(),
+                _ => string(0)?.to_owned(),
+            };
             if name.is_empty() || name.contains(|c: char| c.is_whitespace() || c == '>' || c == '<')
             {
                 return Err("InvalidCharacterError: invalid element name".into());
             }
-            optional_node(Some(
-                page.document.create(NodeData::Element(Element::new(name, Vec::new()))),
-            ))
+            let mut element = Element::new(name, Vec::new());
+            element.namespace = namespace;
+            if element.is_html("template") {
+                element.content = Some(page.document.create(NodeData::Fragment));
+            }
+            optional_node(Some(page.document.create(NodeData::Element(element))))
         }
         "createText" => {
             optional_node(Some(page.document.create(NodeData::Text(string(0)?.to_owned()))))
@@ -279,14 +297,14 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
             optional_node(Some(page.document.clone_subtree(id, deep)))
         }
         "getAttribute" => {
-            let name = string(1)?.to_ascii_lowercase();
-            element(&page.document, node(0)?)?
-                .attribute(&name)
+            let element = element(&page.document, node(0)?)?;
+            element
+                .attribute(&attribute_name(&element, string(1)?))
                 .map_or(JsValue::Null, |value| JsValue::String(value.to_owned()))
         }
         "setAttribute" => {
-            let (id, name, value) =
-                (node(0)?, string(1)?.to_ascii_lowercase(), string(2)?.to_owned());
+            let (id, value) = (node(0)?, string(2)?.to_owned());
+            let name = attribute_name(&element(&page.document, id)?, string(1)?);
             if name.is_empty() || name.contains(|c: char| c.is_whitespace() || "=/>\"'".contains(c))
             {
                 return Err("InvalidCharacterError: invalid attribute name".into());
@@ -300,7 +318,8 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
             JsValue::Undefined
         }
         "removeAttribute" => {
-            let (id, name) = (node(0)?, string(1)?.to_ascii_lowercase());
+            let id = node(0)?;
+            let name = attribute_name(&element(&page.document, id)?, string(1)?);
             if let Some(element) = page.document.element_mut(id) {
                 element.attributes.retain(|(key, _)| *key != name);
             }
@@ -356,7 +375,8 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
         "innerHTML" => JsValue::String(html::serialize::inner(&page.document, node(0)?)),
         "outerHTML" => JsValue::String(html::serialize::outer(&page.document, node(0)?)),
         "setInnerHTML" => {
-            let (id, markup) = (node(0)?, string(1)?);
+            // A template is given new template contents.
+            let (id, markup) = (page.document.content_or_self(node(0)?), string(1)?);
             let (fragment, body) = html::parse_body_fragment(markup);
             for child in page.document.node(id).children.clone() {
                 page.document.detach(child);
@@ -453,4 +473,13 @@ fn text_content(document: &Document, id: NodeId) -> String {
             _ => None,
         })
         .collect()
+}
+
+/// DOM §4.9 getAttribute: the name is lowercased for HTML elements only, so
+/// that `viewBox` can be read from an SVG element.
+fn attribute_name(element: &Element, name: &str) -> String {
+    match element.namespace {
+        Namespace::Html => name.to_ascii_lowercase(),
+        _ => name.to_owned(),
+    }
 }

@@ -7,7 +7,7 @@ mod name;
 mod roles;
 mod text;
 
-use crate::dom::{Document, Element, NodeData, NodeId};
+use crate::dom::{Document, Element, Namespace, NodeData, NodeId};
 use crate::style::{Display, ListStyle, Styles};
 
 /// One node of the accessibility tree. Ignored nodes are not represented.
@@ -200,6 +200,14 @@ impl Builder<'_> {
             return self.children(id, context);
         }
 
+        match element.namespace {
+            Namespace::Html => {}
+            Namespace::Svg => return self.svg(id, element, context),
+            // MathML has roles of its own in Chromium, which are not built
+            // yet: only what is inside is exposed.
+            Namespace::MathMl => return self.children(id, context),
+        }
+
         let mut context = *context;
         context.disabled |= element.name == "fieldset" && element.attribute("disabled").is_some();
         if element.name == "table" {
@@ -254,6 +262,51 @@ impl Builder<'_> {
             node.set("focused");
         }
         vec![node]
+    }
+
+    /// The accessibility nodes for an SVG element. An outermost `svg` is an
+    /// image when nothing inside it is exposed, and a container otherwise.
+    /// Inside it, only text and the HTML content of `foreignObject` are exposed.
+    fn svg(&self, id: NodeId, element: &Element, context: &Context) -> Vec<AxNode> {
+        let in_svg = self
+            .document
+            .parent_element(id)
+            .and_then(|parent| self.document.element(parent))
+            .is_some_and(|parent| parent.namespace == Namespace::Svg);
+        match element.name.as_str() {
+            "svg" if !in_svg => {
+                let children = self.svg_children(id, context);
+                let role = match roles::explicit(element) {
+                    Some(role) => role,
+                    None if children.is_empty() => "image",
+                    None => "SvgRoot",
+                };
+                let mut node = AxNode::new(role);
+                node.source = Some(id);
+                node.children = children;
+                node.name = name::compute(self, id, element, role);
+                vec![node]
+            }
+            "foreignObject" => self.children(id, context),
+            "text" => {
+                let text = text::collapse(&text_content(self.document, id)).trim().to_owned();
+                if text.is_empty() { Vec::new() } else { vec![AxNode::named("StaticText", text)] }
+            }
+            "title" | "desc" | "style" | "script" | "defs" | "metadata" => Vec::new(),
+            _ => self.svg_children(id, context),
+        }
+    }
+
+    /// The nodes for the element children of an SVG element: text outside of
+    /// a `text` element is not rendered.
+    fn svg_children(&self, id: NodeId, context: &Context) -> Vec<AxNode> {
+        self.document
+            .node(id)
+            .children
+            .iter()
+            .filter(|child| self.document.element(**child).is_some())
+            .flat_map(|child| self.node(*child, context))
+            .collect()
     }
 
     /// The marker text of a `display: list-item` box (CSS Lists §3), if it has one.

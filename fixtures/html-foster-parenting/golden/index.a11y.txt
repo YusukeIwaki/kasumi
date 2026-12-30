@@ -1,0 +1,41 @@
+RootWebArea "Foster parenting" focused
+  heading "Foster parenting" level=1
+    StaticText "Foster parenting"
+  StaticText "Text before the rows"
+  paragraph
+    StaticText "A paragraph in the table"
+  StaticText "stray text "
+  link "A link between rows"
+    StaticText "A link between rows"
+  textbox "Fostered input"
+  StaticText "Bold between sections"
+  LayoutTable
+    LayoutTableRow
+      LayoutTableCell "Cell one"
+        StaticText "Cell one"
+      LayoutTableCell "Cell two"
+        StaticText "Cell two"
+    LayoutTableRow
+      LayoutTableCell "Cell three"
+        StaticText "Cell three"
+      LayoutTableCell "Cell four"
+        StaticText "Cell four"
+    LayoutTableRow
+      LayoutTableCell "Cell five"
+        StaticText "Cell five"
+  paragraph
+    StaticText "After the first table"
+  button "A fostered button"
+    StaticText "A fostered button"
+  table "Second table"
+    caption
+      StaticText "Second table"
+    row
+      cell "Before the nested tablenested stray Nested cell"
+        StaticText "Before the nested tablenested stray"
+        LayoutTable
+          LayoutTableRow
+            LayoutTableCell "Nested cell"
+              StaticText "Nested cell"
+  paragraph
+    StaticText "After the second table"
