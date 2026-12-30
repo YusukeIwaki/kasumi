@@ -1004,11 +1004,57 @@
     URLSearchParams,
   });
 
+  // ---- Timers (HTML §8.6), on real time ----
+
+  const timers = new Map();
+  let nextTimer = 1;
+  const schedule = (callback, delay, repeat, args) => {
+    const id = nextTimer++;
+    const wait = Math.max(0, Number(delay) || 0);
+    // Repeating timers are clamped to 4 ms, as nested timers are in browsers.
+    timers.set(id, { callback, time: Date.now() + wait, interval: repeat ? Math.max(wait, 4) : null, args });
+    call("setTimer", wait);
+    return id;
+  };
+  const started = Date.now();
+  Object.assign(globalThis, {
+    setTimeout: (callback, delay, ...args) => schedule(callback, delay, false, args),
+    setInterval: (callback, delay, ...args) => schedule(callback, delay, true, args),
+    clearTimeout: (id) => void timers.delete(id),
+    clearInterval: (id) => void timers.delete(id),
+    queueMicrotask: (callback) => void Promise.resolve().then(callback),
+    // Frames are produced on demand, so animation callbacks run at about 1 fps.
+    requestAnimationFrame: (callback) => schedule(() => callback(Date.now() - started), 1000, false, []),
+    cancelAnimationFrame: (id) => void timers.delete(id),
+    performance: { now: () => Date.now() - started, timeOrigin: started },
+  });
+
   // What the engine calls into.
   const engine = {
     setReadyState(state) {
       internals.readyState = state;
       document.dispatchEvent(new Event("readystatechange"));
+    },
+    // Runs the timers that are due and returns the milliseconds until the
+    // next one, or -1 if none is pending.
+    runTimers() {
+      const now = Date.now();
+      const due = [...timers].filter(([, timer]) => timer.time <= now).sort((a, b) => a[1].time - b[1].time || a[0] - b[0]);
+      for (const [id, timer] of due) {
+        // An earlier callback may have cleared this one.
+        if (!timers.has(id)) continue;
+        if (timer.interval === null) timers.delete(id);
+        else timer.time = now + timer.interval;
+        try {
+          if (typeof timer.callback === "function") timer.callback(...timer.args);
+          else (0, eval)(String(timer.callback));
+        } catch (error) {
+          console.error(String(error));
+        }
+      }
+      let next = Infinity;
+      for (const timer of timers.values()) next = Math.min(next, timer.time);
+      return next === Infinity ? -1 : Math.max(0, next - Date.now());
     },
     fire(target, type, bubbles) {
       (target === "window" ? windowTarget : document).dispatchEvent(new Event(type, { bubbles }));

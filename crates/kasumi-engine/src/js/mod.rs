@@ -7,6 +7,7 @@
 //! the FFI surface to one function and the API shape out of Rust.
 
 use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 use crate::css::{self, Selector};
 use crate::dom::{Document, Element, NodeData, NodeId};
@@ -29,9 +30,16 @@ pub(crate) struct Page {
     pub url: Option<HttpUrl>,
     /// Style sheets already fetched, by URL. `None`: the fetch failed.
     pub stylesheets: HashMap<String, Option<String>>,
+    /// When the earliest timer of the page's scripts is due.
+    pub timer: Option<Instant>,
 }
 
 impl Page {
+    /// Asks the event loop to run this page's timers no later than `at`.
+    pub fn wake_at(&mut self, at: Instant) {
+        self.timer = Some(self.timer.map_or(at, |timer| timer.min(at)));
+    }
+
     pub fn href(&self) -> String {
         self.url.as_ref().map_or("about:blank".to_owned(), |url| url.href.clone())
     }
@@ -252,6 +260,14 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
                 let copy = page.document.import(&fragment, *child, true);
                 page.document.insert_before(id, copy, None);
             }
+            JsValue::Undefined
+        }
+        "setTimer" => {
+            let delay = match arguments.first() {
+                Some(JsValue::Number(ms)) if *ms >= 0.0 => Duration::from_millis(*ms as u64),
+                _ => Duration::ZERO,
+            };
+            page.wake_at(Instant::now() + delay);
             JsValue::Undefined
         }
         "location" => JsValue::String(page.href()),

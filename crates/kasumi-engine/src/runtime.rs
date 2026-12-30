@@ -2,9 +2,9 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::mpsc::{self, Sender};
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::thread;
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 
 use kasumi_js::Context as JsContext;
 
@@ -74,9 +74,28 @@ pub(crate) fn spawn() -> Sender<Request> {
         .name("kasumi-engine".into())
         .spawn(move || {
             let mut runtime = Runtime::default();
-            // Ends when every `Engine` handle has been dropped.
-            for request in rx {
-                runtime.handle(request);
+            // The event loop: wait for a request or for the next timer,
+            // whichever comes first. Ends when every `Engine` handle has been dropped.
+            loop {
+                let deadline =
+                    runtime.contexts.iter().filter_map(|context| context.page.borrow().timer).min();
+                let request = match deadline {
+                    Some(deadline) => {
+                        match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+                            Ok(request) => Some(request),
+                            Err(RecvTimeoutError::Timeout) => None,
+                            Err(RecvTimeoutError::Disconnected) => break,
+                        }
+                    }
+                    None => match rx.recv() {
+                        Ok(request) => Some(request),
+                        Err(_) => break,
+                    },
+                };
+                if let Some(request) = request {
+                    runtime.handle(request);
+                }
+                runtime.run_timers();
             }
         })
         .expect("failed to spawn the engine thread");
@@ -205,6 +224,27 @@ impl Runtime {
         let loaded = info(SystemTime::now());
         self.emit(Event::Load(loaded.clone()));
         Ok(loaded)
+    }
+
+    /// Runs the timers that are due in every context.
+    fn run_timers(&mut self) {
+        let now = Instant::now();
+        for context in &mut self.contexts {
+            if !context.page.borrow().timer.is_some_and(|due| due <= now) {
+                continue;
+            }
+            context.page.borrow_mut().timer = None;
+            match context.js.evaluate("__kasumi.runTimers()") {
+                Ok(JsValue::Number(wait)) if wait >= 0.0 => {
+                    context
+                        .page
+                        .borrow_mut()
+                        .wake_at(Instant::now() + Duration::from_millis(wait as u64));
+                }
+                Ok(_) => {}
+                Err(exception) => js::report(&exception),
+            }
+        }
     }
 
     fn emit(&mut self, event: Event) {
