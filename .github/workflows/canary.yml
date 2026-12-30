@@ -3,7 +3,7 @@ name: Canary
 # "canary" prerelease, replacing the previous ones. See README, "canary ビルド".
 on:
   push:
-    branches: [main, canary-build]
+    branches: [main]
     paths:
       - crates/**
       - Cargo.toml
