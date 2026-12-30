@@ -59,7 +59,7 @@ bun test tests/bidi/script.test.ts # 1 ファイルだけ(先に cargo build)
 bun run golden <fixture>           # Chromium からゴールデンを採取(KASUMI_CHROME でパス指定)
 ```
 
-Linux では `libjavascriptcoregtk-4.1-dev` と `pkg-config` が必要。
+Linux では `libjavascriptcoregtk-4.1-dev`、`libssl-dev`、`pkg-config` が必要。テストは `openssl` コマンドで証明書を作る。
 
 ## 言葉
 

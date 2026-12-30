@@ -12,9 +12,16 @@ export interface Kasumi {
   close(): Promise<void>;
 }
 
-/** Starts kasumi on a free port and returns a connected client without a session. */
-export async function launch(): Promise<Kasumi> {
-  const child = Bun.spawn([BINARY, "--port", "0"], { stdout: "pipe", stderr: "inherit" });
+/**
+ * Starts kasumi on a free port and returns a connected client without a session.
+ * `env` is added to the environment of the process.
+ */
+export async function launch(env: Record<string, string> = {}): Promise<Kasumi> {
+  const child = Bun.spawn([BINARY, "--port", "0"], {
+    stdout: "pipe",
+    stderr: "inherit",
+    env: { ...process.env, ...env },
+  });
   const endpoint = await readEndpoint(child.stdout);
   const bidi = await BidiClient.connect(endpoint);
   return {
@@ -28,10 +35,13 @@ export async function launch(): Promise<Kasumi> {
   };
 }
 
-/** Starts kasumi and opens a BiDi session. */
-export async function launchWithSession(): Promise<Kasumi> {
-  const kasumi = await launch();
-  await kasumi.bidi.send("session.new", { capabilities: {} });
+/** Starts kasumi and opens a BiDi session with the given capabilities. */
+export async function launchWithSession(
+  capabilities: Record<string, unknown> = {},
+  env: Record<string, string> = {},
+): Promise<Kasumi> {
+  const kasumi = await launch(env);
+  await kasumi.bidi.send("session.new", { capabilities: { alwaysMatch: capabilities } });
   return kasumi;
 }
 

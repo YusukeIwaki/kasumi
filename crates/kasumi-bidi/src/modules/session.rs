@@ -12,6 +12,7 @@ pub fn dispatch(session: &mut Session, command: &str, params: &Value) -> Command
         "new" => new(session, params),
         "end" => {
             session.active = false;
+            session.engine.accept_insecure_certificates(false);
             session.subscriptions.clear();
             Ok(json!({}))
         }
@@ -25,12 +26,29 @@ fn new(session: &mut Session, params: &Value) -> CommandResult {
     if session.active {
         return Err(BidiError::new(ErrorCode::SessionNotCreated, "a session is already active"));
     }
-    params::object(params, "capabilities")?;
+    // WebDriver §7.2 Processing capabilities: `alwaysMatch` merged with one
+    // entry of `firstMatch`. The first entry is taken, since no capability
+    // that is understood here can fail to match.
+    let capabilities = params::object(params, "capabilities")?;
+    let first = capabilities.get("firstMatch").and_then(|list| list.get(0));
+    let mut accept_insecure_certs = false;
+    for requested in [capabilities.get("alwaysMatch"), first].into_iter().flatten() {
+        match requested.get("acceptInsecureCerts") {
+            None => {}
+            Some(Value::Bool(accept)) => accept_insecure_certs = *accept,
+            Some(_) => {
+                return Err(BidiError::invalid_argument(
+                    "\"acceptInsecureCerts\" must be a boolean",
+                ));
+            }
+        }
+    }
     session.active = true;
+    session.engine.accept_insecure_certificates(accept_insecure_certs);
     Ok(json!({
         "sessionId": "session-1",
         "capabilities": {
-            "acceptInsecureCerts": false,
+            "acceptInsecureCerts": accept_insecure_certs,
             "browserName": "kasumi",
             "browserVersion": env!("CARGO_PKG_VERSION"),
             "platformName": std::env::consts::OS,
