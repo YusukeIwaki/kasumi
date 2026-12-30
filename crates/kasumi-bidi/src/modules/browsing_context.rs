@@ -19,7 +19,15 @@ pub fn dispatch(session: &mut Session, command: &str, params: &Value) -> Command
         }
         "getTree" => {
             let contexts = session.engine.contexts()?;
-            Ok(json!({ "contexts": contexts.iter().map(info).collect::<Vec<_>>() }))
+            let tops = contexts.iter().filter(|context| context.parent.is_none());
+            let tree: Vec<Value> = tops
+                .map(|top| {
+                    let mut info = subtree(top, &contexts);
+                    info["parent"] = Value::Null;
+                    info
+                })
+                .collect();
+            Ok(json!({ "contexts": tree }))
         }
         "locateNodes" => locate_nodes(session, params),
         "captureScreenshot" => {
@@ -94,11 +102,7 @@ fn locate_nodes(session: &mut Session, params: &Value) -> CommandResult {
         }
         Some(_) => return invalid("\"startNodes\" must be a list of one or more nodes"),
     }
-    let contexts = session.engine.contexts()?;
-    let context = contexts
-        .into_iter()
-        .find(|context| context.id == id)
-        .ok_or_else(|| BidiError::new(ErrorCode::NoSuchFrame, format!("no such context: {id}")))?;
+    let context = session.engine.context(id)?;
     script::run(session, &context, request, None)
 }
 
@@ -144,13 +148,32 @@ pub fn navigation_info(navigation: &NavigationInfo) -> Value {
     })
 }
 
-/// `browsingContext.Info` for a top-level context.
+/// `browsingContext.Info` for a context as an event reports it: with its
+/// parent, and without its children.
 pub fn info(context: &ContextInfo) -> Value {
     json!({
         "context": context.id,
         "url": context.url,
-        "children": [],
-        "parent": null,
+        "children": null,
+        "parent": context.parent,
+        "originalOpener": null,
+        "userContext": "default",
+        "clientWindow": "window-1",
+    })
+}
+
+/// `browsingContext.Info` for a context and, nested, the contexts of the
+/// iframes below it. Only the top of a tree names its parent.
+fn subtree(context: &ContextInfo, all: &[ContextInfo]) -> Value {
+    let children: Vec<Value> = all
+        .iter()
+        .filter(|child| child.parent.as_deref() == Some(context.id.as_str()))
+        .map(|child| subtree(child, all))
+        .collect();
+    json!({
+        "context": context.id,
+        "url": context.url,
+        "children": children,
         "originalOpener": null,
         "userContext": "default",
         "clientWindow": "window-1",

@@ -70,13 +70,15 @@ fn get_realms(session: &mut Session, params: &Value) -> CommandResult {
         return Err(BidiError::new(ErrorCode::NoSuchFrame, format!("no such context: {wanted}")));
     }
     // Window realms are the only kind there is.
+    // The context of an iframe has no realm until its document is loaded.
     let realms: Vec<Value> = contexts
         .iter()
         .filter(|context| wanted.is_none_or(|wanted| context.id == wanted))
         .filter(|_| kind.is_none_or(|kind| kind == "window"))
-        .map(|context| {
+        .filter_map(|context| Some((context, context.realm?)))
+        .map(|(context, realm)| {
             json!({
-                "realm": realm_id(context.realm),
+                "realm": realm_id(realm),
                 "origin": origin(&context.url),
                 "type": "window",
                 "context": context.id,
@@ -106,10 +108,12 @@ fn origin(url: &str) -> &str {
 /// The context a command's `target` refers to: by itself, or by its realm.
 fn target(session: &Session, params: &Value) -> Result<ContextInfo, BidiError> {
     let target = params::object(params, "target")?;
-    let contexts = session.engine.contexts()?;
-    let found = if target.get("realm").is_some() {
+    if target.get("realm").is_some() {
         let realm = params::string(target, "realm")?;
-        contexts.into_iter().find(|context| realm_id(context.realm) == realm)
+        let number = realm.strip_prefix("realm-").and_then(|number| number.parse().ok());
+        number.and_then(|number| session.engine.context_of_realm(number).ok()).ok_or_else(|| {
+            BidiError::new(ErrorCode::NoSuchFrame, format!("no such realm: {realm}"))
+        })
     } else {
         let id = params::string(target, "context")?;
         if target.get("sandbox").is_some() {
@@ -118,9 +122,8 @@ fn target(session: &Session, params: &Value) -> Result<ContextInfo, BidiError> {
                 "sandboxes are not supported",
             ));
         }
-        contexts.into_iter().find(|context| context.id == id)
-    };
-    found.ok_or_else(|| BidiError::new(ErrorCode::NoSuchFrame, "no such context or realm"))
+        Ok(session.engine.context(id)?)
+    }
 }
 
 /// The parameters that shape a result: `resultOwnership` and `serializationOptions`.

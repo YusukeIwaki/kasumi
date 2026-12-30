@@ -1,0 +1,5 @@
+RootWebArea "Inner document" focused
+  paragraph
+    StaticText "Inside the frame"
+  button "Inner button"
+    StaticText "Inner button"

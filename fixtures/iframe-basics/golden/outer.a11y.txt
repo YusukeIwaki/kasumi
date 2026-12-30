@@ -1,0 +1,13 @@
+RootWebArea "Outer document" focused
+  heading "Frames" level=1
+    StaticText "Frames"
+  paragraph
+    Iframe "Same origin"
+  paragraph
+    Iframe "Another origin"
+  paragraph
+    Iframe "Inline"
+  paragraph
+    Iframe
+  paragraph
+    StaticText "After the frames"

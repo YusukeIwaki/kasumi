@@ -36,6 +36,7 @@ pub(crate) enum Request {
     CreateContext(Sender<ContextInfo>),
     CloseContext(ContextId, Sender<Result<()>>),
     Contexts(Sender<Vec<ContextInfo>>),
+    Context(Lookup, Sender<Result<ContextInfo>>),
     Navigate(ContextId, String, NavigationWait, NavigationReply),
     AccessibilityTree(ContextId, Sender<Result<AxNode>>),
     Screenshot(ContextId, Sender<Result<Vec<u8>>>),
@@ -52,6 +53,34 @@ pub(crate) enum Request {
     },
 }
 
+/// How to name one context.
+pub(crate) enum Lookup {
+    Id(ContextId),
+    Realm(u64),
+}
+
+impl Request {
+    /// The context the request is for, if it is for one.
+    fn context(&self) -> Option<&str> {
+        match self {
+            Request::Subscribe(_)
+            | Request::AcceptInsecureCertificates(_)
+            | Request::CreateContext(_)
+            | Request::Contexts(_)
+            | Request::Context(..) => None,
+            Request::CloseContext(id, _)
+            | Request::Navigate(id, ..)
+            | Request::AccessibilityTree(id, _)
+            | Request::Screenshot(id, _)
+            | Request::Pointer(id, ..)
+            | Request::Keyboard(id, ..)
+            | Request::ReleaseInput(id, _)
+            | Request::Center(id, ..)
+            | Request::CallHelper { context: id, .. } => Some(id),
+        }
+    }
+}
+
 struct BrowsingContext {
     info: ContextInfo,
     js: JsContext,
@@ -64,6 +93,62 @@ struct BrowsingContext {
     buttons: Vec<u8>,
     /// The keys that are down, as (key, code), in the order they went down.
     keys: Vec<(String, String)>,
+    /// The iframe element, in the parent's document, that this context is for.
+    element: Option<NodeId>,
+    /// The document of the iframe is being loaded because a request needed
+    /// it. Requests for the context wait until it has.
+    waking: bool,
+}
+
+/// The context of an iframe whose document has not been needed yet. It costs
+/// nothing but this entry: no realm, no request.
+struct Frame {
+    id: ContextId,
+    parent: ContextId,
+    /// The iframe element in the parent's document.
+    element: NodeId,
+}
+
+/// What an iframe shows (HTML §4.8.5 "process the iframe attributes").
+enum FrameSource {
+    Url(Url),
+    /// The `srcdoc` attribute.
+    Inline(String),
+    Blank,
+}
+
+impl FrameSource {
+    fn of(parent: &Page, element: NodeId) -> FrameSource {
+        let Some(iframe) = parent.document.element(element) else { return FrameSource::Blank };
+        if let Some(source) = iframe.attribute("srcdoc") {
+            return FrameSource::Inline(source.to_owned());
+        }
+        let source = iframe.attribute("src").filter(|source| !source.trim().is_empty());
+        match source.map(|source| url::parse_fetchable(source, parent.url.as_ref())) {
+            Some(Ok(target)) => FrameSource::Url(target),
+            _ => FrameSource::Blank,
+        }
+    }
+
+    fn url(&self) -> String {
+        match self {
+            FrameSource::Url(target) => target.href.clone(),
+            FrameSource::Inline(_) => "about:srcdoc".into(),
+            FrameSource::Blank => "about:blank".into(),
+        }
+    }
+}
+
+/// Where a navigation leads.
+enum Target {
+    Fetch(Url),
+    /// A document that is at hand: `about:blank`, or an iframe's `srcdoc`.
+    /// `base`: what its relative URLs are resolved against.
+    Inline {
+        url: String,
+        base: Option<Url>,
+        source: String,
+    },
 }
 
 impl BrowsingContext {
@@ -71,7 +156,7 @@ impl BrowsingContext {
     fn show(&mut self, page: Page, realm_id: u64) {
         self.page = Rc::new(RefCell::new(page));
         self.js = realm(&self.page);
-        self.info.realm = realm_id;
+        self.info.realm = Some(realm_id);
     }
 
     fn evaluate(&mut self, code: &str) {
@@ -166,6 +251,8 @@ enum Purpose {
 struct Runtime {
     client: Client,
     contexts: Vec<BrowsingContext>,
+    /// The contexts of iframes that have not been loaded.
+    frames: Vec<Frame>,
     /// The deferred scripts of each context's document, in document order.
     deferred: HashMap<ContextId, Vec<Deferred>>,
     /// The requests under way: which context they belong to, and what for.
@@ -189,6 +276,7 @@ pub(crate) fn spawn() -> (Sender<Request>, Waker) {
             let mut runtime = Runtime {
                 client: Client::new(reactor),
                 contexts: Vec::new(),
+                frames: Vec::new(),
                 deferred: HashMap::new(),
                 fetches: HashMap::new(),
                 parked: Vec::new(),
@@ -228,6 +316,16 @@ pub(crate) fn spawn() -> (Sender<Request>, Waker) {
 impl Runtime {
     // A failed `send` on a reply channel means the caller went away; ignore it.
     fn handle(&mut self, request: Request) {
+        if let Some(id) = request.context().map(str::to_owned) {
+            // A navigation replaces what the iframe would have shown, so it
+            // does not load that first.
+            self.wake(&id, !matches!(request, Request::Navigate(..)));
+            let waits = !matches!(request, Request::Navigate(..) | Request::CloseContext(..));
+            if waits && self.contexts.iter().any(|context| context.info.id == id && context.waking)
+            {
+                return self.parked.push(request);
+            }
+        }
         match request {
             Request::Subscribe(subscriber) => self.subscribers.push(subscriber),
             Request::AcceptInsecureCertificates(accept) => {
@@ -240,7 +338,10 @@ impl Runtime {
                 let _ = reply.send(self.close_context(&id));
             }
             Request::Contexts(reply) => {
-                let _ = reply.send(self.contexts.iter().map(|c| c.info.clone()).collect());
+                let _ = reply.send(self.context_tree());
+            }
+            Request::Context(by, reply) => {
+                let _ = reply.send(self.lookup(&by));
             }
             Request::Navigate(id, url, wait, reply) => self.navigate(&id, &url, wait, reply),
             Request::AccessibilityTree(id, reply) => match self.styles(&id) {
@@ -334,7 +435,7 @@ impl Runtime {
             },
             Request::CallHelper { context, helper, argument, script, reply } => {
                 let _ = reply.send(self.context(&context).map(|context| {
-                    let realm = context.info.realm;
+                    let realm = context.info.realm.unwrap_or_default();
                     let arguments = [JsValue::String(realm.to_string()), JsValue::String(argument)];
                     let outcome = context.js.call_helper(helper, &arguments, script.as_deref());
                     HelperCall { realm, outcome }
@@ -349,7 +450,8 @@ impl Runtime {
         let info = ContextInfo {
             id: format!("context-{}", self.next_context),
             url: "about:blank".into(),
-            realm: self.next_realm,
+            realm: Some(self.next_realm),
+            parent: None,
         };
         let page =
             Rc::new(RefCell::new(Page { document: parse_without_scripts(""), ..Page::default() }));
@@ -362,9 +464,273 @@ impl Runtime {
             pointer: (0.0, 0.0),
             buttons: Vec::new(),
             keys: Vec::new(),
+            element: None,
+            waking: false,
         });
         self.emit(Event::ContextCreated(info.clone()));
         info
+    }
+
+    /// Every context: each top-level one, followed by the contexts of the
+    /// iframes below it, parents before children, in tree order.
+    fn context_tree(&mut self) -> Vec<ContextInfo> {
+        // The documents may have gained or lost iframes since they were last looked at.
+        let loaded: Vec<ContextId> = self.contexts.iter().map(|c| c.info.id.clone()).collect();
+        for id in &loaded {
+            self.find_frames(id);
+        }
+        // The children of each context, by the iframe element they are for.
+        let mut children: HashMap<&str, HashMap<NodeId, &str>> = HashMap::new();
+        for frame in &self.frames {
+            children.entry(&frame.parent).or_default().insert(frame.element, &frame.id);
+        }
+        for child in &self.contexts {
+            if let (Some(parent), Some(element)) = (&child.info.parent, child.element) {
+                children.entry(parent).or_default().insert(element, &child.info.id);
+            }
+        }
+        let loaded: HashMap<&str, &BrowsingContext> =
+            self.contexts.iter().map(|context| (context.info.id.as_str(), context)).collect();
+
+        fn visit(
+            context: &BrowsingContext,
+            children: &HashMap<&str, HashMap<NodeId, &str>>,
+            loaded: &HashMap<&str, &BrowsingContext>,
+            tree: &mut Vec<ContextInfo>,
+        ) {
+            tree.push(context.info.clone());
+            let Some(below) = children.get(context.info.id.as_str()) else { return };
+            let page = context.page.borrow();
+            for element in page.document.elements() {
+                let Some(id) = below.get(&element) else { continue };
+                match loaded.get(id) {
+                    Some(child) => visit(child, children, loaded, tree),
+                    None => tree.push(ContextInfo {
+                        id: (*id).to_owned(),
+                        url: FrameSource::of(&page, element).url(),
+                        realm: None,
+                        parent: Some(context.info.id.clone()),
+                    }),
+                }
+            }
+        }
+        let mut tree = Vec::new();
+        for context in self.contexts.iter().filter(|context| context.info.parent.is_none()) {
+            visit(context, &children, &loaded, &mut tree);
+        }
+        tree
+    }
+
+    /// One context, by its id or by its realm.
+    fn lookup(&self, by: &Lookup) -> Result<ContextInfo> {
+        let loaded = self.contexts.iter().find(|context| match by {
+            Lookup::Id(id) => context.info.id == *id,
+            Lookup::Realm(realm) => context.info.realm == Some(*realm),
+        });
+        if let Some(context) = loaded {
+            return Ok(context.info.clone());
+        }
+        let Lookup::Id(id) = by else { return Err(EngineError::NoSuchContext(String::new())) };
+        let unknown = || EngineError::NoSuchContext(id.clone());
+        let frame = self.frames.iter().find(|frame| frame.id == *id).ok_or_else(unknown)?;
+        let parent =
+            self.contexts.iter().find(|c| c.info.id == frame.parent).ok_or_else(unknown)?;
+        Ok(ContextInfo {
+            id: frame.id.clone(),
+            url: FrameSource::of(&parent.page.borrow(), frame.element).url(),
+            realm: None,
+            parent: Some(frame.parent.clone()),
+        })
+    }
+
+    /// Brings the child contexts of a context in line with the iframes of its
+    /// document: a new iframe gets a context (not loaded), and the context of
+    /// an iframe that is gone is destroyed.
+    fn find_frames(&mut self, id: &str) {
+        let Some(context) = self.contexts.iter().find(|context| context.info.id == id) else {
+            return;
+        };
+        let iframes: Vec<NodeId> = {
+            let page = context.page.borrow();
+            let document = &page.document;
+            document
+                .elements()
+                .into_iter()
+                .filter(|node| document.is_element(*node, "iframe"))
+                .collect()
+        };
+        let known: Vec<NodeId> = self
+            .frames
+            .iter()
+            .filter(|frame| frame.parent == id)
+            .map(|frame| frame.element)
+            .chain(
+                self.contexts
+                    .iter()
+                    .filter(|child| child.info.parent.as_deref() == Some(id))
+                    .filter_map(|child| child.element),
+            )
+            .collect();
+        if iframes.is_empty() && known.is_empty() {
+            return;
+        }
+        for element in &iframes {
+            if known.contains(element) {
+                continue;
+            }
+            self.next_context += 1;
+            let frame = Frame {
+                id: format!("context-{}", self.next_context),
+                parent: id.to_owned(),
+                element: *element,
+            };
+            // Like Chromium, a new context is announced before it has a document.
+            self.emit(Event::ContextCreated(ContextInfo {
+                id: frame.id.clone(),
+                url: "about:blank".into(),
+                realm: None,
+                parent: Some(id.to_owned()),
+            }));
+            self.frames.push(frame);
+        }
+        let gone: Vec<ContextId> = self
+            .frames
+            .iter()
+            .filter(|f| f.parent == id && !iframes.contains(&f.element))
+            .map(|f| f.id.clone())
+            .chain(
+                self.contexts
+                    .iter()
+                    .filter(|child| {
+                        child.info.parent.as_deref() == Some(id)
+                            && child.element.is_none_or(|element| !iframes.contains(&element))
+                    })
+                    .map(|child| child.info.id.clone()),
+            )
+            .collect();
+        for child in gone {
+            self.destroy(&child, None);
+        }
+    }
+
+    /// Destroys the context of an iframe, and those below it. `url`: what the
+    /// iframe showed, if it was never loaded.
+    fn destroy(&mut self, id: &str, url: Option<String>) {
+        if let Some(index) = self.frames.iter().position(|frame| frame.id == id) {
+            let frame = self.frames.remove(index);
+            self.emit(Event::ContextDestroyed(ContextInfo {
+                id: frame.id,
+                url: url.unwrap_or_else(|| "about:blank".into()),
+                realm: None,
+                parent: Some(frame.parent),
+            }));
+            return;
+        }
+        self.destroy_children(id);
+        let Some(index) = self.contexts.iter().position(|context| context.info.id == id) else {
+            return;
+        };
+        self.cancel_fetches(id);
+        let closed = self.contexts.remove(index);
+        if let Some((_, reply)) = closed.navigation.and_then(|navigation| navigation.waiting) {
+            reply(Err(EngineError::NavigationAborted));
+        }
+        self.emit(Event::ContextDestroyed(closed.info));
+    }
+
+    /// Destroys the contexts of the iframes of a context's document.
+    fn destroy_children(&mut self, id: &str) {
+        let urls: HashMap<NodeId, String> = match self.contexts.iter().find(|c| c.info.id == id) {
+            Some(context) => {
+                let page = context.page.borrow();
+                let frames = self.frames.iter().filter(|frame| frame.parent == id);
+                frames.map(|f| (f.element, FrameSource::of(&page, f.element).url())).collect()
+            }
+            None => HashMap::new(),
+        };
+        let children: Vec<(ContextId, Option<String>)> = self
+            .frames
+            .iter()
+            .filter(|frame| frame.parent == id)
+            .map(|frame| (frame.id.clone(), urls.get(&frame.element).cloned()))
+            .chain(
+                self.contexts
+                    .iter()
+                    .filter(|child| child.info.parent.as_deref() == Some(id))
+                    .map(|child| (child.info.id.clone(), None)),
+            )
+            .collect();
+        // In tree order, like the events of Chromium.
+        let mut ordered = children;
+        let position = |runtime: &Runtime, child: &str| {
+            runtime
+                .frames
+                .iter()
+                .find(|frame| frame.id == child)
+                .map(|frame| frame.element)
+                .or_else(|| runtime.contexts.iter().find(|c| c.info.id == child)?.element)
+                .map_or(usize::MAX, NodeId::index)
+        };
+        ordered.sort_by_key(|(child, _)| position(self, child));
+        for (child, url) in ordered {
+            self.destroy(&child, url);
+        }
+    }
+
+    /// If `id` is the context of an iframe that has not been loaded, gives it
+    /// a document: with `load`, the one the iframe refers to, which the
+    /// requests for the context then wait for.
+    fn wake(&mut self, id: &str, load: bool) {
+        let Some(index) = self.frames.iter().position(|frame| frame.id == id) else { return };
+        let frame = self.frames.remove(index);
+        let Some(parent) = self.contexts.iter().find(|c| c.info.id == frame.parent) else { return };
+        let (source, base) = {
+            let page = parent.page.borrow();
+            (FrameSource::of(&page, frame.element), page.url.clone())
+        };
+        self.next_realm += 1;
+        let info = ContextInfo {
+            id: frame.id,
+            url: "about:blank".into(),
+            realm: Some(self.next_realm),
+            parent: Some(frame.parent),
+        };
+        let page =
+            Rc::new(RefCell::new(Page { document: parse_without_scripts(""), ..Page::default() }));
+        let js = realm(&page);
+        self.contexts.push(BrowsingContext {
+            info,
+            js,
+            page,
+            navigation: None,
+            pointer: (0.0, 0.0),
+            buttons: Vec::new(),
+            keys: Vec::new(),
+            element: Some(frame.element),
+            waking: false,
+        });
+        let target = match source {
+            _ if !load => return,
+            FrameSource::Url(target) => Target::Fetch(target),
+            FrameSource::Inline(source) => {
+                Target::Inline { url: "about:srcdoc".into(), base, source }
+            }
+            FrameSource::Blank => return,
+        };
+        if let Ok(context) = self.context(id) {
+            context.waking = true;
+        }
+        self.start_navigation(id, target, NavigationWait::Started, Box::new(|_| {}));
+    }
+
+    /// The context's navigation has ended, one way or another: what waited
+    /// for the iframe's document can go on.
+    fn settled(&mut self, id: &str) {
+        if let Ok(context) = self.context(id) {
+            context.waking = false;
+        }
+        self.find_frames(id);
+        self.retry_parked();
     }
 
     fn close_context(&mut self, id: &str) -> Result<()> {
@@ -373,12 +739,8 @@ impl Runtime {
             .iter()
             .position(|c| c.info.id == id)
             .ok_or_else(|| EngineError::NoSuchContext(id.to_owned()))?;
-        self.cancel_fetches(id);
-        let closed = self.contexts.remove(index);
-        if let Some((_, reply)) = closed.navigation.and_then(|navigation| navigation.waiting) {
-            reply(Err(EngineError::NavigationAborted));
-        }
-        self.emit(Event::ContextDestroyed(closed.info));
+        let _ = index;
+        self.destroy(id, None);
         self.retry_parked();
         Ok(())
     }
@@ -399,9 +761,11 @@ impl Runtime {
         // Like Chromium, the URL is not resolved against the current document:
         // a relative URL is an invalid argument.
         let target = match url::parse(input, None) {
-            Ok(target) if target.href == "about:blank" => None,
+            Ok(target) if target.href == "about:blank" => {
+                Target::Inline { url: target.href, base: None, source: String::new() }
+            }
             Ok(_) => match url::parse_fetchable(input, None) {
-                Ok(target) => Some(target),
+                Ok(target) => Target::Fetch(target),
                 Err(error) => return reply(Err(EngineError::NavigationFailed(error.reason()))),
             },
             Err(UrlError::Invalid(reason)) => return reply(Err(EngineError::InvalidUrl(reason))),
@@ -409,12 +773,25 @@ impl Runtime {
                 return reply(Err(EngineError::NavigationFailed(reason)));
             }
         };
+        self.start_navigation(id, target, wait, reply);
+    }
+
+    fn start_navigation(
+        &mut self,
+        id: &str,
+        target: Target,
+        wait: NavigationWait,
+        reply: NavigationReply,
+    ) {
         self.abort_navigation(id);
 
         self.next_navigation += 1;
         let mut navigation = Navigation {
             id: format!("navigation-{}", self.next_navigation),
-            url: target.as_ref().map_or("about:blank".to_owned(), |url| url.href.clone()),
+            url: match &target {
+                Target::Fetch(url) => url.href.clone(),
+                Target::Inline { url, .. } => url.clone(),
+            },
             waiting: Some((wait, reply)),
             stage: Stage::Requested(None),
         };
@@ -423,7 +800,7 @@ impl Runtime {
         navigation.reached(NavigationWait::Started, &info);
 
         match target {
-            Some(target) => {
+            Target::Fetch(target) => {
                 let request = self.client.get(&target);
                 self.fetches.insert(request, (id.to_owned(), Purpose::Document));
                 navigation.stage = Stage::Requested(Some(target));
@@ -431,11 +808,12 @@ impl Runtime {
                     context.navigation = Some(navigation);
                 }
             }
-            None => {
+            Target::Inline { base, source, .. } => {
+                navigation.stage = Stage::Requested(base);
                 if let Ok(context) = self.context(id) {
                     context.navigation = Some(navigation);
                 }
-                self.commit(id, "");
+                self.commit(id, &source);
             }
         }
     }
@@ -449,6 +827,9 @@ impl Runtime {
         self.emit(Event::NavigationAborted(navigation.info(id)));
         if let Some((_, reply)) = navigation.waiting {
             reply(Err(EngineError::NavigationAborted));
+        }
+        if let Ok(context) = self.context(id) {
+            context.waking = false;
         }
         self.retry_parked();
     }
@@ -506,6 +887,7 @@ impl Runtime {
                     if let Some((_, reply)) = navigation.waiting {
                         reply(Err(EngineError::NavigationFailed(reason)));
                     }
+                    self.settled(&id);
                 }
             },
             Purpose::BlockingScript => {
@@ -538,8 +920,10 @@ impl Runtime {
     /// The document of the context's navigation has arrived: the context
     /// shows it from now on, in a new realm.
     fn commit(&mut self, id: &str, source: &str) {
-        // What the previous document was still loading is of no use any more.
+        // What the previous document was still loading is of no use any more,
+        // and neither are the contexts of its iframes.
         self.cancel_fetches(id);
+        self.destroy_children(id);
         self.next_realm += 1;
         let realm_id = self.next_realm;
         let Ok(context) = self.context(id) else { return };
@@ -631,6 +1015,7 @@ impl Runtime {
             let info = navigation.info(id);
             emit(&mut self.subscribers, Event::Load(info.clone()));
             navigation.reached(NavigationWait::Complete, &info);
+            self.settled(id);
         } else {
             context.navigation = Some(navigation);
         }

@@ -42,11 +42,7 @@ fn perform_actions(session: &mut Session, params: &Value) -> CommandResult {
     let Some(sources) = params.get("actions").and_then(Value::as_array) else {
         return invalid("\"actions\" must be a list");
     };
-    let contexts = session.engine.contexts()?;
-    let context = contexts
-        .into_iter()
-        .find(|context| context.id == id)
-        .ok_or_else(|| BidiError::new(ErrorCode::NoSuchFrame, format!("no such context: {id}")))?;
+    let context = session.engine.context(id)?;
 
     // Everything is checked before anything is performed.
     let mut sequences = Vec::new();
@@ -113,7 +109,7 @@ fn unsupported(message: &str) -> BidiError {
 fn node_number(context: &ContextInfo, shared_id: &str) -> Result<u64, BidiError> {
     shared_id
         .split_once('.')
-        .filter(|(realm, _)| *realm == context.realm.to_string())
+        .filter(|(realm, _)| context.realm.is_some_and(|current| *realm == current.to_string()))
         .and_then(|(_, node)| node.parse().ok())
         .ok_or_else(|| {
             BidiError::new(ErrorCode::NoSuchNode, format!("no node has the sharedId {shared_id}"))

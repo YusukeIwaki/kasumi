@@ -91,6 +91,7 @@ BiDi:
 - `browsingContext.locateNodes`(`css`、`accessibility`、`innerText`。`xpath` と `context` は `unsupported operation`)
 - `browsingContext.navigate`(`http:`、`https:`(Linux のみ)、`about:blank`。URL は WHATWG URL のパーサで読む。Chromium と同じく現在の文書を基準にはせず、相対 URL は `invalid argument`。IDNA、IPv6、`file:`、認証情報つきの URL は未対応で `unknown error`。期待値は `bun tools/url-capture.ts` で Chromium から採取する。リダイレクト、cookie は未対応。gzip と deflate の応答は展開する。本文は UTF-8 の HTML として解釈する(「外部クレート」の文字コードの項)。`wait` は仕様どおりで、省略時は `none`)
 - `script.evaluate` / `script.callFunction` / `script.disown` / `script.getRealms`(値の直列化は下の「スクリプトの値の受け渡し」。`awaitPromise` は受け取るだけで、Promise を待たない。サンドボックスは未対応)
+- `browsingContext.getTree` は iframe の子コンテキストを入れ子で返す(下の「iframe」)
 - イベント: `browsingContext.contextCreated` / `browsingContext.contextDestroyed` / `navigationStarted` / `navigationFailed` / `navigationAborted` / `domContentLoaded` / `load`
 
 ## スクリプトの値の受け渡し
@@ -106,6 +107,20 @@ BiDi:
 - `browsingContext.locateNodes` も同じ関数の中で探す。`css` は `querySelectorAll`、`innerText` は仕様の手順どおり(文字を含むいちばん深い要素)。`accessibility` だけはエンジンに聞く(`__kasumi.accessible`): a11y ツリーを作り、ロールと名前が一致するノードの元の要素を返す。ロールと名前は `kasumi:accessibility.getTree` に出るものと比べる。エージェントがツリーで見たロールと名前を、そのまま指定できる(#24)。ツリーに出ない要素は見つからず、ロールは `image` のように Chromium の内部名になる(ARIA の `img` ではない)。Chromium の BiDi も同じ(実機で確認済み)。`innerText` の `matchType` の既定が `full` であることも Chromium に合わせてある。
 - `innerText` はまだ `textContent` と同じ(描画されない文字も含む)なので、`innerText` ロケータもそれに従う。
 - まだ Chromium と違うところ: `querySelectorAll` などの結果はただの配列なので、`nodelist` / `htmlcollection` ではなく `array` になる(#47)。Proxy は見分けられないので `object` になる。
+
+## iframe
+
+iframe の中身は、**必要になるまで読み込まない**(#68 の決定)。親ページと iframe を同時に動かし続けることはしない。
+
+- iframe は子の BrowsingContext になる。文書の `load` のときと、`browsingContext.getTree` が呼ばれたときに、文書の中の `iframe` 要素を探して子コンテキストを割り当てる(`runtime.rs` の `find_frames`)。この時点では id と「親のどの要素か」を覚えるだけ(`Frame`)で、レルムも通信も無い。
+- **その子コンテキストを対象にした要求が初めて来たとき**に、`src`(または `srcdoc`)を読み込む(`wake`)。要求は読み込みが終わるまで保留され、`load`(または失敗)の後に答える。`browsingContext.navigate` だけは、元の中身を読み込まずにそのまま遷移する。
+- 親の a11y ツリーには `Iframe` ノードだけが出る(名前は `title`)。中身は子コンテキストのツリー。Chromium の `Accessibility.getFullAXTree` も同じ分け方をする。
+- 親の `load` は iframe を待たない。iframe 要素の `load` イベントは発火しない。スクリーンショットでは、iframe の部分は大きさだけ確保して空白(`fixtures/iframe-basics` の `outer` の画像が `failing` のままなのはこのため)。
+- iframe 要素が文書から消えるか、親が別の文書に遷移すると、子コンテキストは破棄される(`contextDestroyed`)。スクリプトが後から足した iframe は、次に `getTree` が呼ばれたときに見つかる。
+- 子コンテキストの URL は、読み込む前から「読み込んだらそうなる URL」を返す(`about:srcdoc` を含む)。`contextCreated` の時点では、Chromium と同じく `about:blank`。
+- まだ無いもの: 親と子のスクリプトのやり取り(`contentWindow`、`postMessage`、子から見た `parent` / `top`)。親のスクリプトが iframe に触れたのをきっかけに読み込むこと(#68 の段階 3)。親の座標でのクリックが iframe の中の要素に届くこと(子コンテキストを対象に、子の文書の座標でクリックすることはできる)。子の文書は、iframe の大きさではなくビューポートの大きさでレイアウトされる。
+
+計測(release、Linux aarch64、2026-12-31): iframe を 4 つ持つページを 300 コンテキストで開いた状態で 257 MB。子コンテキスト 1200 個を `getTree` で数えても 261 MB(1 つあたり数 KB)。1200 個すべてを読み込むと 900〜1300 MB(1 つあたり 0.6〜0.8 MB)になる。
 
 ## マウスの入力
 

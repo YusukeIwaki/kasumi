@@ -200,6 +200,8 @@ pub(super) fn native(
         "label" => Native::role("LabelText"),
         "output" => Native::role("status"),
         "hr" => Native::leaf("separator"),
+        // The document inside is a tree of its own (and loaded only on demand).
+        "iframe" => Native::leaf("Iframe"),
         "br" => Native::leaf("LineBreak"),
         "blockquote" => Native::role("blockquote"),
         "figure" => Native::role("figure"),

@@ -39,8 +39,13 @@ pub struct ContextInfo {
     pub id: ContextId,
     pub url: String,
     /// Identifies the context's current document and the globals of its
-    /// scripts. A navigation replaces both, and the number with them.
-    pub realm: u64,
+    /// scripts. A navigation replaces both, and the number with them. `None`:
+    /// the context of an iframe whose document has not been needed yet, and
+    /// so has not been loaded.
+    pub realm: Option<u64>,
+    /// The context whose document holds the iframe this context is for.
+    /// `None` for a top-level context.
+    pub parent: Option<ContextId>,
 }
 
 /// The outcome of [`Engine::call_helper`].
@@ -192,8 +197,21 @@ impl Engine {
         self.call(|reply| runtime::Request::CloseContext(id.to_owned(), reply))?
     }
 
+    /// Every context: each top-level one, followed by the contexts of the
+    /// iframes below it, parents before children.
     pub fn contexts(&self) -> Result<Vec<ContextInfo>> {
         self.call(runtime::Request::Contexts)
+    }
+
+    /// One context.
+    pub fn context(&self, id: &str) -> Result<ContextInfo> {
+        let by = runtime::Lookup::Id(id.to_owned());
+        self.call(|reply| runtime::Request::Context(by, reply))?
+    }
+
+    /// The context whose current document has this realm number.
+    pub fn context_of_realm(&self, realm: u64) -> Result<ContextInfo> {
+        self.call(|reply| runtime::Request::Context(runtime::Lookup::Realm(realm), reply))?
     }
 
     /// Starts navigating the context to `url` and returns at once. `done` is
