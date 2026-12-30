@@ -197,7 +197,8 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 - **TLS があるのは Linux(OpenSSL、`openssl.rs`)と macOS / iOS(Network.framework)。** それ以外の OS では `https:` のナビゲーションは失敗する(`no_tls.rs`)。
 - Network.framework では、TLS は接続の一部として OS が行う(`network.rs` の `SECURES`)。上の層は OpenSSL のときのように TLS を重ねない。コールバックは接続の番号だけを持つブロックで受け、番号から接続を引く(閉じた接続のコールバックは何もしない)。ブロックは外部クレートを使わず、ABI どおりに手で組み立てている。
 - macOS / iOS での証明書の検証は、OS が用意した信頼オブジェクトを自分で評価する(`SecTrustEvaluateWithError`)。既定の検証に任せると、拒否の理由が番号でしか分からないため。`acceptInsecureCerts` のときは評価せずに受け入れる。
-- macOS の CI(pull request のときだけ走る)が HTTPS のテストを通している。ただし「OS が信頼する証明書を受け入れる」テストは Linux だけ: macOS の信頼はキーチェーンにあり、テストから足すにはシステムを書き換える必要があるため。
+- macOS では、エンジンスレッドは kqueue で眠る(起こす合図はユーザーイベント、期限は `NOTE_CRITICAL` のタイマー)。ふつうの待ち方だと、バックグラウンドのプロセスのタイマーを OS が数十ミリ秒遅らせる: CI では 10 ms の待ちが約 27 ms になり、ページの `setInterval` が 3 分の 1 の速さになった。
+- macOS の CI(pull request のときだけ、Apple Silicon のランナーで走る)が HTTPS のテストを通している。ただし「OS が信頼する証明書を受け入れる」テストは Linux だけ: macOS の信頼はキーチェーンにあり、テストから足すにはシステムを書き換える必要があるため。
 - OpenSSL にはソケットを渡さない。届いた暗号文を渡し、送る暗号文を受け取る(メモリ BIO)。接続を運ぶ実装(epoll でもスレッドでも)と独立なので、どちらの上でも同じに動く。Android の `SSLEngine` も同じ形に載る。
 - `acceptInsecureCerts` は BiDi のセッションの capability で、エンジンでは `Engine::accept_insecure_certificates` の設定になる。エンジン全体に効き、以後に開く接続から適用される。検証する接続としない接続は、使い回しのプールを分ける。
 - 検証するときは、OS が信頼する発行元であることと、証明書が接続先の名前(または IP アドレス)のものであることの両方を確かめる。SNI にはホスト名だけを載せる(IP アドレスは載せない)。

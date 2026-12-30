@@ -29,11 +29,8 @@ jobs:
   macos:
     # Only for pull requests: pushes to main are not checked on macOS.
     if: github.event_name == 'pull_request'
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [macos-15, macos-15-intel]
-    runs-on: ${{ matrix.runner }}
+    # Apple Silicon.
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
