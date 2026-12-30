@@ -94,7 +94,11 @@ jobs:
           if-no-files-found: error
 
   publish:
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    # The Linux binaries are published also when the macOS job fails: the
+    # macOS assets then stay as they were, and the release notes say so.
+    if: >-
+      !cancelled() && needs.linux.result == 'success' &&
+      github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: [linux, macos]
     runs-on: ubuntu-24.04
     permissions:
@@ -119,6 +123,11 @@ jobs:
 
           title="canary ($(date -u +%Y-%m-%d) ${GITHUB_SHA::7})"
           notes="Built from $GITHUB_SHA by $GITHUB_SERVER_URL/$GH_REPO/actions/runs/$GITHUB_RUN_ID. Replaced on every change to main. How to install: see the README."
+          if [ "${{ needs.macos.result }}" != success ]; then
+            notes="$notes
+
+          The macOS build failed this time: the macOS assets, if any, are from an earlier commit (see \`kasumi --version\`)."
+          fi
           if gh release view canary > /dev/null 2>&1; then
             gh release edit canary --prerelease --title "$title" --notes "$notes"
           else

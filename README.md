@@ -23,7 +23,7 @@ AI エージェントが使うための超軽量ブラウザエンジン。
 
 ## canary ビルド
 
-main が変わるたびに、release ビルドを [`canary` プレリリース](https://github.com/YusukeIwaki/kasumi/releases/tag/canary)に置き直している(`.github/workflows/canary.yml`)。その環境で全テストを通したものだけを置く。例外は `kasumi-macos-arm64` で、Intel のランナーでクロスコンパイルしており、実行しての確認はしていない(同じソースの `amd64` 版でテストしている)。
+main が変わるたびに、release ビルドを [`canary` プレリリース](https://github.com/YusukeIwaki/kasumi/releases/tag/canary)に置き直している(`.github/workflows/canary.yml`)。その環境で全テストを通したものだけを置く。例外は `kasumi-macos-arm64` で、Intel のランナーでクロスコンパイルしており、実行しての確認はしていない(同じソースの `amd64` 版でテストしている)。macOS でテストが落ちている間は、Linux のものだけが置き直される。
 
 | ファイル | 動く環境 | 実行時に必要なパッケージ |
 | --- | --- | --- |
