@@ -1,0 +1,87 @@
+RootWebArea "Table layout" focused
+  table
+    row
+      columnheader "Name"
+        StaticText "Name"
+      columnheader "Description"
+        StaticText "Description"
+      columnheader "Qty"
+        StaticText "Qty"
+    row
+      cell "Apple"
+        StaticText "Apple"
+      cell "A longer description of the item"
+        StaticText "A longer description of the item"
+      cell "3"
+        StaticText "3"
+    row
+      cell "Kiwi"
+        StaticText "Kiwi"
+      cell "Short"
+        StaticText "Short"
+      cell "12"
+        StaticText "12"
+  table "Full-width collapsed table"
+    caption
+      StaticText "Full-width collapsed table"
+    rowgroup
+      row
+        columnheader "Day"
+          StaticText "Day"
+        columnheader "Weather"
+          StaticText "Weather"
+        columnheader "High"
+          StaticText "High"
+        columnheader "Low"
+          StaticText "Low"
+    row
+      cell "Monday"
+        StaticText "Monday"
+      cell "Cloudy with rain later"
+        StaticText "Cloudy with rain later"
+      cell "12"
+        StaticText "12"
+      cell "4"
+        StaticText "4"
+    row
+      cell "Tuesday"
+        StaticText "Tuesday"
+      cell "Sunny"
+        StaticText "Sunny"
+      cell "14"
+        StaticText "14"
+      cell "6"
+        StaticText "6"
+    row
+      cell "Wednesday"
+        StaticText "Wednesday"
+      cell "Rain"
+        StaticText "Rain"
+      cell "9"
+        StaticText "9"
+      cell "5"
+        StaticText "5"
+  table
+    row
+      cell
+      cell
+      cell
+    row
+      cell
+      cell
+      cell
+  table
+    row
+      rowheader "Tall cell"
+        StaticText "Tall cell"
+      cell "Line one Line two Line three"
+        StaticText "Line one"
+        StaticText "Line two"
+        StaticText "Line three"
+      cell "Middle"
+        StaticText "Middle"
+    row
+      cell "Spans two columns"
+        StaticText "Spans two columns"
+      cell "Last"
+        StaticText "Last"

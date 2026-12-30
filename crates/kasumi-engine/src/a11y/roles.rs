@@ -486,24 +486,22 @@ pub(super) fn labels_checkable(document: &Document, label: NodeId) -> bool {
     })
 }
 
-/// Chromium's heuristic for telling data tables from layout tables, as far as
-/// it can be decided from markup alone.
-pub(super) fn is_data_table(document: &Document, table: NodeId) -> bool {
-    let Some(element) = document.element(table) else {
-        return false;
-    };
+/// Chromium's heuristic for telling data tables from layout tables: markup
+/// that only data tables have, or cells that are visibly set apart.
+pub(super) fn is_data_table(builder: &Builder, table: NodeId) -> bool {
+    let document = builder.document;
+    let Some(element) = document.element(table) else { return false };
     if element.attribute("role").is_some()
         || element.attribute("summary").is_some()
         || element.attribute("rules").is_some()
     {
         return true;
     }
-    let mut rows = 0;
+    let table_background = builder.styles.get(table).map(|style| style.background);
+    let (mut rows, mut cells, mut bordered, mut colored) = (0, 0, 0, 0);
     let mut stack: Vec<NodeId> = document.node(table).children.clone();
     while let Some(node) = stack.pop() {
-        let Some(element) = document.element(node) else {
-            continue;
-        };
+        let Some(element) = document.element(node) else { continue };
         match element.name.as_str() {
             // A nested table is judged on its own.
             "table" => continue,
@@ -514,12 +512,22 @@ pub(super) fn is_data_table(document: &Document, table: NodeId) -> bool {
             {
                 return true;
             }
+            "td" => {
+                cells += 1;
+                if let Some(style) = builder.styles.get(node) {
+                    bordered += usize::from(style.border.iter().any(|width| *width > 0.0));
+                    colored += usize::from(
+                        style.background.a > 0 && Some(style.background) != table_background,
+                    );
+                }
+            }
             "tr" => rows += 1,
             _ => {}
         }
         stack.extend(&document.node(node).children);
     }
-    rows >= 20
+    // Borders or backgrounds on at least half of the cells suggest tabular data.
+    rows >= 20 || (cells > 1 && (bordered * 2 >= cells || colored * 2 >= cells))
 }
 
 /// The ordinal value of a list item (HTML §4.4.8).

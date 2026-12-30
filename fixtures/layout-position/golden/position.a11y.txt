@@ -1,0 +1,2 @@
+RootWebArea "Positioning and floats" focused
+  StaticText "Text that flows around the floats. It starts beside the red box on the left and the blue box on the right, and continues on following lines for as long as the floats reach down the side of the container, after which the lines get the full width again. This sentence is here to make sure that there are enough lines to pass the bottom of both floats."

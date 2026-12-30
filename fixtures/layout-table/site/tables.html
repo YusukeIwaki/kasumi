@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Table layout</title>
+<style>
+body { font-family: sans-serif; }
+table { margin-bottom: 20px; }
+.bordered td, .bordered th { border: 2px solid #333333; padding: 8px 16px; }
+.collapse { border-collapse: collapse; }
+.full { width: 100%; }
+.fixed { width: 600px; }
+th { background: #1c4bb8; color: #ffffff; }
+.stripe tr:nth-child(even) td { background: #e8eefc; }
+caption { padding: 6px; background: #f2b632; }
+.cells td { background: #e03a2f; width: 80px; height: 40px; }
+.cells td.wide { width: 200px; background: #2a9d4a; }
+.spacing { border-spacing: 12px; background: #dddddd; }
+</style>
+</head>
+<body>
+<table class="bordered">
+  <tr><th>Name</th><th>Description</th><th>Qty</th></tr>
+  <tr><td>Apple</td><td>A longer description of the item</td><td>3</td></tr>
+  <tr><td>Kiwi</td><td>Short</td><td>12</td></tr>
+</table>
+<table class="bordered collapse full stripe">
+  <caption>Full-width collapsed table</caption>
+  <thead><tr><th>Day</th><th>Weather</th><th>High</th><th>Low</th></tr></thead>
+  <tbody>
+    <tr><td>Monday</td><td>Cloudy with rain later</td><td>12</td><td>4</td></tr>
+    <tr><td>Tuesday</td><td>Sunny</td><td>14</td><td>6</td></tr>
+    <tr><td>Wednesday</td><td>Rain</td><td>9</td><td>5</td></tr>
+  </tbody>
+</table>
+<table class="cells spacing"><tr><td></td><td class="wide"></td><td></td></tr><tr><td></td><td></td><td></td></tr></table>
+<table class="bordered collapse fixed">
+  <tr><th>Tall cell</th><td>Line one<br>Line two<br>Line three</td><td>Middle</td></tr>
+  <tr><td colspan="2">Spans two columns</td><td>Last</td></tr>
+</table>
+</body>
+</html>

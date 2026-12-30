@@ -1,0 +1,11 @@
+{
+  "description": "位置指定(relative、absolute、fixed)、float と clear、min / max の寸法。",
+  "pages": [
+    {
+      "name": "position",
+      "path": "/position.html",
+      "a11y": "pass",
+      "image": "pass"
+    }
+  ]
+}

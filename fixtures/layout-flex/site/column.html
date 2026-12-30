@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Flex columns, wrapping and text</title>
+<style>
+body { margin: 0; padding: 20px; font-family: sans-serif; }
+.box { margin-bottom: 16px; padding: 8px; background: #e8eefc; border: 2px solid #333333; }
+.column { display: flex; flex-direction: column; gap: 8px; width: 400px; }
+.column > div { height: 30px; background: #1c4bb8; }
+.column > .narrow { align-self: flex-start; width: 120px; background: #e03a2f; }
+.column > .mid { align-self: center; width: 120px; background: #2a9d4a; }
+.wrap { display: flex; flex-wrap: wrap; gap: 10px 20px; width: 500px; }
+.wrap > div { width: 140px; height: 40px; background: #7b3fb8; }
+.text { display: flex; gap: 24px; align-items: center; }
+.text > .tag { padding: 4px 12px; background: #f2b632; }
+.text > .fill { flex: 1; background: #ffffff; padding: 8px; }
+.nav { display: flex; justify-content: space-between; align-items: center; background: #1c4bb8; color: #ffffff; padding: 12px 24px; }
+.nav ul { display: flex; gap: 16px; margin: 0; padding: 0; list-style: none; }
+.layout { display: flex; gap: 16px; }
+.layout > aside { width: 200px; background: #dddddd; padding: 12px; }
+.layout > main { flex: 1; background: #fdf3d0; padding: 12px; }
+.inline { display: inline-flex; gap: 6px; padding: 6px; background: #2a9d4a; }
+.inline > span { padding: 4px 10px; background: #ffffff; }
+</style>
+</head>
+<body>
+<div class="box column"><div></div><div class="narrow"></div><div class="mid"></div><div></div></div>
+<div class="box wrap"><div></div><div></div><div></div><div></div><div></div></div>
+<div class="box text"><span class="tag">Tag</span><span>Plain text item</span><div class="fill">A filling item with enough text that it needs to wrap onto a second line once the available width has been used up by the other items in the row.</div></div>
+<div class="nav"><strong>Site name</strong><ul><li>Home</li><li>News</li><li>Weather</li></ul></div>
+<div class="box layout" style="margin-top: 16px"><aside>Sidebar<br>second line<br>third line</aside><main>Main content</main></div>
+<p>Before <span class="inline"><span>one</span><span>two</span></span> after the inline flex container.</p>
+</body>
+</html>

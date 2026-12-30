@@ -1,0 +1,11 @@
+{
+  "description": "表のレイアウト: 列幅の自動計算、border-collapse、border-spacing、幅の指定、caption、colspan、セルの縦位置。",
+  "pages": [
+    {
+      "name": "tables",
+      "path": "/tables.html",
+      "a11y": "pass",
+      "image": "pass"
+    }
+  ]
+}

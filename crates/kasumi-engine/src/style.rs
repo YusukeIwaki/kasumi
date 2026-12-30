@@ -53,9 +53,21 @@ mark { background-color: #ffff00; }
 hr { margin-top: 8px; margin-bottom: 8px; border-top: 1px solid #808080; }
 td, th { padding: 1px; }
 th { text-align: center; }
-button, input, select, textarea { font-size: 13.333px; font-family: sans-serif; color: #000000; border: 2px solid #767676; }
+/* Chromium draws the 2px inset and outset borders of controls as a thin gray line. */
+button, input, select, textarea { font-size: 13.333px; font-family: sans-serif; color: #000000; border: 2px solid #76767680; }
+textarea, select { border: 1px solid #767676; }
+fieldset { margin-left: 2px; margin-right: 2px; padding: 0.35em 0.75em 0.625em; border: 2px solid #c0c0c0a0; }
+legend { padding-left: 2px; padding-right: 2px; }
+input[type=checkbox i], input[type=radio i], input[type=range i] { border: 0 none; padding: 0; background-color: transparent; }
+input[type=checkbox i] { margin: 3px 3px 3px 4px; }
+input[type=radio i] { margin: 3px 3px 0 5px; }
+input[type=range i] { margin: 2px; }
+select { background-color: #efefef; padding: 0; }
+select[multiple], select[size] { background-color: #ffffff; }
+textarea { padding: 2px; }
 button, input[type=submit i], input[type=reset i], input[type=button i] { background-color: #efefef; padding: 1px 6px; }
-input, textarea, select { background-color: #ffffff; padding: 1px 2px; }
+input { background-color: #ffffff; padding: 1px 2px; }
+textarea { background-color: #ffffff; }
 
 ul, menu, dir { list-style-type: disc; }
 ol { list-style-type: decimal; }
@@ -138,6 +150,45 @@ impl Size {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Inner {
+    /// Block or inline flow.
+    Flow,
+    Flex,
+    Table,
+    TableRowGroup,
+    TableRow,
+    TableCell,
+    TableCaption,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Position {
+    Static,
+    Relative,
+    Absolute,
+    Fixed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Float {
+    None,
+    Left,
+    Right,
+}
+
+/// `justify-content`, and the alignment values of `align-items` / `align-self`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Align {
+    Stretch,
+    Start,
+    Center,
+    End,
+    SpaceBetween,
+    SpaceAround,
+    SpaceEvenly,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum TextAlign {
     Start,
     Center,
@@ -179,8 +230,31 @@ pub(crate) struct Style {
     pub max_width: Size,
     /// `box-sizing: border-box`
     pub border_box: bool,
-    /// `position: absolute` or `fixed`: out of flow.
-    pub out_of_flow: bool,
+    /// How the box lays out its children.
+    pub inner: Inner,
+    pub position: Position,
+    /// `top`, `right`, `bottom`, `left`.
+    pub inset: [Size; 4],
+    pub float: Float,
+    /// `clear` is set to anything but `none`.
+    pub clear: bool,
+    /// `overflow` is not `visible`: the box contains its floats.
+    pub clips: bool,
+    pub min_width: Size,
+    pub min_height: Size,
+    pub max_height: Size,
+    pub flex_column: bool,
+    pub flex_wrap: bool,
+    pub justify_content: Align,
+    pub align_items: Align,
+    pub align_self: Option<Align>,
+    /// Row gap and column gap, in pixels.
+    pub gap: [f32; 2],
+    pub flex_grow: f32,
+    pub flex_shrink: f32,
+    pub flex_basis: Size,
+    pub border_collapse: bool,
+    pub border_spacing: f32,
 }
 
 impl Style {
@@ -205,7 +279,26 @@ impl Style {
         height: Size::Auto,
         max_width: Size::Auto,
         border_box: false,
-        out_of_flow: false,
+        inner: Inner::Flow,
+        position: Position::Static,
+        inset: [Size::Auto; 4],
+        float: Float::None,
+        clear: false,
+        clips: false,
+        min_width: Size::Auto,
+        min_height: Size::Auto,
+        max_height: Size::Auto,
+        flex_column: false,
+        flex_wrap: false,
+        justify_content: Align::Start,
+        align_items: Align::Stretch,
+        align_self: None,
+        gap: [0.0; 2],
+        flex_grow: 0.0,
+        flex_shrink: 1.0,
+        flex_basis: Size::Auto,
+        border_collapse: false,
+        border_spacing: 2.0,
     };
 
     /// CSS Cascade §7.1: a child starts from the inherited properties of its
@@ -222,6 +315,8 @@ impl Style {
             line_height: parent.line_height,
             text_align: parent.text_align,
             color: parent.color,
+            border_collapse: parent.border_collapse,
+            border_spacing: parent.border_spacing,
             ..Style::INITIAL
         }
     }
@@ -335,6 +430,18 @@ fn apply(style: &mut Style, declaration: &Declaration, inherited: &Style) {
     let value = value.as_str();
     match declaration.name.as_str() {
         "display" => {
+            style.inner = match value {
+                "flex" | "inline-flex" => Inner::Flex,
+                "table" | "inline-table" => Inner::Table,
+                "table-row-group" | "table-header-group" | "table-footer-group" => {
+                    Inner::TableRowGroup
+                }
+                "table-row" => Inner::TableRow,
+                "table-cell" => Inner::TableCell,
+                "table-caption" => Inner::TableCaption,
+                "inherit" => inherited.inner,
+                _ => Inner::Flow,
+            };
             style.display = match value {
                 "none" => Display::None,
                 "contents" => Display::Contents,
@@ -458,7 +565,8 @@ fn apply(style: &mut Style, declaration: &Declaration, inherited: &Style) {
                 style.background = Color::TRANSPARENT;
             }
         }
-        "width" | "height" | "max-width" => {
+        "width" | "height" | "max-width" | "min-width" | "min-height" | "max-height"
+        | "flex-basis" => {
             let size = match value {
                 "auto" | "none" | "initial" | "unset" | "max-content" | "min-content"
                 | "fit-content" => Size::Auto,
@@ -470,11 +578,137 @@ fn apply(style: &mut Style, declaration: &Declaration, inherited: &Style) {
             match declaration.name.as_str() {
                 "width" => style.width = size,
                 "height" => style.height = size,
+                "min-width" => style.min_width = size,
+                "min-height" => style.min_height = size,
+                "max-height" => style.max_height = size,
+                "flex-basis" => style.flex_basis = size,
                 _ => style.max_width = size,
             }
         }
         "box-sizing" => style.border_box = value == "border-box",
-        "position" => style.out_of_flow = matches!(value, "absolute" | "fixed"),
+        "position" => {
+            style.position = match value {
+                "relative" | "sticky" => Position::Relative,
+                "absolute" => Position::Absolute,
+                "fixed" => Position::Fixed,
+                _ => Position::Static,
+            };
+        }
+        "top" | "right" | "bottom" | "left" => {
+            if let (Some(side), Some(size)) =
+                (side_index(&declaration.name), edge_length(value, style.font_size))
+            {
+                style.inset[side] = size;
+            }
+        }
+        "float" => {
+            style.float = match value {
+                "left" | "inline-start" => Float::Left,
+                "right" | "inline-end" => Float::Right,
+                _ => Float::None,
+            };
+        }
+        "clear" => style.clear = value != "none",
+        "overflow" | "overflow-x" | "overflow-y" => style.clips = !value.starts_with("visible"),
+        "flex-direction" => style.flex_column = value.starts_with("column"),
+        "flex-wrap" => style.flex_wrap = value.starts_with("wrap"),
+        "flex-flow" => {
+            style.flex_column = value.contains("column");
+            style.flex_wrap = value.split_ascii_whitespace().any(|token| token.starts_with("wrap"));
+        }
+        "justify-content" | "align-items" | "align-self" => {
+            let align = match value {
+                "stretch" | "normal" => Align::Stretch,
+                "flex-start" | "start" | "left" | "baseline" => Align::Start,
+                "center" => Align::Center,
+                "flex-end" | "end" | "right" => Align::End,
+                "space-between" => Align::SpaceBetween,
+                "space-around" => Align::SpaceAround,
+                "space-evenly" => Align::SpaceEvenly,
+                _ => return,
+            };
+            match declaration.name.as_str() {
+                // The initial value of justify-content behaves as flex-start.
+                "justify-content" => {
+                    style.justify_content =
+                        if align == Align::Stretch { Align::Start } else { align }
+                }
+                "align-items" => style.align_items = align,
+                _ => style.align_self = Some(align),
+            }
+        }
+        "gap" | "row-gap" | "column-gap" => {
+            let Some(sizes) = tokens(value)
+                .iter()
+                .map(|token| match length(token, style.font_size) {
+                    Some(Size::Px(px)) => Some(px),
+                    _ => None,
+                })
+                .collect::<Option<Vec<f32>>>()
+            else {
+                return;
+            };
+            match (declaration.name.as_str(), sizes.as_slice()) {
+                ("gap", [both]) => style.gap = [*both, *both],
+                ("gap", [row, column]) => style.gap = [*row, *column],
+                ("row-gap", [row]) => style.gap[0] = *row,
+                ("column-gap", [column]) => style.gap[1] = *column,
+                _ => {}
+            }
+        }
+        "flex-grow" | "flex-shrink" => {
+            let Ok(factor) = value.parse::<f32>() else { return };
+            if declaration.name == "flex-grow" {
+                style.flex_grow = factor
+            } else {
+                style.flex_shrink = factor
+            }
+        }
+        // CSS Flexbox §7.1: the flex shorthand.
+        "flex" => {
+            let (grow, shrink, basis) = match tokens(value)[..] {
+                ["none"] => (0.0, 0.0, Size::Auto),
+                ["auto"] => (1.0, 1.0, Size::Auto),
+                ["initial"] => (0.0, 1.0, Size::Auto),
+                [grow] => match grow.parse() {
+                    Ok(grow) => (grow, 1.0, Size::Px(0.0)),
+                    Err(_) => match length(grow, style.font_size) {
+                        Some(basis) => (1.0, 1.0, basis),
+                        None => return,
+                    },
+                },
+                [grow, second] => {
+                    match (grow.parse(), second.parse(), length(second, style.font_size)) {
+                        (Ok(grow), Ok(shrink), _) => (grow, shrink, Size::Px(0.0)),
+                        (Ok(grow), _, Some(basis)) => (grow, 1.0, basis),
+                        _ => return,
+                    }
+                }
+                [grow, shrink, basis] => {
+                    let basis = if basis == "auto" {
+                        Some(Size::Auto)
+                    } else {
+                        length(basis, style.font_size)
+                    };
+                    match (grow.parse(), shrink.parse(), basis) {
+                        (Ok(grow), Ok(shrink), Some(basis)) => (grow, shrink, basis),
+                        _ => return,
+                    }
+                }
+                _ => return,
+            };
+            style.flex_grow = grow;
+            style.flex_shrink = shrink;
+            style.flex_basis = basis;
+        }
+        "border-collapse" => style.border_collapse = value == "collapse",
+        "border-spacing" => {
+            if let Some(Size::Px(px)) =
+                tokens(value).first().and_then(|token| length(token, style.font_size))
+            {
+                style.border_spacing = px;
+            }
+        }
         "margin" | "padding" => {
             let Some(sizes) = tokens(value)
                 .iter()

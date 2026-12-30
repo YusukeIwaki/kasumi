@@ -17,7 +17,7 @@
 
 - `header` / `footer` は、`article` `aside` `main` `nav` `section` の中では `sectionheader` / `sectionfooter`。外では `banner` / `contentinfo`。
 - `th` は、`scope` があればそれに従う。無ければ、`thead` の中か、行のセルがすべて `th` なら `columnheader`、それ以外は `rowheader`。
-- `caption` `thead` `tfoot` `th` などを持たない表は**レイアウト用の表**とみなされ、`LayoutTable` / `LayoutTableRow` / `LayoutTableCell` になる。`aria-label` を付けても変わらない。Chromium は罫線や背景色も判定に使うが、そこは未実装。
+- `caption` `thead` `tfoot` `th` などを持たない表は**レイアウト用の表**とみなされ、`LayoutTable` / `LayoutTableRow` / `LayoutTableCell` になる。`aria-label` を付けても変わらない。それらが無くても、セルの半数以上に枠線があるか、表と違う背景色が付いていればデータ用の表になる(セルが 1 つだけの表を除く)。
 - `display: list-item` の要素は、タグに関係なく `listitem` になる。
 - リストマーカーは、持ち主が `listitem` のときだけ `ListMarker`。`role` で別のロールになった `li` では、同じ文字列が `StaticText` として出る。
 - `select` は `combobox` > `MenuListPopup` > `option`。`multiple` か `size` が 2 以上なら `listbox` > `option`。

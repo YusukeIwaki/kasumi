@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Flex rows</title>
+<style>
+body { margin: 0; padding: 20px; font-family: sans-serif; background: #f4f1ea; }
+.flex { display: flex; margin-bottom: 16px; padding: 8px; background: #ffffff; border: 2px solid #333333; }
+.flex > div { height: 40px; background: #1c4bb8; }
+.flex > div:nth-child(2n) { background: #e03a2f; }
+.flex > div:nth-child(3n) { background: #2a9d4a; }
+.w100 > div { width: 100px; }
+.gap { gap: 20px; }
+.grow > div { flex-grow: 1; }
+.grow > div:first-child { flex-grow: 2; }
+.basis > div { flex: 1 1 0; }
+.basis > div:last-child { flex: 0 0 300px; }
+.shrink > div { width: 600px; }
+.shrink > div:last-child { flex-shrink: 0; }
+.center { justify-content: center; }
+.end { justify-content: flex-end; }
+.between { justify-content: space-between; }
+.around { justify-content: space-around; }
+.evenly { justify-content: space-evenly; }
+.align { height: 100px; }
+.align > div { height: auto; width: 150px; }
+.align > .start { align-self: flex-start; height: 30px; }
+.align > .middle { align-self: center; height: 30px; }
+.align > .bottom { align-self: flex-end; height: 30px; }
+.auto > div { width: 100px; }
+.auto > .push { margin-left: auto; }
+</style>
+</head>
+<body>
+<div class="flex w100"><div></div><div></div><div></div></div>
+<div class="flex w100 gap"><div></div><div></div><div></div></div>
+<div class="flex grow"><div></div><div></div><div></div></div>
+<div class="flex basis gap"><div></div><div></div><div></div></div>
+<div class="flex shrink"><div></div><div></div><div></div></div>
+<div class="flex w100 center"><div></div><div></div></div>
+<div class="flex w100 end"><div></div><div></div></div>
+<div class="flex w100 between"><div></div><div></div><div></div></div>
+<div class="flex w100 around"><div></div><div></div><div></div></div>
+<div class="flex w100 evenly"><div></div><div></div><div></div></div>
+<div class="flex align gap"><div></div><div class="start"></div><div class="middle"></div><div class="bottom"></div></div>
+<div class="flex auto"><div></div><div class="push"></div><div></div></div>
+</body>
+</html>

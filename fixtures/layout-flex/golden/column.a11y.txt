@@ -1,0 +1,24 @@
+RootWebArea "Flex columns, wrapping and text" focused
+  StaticText "Tag"
+  StaticText "Plain text item"
+  StaticText "A filling item with enough text that it needs to wrap onto a second line once the available width has been used up by the other items in the row."
+  strong
+    StaticText "Site name"
+  list
+    listitem level=1
+      StaticText "Home"
+    listitem level=1
+      StaticText "News"
+    listitem level=1
+      StaticText "Weather"
+  complementary
+    StaticText "Sidebar"
+    StaticText "second line"
+    StaticText "third line"
+  main
+    StaticText "Main content"
+  paragraph
+    StaticText "Before "
+    StaticText "one"
+    StaticText "two"
+    StaticText " after the inline flex container."

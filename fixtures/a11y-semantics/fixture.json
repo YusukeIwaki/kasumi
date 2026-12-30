@@ -11,7 +11,7 @@
       "name": "table",
       "path": "/table.html",
       "a11y": "pass",
-      "image": "failing"
+      "image": "pass"
     },
     {
       "name": "images-lists",

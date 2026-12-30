@@ -1,7 +1,17 @@
 {
   "description": "フォーム部品のロール・名前・状態・値と、label / fieldset / legend による名前付け。",
   "pages": [
-    { "name": "controls", "path": "/controls.html", "a11y": "pass", "image": "failing" },
-    { "name": "labels", "path": "/labels.html", "a11y": "pass", "image": "failing" }
+    {
+      "name": "controls",
+      "path": "/controls.html",
+      "a11y": "pass",
+      "image": "pass"
+    },
+    {
+      "name": "labels",
+      "path": "/labels.html",
+      "a11y": "pass",
+      "image": "pass"
+    }
   ]
 }

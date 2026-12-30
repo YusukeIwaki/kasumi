@@ -113,7 +113,8 @@ impl Runtime {
                     let author = load_author_styles(page);
                     let styles = style::compute(&page.document, &author);
                     let (width, height) = crate::VIEWPORT;
-                    let (rects, background) = layout::layout(&page.document, &styles, width as f32);
+                    let (rects, background) =
+                        layout::layout(&page.document, &styles, width as f32, height as f32);
                     paint::paint(&rects, background, width, height).to_png()
                 }));
             }

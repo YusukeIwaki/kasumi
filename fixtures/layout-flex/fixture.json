@@ -1,0 +1,17 @@
+{
+  "description": "flexbox: 伸縮、折り返し、主軸と交差軸の揃え、gap、縦方向、入れ子、テキストを含む項目。",
+  "pages": [
+    {
+      "name": "row",
+      "path": "/row.html",
+      "a11y": "pass",
+      "image": "pass"
+    },
+    {
+      "name": "column",
+      "path": "/column.html",
+      "a11y": "pass",
+      "image": "pass"
+    }
+  ]
+}

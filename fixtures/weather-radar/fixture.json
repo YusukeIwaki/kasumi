@@ -5,7 +5,7 @@
       "name": "forecast",
       "path": "/",
       "a11y": "pass",
-      "image": "failing"
+      "image": "pass"
     },
     {
       "name": "radar",

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Positioning and floats</title>
+<style>
+body { margin: 0; font-family: sans-serif; }
+.header { position: fixed; top: 0; left: 0; right: 0; height: 50px; background: #1c4bb8; }
+.page { margin-top: 70px; padding: 0 20px; }
+.stage { position: relative; height: 160px; margin-bottom: 20px; background: #e8eefc; border: 2px solid #333333; }
+.abs { position: absolute; width: 120px; height: 50px; }
+.tl { top: 10px; left: 10px; background: #e03a2f; }
+.br { right: 10px; bottom: 10px; background: #2a9d4a; }
+.stretch { left: 200px; right: 200px; top: 60px; height: 30px; background: #f2b632; }
+.badge { position: absolute; top: -10px; right: -10px; width: 30px; height: 30px; background: #7b3fb8; }
+.rel { position: relative; top: 20px; left: 40px; width: 200px; height: 40px; background: #555555; }
+.after { width: 200px; height: 40px; background: #bbbbbb; }
+.floats { margin: 20px 0; padding: 10px; background: #fdf3d0; overflow: hidden; }
+.left { float: left; width: 160px; height: 90px; margin-right: 16px; background: #e03a2f; }
+.right { float: right; width: 120px; height: 60px; margin-left: 16px; background: #1c4bb8; }
+.clear { clear: both; height: 20px; background: #2a9d4a; }
+.min { min-width: 300px; min-height: 40px; width: 10px; background: #7b3fb8; }
+.maxh { max-height: 30px; height: 200px; width: 300px; margin-top: 10px; background: #f2b632; }
+</style>
+</head>
+<body>
+<div class="header"></div>
+<div class="page">
+  <div class="stage"><div class="abs tl"></div><div class="abs br"></div><div class="abs stretch"></div><div class="badge"></div></div>
+  <div class="rel"></div>
+  <div class="after"></div>
+  <div class="floats"><div class="left"></div><div class="right"></div>Text that flows around the floats. It starts beside the red box on the left and the blue box on the right, and continues on following lines for as long as the floats reach down the side of the container, after which the lines get the full width again. This sentence is here to make sure that there are enough lines to pass the bottom of both floats.<div class="clear"></div></div>
+  <div class="min"></div>
+  <div class="maxh"></div>
+</div>
+</body>
+</html>

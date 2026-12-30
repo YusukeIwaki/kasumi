@@ -183,7 +183,7 @@ impl Builder<'_> {
         context.disabled |= element.name == "fieldset" && element.attribute("disabled").is_some();
         if element.name == "table" {
             context.table =
-                if roles::is_data_table(self.document, id) { Table::Data } else { Table::Layout };
+                if roles::is_data_table(self, id) { Table::Data } else { Table::Layout };
         }
 
         let native = roles::native(self, id, element, &context);
