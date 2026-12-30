@@ -28,6 +28,8 @@ jobs:
   # connection implementation until the Network.framework one exists (#51).
   # HTTPS tests are skipped there: TLS is not hooked up yet.
   macos:
+    # Only for pull requests: pushes to main are not checked on macOS.
+    if: github.event_name == 'pull_request'
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
