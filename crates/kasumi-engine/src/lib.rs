@@ -65,7 +65,9 @@ pub struct NavigationInfo {
 /// Something the user does with the mouse.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum PointerAction {
-    /// Moves the pointer to a point of the viewport, in CSS pixels.
+    /// Moves the pointer to a point of the document, in CSS pixels from its
+    /// top left. The document does not scroll, so this is also the point of
+    /// the viewport as long as it is within it.
     Move { x: f64, y: f64 },
     /// Moves the pointer by this much from where it is.
     MoveBy { x: f64, y: f64 },
@@ -110,7 +112,7 @@ pub enum EngineError {
     NavigationAborted,
     /// The context's current document has no node with that number.
     NoSuchNode(u64),
-    /// A point outside the viewport, or an element that is not on it.
+    /// A point outside the document, or an element that is not laid out.
     OutOfBounds,
     /// The engine thread is gone.
     Stopped,
@@ -124,7 +126,7 @@ impl std::fmt::Display for EngineError {
             EngineError::NavigationFailed(reason) => write!(f, "navigation failed: {reason}"),
             EngineError::NavigationAborted => f.write_str("navigation aborted"),
             EngineError::NoSuchNode(node) => write!(f, "no such node: {node}"),
-            EngineError::OutOfBounds => f.write_str("the target is outside the viewport"),
+            EngineError::OutOfBounds => f.write_str("the target is outside the document"),
             EngineError::Stopped => f.write_str("engine has stopped"),
         }
     }

@@ -615,7 +615,6 @@ impl Runtime {
     /// looked up anew for every press and release, since the handlers of one
     /// event may change the page before the next.
     fn pointer(&mut self, id: &str, actions: &[PointerAction]) -> Result<()> {
-        let (width, height) = crate::VIEWPORT;
         for action in actions {
             let context = self
                 .contexts
@@ -627,7 +626,9 @@ impl Runtime {
                     let relative = matches!(action, PointerAction::MoveBy { .. });
                     let (from_x, from_y) = if relative { context.pointer } else { (0.0, 0.0) };
                     let (x, y) = (from_x + x, from_y + y);
-                    if !(0.0..=width as f64).contains(&x) || !(0.0..=height as f64).contains(&y) {
+                    // There is no scrolling: the document does not move, and
+                    // any point of it can be reached, also below the viewport.
+                    if x < 0.0 || y < 0.0 {
                         return Err(EngineError::OutOfBounds);
                     }
                     context.pointer = (x, y);

@@ -205,11 +205,21 @@ test("releaseActions releases a button that is still down", async () => {
   expect(await log()).toBe("pointerup:plain mouseup:plain click:plain");
 });
 
-test("a point outside the viewport fails with move target out of bounds", async () => {
-  const error = await pointer([{ type: "pointerMove", x: 5000, y: 10 }]).catch((e) => e);
+test("an element below the viewport can be clicked: the document does not scroll", async () => {
+  await clickOn("#far");
+  expect(await log()).toEndWith("click:far");
+  expect(await evaluate("scrollY")).toBe(0);
+});
+
+test("a point outside the document fails with move target out of bounds", async () => {
+  const error = await pointer([{ type: "pointerMove", x: -1, y: 10 }]).catch((e) => e);
   expect(error.code).toBe("move target out of bounds");
-  const far = await clickOn("#far").catch((e) => e);
-  expect(far.code).toBe("move target out of bounds");
+});
+
+test("an element that is not laid out fails with move target out of bounds", async () => {
+  await evaluate("far.style.display = 'none'; 0");
+  const error = await clickOn("#far").catch((e) => e);
+  expect(error.code).toBe("move target out of bounds");
 });
 
 test("an unknown element origin fails with no such node", async () => {
