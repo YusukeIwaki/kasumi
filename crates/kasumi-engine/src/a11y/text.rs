@@ -1,7 +1,7 @@
 //! Which text is rendered, and how its white space collapses.
 //!
-//! There is no layout yet, so lines are approximated from `display`: text flows
-//! on one line until a block-level box starts or ends.
+//! The accessibility tree does not use the layout, so lines are approximated
+//! from `display`: text flows on one line until a block-level box starts or ends.
 
 use crate::dom::{Document, NodeData, NodeId};
 use crate::style::{Display, Styles};

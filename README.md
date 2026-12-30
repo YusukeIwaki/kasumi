@@ -14,7 +14,12 @@ AI エージェントが使うための超軽量ブラウザエンジン。
 
 ## 状態
 
-土台だけ。BiDi で接続してタブを作り、JavaScriptCore で式を評価できる。ページの読み込みはまだできない。
+開発の初期。静的なページと、スクリプトが DOM を組み立てるページなら、開いて a11y ツリーと画面イメージを取れる。
+
+- できること: `http:` / `https:`(TLS は今のところ Linux だけ)のページを開く。HTML のパース、CSS のカスケード、外部スクリプトとタイマーの実行、DOM API の基本。a11y ツリー(`kasumi:accessibility.getTree`)とスクリーンショット。`script.evaluate` / `script.callFunction`。
+- まだできないこと: クリックやキー入力(`input.performActions`)、リンクやフォームによる遷移とリダイレクト、cookie、`fetch` / XMLHttpRequest、ES modules、WebSocket、画像のデコード(灰色の箱になる)、UTF-8 以外の文字コード。
+
+そのため、React / Next.js のサイトはまだ操作できない。対応している BiDi のコマンドと細かい制限は [docs/architecture.md](docs/architecture.md) の「現在の実装範囲」。
 
 ## 300 コンテキスト並列
 
@@ -42,7 +47,7 @@ bun install
 bun run test
 ```
 
-Linux では `libjavascriptcoregtk-4.1-dev`、`libssl-dev`、`pkg-config` が必要。
+Linux では `libjavascriptcoregtk-4.1-dev`、`libssl-dev`、`pkg-config` が必要。テストは `openssl` コマンドで証明書を作る。
 
 ## ドキュメント
 

@@ -592,7 +592,7 @@
         },
       );
     }
-    // There is no layout yet.
+    // The layout only runs for screenshots; its boxes do not reach scripts yet.
     getBoundingClientRect() {
       return { x: 0, y: 0, width: 0, height: 0, top: 0, right: 0, bottom: 0, left: 0 };
     }
