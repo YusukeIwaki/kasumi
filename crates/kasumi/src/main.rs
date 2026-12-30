@@ -14,7 +14,10 @@ use kasumi_engine::Engine;
 use tungstenite::protocol::Role;
 use tungstenite::{Message, WebSocket};
 
-const USAGE: &str = "usage: kasumi [--host <address>] [--port <port>]";
+const USAGE: &str = "usage: kasumi [--host <address>] [--port <port>]\n       kasumi --version";
+
+/// The commit a published build was made from: `KASUMI_COMMIT` at build time.
+const COMMIT: Option<&str> = option_env!("KASUMI_COMMIT");
 
 fn main() -> ExitCode {
     let mut host = String::from("127.0.0.1");
@@ -22,6 +25,14 @@ fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match (arg.as_str(), args.next()) {
+            ("--version", None) => {
+                let version = env!("CARGO_PKG_VERSION");
+                match COMMIT.filter(|commit| !commit.is_empty()) {
+                    Some(commit) => println!("kasumi {version} ({commit})"),
+                    None => println!("kasumi {version}"),
+                }
+                return ExitCode::SUCCESS;
+            }
             ("--host", Some(value)) => host = value,
             ("--port", Some(value)) => port = value,
             _ => {

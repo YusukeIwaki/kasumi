@@ -1,0 +1,136 @@
+name: Canary
+# Builds release binaries from main and publishes them as the assets of the
+# "canary" prerelease, replacing the previous ones. See README, "canary ビルド".
+on:
+  push:
+    branches: [main]
+    paths:
+      - crates/**
+      - Cargo.toml
+      - Cargo.lock
+      - .github/workflows/canary.yml
+      - .github/scripts/**
+  # Builds and tests without publishing, to check changes to the build itself.
+  pull_request:
+    paths:
+      - .github/workflows/canary.yml
+      - .github/scripts/**
+  workflow_dispatch:
+
+concurrency:
+  group: canary-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # What `kasumi --version` reports.
+  KASUMI_COMMIT: ${{ github.sha }}
+
+jobs:
+  linux:
+    name: linux-${{ matrix.arch }}-${{ matrix.libc }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # arm64 is what Docker on Apple silicon runs without Rosetta.
+        arch: [amd64, arm64]
+        # gnu: Debian and Ubuntu. musl: Alpine.
+        libc: [gnu, musl]
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+          # The oldest release each binary supports: it is built there.
+          - { libc: gnu, image: "debian:bookworm" }
+          - { libc: musl, image: "alpine:3.22" }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build in ${{ matrix.image }}
+        run: >
+          docker run --rm -v "$PWD:/src" -w /src -e KASUMI_COMMIT ${{ matrix.image }}
+          sh .github/scripts/build-linux.sh ${{ matrix.libc }}
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - name: Test on the distributions
+        run: sh .github/scripts/test-linux.sh ${{ matrix.libc }}
+      - run: tar -czf kasumi-linux-${{ matrix.arch }}-${{ matrix.libc }}.tar.gz -C dist kasumi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kasumi-linux-${{ matrix.arch }}-${{ matrix.libc }}
+          path: kasumi-linux-${{ matrix.arch }}-${{ matrix.libc }}.tar.gz
+          if-no-files-found: error
+
+  macos:
+    # GitHub has not been assigning its arm64 macOS runners (macos-15) to this
+    # repository: the jobs stay queued. Until it does, the arm64 binary is
+    # cross-compiled on the Intel runner and only the amd64 one is run.
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          rustup update stable --no-self-update && rustup default stable
+          rustup target add aarch64-apple-darwin
+      - run: cargo build --release --locked --target x86_64-apple-darwin --target aarch64-apple-darwin
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bun test
+        env:
+          KASUMI_BIN: ${{ github.workspace }}/target/x86_64-apple-darwin/release/kasumi
+      - name: Check the arm64 binary, which cannot run here
+        run: |
+          lipo -archs target/aarch64-apple-darwin/release/kasumi | grep -x arm64
+          otool -L target/aarch64-apple-darwin/release/kasumi
+      - run: |
+          tar -czf kasumi-macos-amd64.tar.gz -C target/x86_64-apple-darwin/release kasumi
+          tar -czf kasumi-macos-arm64.tar.gz -C target/aarch64-apple-darwin/release kasumi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kasumi-macos
+          path: kasumi-macos-*.tar.gz
+          if-no-files-found: error
+
+  publish:
+    # The Linux binaries are published also when the macOS job fails: the
+    # macOS assets then stay as they were, and the release notes say so.
+    if: >-
+      !cancelled() && needs.linux.result == 'success' &&
+      github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: [linux, macos]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish the canary prerelease
+        working-directory: dist
+        run: |
+          sha256sum kasumi-*.tar.gz > SHA256SUMS
+          cat SHA256SUMS
+
+          # The tag follows main.
+          gh api -X PATCH "repos/$GH_REPO/git/refs/tags/canary" -f sha="$GITHUB_SHA" -F force=true --silent ||
+            gh api "repos/$GH_REPO/git/refs" -f ref=refs/tags/canary -f sha="$GITHUB_SHA" --silent
+
+          title="canary ($(date -u +%Y-%m-%d) ${GITHUB_SHA::7})"
+          notes="Built from $GITHUB_SHA by $GITHUB_SERVER_URL/$GH_REPO/actions/runs/$GITHUB_RUN_ID. Replaced on every change to main. How to install: see the README."
+          if [ "${{ needs.macos.result }}" != success ]; then
+            notes="$notes
+
+          The macOS build failed this time: the macOS assets, if any, are from an earlier commit (see \`kasumi --version\`)."
+          fi
+          if gh release view canary > /dev/null 2>&1; then
+            gh release edit canary --prerelease --title "$title" --notes "$notes"
+          else
+            gh release create canary --prerelease --verify-tag --title "$title" --notes "$notes"
+          fi
+          gh release upload canary kasumi-*.tar.gz SHA256SUMS --clobber
