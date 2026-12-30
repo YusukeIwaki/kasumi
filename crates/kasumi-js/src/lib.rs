@@ -6,7 +6,7 @@
 
 mod ffi;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ptr;
 
@@ -17,6 +17,18 @@ pub type HostFunction = Box<dyn FnMut(&[Value]) -> Result<Value, String>>;
 thread_local! {
     /// Host functions by the address of the global context they belong to.
     static HOST_FUNCTIONS: RefCell<HashMap<usize, HostFunction>> = RefCell::new(HashMap::new());
+
+    /// The context group (JSC's VM: heap, compiled code, garbage collector)
+    /// shared by every context created on this thread. Sharing it makes a
+    /// context cost a global object instead of a whole VM. It lives as long as
+    /// the thread.
+    /// Contexts alive on this thread, and contexts released since the last collection.
+    static COUNTS: Cell<(usize, usize)> = const { Cell::new((0, 0)) };
+
+    static GROUP: ffi::JSContextGroupRef = {
+        // SAFETY: creating a context group has no preconditions.
+        unsafe { ffi::JSContextGroupCreate() }
+    };
 }
 
 /// A JavaScript value copied out of the engine.
@@ -41,16 +53,21 @@ pub struct Exception {
 
 /// One JavaScript global context (one realm).
 ///
-/// Not `Send`: a context lives on the thread that created it.
+/// Not `Send`: a context lives on the thread that created it, and shares that
+/// thread's VM with the other contexts created there. Contexts do not see each
+/// other's objects.
 pub struct Context {
     raw: ffi::JSGlobalContextRef,
 }
 
 impl Context {
     pub fn new() -> Self {
-        // SAFETY: a null class asks JSC for a default global object.
-        let raw = unsafe { ffi::JSGlobalContextCreate(ptr::null_mut()) };
-        assert!(!raw.is_null(), "JSGlobalContextCreate failed");
+        // SAFETY: the group is valid for the life of this thread, and a null
+        // class asks JSC for a default global object.
+        let raw = GROUP
+            .with(|group| unsafe { ffi::JSGlobalContextCreateInGroup(*group, ptr::null_mut()) });
+        assert!(!raw.is_null(), "JSGlobalContextCreateInGroup failed");
+        COUNTS.with(|counts| counts.set((counts.get().0 + 1, counts.get().1)));
         Context { raw }
     }
 
@@ -193,8 +210,25 @@ impl Default for Context {
 impl Drop for Context {
     fn drop(&mut self) {
         HOST_FUNCTIONS.with(|functions| functions.borrow_mut().remove(&(self.raw as usize)));
-        // SAFETY: `raw` was created by `JSGlobalContextCreate` and is released once.
-        unsafe { ffi::JSGlobalContextRelease(self.raw) }
+        // A released context is only garbage in the shared heap until the next
+        // collection, and JSC's own timer-driven collections never run without a
+        // run loop. Collect once enough contexts have been released that the
+        // garbage is a fixed fraction of what is alive; collecting on every
+        // release would cost a full pass over the heap each time.
+        let collect = COUNTS.with(|counts| {
+            let (live, released) = counts.get();
+            let due = released + 1 >= live / 4 + 8;
+            counts.set((live.saturating_sub(1), if due { 0 } else { released + 1 }));
+            due
+        });
+        // SAFETY: `raw` was created by this type and is released once. The
+        // collection runs while it is still valid.
+        unsafe {
+            if collect {
+                ffi::JSSynchronousGarbageCollectForDebugging(self.raw);
+            }
+            ffi::JSGlobalContextRelease(self.raw);
+        }
     }
 }
 

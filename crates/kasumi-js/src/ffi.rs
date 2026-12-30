@@ -7,6 +7,7 @@ use std::ffi::{c_char, c_int, c_uint, c_void};
 
 pub type JSContextRef = *const c_void;
 pub type JSGlobalContextRef = *mut c_void;
+pub type JSContextGroupRef = *const c_void;
 pub type JSClassRef = *mut c_void;
 pub type JSStringRef = *mut c_void;
 pub type JSValueRef = *const c_void;
@@ -49,7 +50,15 @@ unsafe extern "C" {
     pub fn JSValueMakeNumber(ctx: JSContextRef, number: f64) -> JSValueRef;
     pub fn JSValueMakeString(ctx: JSContextRef, string: JSStringRef) -> JSValueRef;
 
-    pub fn JSGlobalContextCreate(globalObjectClass: JSClassRef) -> JSGlobalContextRef;
+    pub fn JSContextGroupCreate() -> JSContextGroupRef;
+    /// Declared in JSBasePrivate.h. Unlike `JSGarbageCollect`, which only
+    /// schedules a collection on a run loop that kasumi does not have, this
+    /// collects before returning.
+    pub fn JSSynchronousGarbageCollectForDebugging(ctx: JSContextRef);
+    pub fn JSGlobalContextCreateInGroup(
+        group: JSContextGroupRef,
+        globalObjectClass: JSClassRef,
+    ) -> JSGlobalContextRef;
     pub fn JSGlobalContextRelease(ctx: JSGlobalContextRef);
 
     pub fn JSStringCreateWithCharacters(chars: *const u16, numChars: usize) -> JSStringRef;
