@@ -133,6 +133,13 @@ impl Engine {
         let _ = self.send(runtime::Request::Subscribe(Box::new(listener)));
     }
 
+    /// Whether `https:` pages and resources load even when the server's
+    /// certificate cannot be trusted. Off at the start. Applies to the
+    /// connections opened from now on.
+    pub fn accept_insecure_certificates(&self, accept: bool) {
+        let _ = self.send(runtime::Request::AcceptInsecureCertificates(accept));
+    }
+
     pub fn create_context(&self) -> Result<ContextInfo> {
         self.call(runtime::Request::CreateContext)
     }

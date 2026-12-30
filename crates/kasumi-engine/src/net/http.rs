@@ -2,13 +2,13 @@
 //! responses are collected from [`Client::wait`], where the engine thread sleeps.
 //!
 //! Connections are kept alive and reused, at most [`PER_HOST`] per host.
-//! No redirects, cookies or TLS yet.
+//! No redirects or cookies yet.
 
 use std::collections::{HashMap, VecDeque};
 use std::io::ErrorKind;
 use std::time::{Duration, Instant};
 
-use kasumi_tls::{ConnectionId, Reactor};
+use kasumi_tls::{ConnectionId, Reactor, Security};
 
 use super::coding::Decoder;
 use super::url::HttpUrl;
@@ -39,7 +39,8 @@ pub(crate) struct RequestId(u64);
 /// The outcome of a request: the response, or why there is none.
 pub(crate) type Outcome = (RequestId, Result<Response, String>);
 
-type Origin = (String, u16);
+/// What connections are pooled by: they can be shared by requests that agree on all of it.
+type Origin = (Security, String, u16);
 
 /// One request and the progress of its response.
 struct Exchange {
@@ -77,6 +78,8 @@ pub(crate) struct Client {
     next_request: u64,
     /// Outcomes not yet returned from `wait`.
     done: Vec<Outcome>,
+    /// Whether `https:` requests go ahead when the server's certificate cannot be trusted.
+    pub accept_insecure_certificates: bool,
 }
 
 impl Client {
@@ -87,6 +90,7 @@ impl Client {
             connections: HashMap::new(),
             next_request: 0,
             done: Vec::new(),
+            accept_insecure_certificates: false,
         }
     }
 
@@ -104,9 +108,14 @@ impl Client {
             url.authority(),
             env!("CARGO_PKG_VERSION"),
         );
+        let security = if url.secure {
+            Security::Tls { verify: !self.accept_insecure_certificates }
+        } else {
+            Security::Plain
+        };
         self.dispatch(Exchange {
             id,
-            origin: (url.host.clone(), url.port),
+            origin: (security, url.host.clone(), url.port),
             href: url.href.clone(),
             request: request.into_bytes(),
             sent: 0,
@@ -175,7 +184,8 @@ impl Client {
             self.drive(connection);
         } else if host.connections < PER_HOST {
             host.connections += 1;
-            let connection = self.reactor.open(&exchange.origin.0, exchange.origin.1);
+            let (security, host, port) = &exchange.origin;
+            let connection = self.reactor.open(host, *port, *security);
             let origin = exchange.origin.clone();
             self.connections
                 .insert(connection, Connection { origin, exchange: Some(exchange), reused: false });

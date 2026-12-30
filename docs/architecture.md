@@ -83,11 +83,11 @@
 
 BiDi:
 
-- `session.status` / `session.new` / `session.end` / `session.subscribe` / `session.unsubscribe`
+- `session.status` / `session.new`(capability は `acceptInsecureCerts` だけを解釈する) / `session.end` / `session.subscribe` / `session.unsubscribe`
 - `browser.close`
 - `browsingContext.create` / `browsingContext.getTree` / `browsingContext.close`
 - `browsingContext.captureScreenshot`(ビューポート全体の PNG。`clip` や `origin` などの引数は未対応)
-- `browsingContext.navigate`(`http:` と `about:blank` のみ。リダイレクト、cookie、HTTPS は未対応。gzip と deflate の応答は展開する。本文は UTF-8 の HTML として解釈する。`wait` は仕様どおりで、省略時は `none`)
+- `browsingContext.navigate`(`http:`、`https:`(Linux のみ)、`about:blank`。リダイレクト、cookie は未対応。gzip と deflate の応答は展開する。本文は UTF-8 の HTML として解釈する。`wait` は仕様どおりで、省略時は `none`)
 - `script.evaluate`(ページの DOM にアクセスできる。直列化はプリミティブのみ。`awaitPromise` は未対応)
 - イベント: `browsingContext.contextCreated` / `browsingContext.contextDestroyed` / `navigationStarted` / `navigationFailed` / `navigationAborted` / `domContentLoaded` / `load`
 
@@ -121,8 +121,14 @@ TLS は OS が提供する実装を使う(#2 のうち TLS についての決定
 - そのため、エンジンから見えるインターフェースは「暗号化と復号」ではなく**接続**の単位にする: 開く、読む、書く、閉じる、そして「読めるようになった」「書けるようになった」「閉じた」の通知。平文の HTTP も同じインターフェースを通る。HTTP の状態機械はこの上に載り、OS の違いを知らない。
 - Linux と Android では、その裏でソケットをイベントループ(epoll)に載せる。macOS / iOS では Network.framework のコールバックをエンジンスレッドへの通知に変換する。
 - FFI は `kasumi-js` と同じ形で、専用のクレート(`kasumi-tls`)に閉じ込める。
-- **今あるのは平文の TCP だけ**で、実装は 2 つ。Linux / Android 用の epoll(`epoll.rs`)と、それ以外の OS 用の「接続ごとにスレッドを立ててブロッキングで読む」実装(`threads.rs`)。後者は Network.framework の実装ができるまでのつなぎで、形は同じ(接続を持つのは別の誰かで、エンジンスレッドは通知だけを受け取る)。Linux でも `RUSTFLAGS="--cfg kasumi_threads"` でビルドすると後者になり、CI は両方でテストを走らせる。
-- 証明書の検証は OS の証明書ストアに従う。OS に登録された独自のルート証明書もそのまま信頼される。
+- 接続を運ぶ実装は 2 つ。Linux / Android 用の epoll(`epoll.rs`)と、それ以外の OS 用の「接続ごとにスレッドを立ててブロッキングで読む」実装(`threads.rs`)。後者は Network.framework の実装ができるまでのつなぎで、形は同じ(接続を持つのは別の誰かで、エンジンスレッドは通知だけを受け取る)。Linux でも `RUSTFLAGS="--cfg kasumi_threads"` でビルドすると後者になり、CI は両方でテストを走らせる。
+- **TLS があるのは今のところ Linux(OpenSSL、`openssl.rs`)だけ。** それ以外の OS では `https:` のナビゲーションは失敗する(`no_tls.rs`)。
+- OpenSSL にはソケットを渡さない。届いた暗号文を渡し、送る暗号文を受け取る(メモリ BIO)。接続を運ぶ実装(epoll でもスレッドでも)と独立なので、どちらの上でも同じに動く。Android の `SSLEngine` も同じ形に載る。
+- `acceptInsecureCerts` は BiDi のセッションの capability で、エンジンでは `Engine::accept_insecure_certificates` の設定になる。エンジン全体に効き、以後に開く接続から適用される。検証する接続としない接続は、使い回しのプールを分ける。
+- 検証するときは、OS が信頼する発行元であることと、証明書が接続先の名前(または IP アドレス)のものであることの両方を確かめる。SNI にはホスト名だけを載せる(IP アドレスは載せない)。
+- ALPN は送らない(HTTP/1.1 だけなので)。
+- サーバーが TLS の終了通知(close_notify)を送らずに接続を閉じても、エラーにせず本文の終わりとして扱う。ハンドシェイク中に閉じられたら失敗。
+- 証明書の検証は OS の証明書ストアに従う。Linux では OpenSSL の既定の場所で、`SSL_CERT_FILE` / `SSL_CERT_DIR` で変えられる(テストはこれで自己署名の証明書を信頼させている)。OS に登録された独自のルート証明書もそのまま信頼される。
 - クライアント証明書は、ファイルで渡す方法と、OS の証明書ストアにあるものを使う方法の両方を、同じ仕組みの上に載せられる。
 - OS ごとに対応する暗号やエラーの出方が違うので、テストは各 OS で走らせる必要がある。
 

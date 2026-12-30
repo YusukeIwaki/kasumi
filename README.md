@@ -42,7 +42,7 @@ bun install
 bun run test
 ```
 
-Linux では `libjavascriptcoregtk-4.1-dev` と `pkg-config` が必要。
+Linux では `libjavascriptcoregtk-4.1-dev`、`libssl-dev`、`pkg-config` が必要。
 
 ## ドキュメント
 

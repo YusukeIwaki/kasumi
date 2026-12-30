@@ -31,6 +31,7 @@ pub(crate) type NavigationReply = Box<dyn FnOnce(Result<NavigationInfo>) + Send>
 
 pub(crate) enum Request {
     Subscribe(Listener),
+    AcceptInsecureCertificates(bool),
     CreateContext(Sender<ContextInfo>),
     CloseContext(ContextId, Sender<Result<()>>),
     Contexts(Sender<Vec<ContextInfo>>),
@@ -208,6 +209,9 @@ impl Runtime {
     fn handle(&mut self, request: Request) {
         match request {
             Request::Subscribe(subscriber) => self.subscribers.push(subscriber),
+            Request::AcceptInsecureCertificates(accept) => {
+                self.client.accept_insecure_certificates = accept;
+            }
             Request::CreateContext(reply) => {
                 let _ = reply.send(self.create_context());
             }
