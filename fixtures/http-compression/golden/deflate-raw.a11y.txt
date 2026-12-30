@@ -1,0 +1,5 @@
+RootWebArea "deflate without a header" focused
+  heading "deflate without a header" level=1
+    StaticText "deflate without a header"
+  paragraph
+    StaticText "The body is a bare deflate stream."

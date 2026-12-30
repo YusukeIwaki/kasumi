@@ -1,0 +1,5 @@
+RootWebArea "gzip in chunks" focused
+  heading "gzip in chunks" level=1
+    StaticText "gzip in chunks"
+  paragraph
+    StaticText "The gzip stream arrives a few bytes at a time."

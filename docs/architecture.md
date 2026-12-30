@@ -87,7 +87,7 @@ BiDi:
 - `browser.close`
 - `browsingContext.create` / `browsingContext.getTree` / `browsingContext.close`
 - `browsingContext.captureScreenshot`(ビューポート全体の PNG。`clip` や `origin` などの引数は未対応)
-- `browsingContext.navigate`(`http:` と `about:blank` のみ。リダイレクト、cookie、HTTPS、圧縮は未対応。本文は UTF-8 の HTML として解釈する。`wait` は仕様どおりで、省略時は `none`)
+- `browsingContext.navigate`(`http:` と `about:blank` のみ。リダイレクト、cookie、HTTPS は未対応。gzip と deflate の応答は展開する。本文は UTF-8 の HTML として解釈する。`wait` は仕様どおりで、省略時は `none`)
 - `script.evaluate`(ページの DOM にアクセスできる。直列化はプリミティブのみ。`awaitPromise` は未対応)
 - イベント: `browsingContext.contextCreated` / `browsingContext.contextDestroyed` / `navigationStarted` / `navigationFailed` / `navigationAborted` / `domContentLoaded` / `load`
 
@@ -129,7 +129,9 @@ TLS は OS が提供する実装を使う(#2 のうち TLS についての決定
 ## 圧縮の展開
 
 - `Accept-Encoding` で名乗るのは `gzip, deflate` だけ。サーバーは名乗った方式からしか選ばないので、Brotli と zstd の応答は来ない。Chromium は `gzip, deflate, br, zstd` を名乗るので、リクエストヘッダーには差がある。困るサイトが出たら Brotli を足す(固定辞書が約 120KB ある)。
-- 展開(inflate)は自作する。OS と連携する利点が無く、FFI を増やさずに済むため。PNG のデコードでも同じ実装を使う。
+- 展開(inflate)は自作する。OS と連携する利点が無く、FFI を増やさずに済むため。PNG のデコードでも同じ実装を使う。実装は `inflate.rs`(ネットワークに依存しない)。入力がどこで分割されて届いても続きから処理できる。
+- gzip と zlib の包みを解くのは `net/coding.rs`。細かい挙動は Chromium で確かめたものに合わせてある: 途中で終わったストリームは展開できたところまでを使う(エラーにしない)、データの後ろのチェックサムは検証しない、`deflate` は zlib ヘッダーの有無どちらも受け付ける、知らない名前の符号化は本文をそのまま使う、壊れたデータはナビゲーションの失敗(Chromium の `ERR_CONTENT_DECODING_FAILED`)。
+- 複数の符号化を重ねた応答(`Content-Encoding: gzip, gzip` など)は未対応で、ナビゲーションの失敗になる。
 - WebSocket の permessage-deflate は名乗らない。
 
 ## JavaScriptCore のリンク

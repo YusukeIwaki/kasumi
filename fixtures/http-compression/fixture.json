@@ -1,0 +1,9 @@
+{
+  "description": "圧縮された応答の展開。gzip、zlib ヘッダー付きと無しの deflate、細切れに届く gzip。",
+  "pages": [
+    { "name": "gzip", "path": "/gzip", "a11y": "pass", "image": "pass" },
+    { "name": "deflate-zlib", "path": "/deflate-zlib", "a11y": "pass", "image": "pass" },
+    { "name": "deflate-raw", "path": "/deflate-raw", "a11y": "pass", "image": "pass" },
+    { "name": "gzip-chunked", "path": "/gzip-chunked", "a11y": "pass", "image": "pass" }
+  ]
+}

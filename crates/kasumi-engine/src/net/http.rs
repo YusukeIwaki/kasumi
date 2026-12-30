@@ -2,7 +2,7 @@
 //! responses are collected from [`Client::wait`], where the engine thread sleeps.
 //!
 //! Connections are kept alive and reused, at most [`PER_HOST`] per host.
-//! No redirects, cookies, TLS or content codings yet.
+//! No redirects, cookies or TLS yet.
 
 use std::collections::{HashMap, VecDeque};
 use std::io::ErrorKind;
@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use kasumi_tls::{ConnectionId, Reactor};
 
+use super::coding::Decoder;
 use super::url::HttpUrl;
 
 /// How long a request may make no progress before it fails.
@@ -98,7 +99,7 @@ impl Client {
              Host: {}\r\n\
              User-Agent: kasumi/{}\r\n\
              Accept: text/html,application/xhtml+xml,*/*;q=0.8\r\n\
-             Accept-Encoding: identity\r\n\r\n",
+             Accept-Encoding: gzip, deflate\r\n\r\n",
             url.target,
             url.authority(),
             env!("CARGO_PKG_VERSION"),
@@ -251,7 +252,7 @@ impl Client {
 
             let reusable = exchange.parser.reusable();
             let Some(exchange) = state.exchange.take() else { return };
-            self.done.push((exchange.id, Ok(exchange.parser.response)));
+            self.done.push((exchange.id, Ok(exchange.parser.finish())));
             if !reusable {
                 self.discard(connection);
                 return;
@@ -314,6 +315,8 @@ struct Parser {
     /// Bytes received and not yet consumed.
     pending: Vec<u8>,
     response: Response,
+    /// Undoes the content coding of the body, if it has one.
+    decoder: Option<Decoder>,
     /// The connection can carry another exchange after this response.
     persistent: bool,
 }
@@ -324,6 +327,7 @@ impl Default for Parser {
             stage: Stage::default(),
             pending: Vec::new(),
             response: Response { status: 0, headers: Vec::new(), body: Vec::new() },
+            decoder: None,
             persistent: false,
         }
     }
@@ -337,6 +341,28 @@ impl Parser {
 
     fn reusable(&self) -> bool {
         self.persistent && self.pending.is_empty()
+    }
+
+    /// The complete response.
+    fn finish(mut self) -> Response {
+        if let Some(decoder) = self.decoder {
+            self.response.body = decoder.finish();
+        }
+        self.response
+    }
+
+    /// RFC 9110 §8.4: the body is decoded as it arrives.
+    fn body(&mut self, from: usize, to: usize) -> Result<(), String> {
+        let data = &self.pending[from..to];
+        match &mut self.decoder {
+            Some(decoder) => {
+                decoder.push(data).map_err(|error| format!("content decoding failed: {error}"))
+            }
+            None => {
+                self.response.body.extend_from_slice(data);
+                Ok(())
+            }
+        }
     }
 
     /// The connection was closed by the server.
@@ -387,7 +413,7 @@ impl Parser {
                 }
                 Stage::Sized(missing) => {
                     let count = missing.min(self.pending.len() - *at);
-                    self.response.body.extend_from_slice(&self.pending[*at..*at + count]);
+                    self.body(*at, *at + count)?;
                     *at += count;
                     if count < missing {
                         self.stage = Stage::Sized(missing - count);
@@ -405,7 +431,7 @@ impl Parser {
                 }
                 Stage::ChunkData(missing) => {
                     let count = missing.min(self.pending.len() - *at);
-                    self.response.body.extend_from_slice(&self.pending[*at..*at + count]);
+                    self.body(*at, *at + count)?;
                     *at += count;
                     if count < missing {
                         self.stage = Stage::ChunkData(missing - count);
@@ -427,7 +453,7 @@ impl Parser {
                     }
                 }
                 Stage::UntilClose => {
-                    self.response.body.extend_from_slice(&self.pending[*at..]);
+                    self.body(*at, self.pending.len())?;
                     *at = self.pending.len();
                     return Ok(false);
                 }
@@ -452,6 +478,7 @@ impl Parser {
         if has_token("connection", "close") {
             self.persistent = false;
         }
+        self.decoder = Decoder::for_coding(self.response.header("content-encoding"))?;
         if status == 204 || status == 304 {
             return Ok(Stage::Done);
         }
