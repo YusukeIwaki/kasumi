@@ -38,6 +38,10 @@ pub fn dispatch(session: &mut Session, command: &str, params: &Value) -> Command
             let navigation = session.engine.navigate(context, url)?;
             Ok(json!({ "navigation": navigation.navigation, "url": navigation.url }))
         }
+        "captureScreenshot" => {
+            let png = session.engine.screenshot(params::string(params, "context")?)?;
+            Ok(json!({ "data": base64(&png) }))
+        }
         "close" => {
             session.engine.close_context(params::string(params, "context")?)?;
             Ok(json!({}))
@@ -69,4 +73,23 @@ pub fn info(context: &ContextInfo) -> Value {
         "userContext": "default",
         "clientWindow": "window-1",
     })
+}
+
+/// RFC 4648 §4 base64.
+fn base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut output = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let group = u32::from(chunk[0]) << 16
+            | u32::from(*chunk.get(1).unwrap_or(&0)) << 8
+            | u32::from(*chunk.get(2).unwrap_or(&0));
+        for index in 0..4 {
+            if index <= chunk.len() {
+                output.push(ALPHABET[(group >> (18 - 6 * index) & 63) as usize] as char);
+            } else {
+                output.push('=');
+            }
+        }
+    }
+    output
 }

@@ -1,7 +1,17 @@
 {
   "description": "role 属性、aria-* の状態、hidden / aria-hidden、アクセシブルネームの計算。",
   "pages": [
-    { "name": "roles", "path": "/roles.html", "a11y": "pass", "image": "failing" },
-    { "name": "accname", "path": "/accname.html", "a11y": "pass", "image": "failing" }
+    {
+      "name": "roles",
+      "path": "/roles.html",
+      "a11y": "pass",
+      "image": "pass"
+    },
+    {
+      "name": "accname",
+      "path": "/accname.html",
+      "a11y": "pass",
+      "image": "pass"
+    }
   ]
 }

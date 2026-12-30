@@ -15,7 +15,7 @@ use crate::net::{http, url};
 use crate::style::AuthorStyles;
 use crate::{
     AxNode, ContextId, ContextInfo, EngineError, Event, JsException, JsValue, NavigationInfo,
-    Result, a11y, css, html, style,
+    Result, a11y, css, html, layout, paint, style,
 };
 
 pub(crate) enum Request {
@@ -25,6 +25,7 @@ pub(crate) enum Request {
     Contexts(Sender<Vec<ContextInfo>>),
     Navigate(ContextId, String, Sender<Result<NavigationInfo>>),
     AccessibilityTree(ContextId, Sender<Result<AxNode>>),
+    Screenshot(ContextId, Sender<Result<Vec<u8>>>),
     Evaluate(ContextId, String, Sender<Result<std::result::Result<JsValue, JsException>>>),
 }
 
@@ -104,6 +105,16 @@ impl Runtime {
                     let page = &mut *context.page.borrow_mut();
                     let author = load_author_styles(page);
                     a11y::build(&page.document, &style::compute(&page.document, &author))
+                }));
+            }
+            Request::Screenshot(id, reply) => {
+                let _ = reply.send(self.context(&id).map(|context| {
+                    let page = &mut *context.page.borrow_mut();
+                    let author = load_author_styles(page);
+                    let styles = style::compute(&page.document, &author);
+                    let (width, height) = crate::VIEWPORT;
+                    let (rects, background) = layout::layout(&page.document, &styles, width as f32);
+                    paint::paint(&rects, background, width, height).to_png()
                 }));
             }
             Request::Evaluate(id, source, reply) => {

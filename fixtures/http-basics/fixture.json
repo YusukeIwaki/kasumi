@@ -1,9 +1,29 @@
 {
   "description": "HTTP/1.1 の応答の読み方。Content-Length、chunked、接続を閉じて終わる本文、404。",
   "pages": [
-    { "name": "length", "path": "/length", "a11y": "pass", "image": "failing" },
-    { "name": "chunked", "path": "/chunked", "a11y": "pass", "image": "failing" },
-    { "name": "close", "path": "/close", "a11y": "pass", "image": "failing" },
-    { "name": "missing", "path": "/missing", "a11y": "pass", "image": "failing" }
+    {
+      "name": "length",
+      "path": "/length",
+      "a11y": "pass",
+      "image": "pass"
+    },
+    {
+      "name": "chunked",
+      "path": "/chunked",
+      "a11y": "pass",
+      "image": "pass"
+    },
+    {
+      "name": "close",
+      "path": "/close",
+      "a11y": "pass",
+      "image": "pass"
+    },
+    {
+      "name": "missing",
+      "path": "/missing",
+      "a11y": "pass",
+      "image": "pass"
+    }
   ]
 }

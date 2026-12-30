@@ -12,7 +12,9 @@ mod css;
 mod dom;
 mod html;
 mod js;
+mod layout;
 mod net;
+mod paint;
 mod runtime;
 mod style;
 
@@ -24,6 +26,9 @@ pub use kasumi_js::{Exception as JsException, Value as JsValue};
 
 /// Opaque identifier of a top-level browsing context (a "tab").
 pub type ContextId = String;
+
+/// The size of the viewport every context lays out in, in CSS pixels.
+pub const VIEWPORT: (usize, usize) = (1280, 1024);
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ContextInfo {
@@ -114,6 +119,11 @@ impl Engine {
     /// The accessibility tree of the context's current document.
     pub fn accessibility_tree(&self, id: &str) -> Result<AxNode> {
         self.call(|reply| runtime::Request::AccessibilityTree(id.to_owned(), reply))?
+    }
+
+    /// A PNG of the context's viewport.
+    pub fn screenshot(&self, id: &str) -> Result<Vec<u8>> {
+        self.call(|reply| runtime::Request::Screenshot(id.to_owned(), reply))?
     }
 
     /// Evaluates a classic script in the context's realm. A thrown exception is

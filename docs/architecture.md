@@ -44,6 +44,7 @@ BiDi:
 - `session.status` / `session.new` / `session.end` / `session.subscribe` / `session.unsubscribe`
 - `browser.close`
 - `browsingContext.create` / `browsingContext.getTree` / `browsingContext.close`
+- `browsingContext.captureScreenshot`(ビューポート全体の PNG。`clip` や `origin` などの引数は未対応)
 - `browsingContext.navigate`(`http:` と `about:blank` のみ。リダイレクト、cookie、HTTPS、圧縮は未対応。本文は UTF-8 の HTML として解釈する)
 - `script.evaluate`(ページの DOM にアクセスできる。直列化はプリミティブのみ。`awaitPromise` は未対応)
 - イベント: `browsingContext.contextCreated` / `browsingContext.contextDestroyed` / `navigationStarted` / `navigationFailed` / `domContentLoaded` / `load`
@@ -64,11 +65,22 @@ BiDi:
 
 - ビューポートは 1280x1024、デバイスピクセル比 1。
 - `browsingContext.captureScreenshot` はビューポート全体の PNG を返す。縮小とぼかしは比較する側が行う。
-- エンジン内部のモジュール分割(net, html, dom, css, layout, a11y, paint)は、最初の実装が入るときに `kasumi-engine/src/` のモジュールとして作る。今あるのは `net`(URL、HTTP)、`html`(トークナイザ、ツリー構築)、`dom`(アリーナ上のノード木)、`css`(パーサ、セレクタ、メディアクエリ)、`style`(カスケード)、`a11y`。クレートに分けるのはビルド時間や組み込みの都合で必要になってから。
+- エンジン内部のモジュール分割(net, html, dom, css, layout, a11y, paint)は、最初の実装が入るときに `kasumi-engine/src/` のモジュールとして作る。今あるのは `net`(URL、HTTP)、`html`(トークナイザ、ツリー構築、直列化)、`dom`(アリーナ上のノード木)、`css`(パーサ、セレクタ、メディアクエリ)、`style`(カスケード)、`a11y`、`js`(スクリプトとの橋渡し)、`layout`、`paint`。クレートに分けるのはビルド時間や組み込みの都合で必要になってから。
 
 ## JavaScriptCore のリンク
 
 `crates/kasumi-js/build.rs` が決める。macOS / iOS はシステムのフレームワーク、Linux は `pkg-config` で `javascriptcoregtk-4.1`。それ以外(Android など)は `KASUMI_JSC_LIB_DIR` で自前ビルドを指す。
+
+## レイアウトと描画
+
+`browsingContext.captureScreenshot` が呼ばれたときだけ、スタイル計算 → レイアウト → 描画 → PNG 化を最初から行う。結果は保持しない。
+
+- `layout.rs`: ブロックとインラインのフロー(幅の決定、余白の相殺、自動マージン、行の折り返し)。出力は塗りつぶす矩形の列。flex、grid、表、float、位置指定は未実装で、ブロックとして並ぶか(`position: absolute` / `fixed` は)配置されない。
+- **文字はグリフとして描かない。** 単語ごとに、文字種ごとの平均字幅(Chromium で実測した値)から幅を決め、x ハイトの帯を文字色の半透明で塗る。縮小してぼかすと、文字のある場所と濃さが Chromium とおおよそ合う。フォントファイルは読まない。
+- 画像はまだデコードしない。寸法だけ確保して灰色で塗る。
+- `paint.rs`: 矩形を RGB のキャンバスに重ね、PNG にする。圧縮は固定ハフマン符号と同一バイトの連続だけの簡易な DEFLATE で、白い面の多い画面なら数十〜百 KB 程度になる。
+
+レイアウトの調整には `bun tools/image-scores.ts [fixture...]` が使える。各ページのスコアを出し、`*.actual.png` を残す。
 
 ## スクリプトと DOM
 
@@ -103,7 +115,7 @@ BiDi:
 1. `net::http` が本文を取得する。
 2. `html` がトークン列にし、ツリー構築で `dom::Document` を作る。HTML Standard §13.2 のサブセットで、未対応の範囲は `html/mod.rs` の冒頭に列挙してある。
 3. `style` 要素と `<link rel="stylesheet">`(`@import` を含む)を取得して `css` がパースする。
-4. `style::compute` が UA スタイルシートと合わせてカスケードし、要素ごとの算出値を出す。算出しているのは、今のところ a11y が必要とする `display` `visibility` `list-style-type` `white-space` だけ。
+4. `style::compute` が UA スタイルシートと合わせてカスケードし、要素ごとの算出値を出す。算出しているのは、a11y とレイアウトが使うプロパティだけ(`display`、`visibility`、フォントの大きさと太さ、色、背景色、余白、枠線、幅と高さなど)。
 5. `a11y::build` が DOM と算出値から `AxNode` の木を作る。ロールは Chromium の内部ロール名。
 
 レイアウトがまだ無いので、テキストの行は `display` から近似している(`a11y/text.rs`)。ブロックレベルの箱の開始と終了を行の区切りとみなし、空白の畳み込みと行頭・行末の空白の除去を行う。
@@ -111,6 +123,17 @@ BiDi:
 スタイルは `kasumi:accessibility.getTree` のたびに計算し直す(キャッシュは無い)。要素数 × ルール数の総当たりなので、大きなページで遅くなったら索引を入れる。
 
 Chromium の a11y ツリーについて実験で分かった規則は `docs/chromium-a11y.md` にまとめてある。
+
+## レイアウトと描画
+
+`browsingContext.captureScreenshot` が呼ばれたときだけ、スタイル計算 → レイアウト → 描画 → PNG 化を最初から行う。結果は保持しない。
+
+- `layout.rs`: ブロックとインラインのフロー(幅の決定、余白の相殺、自動マージン、行の折り返し)。出力は塗りつぶす矩形の列。flex、grid、表、float、位置指定は未実装で、ブロックとして並ぶか(`position: absolute` / `fixed` は)配置されない。
+- **文字はグリフとして描かない。** 単語ごとに、文字種ごとの平均字幅(Chromium で実測した値)から幅を決め、x ハイトの帯を文字色の半透明で塗る。縮小してぼかすと、文字のある場所と濃さが Chromium とおおよそ合う。フォントファイルは読まない。
+- 画像はまだデコードしない。寸法だけ確保して灰色で塗る。
+- `paint.rs`: 矩形を RGB のキャンバスに重ね、PNG にする。圧縮は固定ハフマン符号と同一バイトの連続だけの簡易な DEFLATE で、白い面の多い画面なら数十〜百 KB 程度になる。
+
+レイアウトの調整には `bun tools/image-scores.ts [fixture...]` が使える。各ページのスコアを出し、`*.actual.png` を残す。
 
 ## スクリプトと DOM
 

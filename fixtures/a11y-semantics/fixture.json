@@ -1,8 +1,23 @@
 {
   "description": "HTML の要素が既定で持つロールと名前: ランドマーク、表、画像、リスト、インライン要素。",
   "pages": [
-    { "name": "landmarks", "path": "/landmarks.html", "a11y": "pass", "image": "failing" },
-    { "name": "table", "path": "/table.html", "a11y": "pass", "image": "failing" },
-    { "name": "images-lists", "path": "/images-lists.html", "a11y": "pass", "image": "failing" }
+    {
+      "name": "landmarks",
+      "path": "/landmarks.html",
+      "a11y": "pass",
+      "image": "pass"
+    },
+    {
+      "name": "table",
+      "path": "/table.html",
+      "a11y": "pass",
+      "image": "failing"
+    },
+    {
+      "name": "images-lists",
+      "path": "/images-lists.html",
+      "a11y": "pass",
+      "image": "failing"
+    }
   ]
 }

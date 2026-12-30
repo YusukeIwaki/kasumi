@@ -5,25 +5,25 @@
       "name": "build",
       "path": "/build.html",
       "a11y": "pass",
-      "image": "failing"
+      "image": "pass"
     },
     {
       "name": "order",
       "path": "/order.html",
       "a11y": "pass",
-      "image": "failing"
+      "image": "pass"
     },
     {
       "name": "events",
       "path": "/events.html",
       "a11y": "pass",
-      "image": "failing"
+      "image": "pass"
     },
     {
       "name": "query",
       "path": "/query.html",
       "a11y": "pass",
-      "image": "failing"
+      "image": "pass"
     }
   ]
 }
