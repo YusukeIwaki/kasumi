@@ -23,3 +23,17 @@ jobs:
       - run: bun test
         env:
           KASUMI_BIN: target/threads/debug/kasumi
+
+  # macOS links the system JavaScriptCore.framework and uses the portable
+  # connection implementation until the Network.framework one exists (#51).
+  # HTTPS tests are skipped there: TLS is not hooked up yet.
+  macos:
+    # Only for pull requests: pushes to main are not checked on macOS.
+    if: github.event_name == 'pull_request'
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: bun run test
