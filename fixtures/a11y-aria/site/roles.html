@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ARIA roles and states</title>
+</head>
+<body>
+<div role="banner"><span role="heading" aria-level="2">Div as heading</span></div>
+<div role="navigation" aria-label="Breadcrumb"><span role="link" tabindex="0">Span as link</span></div>
+<div role="main">
+  <div role="button" tabindex="0" aria-pressed="false">Div button</div>
+  <div role="button" aria-expanded="true" aria-haspopup="menu">Menu button</div>
+  <div role="checkbox" aria-checked="true" tabindex="0">Checked box</div>
+  <div role="checkbox" aria-checked="mixed" tabindex="0">Mixed box</div>
+  <div role="switch" aria-checked="false" tabindex="0">Switch</div>
+  <ul role="tablist" aria-label="Tabs">
+    <li role="tab" aria-selected="true">Tab one</li>
+    <li role="tab" aria-selected="false">Tab two</li>
+  </ul>
+  <div role="tabpanel" aria-label="Panel one">Panel content</div>
+  <div role="list"><div role="listitem">Item one</div><div role="listitem">Item two</div></div>
+  <div role="alert">Alert text</div>
+  <div role="status">Status text</div>
+  <div role="dialog" aria-label="Dialog" aria-modal="true"><p>Dialog body</p></div>
+  <div role="img" aria-label="Div image"></div>
+  <div role="presentation"><p>Inside presentation</p></div>
+  <ul role="none"><li>List item without list</li></ul>
+  <h2 role="presentation">Heading without role</h2>
+  <div role="group" aria-label="Group">Grouped</div>
+  <div role="region" aria-label="Region">Region content</div>
+  <div role="region">Unnamed region</div>
+  <div role="unknownrole">Unknown role</div>
+  <div role="button link">Fallback roles</div>
+  <button aria-disabled="true">ARIA disabled</button>
+  <a href="/x" aria-current="page">Current page</a>
+  <input type="text" aria-label="Invalid" aria-invalid="true" aria-required="true">
+  <div role="textbox" contenteditable="true" aria-multiline="true" aria-label="Editable">Typed</div>
+  <div role="slider" aria-valuenow="5" aria-valuemin="0" aria-valuemax="10" aria-label="Volume" tabindex="0"></div>
+  <div role="progressbar" aria-valuenow="40" aria-label="Loading"></div>
+</div>
+<p hidden>Hidden attribute</p>
+<p aria-hidden="true">ARIA hidden <a href="/h">with link</a></p>
+<div aria-hidden="false"><p>Not hidden</p></div>
+<div role="contentinfo">Footer role</div>
+</body>
+</html>

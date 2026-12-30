@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CSS selectors</title>
+<style>
+p { display: none; }
+p.show, #by-id, p[data-x], p[data-y="1"], p[data-z~="b"], p[lang|="en"], p[data-p^="ab"], p[data-s$="yz"], p[data-c*="mid"] { display: block; }
+div > p.child, div p.descendant, h2 + p, h2 ~ p.sibling { display: block; }
+section p { display: block; }
+section > p { display: none; }
+p:first-child, p:last-child, li:nth-child(2) > p, p:not(.x):not(.y).not-test { display: block; }
+P.upper-type, p.Case { display: block; }
+*.star { display: block; }
+p:hover.never, p::before, p:unknown-pseudo.never { display: block; }
+p.multi.class { display: block; }
+html body p.root { display: block; }
+:root p.root-pseudo { display: block; }
+p:is(.is-a, .is-b), p:where(.where-a) { display: block; }
+p:only-child { display: block; }
+p:nth-child(odd).odd, p:nth-of-type(2).second-of-type, p:last-of-type.last-of-type, p:empty { display: block; }
+</style>
+</head>
+<body>
+<div><p>first-child</p><p>plain (hidden)</p><p class="show">class</p><p id="by-id">id</p><p data-x>attribute presence</p><p data-y="1">attribute equals</p><p data-y="2">attribute not equal (hidden)</p><p data-z="a b c">attribute word</p><p lang="en-US">attribute dash</p><p data-p="abc">attribute prefix</p><p data-s="xyz">attribute suffix</p><p data-c="a-mid-b">attribute substring</p><p class="child">child</p><span><i></i><p class="child">not a child (hidden)</p><p class="descendant">descendant</p></span><h2>Heading</h2><p>adjacent sibling</p><p class="sibling">general sibling</p><p class="not-test">not</p><p class="not-test x">not excluded (hidden)</p><p class="upper-type">uppercase type selector</p><p class="case">class is case-sensitive (hidden)</p><p class="star">universal</p><p class="never">never (hidden)</p><p class="multi class">two classes</p><p class="multi">one of two classes (hidden)</p><p class="root">from root</p><p class="root-pseudo">root pseudo</p><p class="is-b">is</p><p class="where-a">where</p><p class="odd">odd child (hidden)</p><p class="odd">odd child</p><p class="second-of-type">second of type (hidden)</p><p class="last-of-type">last-of-type</p></div>
+<section><p>first child wins over section child</p><p>section child (hidden)</p><p>last child wins too</p><span><p>section descendant</p></span></section>
+<ul><li><p>li one (only child)</p></li><li><p>li two</p><p>li two second (last child)</p></li></ul>
+</body>
+</html>

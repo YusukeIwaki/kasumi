@@ -22,10 +22,7 @@ pub fn is_known(name: &str) -> bool {
 
 /// Whether a subscription to `subscribed` (an event or a whole module) covers `event`.
 pub fn matches(subscribed: &str, event: &str) -> bool {
-    subscribed == event
-        || event
-            .split_once('.')
-            .is_some_and(|(module, _)| module == subscribed)
+    subscribed == event || event.split_once('.').is_some_and(|(module, _)| module == subscribed)
 }
 
 /// Returns the BiDi method name and params for an engine event.
@@ -33,18 +30,15 @@ pub fn to_bidi(event: &Event) -> (&'static str, Value) {
     match event {
         Event::ContextCreated(context) => ("browsingContext.contextCreated", info(context)),
         Event::ContextDestroyed(context) => ("browsingContext.contextDestroyed", info(context)),
-        Event::NavigationStarted(navigation) => (
-            "browsingContext.navigationStarted",
-            navigation_info(navigation),
-        ),
-        Event::NavigationFailed(navigation) => (
-            "browsingContext.navigationFailed",
-            navigation_info(navigation),
-        ),
-        Event::DomContentLoaded(navigation) => (
-            "browsingContext.domContentLoaded",
-            navigation_info(navigation),
-        ),
+        Event::NavigationStarted(navigation) => {
+            ("browsingContext.navigationStarted", navigation_info(navigation))
+        }
+        Event::NavigationFailed(navigation) => {
+            ("browsingContext.navigationFailed", navigation_info(navigation))
+        }
+        Event::DomContentLoaded(navigation) => {
+            ("browsingContext.domContentLoaded", navigation_info(navigation))
+        }
         Event::Load(navigation) => ("browsingContext.load", navigation_info(navigation)),
     }
 }

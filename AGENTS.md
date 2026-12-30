@@ -30,7 +30,7 @@ kasumi は AI エージェントが使うための超軽量ブラウザエンジ
   | `kind:capability` の issue を実装する | `implement-capability` |
   | BiDi のコマンド・イベントを追加する | `bidi-command` |
 
-- 設計は `docs/architecture.md`、ゴールデンの形式は `docs/golden.md`。コードと食い違ったらコードが正で、同じ PR でドキュメントを直す。
+- 設計は `docs/architecture.md`、ゴールデンの形式は `docs/golden.md`、Chromium の a11y ツリーの癖は `docs/chromium-a11y.md`。コードと食い違ったらコードが正で、同じ PR でドキュメントを直す。
 - issue の範囲外で不足や不具合を見つけたら、その場で直さず issue を作る。
 - 人間の判断が要るとき(依存の追加、仕様で決まらない挙動、設計の変更、ゴールの解釈)は、issue に選択肢と推奨を書いて `needs-human` を付け、そこで止まる。
 - 自分を再起動・巡回させる仕組み(ループスクリプト、オーケストレーション、自動で次の issue を拾うワークフロー)は作らない。次に何をやるかは人間が決める。

@@ -1,0 +1,11 @@
+<!doctype html>
+<title>Misnested tags</title>
+<p><strong>bold <em>bold italic</strong> italic</em> plain</p>
+<p><strong>one
+<p>two (still strong)</strong> three
+<p><a href="/a">link <em>emphasis</a> after link</em></p>
+<p>stray end tag</span> ignored, </strong> also ignored.</p>
+<div><span>unclosed span <strong>and strong</div>
+<p>After the div</p>
+<a href="/x">first<a href="/y">second</a>
+<button>one<button>two</button>

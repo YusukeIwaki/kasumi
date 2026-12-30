@@ -1,0 +1,271 @@
+//! Builds the accessibility tree of a document, as Chromium would expose it.
+//!
+//! Roles are Chromium's internal role names. The mapping follows HTML-AAM and
+//! Core-AAM where they agree with Chromium, and Chromium where they differ.
+
+mod name;
+mod roles;
+mod text;
+
+use crate::dom::{Document, Element, NodeData, NodeId};
+use crate::style::{Display, ListStyle, Styles};
+
+/// One node of the accessibility tree. Ignored nodes are not represented.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AxNode {
+    pub role: &'static str,
+    pub name: Option<String>,
+    pub value: Option<String>,
+    pub properties: Vec<(&'static str, AxProperty)>,
+    pub children: Vec<AxNode>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum AxProperty {
+    Bool(bool),
+    Number(i64),
+    Text(&'static str),
+}
+
+impl AxNode {
+    fn new(role: &'static str) -> Self {
+        AxNode { role, name: None, value: None, properties: Vec::new(), children: Vec::new() }
+    }
+
+    fn named(role: &'static str, name: impl Into<String>) -> Self {
+        AxNode { name: Some(name.into()), ..AxNode::new(role) }
+    }
+
+    fn set(&mut self, property: &'static str) {
+        self.properties.push((property, AxProperty::Bool(true)));
+    }
+}
+
+pub(crate) fn build(document: &Document, styles: &Styles) -> AxNode {
+    let html = document.child_element(Document::ROOT, "html");
+    let title = html
+        .and_then(|html| document.child_element(html, "head"))
+        .and_then(|head| document.child_element(head, "title"))
+        .map(|title| text::collapse(&text_content(document, title)).trim().to_owned());
+
+    let mut root = AxNode::new("RootWebArea");
+    root.name = title.filter(|title| !title.is_empty());
+    // With no focused element, the document itself has focus.
+    root.set("focused");
+
+    if let Some(body) = html.and_then(|html| document.child_element(html, "body")) {
+        let builder = Builder { document, styles, text: text::render(document, styles, body) };
+        root.children = builder.node(body, &Context::default());
+    }
+    root
+}
+
+fn text_content(document: &Document, id: NodeId) -> String {
+    document
+        .descendants(id)
+        .into_iter()
+        .filter_map(|node| match &document.node(node).data {
+            NodeData::Text(text) => Some(text.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[derive(Clone, Copy, PartialEq, Default)]
+enum Table {
+    #[default]
+    None,
+    Data,
+    /// A table used for layout: its parts are exposed without table semantics.
+    Layout,
+}
+
+/// What a node inherits from its ancestors in the accessibility tree.
+#[derive(Clone, Copy, Default)]
+struct Context {
+    /// The number of enclosing lists.
+    list_depth: i64,
+    table: Table,
+    /// Inside a disabled fieldset.
+    disabled: bool,
+    /// Inside a label that only repeats the name of its checkbox or radio button.
+    suppress_text: bool,
+}
+
+struct Builder<'a> {
+    document: &'a Document,
+    styles: &'a Styles,
+    text: text::RenderedText,
+}
+
+impl Builder<'_> {
+    pub(super) fn display(&self, id: NodeId) -> Display {
+        self.styles.get(id).map_or(Display::None, |style| style.display)
+    }
+
+    /// The display of the element's box, after its parent has had its say:
+    /// the children of a flex or grid container are blockified (CSS Display §2.7).
+    pub(super) fn box_display(&self, id: NodeId) -> Display {
+        let display = self.display(id);
+        let mut parent = self.document.parent_element(id);
+        while let Some(node) = parent.filter(|node| self.display(*node) == Display::Contents) {
+            parent = self.document.parent_element(node);
+        }
+        match parent.map(|parent| self.display(parent)) {
+            Some(Display::Flex) if display.is_inline_level() => Display::Block,
+            _ => display,
+        }
+    }
+
+    /// Whether the element is a block container whose content is all inline-level.
+    pub(super) fn has_inline_children(&self, id: NodeId) -> bool {
+        fn scan(builder: &Builder, id: NodeId, found: &mut bool) -> bool {
+            for child in &builder.document.node(id).children {
+                match &builder.document.node(*child).data {
+                    NodeData::Text(_) => *found |= builder.text.get(*child).is_some(),
+                    NodeData::Element(_) => match builder.display(*child) {
+                        Display::None => {}
+                        Display::Contents => {
+                            if !scan(builder, *child, found) {
+                                return false;
+                            }
+                        }
+                        display if display.is_inline_level() => *found = true,
+                        _ => return false,
+                    },
+                    _ => {}
+                }
+            }
+            true
+        }
+        let mut found = false;
+        matches!(self.box_display(id), Display::Block | Display::ListItem)
+            && scan(self, id, &mut found)
+            && found
+    }
+
+    fn children(&self, id: NodeId, context: &Context) -> Vec<AxNode> {
+        self.document
+            .node(id)
+            .children
+            .iter()
+            .flat_map(|child| self.node(*child, context))
+            .collect()
+    }
+
+    /// The accessibility nodes for a DOM node and its subtree.
+    fn node(&self, id: NodeId, context: &Context) -> Vec<AxNode> {
+        let element = match &self.document.node(id).data {
+            NodeData::Text(_) if context.suppress_text => return Vec::new(),
+            NodeData::Text(_) => {
+                return self
+                    .text
+                    .exposed(id)
+                    .map(|text| AxNode::named("StaticText", text))
+                    .into_iter()
+                    .collect();
+            }
+            NodeData::Element(element) => element,
+            _ => return Vec::new(),
+        };
+        let Some(style) = self.styles.get(id) else {
+            return Vec::new();
+        };
+        if style.display == Display::None || element.attribute("aria-hidden") == Some("true") {
+            return Vec::new();
+        }
+        if !style.visible {
+            // An invisible box is ignored, but its descendants may be visible again.
+            return self.children(id, context);
+        }
+
+        let mut context = *context;
+        context.disabled |= element.name == "fieldset" && element.attribute("disabled").is_some();
+        if element.name == "table" {
+            context.table =
+                if roles::is_data_table(self.document, id) { Table::Data } else { Table::Layout };
+        }
+
+        let native = roles::native(self, id, element, &context);
+        let explicit = roles::explicit(element);
+        let has_author_name = name::has_author_name(element);
+        let role = match (explicit, native.role) {
+            // A region without a name is not a landmark (ARIA §5.3.4).
+            (Some("region"), _) if !has_author_name => Some("generic"),
+            (Some(role), _) => Some(role),
+            (None, role) => role,
+        };
+        let Some(role) = role else {
+            // Transparent: the element contributes only its children.
+            return self.children(id, &context);
+        };
+
+        if role == "list" {
+            context.list_depth += 1;
+        }
+        if element.name == "label" && roles::labels_checkable(self.document, id) {
+            context.suppress_text = true;
+            return self.children(id, &context);
+        }
+
+        let mut node = AxNode::new(role);
+        node.value = native.value;
+        node.children = match native.children {
+            Some(children) => children,
+            None => self.children(id, &context),
+        };
+        if let Some(marker) = self.list_marker(id, style.list_style) {
+            // Only a list item owns a marker; elsewhere it is just text.
+            let marker_role = if role == "listitem" { "ListMarker" } else { "StaticText" };
+            node.children.insert(0, AxNode::named(marker_role, marker));
+        }
+        if role == "LineBreak" {
+            node.name = Some("\n".into());
+        } else {
+            node.name = name::compute(self, id, element, role);
+        }
+        if explicit.is_some() && node.value.is_none() {
+            node.value = roles::aria_value(self, id, element, role);
+        }
+        roles::properties(self, id, element, role, &context, &mut node);
+        vec![node]
+    }
+
+    /// The marker text of a `display: list-item` box (CSS Lists §3), if it has one.
+    fn list_marker(&self, item: NodeId, list_style: ListStyle) -> Option<String> {
+        if self.box_display(item) != Display::ListItem {
+            return None;
+        }
+        let symbol = |symbol: &str| Some(format!("{symbol} "));
+        let ordinal = || roles::list_ordinal(self, item);
+        match list_style {
+            ListStyle::None => None,
+            ListStyle::Disc => symbol("•"),
+            ListStyle::Circle => symbol("◦"),
+            ListStyle::Square => symbol("■"),
+            ListStyle::Decimal => Some(format!("{}. ", ordinal())),
+            ListStyle::LowerAlpha => Some(format!("{}. ", roles::alphabetic(ordinal()))),
+            ListStyle::UpperAlpha => {
+                Some(format!("{}. ", roles::alphabetic(ordinal()).to_uppercase()))
+            }
+            ListStyle::LowerRoman => Some(format!("{}. ", roles::roman(ordinal()).to_lowercase())),
+            ListStyle::UpperRoman => Some(format!("{}. ", roles::roman(ordinal()))),
+        }
+    }
+}
+
+/// The attribute as a number, formatted the way Chromium reports values:
+/// through a 32-bit float.
+fn format_number(text: &str) -> Option<String> {
+    let number: f32 = text.trim().parse().ok()?;
+    let number = f64::from(number);
+    Some(if number.fract() == 0.0 && number.abs() < 1e15 {
+        format!("{}", number as i64)
+    } else {
+        format!("{number}")
+    })
+}
+
+fn attribute_is(element: &Element, name: &str, value: &str) -> bool {
+    element.attribute(name).is_some_and(|actual| actual.eq_ignore_ascii_case(value))
+}

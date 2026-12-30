@@ -29,6 +29,11 @@ const photo: Paint = (x, y) =>
 await write("portal-news/site/thumb.png", 80, 80, (x, y) => photo(x * 6, y * 3.4));
 await write("portal-news/site/photo.png", 480, 270, photo);
 
+// A small red square for fixtures that only need "an image".
+for (const fixture of ["a11y-semantics", "a11y-aria"]) {
+  await write(`${fixture}/site/pixel.png`, 40, 40, () => [220, 50, 40]);
+}
+
 // weather-radar: weather icons.
 const cloud = (x: number, y: number) =>
   inEllipse(x, y, 18, 26, 12, 9) < 1 || inEllipse(x, y, 30, 22, 13, 11) < 1;

@@ -1,0 +1,41 @@
+RootWebArea "Implied tags" focused
+  heading "No html, head or body tags First paragraph Second paragraph One Two Nested one Nested two Three A paragraph is closed by a list Alpha Beta A div with a paragraph Text after the div" level=1
+    StaticText "No html, head or body tags"
+    paragraph
+      StaticText "First paragraph"
+    paragraph
+      StaticText "Second paragraph"
+    list
+      listitem level=1
+        ListMarker "• "
+        StaticText "One"
+      listitem level=1
+        ListMarker "• "
+        StaticText "Two"
+        list
+          listitem level=2
+            ListMarker "◦ "
+            StaticText "Nested one"
+          listitem level=2
+            ListMarker "◦ "
+            StaticText "Nested two"
+      listitem level=1
+        ListMarker "• "
+        StaticText "Three"
+    paragraph
+      StaticText "A paragraph is closed by a list"
+    list
+      listitem level=1
+        ListMarker "1. "
+        StaticText "Alpha"
+      listitem level=1
+        ListMarker "2. "
+        StaticText "Beta"
+    StaticText "A div"
+    paragraph
+      StaticText "with a paragraph"
+    StaticText "Text after the div"
+  heading "Heading two" level=2
+    StaticText "Heading two"
+  heading "Heading three" level=3
+    StaticText "Heading three"

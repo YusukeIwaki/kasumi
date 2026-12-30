@@ -9,9 +9,6 @@ pub fn dispatch(session: &mut Session, command: &str, _params: &Value) -> Comman
             session.close_browser = true;
             Ok(json!({}))
         }
-        _ => Err(BidiError::new(
-            ErrorCode::UnknownCommand,
-            format!("browser.{command}"),
-        )),
+        _ => Err(BidiError::new(ErrorCode::UnknownCommand, format!("browser.{command}"))),
     }
 }

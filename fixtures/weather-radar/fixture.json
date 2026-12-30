@@ -1,8 +1,13 @@
 {
   "description": "天気予報ページ(表が中心)と、時刻ごとのレーダー画像をボタンとスライダーで切り替える雨雲レーダーページ。",
   "pages": [
-    { "name": "forecast", "path": "/", "a11y": "failing", "image": "failing" },
+    { "name": "forecast", "path": "/", "a11y": "pass", "image": "failing" },
     { "name": "radar", "path": "/radar.html", "a11y": "failing", "image": "failing" },
-    { "name": "radar-frame-3", "path": "/radar.html?frame=3", "a11y": "failing", "image": "failing" }
+    {
+      "name": "radar-frame-3",
+      "path": "/radar.html?frame=3",
+      "a11y": "failing",
+      "image": "failing"
+    }
   ]
 }

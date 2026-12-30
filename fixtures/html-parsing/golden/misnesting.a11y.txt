@@ -1,0 +1,39 @@
+RootWebArea "Misnested tags" focused
+  paragraph
+    strong
+      StaticText "bold "
+      emphasis
+        StaticText "bold italic"
+    emphasis
+      StaticText " italic"
+    StaticText " plain"
+  paragraph
+    strong
+      StaticText "one"
+  paragraph
+    strong
+      StaticText "two (still strong)"
+    StaticText " three"
+  paragraph
+    link "link emphasis"
+      StaticText "link "
+      emphasis
+        StaticText "emphasis"
+    emphasis
+      StaticText " after link"
+  paragraph
+    StaticText "stray end tag ignored, also ignored."
+  StaticText "unclosed span "
+  strong
+    StaticText "and strong"
+  strong
+    paragraph
+      StaticText "After the div"
+    link "first"
+      StaticText "first"
+    link "second"
+      StaticText "second"
+    button "one"
+      StaticText "one"
+    button "two"
+      StaticText "two"

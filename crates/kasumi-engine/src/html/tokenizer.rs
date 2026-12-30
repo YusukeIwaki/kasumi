@@ -2,15 +2,12 @@
 //! spec's character-level state machine. The tokens for well-formed markup are
 //! the same; error recovery is approximated.
 
+use super::named_references::{LEGACY, NAMED};
+
 pub(crate) enum Token {
     Doctype,
-    StartTag {
-        name: String,
-        attributes: Vec<(String, String)>,
-    },
-    EndTag {
-        name: String,
-    },
+    StartTag { name: String, attributes: Vec<(String, String)> },
+    EndTag { name: String },
     Text(String),
     Comment(String),
 }
@@ -30,11 +27,7 @@ impl Tokenizer {
     pub fn new(source: &str) -> Self {
         // §13.2.3.5: newlines are normalized before tokenization.
         let normalized = source.replace("\r\n", "\n").replace('\r', "\n");
-        Tokenizer {
-            input: normalized.chars().collect(),
-            position: 0,
-            raw_text: None,
-        }
+        Tokenizer { input: normalized.chars().collect(), position: 0, raw_text: None }
     }
 
     fn peek(&self, offset: usize) -> Option<char> {
@@ -42,10 +35,9 @@ impl Tokenizer {
     }
 
     fn starts_with_ignore_case(&self, text: &str) -> bool {
-        text.chars().enumerate().all(|(i, expected)| {
-            self.peek(i)
-                .is_some_and(|c| c.eq_ignore_ascii_case(&expected))
-        })
+        text.chars()
+            .enumerate()
+            .all(|(i, expected)| self.peek(i).is_some_and(|c| c.eq_ignore_ascii_case(&expected)))
     }
 
     fn take_while(&mut self, keep: impl Fn(char) -> bool) -> String {
@@ -85,11 +77,7 @@ impl Tokenizer {
         if text.is_empty() {
             return None;
         }
-        Some(Token::Text(if decode {
-            decode_character_references(&text)
-        } else {
-            text
-        }))
+        Some(Token::Text(if decode { decode_character_references(&text, false) } else { text }))
     }
 
     fn tag(&mut self) -> Token {
@@ -135,7 +123,7 @@ impl Tokenizer {
             }
             // §13.2.5.33: a duplicate attribute is dropped.
             if !attributes.iter().any(|(existing, _)| *existing == key) {
-                attributes.push((key, decode_character_references(&value)));
+                attributes.push((key, decode_character_references(&value, true)));
             }
         }
 
@@ -165,7 +153,7 @@ impl Iterator for Tokenizer {
         if self.peek(0)? != '<' {
             // §13.2.5.1 Data state
             let text = self.take_while(|c| c != '<');
-            return Some(Token::Text(decode_character_references(&text)));
+            return Some(Token::Text(decode_character_references(&text, false)));
         }
         match self.peek(1) {
             // §13.2.5.6 Tag open state, §13.2.5.7 End tag open state
@@ -192,67 +180,73 @@ impl Iterator for Tokenizer {
     }
 }
 
-/// §13.2.5.72 Character reference state, for numeric references and the most
-/// common named ones. Unknown references are left as written.
-fn decode_character_references(text: &str) -> String {
-    const NAMED: [(&str, char); 16] = [
-        ("amp", '&'),
-        ("lt", '<'),
-        ("gt", '>'),
-        ("quot", '"'),
-        ("apos", '\''),
-        ("nbsp", '\u{a0}'),
-        ("copy", '©'),
-        ("reg", '®'),
-        ("hellip", '…'),
-        ("mdash", '—'),
-        ("ndash", '–'),
-        ("laquo", '«'),
-        ("raquo", '»'),
-        ("middot", '·'),
-        ("yen", '¥'),
-        ("times", '×'),
-    ];
-
+/// §13.2.5.72-80 Character references. `in_attribute` applies the rule that a
+/// semicolon-less reference followed by `=` or an alphanumeric stays literal.
+fn decode_character_references(text: &str, in_attribute: bool) -> String {
     let mut output = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(start) = rest.find('&') {
         output.push_str(&rest[..start]);
-        rest = &rest[start..];
-        let reference = rest[1..]
-            .find(';')
-            .filter(|end| *end <= 32)
-            .map(|end| &rest[1..=end]);
-        let decoded = reference.and_then(|reference| {
-            if let Some(digits) = reference.strip_prefix('#') {
-                let code = match digits.strip_prefix(['x', 'X']) {
-                    Some(hex) => u32::from_str_radix(hex, 16).ok()?,
-                    None => digits.parse().ok()?,
-                };
-                // §13.2.5.80: null, surrogates and out-of-range become U+FFFD.
-                Some(
-                    char::from_u32(code)
-                        .filter(|c| *c != '\0')
-                        .unwrap_or('\u{fffd}'),
-                )
-            } else {
-                NAMED
-                    .iter()
-                    .find(|(name, _)| *name == reference)
-                    .map(|(_, c)| *c)
+        rest = &rest[start + 1..];
+        match numeric_reference(rest).or_else(|| named_reference(rest, in_attribute)) {
+            Some((decoded, consumed)) => {
+                output.push_str(&decoded);
+                rest = &rest[consumed..];
             }
-        });
-        match (decoded, reference) {
-            (Some(c), Some(reference)) => {
-                output.push(c);
-                rest = &rest[reference.len() + 2..];
-            }
-            _ => {
-                output.push('&');
-                rest = &rest[1..];
-            }
+            None => output.push('&'),
         }
     }
     output.push_str(rest);
     output
+}
+
+/// Parses what follows `&` as `#123;` or `#x1F;`. Returns the text and the bytes consumed.
+fn numeric_reference(rest: &str) -> Option<(String, usize)> {
+    let body = rest.strip_prefix('#')?;
+    let (digits, radix, prefix) = match body.strip_prefix(['x', 'X']) {
+        Some(hex) => (hex, 16, 2),
+        None => (body, 10, 1),
+    };
+    let length = digits.chars().take_while(|c| c.is_digit(radix)).count();
+    if length == 0 {
+        return None;
+    }
+    // Saturate: anything this large is out of range anyway.
+    let code = u32::from_str_radix(&digits[..length], radix).unwrap_or(u32::MAX);
+    let semicolon = usize::from(digits[length..].starts_with(';'));
+
+    // §13.2.5.80 Numeric character reference end state
+    const WINDOWS_1252: [char; 32] = [
+        '€', '\u{81}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{8d}', 'Ž',
+        '\u{8f}', '\u{90}', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', '\u{9d}',
+        'ž', 'Ÿ',
+    ];
+    let c = match code {
+        0 => '\u{fffd}',
+        0x80..=0x9f => WINDOWS_1252[(code - 0x80) as usize],
+        _ => char::from_u32(code).unwrap_or('\u{fffd}'),
+    };
+    Some((c.to_string(), prefix + length + semicolon))
+}
+
+/// Parses what follows `&` as a named reference (§13.2.5.73).
+fn named_reference(rest: &str, in_attribute: bool) -> Option<(String, usize)> {
+    let length = rest.chars().take_while(char::is_ascii_alphanumeric).count();
+    let name = &rest[..length];
+    if rest[length..].starts_with(';')
+        && let Some(found) = NAMED.find(&format!("\u{2}{name}\u{1}")).map(|at| at + name.len() + 2)
+    {
+        let value = &NAMED[found..];
+        return Some((value[..value.find('\u{2}')?].to_owned(), length + 1));
+    }
+    // The longest legacy name that is a prefix of what was written.
+    let (legacy, c) = LEGACY
+        .iter()
+        .filter(|(legacy, _)| name.starts_with(legacy))
+        .max_by_key(|(legacy, _)| legacy.len())?;
+    let next = rest[legacy.len()..].chars().next();
+    if in_attribute && next.is_some_and(|c| c == '=' || c.is_ascii_alphanumeric()) {
+        return None;
+    }
+    Some((c.to_string(), legacy.len()))
 }

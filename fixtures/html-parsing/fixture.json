@@ -1,0 +1,14 @@
+{
+  "description": "HTML パーサの補完: 省略されたタグ、入れ子の誤り、文字参照、script / style / textarea / コメントの中身。",
+  "pages": [
+    { "name": "implied-tags", "path": "/implied-tags.html", "a11y": "pass", "image": "failing" },
+    { "name": "misnesting", "path": "/misnesting.html", "a11y": "pass", "image": "failing" },
+    {
+      "name": "character-references",
+      "path": "/character-references.html",
+      "a11y": "pass",
+      "image": "failing"
+    },
+    { "name": "raw-text", "path": "/raw-text.html", "a11y": "pass", "image": "failing" }
+  ]
+}

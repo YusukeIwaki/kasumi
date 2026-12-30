@@ -1,0 +1,16 @@
+RootWebArea "Character references & <entities>" focused
+  paragraph
+    StaticText "Named: & < > \" ' © ® … — → α ♥ € ¥"
+  paragraph
+    StaticText "Without semicolon: & < > ©  end ¬it; ∉"
+  paragraph
+    StaticText "Numeric: A A あ 😀 😀"
+  paragraph
+    StaticText "Replaced: � � � – €"
+  paragraph
+    StaticText "Not references: & &; &unknown; &#; &#x; AT&T a&b=c"
+  paragraph
+    link "Attribute & text"
+      StaticText "Attribute & text"
+  paragraph
+    StaticText "No break space and  wide spaces here"

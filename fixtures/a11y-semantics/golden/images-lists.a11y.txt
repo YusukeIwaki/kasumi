@@ -1,0 +1,112 @@
+RootWebArea "Images and lists" focused
+  heading "Images and lists" level=1
+    StaticText "Images and lists"
+  paragraph
+    image "A red square"
+    StaticText " text after image"
+  paragraph
+    StaticText " decorative image"
+  paragraph
+    image
+    StaticText " image without alt"
+  paragraph
+    link "Home"
+      image "Home"
+  figure
+    image "Chart"
+    Figcaption
+      StaticText "Figure caption"
+  list
+    listitem level=1
+      ListMarker "1. "
+      StaticText "First"
+    listitem level=1
+      ListMarker "2. "
+      StaticText "Second"
+      list
+        listitem level=2
+          ListMarker "◦ "
+          StaticText "Nested bullet"
+          list
+            listitem level=3
+              ListMarker "■ "
+              StaticText "Deep bullet"
+    listitem level=1
+      ListMarker "3. "
+      StaticText "Third"
+  list
+    listitem level=1
+      ListMarker "5. "
+      StaticText "Five"
+    listitem level=1
+      ListMarker "4. "
+      StaticText "Four"
+  list
+    listitem level=1
+      ListMarker "a. "
+      StaticText "Lower alpha"
+    listitem level=1
+      ListMarker "e. "
+      StaticText "Jump to e"
+  DescriptionList
+    term "Term"
+      StaticText "Term"
+    definition
+      StaticText "Definition"
+    term "Another term"
+      StaticText "Another term"
+    definition
+      StaticText "Another definition"
+  separator
+  blockquote
+    paragraph
+      StaticText "A quoted paragraph."
+  paragraph
+    StaticText "Inline: "
+    emphasis
+      StaticText "emphasis"
+    StaticText ", "
+    code
+      StaticText "code"
+    StaticText ", "
+    mark
+      StaticText "mark"
+    StaticText ", "
+    deletion
+      StaticText "deleted"
+    StaticText ", "
+    insertion
+      StaticText "inserted"
+    StaticText ", "
+    subscript
+      StaticText "sub"
+    StaticText ", "
+    superscript
+      StaticText "sup"
+    StaticText ", "
+    Abbr "Accessible Rich Internet Applications"
+      StaticText "ARIA"
+    StaticText ", "
+    time
+      StaticText "30 December"
+    StaticText ", "
+    StaticText "small"
+    StaticText ", "
+    StaticText "b"
+    StaticText ", "
+    StaticText "i"
+    StaticText ", "
+    StaticText "span"
+    StaticText "."
+  StaticText "preformatted\n  text   kept"
+  paragraph
+    StaticText "Line"
+    StaticText "break"
+  group
+    DisclosureTriangle "Summary"
+      StaticText "Summary"
+  group
+    DisclosureTriangle "Open summary" expanded
+      StaticText "Open summary"
+    paragraph
+      StaticText "Visible details"

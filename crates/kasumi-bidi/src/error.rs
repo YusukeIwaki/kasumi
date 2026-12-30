@@ -31,10 +31,7 @@ pub struct BidiError {
 
 impl BidiError {
     pub fn new(code: ErrorCode, message: impl Into<String>) -> Self {
-        BidiError {
-            code,
-            message: message.into(),
-        }
+        BidiError { code, message: message.into() }
     }
 
     pub fn invalid_argument(message: impl Into<String>) -> Self {

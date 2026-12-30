@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Form labels</title>
+</head>
+<body>
+<form>
+<p><label for="name">Name</label> <input id="name" type="text"></p>
+<p><label>Wrapped label <input type="text"></label></p>
+<p><label><input type="checkbox"> Accept terms</label></p>
+<p><label for="color">Color</label> <select id="color"><option>Red</option><option>Blue</option></select></p>
+<p><label for="note">Note</label> <textarea id="note"></textarea></p>
+<p><input type="text" title="Title as name"></p>
+<p><input type="text" placeholder="Placeholder as name"></p>
+<p><label for="both">Label wins</label> <input id="both" type="text" title="Title" placeholder="Placeholder"></p>
+<fieldset>
+  <legend>Shipping</legend>
+  <label><input type="radio" name="ship" checked> Standard</label>
+  <label><input type="radio" name="ship"> Express</label>
+</fieldset>
+<fieldset disabled>
+  <legend>Disabled group</legend>
+  <label>Inside <input type="text"></label>
+  <button>Inside button</button>
+</fieldset>
+<p><label for="btn">Label for button</label> <button id="btn">Button text</button></p>
+</form>
+</body>
+</html>

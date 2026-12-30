@@ -18,10 +18,7 @@ pub(crate) struct Response {
 
 impl Response {
     fn header(&self, name: &str) -> Option<&str> {
-        self.headers
-            .iter()
-            .find(|(key, _)| key == name)
-            .map(|(_, value)| value.as_str())
+        self.headers.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str())
     }
 }
 
@@ -73,16 +70,11 @@ fn read_head(reader: &mut impl BufRead) -> std::io::Result<Response> {
         if line.is_empty() {
             break;
         }
-        let (name, value) = line
-            .split_once(':')
-            .ok_or_else(|| invalid(format!("malformed header: {line:?}")))?;
+        let (name, value) =
+            line.split_once(':').ok_or_else(|| invalid(format!("malformed header: {line:?}")))?;
         headers.push((name.trim().to_ascii_lowercase(), value.trim().to_owned()));
     }
-    Ok(Response {
-        status,
-        headers,
-        body: Vec::new(),
-    })
+    Ok(Response { status, headers, body: Vec::new() })
 }
 
 /// RFC 9112 §6.3: message body length.
@@ -110,9 +102,8 @@ fn read_body(reader: &mut impl BufRead, response: &Response) -> std::io::Result<
             read_line(reader)?;
         }
     } else if let Some(length) = response.header("content-length") {
-        let length = length
-            .parse()
-            .map_err(|_| invalid(format!("invalid Content-Length: {length:?}")))?;
+        let length =
+            length.parse().map_err(|_| invalid(format!("invalid Content-Length: {length:?}")))?;
         body.resize(length, 0);
         reader.read_exact(&mut body)?;
     } else {
@@ -127,10 +118,7 @@ fn read_line(reader: &mut impl BufRead) -> std::io::Result<String> {
     if reader.read_until(b'\n', &mut line)? == 0 {
         return Err(std::io::ErrorKind::UnexpectedEof.into());
     }
-    while line
-        .last()
-        .is_some_and(|byte| *byte == b'\n' || *byte == b'\r')
-    {
+    while line.last().is_some_and(|byte| *byte == b'\n' || *byte == b'\r') {
         line.pop();
     }
     Ok(String::from_utf8_lossy(&line).into_owned())

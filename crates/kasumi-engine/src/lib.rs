@@ -8,10 +8,12 @@
 //! cloneable, `Send` handle that talks to that thread over a channel.
 
 mod a11y;
+mod css;
 mod dom;
 mod html;
 mod net;
 mod runtime;
+mod style;
 
 use std::sync::mpsc;
 use std::time::SystemTime;
@@ -81,9 +83,7 @@ pub struct Engine {
 impl Engine {
     /// Starts the engine thread.
     pub fn start() -> Engine {
-        Engine {
-            tx: runtime::spawn(),
-        }
+        Engine { tx: runtime::spawn() }
     }
 
     /// Returns a stream of every [`Event`] from now on.
@@ -127,9 +127,7 @@ impl Engine {
 
     fn call<T>(&self, request: impl FnOnce(mpsc::Sender<T>) -> runtime::Request) -> Result<T> {
         let (reply, response) = mpsc::channel();
-        self.tx
-            .send(request(reply))
-            .map_err(|_| EngineError::Stopped)?;
+        self.tx.send(request(reply)).map_err(|_| EngineError::Stopped)?;
         response.recv().map_err(|_| EngineError::Stopped)
     }
 }

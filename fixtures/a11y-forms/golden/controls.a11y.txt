@@ -1,0 +1,64 @@
+RootWebArea "Form controls" focused
+  form
+    paragraph
+      textbox "Text" value="hello"
+        StaticText "hello"
+    paragraph
+      textbox "Default type"
+    paragraph
+      searchbox "Search"
+    paragraph
+      textbox "Email" required
+    paragraph
+      textbox "Password" value="••••••"
+        StaticText "••••••"
+    paragraph
+      spinbutton "Number" value="3"
+        StaticText "3"
+    paragraph
+      textbox "Read only" value="fixed" readonly
+        StaticText "fixed"
+    paragraph
+      textbox "Disabled" disabled
+    paragraph
+      checkbox "Unchecked"
+      checkbox "Checked" checked
+      checkbox "Disabled box" disabled
+    paragraph
+      radio "Radio one" checked
+      radio "Radio two"
+    paragraph
+      slider "Range" value="2"
+    paragraph
+      button "Send"
+        StaticText "Send"
+      button "Reset"
+        StaticText "Reset"
+      button "Plain button"
+        StaticText "Plain button"
+    paragraph
+      button "Button"
+        StaticText "Button"
+      button "Disabled button" disabled
+        StaticText "Disabled button"
+      button "Pressed" pressed
+        StaticText "Pressed"
+    paragraph
+      textbox "Comment" value="Some text" multiline
+        StaticText "Some text"
+    paragraph
+      combobox "Fruit" value="Banana"
+        MenuListPopup
+          option "Apple"
+          option "Banana" selected
+          option "Cherry" disabled
+    paragraph
+      listbox "List box" multiselectable
+        option "One" selected
+        option "Two"
+    paragraph
+      progressbar "Progress" value="30"
+      meter "Meter" value="0.6000000238418579"
+    paragraph
+      status
+        StaticText "42"

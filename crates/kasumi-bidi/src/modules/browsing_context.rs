@@ -11,9 +11,7 @@ pub fn dispatch(session: &mut Session, command: &str, params: &Value) -> Command
         "create" => {
             let kind = params::string(params, "type")?;
             if kind != "tab" && kind != "window" {
-                return Err(BidiError::invalid_argument(
-                    "\"type\" must be \"tab\" or \"window\"",
-                ));
+                return Err(BidiError::invalid_argument("\"type\" must be \"tab\" or \"window\""));
             }
             let context = session.engine.create_context()?;
             Ok(json!({ "context": context.id }))
@@ -41,24 +39,17 @@ pub fn dispatch(session: &mut Session, command: &str, params: &Value) -> Command
             Ok(json!({ "navigation": navigation.navigation, "url": navigation.url }))
         }
         "close" => {
-            session
-                .engine
-                .close_context(params::string(params, "context")?)?;
+            session.engine.close_context(params::string(params, "context")?)?;
             Ok(json!({}))
         }
-        _ => Err(BidiError::new(
-            ErrorCode::UnknownCommand,
-            format!("browsingContext.{command}"),
-        )),
+        _ => Err(BidiError::new(ErrorCode::UnknownCommand, format!("browsingContext.{command}"))),
     }
 }
 
 /// `browsingContext.NavigationInfo`.
 pub fn navigation_info(navigation: &NavigationInfo) -> Value {
-    let timestamp = navigation
-        .at
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| since.as_millis() as u64);
+    let timestamp =
+        navigation.at.duration_since(UNIX_EPOCH).map_or(0, |since| since.as_millis() as u64);
     json!({
         "context": navigation.context,
         "navigation": navigation.navigation,

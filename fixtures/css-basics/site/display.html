@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CSS display</title>
+<style>
+.gone { display: none; }
+.invisible { visibility: hidden; }
+.invisible .back { visibility: visible; }
+.block { display: block; }
+.inline { display: inline; }
+.inline-block { display: inline-block; }
+.plain { list-style: none; }
+.square { list-style-type: square; }
+.upper-roman { list-style-type: upper-roman; }
+.flex { display: flex; }
+.contents { display: contents; }
+</style>
+</head>
+<body>
+<h1>CSS display</h1>
+<p class="gone">display none</p>
+<div class="gone"><p>Child of display none</p><p style="display: block">Cannot come back</p></div>
+<p class="invisible">visibility hidden <span class="back">made visible again</span></p>
+<p>Spans: <span class="block">block span</span> <span>inline span</span> <span class="block">another block span</span> tail</p>
+<div class="inline">inline div</div> <div class="inline">second inline div</div>
+<p>An <span class="inline-block"> inline-block </span> span</p>
+<ul class="plain"><li>No marker</li><li>No marker either</li></ul>
+<ul class="square"><li>Square marker</li></ul>
+<ol class="upper-roman"><li>Roman one</li><li>Roman two</li></ol>
+<ul><li style="list-style-type: none">Item without marker</li><li>Item with marker</li></ul>
+<div class="flex"> <span> flex item one </span> <span> flex item two </span> </div>
+<div class="contents"><p>Child of display contents</p></div>
+<p style="display: none">inline style none</p>
+<p style="DISPLAY: NONE">case-insensitive property</p>
+<span style="display: list-item">span as list item</span>
+<button class="gone">Hidden button</button>
+<p hidden style="display: block">hidden attribute overridden</p>
+</body>
+</html>

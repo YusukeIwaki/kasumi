@@ -1,0 +1,36 @@
+RootWebArea "CSS cascade" focused
+  paragraph
+    StaticText "class beats type"
+  paragraph
+    StaticText "later rule wins"
+  paragraph
+    StaticText "important wins"
+  paragraph
+    StaticText "inline style wins"
+  paragraph
+    StaticText "invalid value ignored"
+  paragraph
+    StaticText "missing semicolon"
+  paragraph
+    StaticText "rule after broken selector"
+  paragraph
+    StaticText "unclosed rule"
+  paragraph
+    StaticText "linked stylesheet"
+  paragraph
+    StaticText "media screen"
+  paragraph
+    StaticText "media min-width"
+  paragraph
+    StaticText "after import"
+  paragraph
+    StaticText "explicit visible"
+  StaticText "display initial is inline"
+  StaticText " "
+  StaticText "second inline p"
+  list
+    listitem level=1
+      StaticText "inherited none"
+    listitem level=1
+      ListMarker "• "
+      StaticText "own disc"

@@ -17,19 +17,13 @@ pub fn dispatch(session: &mut Session, command: &str, params: &Value) -> Command
         }
         "subscribe" => subscribe(session, params),
         "unsubscribe" => unsubscribe(session, params),
-        _ => Err(BidiError::new(
-            ErrorCode::UnknownCommand,
-            format!("session.{command}"),
-        )),
+        _ => Err(BidiError::new(ErrorCode::UnknownCommand, format!("session.{command}"))),
     }
 }
 
 fn new(session: &mut Session, params: &Value) -> CommandResult {
     if session.active {
-        return Err(BidiError::new(
-            ErrorCode::SessionNotCreated,
-            "a session is already active",
-        ));
+        return Err(BidiError::new(ErrorCode::SessionNotCreated, "a session is already active"));
     }
     params::object(params, "capabilities")?;
     session.active = true;
@@ -52,31 +46,20 @@ fn subscribe(session: &mut Session, params: &Value) -> CommandResult {
         return Err(BidiError::invalid_argument("\"events\" must not be empty"));
     }
     if let Some(unknown) = names.iter().find(|name| !events::is_known(name)) {
-        return Err(BidiError::invalid_argument(format!(
-            "unknown event: {unknown}"
-        )));
+        return Err(BidiError::invalid_argument(format!("unknown event: {unknown}")));
     }
     session.next_subscription += 1;
     let id = format!("subscription-{}", session.next_subscription);
-    session.subscriptions.push(Subscription {
-        id: id.clone(),
-        events: names,
-    });
+    session.subscriptions.push(Subscription { id: id.clone(), events: names });
     Ok(json!({ "subscription": id }))
 }
 
 fn unsubscribe(session: &mut Session, params: &Value) -> CommandResult {
     let ids = params::string_list(params, "subscriptions")?;
-    if let Some(unknown) = ids
-        .iter()
-        .find(|id| !session.subscriptions.iter().any(|s| &s.id == *id))
+    if let Some(unknown) = ids.iter().find(|id| !session.subscriptions.iter().any(|s| &s.id == *id))
     {
-        return Err(BidiError::invalid_argument(format!(
-            "unknown subscription: {unknown}"
-        )));
+        return Err(BidiError::invalid_argument(format!("unknown subscription: {unknown}")));
     }
-    session
-        .subscriptions
-        .retain(|subscription| !ids.contains(&subscription.id));
+    session.subscriptions.retain(|subscription| !ids.contains(&subscription.id));
     Ok(json!({}))
 }

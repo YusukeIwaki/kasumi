@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Form controls</title>
+</head>
+<body>
+<form>
+<p><input type="text" aria-label="Text" value="hello"></p>
+<p><input aria-label="Default type" placeholder="Placeholder"></p>
+<p><input type="search" aria-label="Search"></p>
+<p><input type="email" aria-label="Email" required></p>
+<p><input type="password" aria-label="Password" value="secret"></p>
+<p><input type="number" aria-label="Number" value="3" min="0" max="10"></p>
+<p><input type="text" aria-label="Read only" value="fixed" readonly></p>
+<p><input type="text" aria-label="Disabled" disabled></p>
+<p><input type="checkbox" aria-label="Unchecked"> <input type="checkbox" aria-label="Checked" checked> <input type="checkbox" aria-label="Disabled box" disabled></p>
+<p><input type="radio" name="r" aria-label="Radio one" checked> <input type="radio" name="r" aria-label="Radio two"></p>
+<p><input type="range" aria-label="Range" min="0" max="6" value="2"></p>
+<p><input type="submit" value="Send"> <input type="reset"> <input type="button" value="Plain button"> <input type="hidden" name="h" value="x"></p>
+<p><button>Button</button> <button disabled>Disabled button</button> <button type="button" aria-pressed="true">Pressed</button></p>
+<p><textarea aria-label="Comment">Some text</textarea></p>
+<p><select aria-label="Fruit"><option>Apple</option><option selected>Banana</option><option disabled>Cherry</option></select></p>
+<p><select aria-label="List box" size="3" multiple><option selected>One</option><option>Two</option></select></p>
+<p><progress aria-label="Progress" value="30" max="100"></progress> <meter aria-label="Meter" value="0.6"></meter></p>
+<p><output>42</output></p>
+</form>
+</body>
+</html>

@@ -1,0 +1,49 @@
+RootWebArea "Form labels" focused
+  form
+    paragraph
+      LabelText
+        StaticText "Name"
+      textbox "Name"
+    paragraph
+      LabelText
+        StaticText "Wrapped label "
+        textbox "Wrapped label"
+    paragraph
+      checkbox "Accept terms"
+    paragraph
+      LabelText
+        StaticText "Color"
+      combobox "Color" value="Red"
+        MenuListPopup
+          option "Red" selected
+          option "Blue"
+    paragraph
+      LabelText
+        StaticText "Note"
+      textbox "Note" multiline
+    paragraph
+      textbox "Title as name"
+    paragraph
+      textbox "Placeholder as name"
+    paragraph
+      LabelText
+        StaticText "Label wins"
+      textbox "Label wins"
+    group "Shipping"
+      Legend
+        StaticText "Shipping"
+      radio "Standard" checked
+      radio "Express"
+    group "Disabled group"
+      Legend
+        StaticText "Disabled group"
+      LabelText
+        StaticText "Inside "
+        textbox "Inside" disabled
+      button "Inside button" disabled
+        StaticText "Inside button"
+    paragraph
+      LabelText
+        StaticText "Label for button"
+      button "Label for button"
+        StaticText "Button text"

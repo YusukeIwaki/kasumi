@@ -1,0 +1,7 @@
+p.linked { display: block; }
+@media screen { p.media-screen { display: block; } }
+@media print { p.media-print { display: block; } }
+@media (min-width: 600px) { p.media-wide { display: block; } }
+@media (max-width: 600px) { p.media-narrow { display: block; } }
+@import url("/imported.css");
+p.after-import { display: block; }

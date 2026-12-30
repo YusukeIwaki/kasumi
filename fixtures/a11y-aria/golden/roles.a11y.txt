@@ -1,0 +1,66 @@
+RootWebArea "ARIA roles and states" focused
+  banner
+    heading "Div as heading" level=2
+      StaticText "Div as heading"
+  navigation "Breadcrumb"
+    link "Span as link"
+      StaticText "Span as link"
+  main
+    button "Div button"
+      StaticText "Div button"
+    button "Menu button" expanded
+      StaticText "Menu button"
+    checkbox "Checked box" checked
+      StaticText "Checked box"
+    checkbox "Mixed box" checked=mixed
+      StaticText "Mixed box"
+    switch "Switch"
+      StaticText "Switch"
+    tablist "Tabs"
+      tab "Tab one" selected
+        StaticText "• "
+        StaticText "Tab one"
+      tab "Tab two"
+        StaticText "• "
+        StaticText "Tab two"
+    tabpanel "Panel one"
+      StaticText "Panel content"
+    list
+      listitem level=1
+        StaticText "Item one"
+      listitem level=1
+        StaticText "Item two"
+    alert
+      StaticText "Alert text"
+    status
+      StaticText "Status text"
+    dialog "Dialog" modal
+      paragraph
+        StaticText "Dialog body"
+    image "Div image"
+    paragraph
+      StaticText "Inside presentation"
+    StaticText "• "
+    StaticText "List item without list"
+    StaticText "Heading without role"
+    group "Group"
+      StaticText "Grouped"
+    region "Region"
+      StaticText "Region content"
+    StaticText "Unnamed region"
+    StaticText "Unknown role"
+    button "Fallback roles"
+      StaticText "Fallback roles"
+    button "ARIA disabled" disabled
+      StaticText "ARIA disabled"
+    link "Current page"
+      StaticText "Current page"
+    textbox "Invalid" invalid required
+    textbox "Editable" value="Typed" multiline
+      StaticText "Typed"
+    slider "Volume" value="5"
+    progressbar "Loading" value="40"
+  paragraph
+    StaticText "Not hidden"
+  contentinfo
+    StaticText "Footer role"

@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CSS cascade</title>
+<style>
+p { display: none; }
+#id-wins { display: block; }
+p#id-wins { display: none; }
+.class-vs-type { display: block; }
+p.later { display: none; }
+p.later { display: block; }
+p.earlier { display: block; }
+p.earlier { display: none; }
+p.important { display: block !important; }
+#important.important { display: none; }
+p.inline-wins { display: none; }
+p.important-beats-inline { display: none !important; }
+p.bad { display: block; display: bogus-value; }
+p.bad-rule { display: block }
+p..broken { display: block; }
+p.after-broken { display: block; }
+p.unclosed { display: block
+</style>
+<link rel="stylesheet" href="/linked.css">
+<link rel="stylesheet" href="/missing.css">
+<link rel="alternate stylesheet" href="/linked.css" title="alt">
+<style media="print">p.print-style { display: block; }</style>
+<style>
+.inherit-vis { visibility: hidden; }
+.inherit-vis p { display: block; }
+.inherit-vis p.explicit { visibility: visible; }
+.initial { display: initial; }
+div.inherit-display { display: none; }
+ul.none-list { list-style-type: none; }
+ul.none-list li.own { list-style-type: disc; }
+</style>
+</head>
+<body>
+<p id="id-wins">id specificity (hidden)</p>
+<p class="class-vs-type">class beats type</p>
+<p class="later">later rule wins</p>
+<p class="earlier">later rule wins (hidden)</p>
+<p class="important" id="important">important wins</p>
+<p class="inline-wins" style="display: block">inline style wins</p>
+<p class="important-beats-inline" style="display: block">important beats inline (hidden)</p>
+<p class="bad">invalid value ignored</p>
+<p class="bad-rule">missing semicolon</p>
+<p class="broken">broken selector (hidden)</p>
+<p class="after-broken">rule after broken selector</p>
+<p class="unclosed">unclosed rule</p>
+<p class="linked">linked stylesheet</p>
+<p class="media-screen">media screen</p>
+<p class="media-print">media print (hidden)</p>
+<p class="media-wide">media min-width</p>
+<p class="media-narrow">media max-width (hidden)</p>
+<p class="imported">import after rules is ignored (hidden)</p>
+<p class="after-import">after import</p>
+<p class="print-style">print style element (hidden)</p>
+<div class="inherit-vis"><p>inherited visibility (hidden)</p><p class="explicit">explicit visible</p></div>
+<p class="initial">display initial is inline</p> <p class="initial">second inline p</p>
+<div class="inherit-display"><p style="display: inherit">display inherit (hidden)</p></div>
+<ul class="none-list"><li>inherited none</li><li class="own">own disc</li></ul>
+</body>
+</html>

@@ -1,0 +1,14 @@
+<!doctype html>
+<title>Raw <b>text</b> &amp; </title>
+<style>p > b { color: red } /* </p> */</style>
+<script>var s = "<p>not a paragraph</p>"; if (1 < 2 && 3 > 2) { s = "</div>"; }</script>
+<h1>Raw text elements</h1>
+<!-- a comment with <p>markup</p> inside -->
+<p>Before<!-- inline comment -->after</p>
+<textarea>
+<b>not bold</b> &amp; decoded</textarea>
+<p>Text with a &lt;tag&gt; and a lone < sign and <3 hearts</p>
+<script type="text/template"><p>template</p></script>
+<p>After <!---->the<!-- -- --> comments<!----></p>
+<noscript><p>Scripting is disabled</p></noscript>
+<p>End</p>

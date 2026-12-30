@@ -59,9 +59,7 @@ impl Context {
             )
         };
         if result.is_null() {
-            return Err(Exception {
-                text: self.stringify(exception),
-            });
+            return Err(Exception { text: self.stringify(exception) });
         }
         Ok(self.copy_out(result))
     }

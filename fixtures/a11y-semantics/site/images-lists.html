@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Images and lists</title>
+</head>
+<body>
+<h1>Images and lists</h1>
+<p><img src="/pixel.png" width="40" height="40" alt="A red square"> text after image</p>
+<p><img src="/pixel.png" width="40" height="40" alt=""> decorative image</p>
+<p><img src="/pixel.png" width="40" height="40"> image without alt</p>
+<p><a href="/home"><img src="/pixel.png" width="40" height="40" alt="Home"></a></p>
+<figure><img src="/pixel.png" width="40" height="40" alt="Chart"><figcaption>Figure caption</figcaption></figure>
+<ol>
+  <li>First</li>
+  <li>Second
+    <ul><li>Nested bullet<ul><li>Deep bullet</li></ul></li></ul>
+  </li>
+  <li>Third</li>
+</ol>
+<ol start="5" reversed><li>Five</li><li>Four</li></ol>
+<ol type="a"><li>Lower alpha</li><li value="5">Jump to e</li></ol>
+<dl>
+  <dt>Term</dt><dd>Definition</dd>
+  <dt>Another term</dt><dd>Another definition</dd>
+</dl>
+<hr>
+<blockquote><p>A quoted paragraph.</p></blockquote>
+<p>Inline: <em>emphasis</em>, <code>code</code>, <mark>mark</mark>, <del>deleted</del>, <ins>inserted</ins>, <sub>sub</sub>, <sup>sup</sup>, <abbr title="Accessible Rich Internet Applications">ARIA</abbr>, <time datetime="2026-12-30">30 December</time>, <small>small</small>, <b>b</b>, <i>i</i>, <span>span</span>.</p>
+<pre>preformatted
+  text   kept</pre>
+<p>Line<br>break</p>
+<details><summary>Summary</summary><p>Hidden details</p></details>
+<details open><summary>Open summary</summary><p>Visible details</p></details>
+</body>
+</html>

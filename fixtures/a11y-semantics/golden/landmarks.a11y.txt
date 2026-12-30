@@ -1,0 +1,46 @@
+RootWebArea "Landmarks" focused
+  banner
+    paragraph
+      StaticText "Site header"
+    navigation "Primary"
+      link "Home"
+        StaticText "Home"
+      StaticText " "
+      link "About"
+        StaticText "About"
+  main
+    heading "Landmarks" level=1
+      StaticText "Landmarks"
+    heading "Unnamed section" level=2
+      StaticText "Unnamed section"
+    paragraph
+      StaticText "No accessible name, so no region."
+    region "Named section"
+      paragraph
+        StaticText "Has a name, so it is a region."
+    article
+      sectionheader
+        heading "Article header" level=2
+          StaticText "Article header"
+      paragraph
+        StaticText "Article body."
+      sectionfooter
+        paragraph
+          StaticText "Article footer"
+    complementary
+      paragraph
+        StaticText "Related links"
+    form
+      paragraph
+        StaticText "Unnamed form"
+    form "Named form"
+      paragraph
+        StaticText "Named form"
+    search
+      paragraph
+        StaticText "Search landmark"
+    group
+      StaticText "Contact address"
+  contentinfo
+    paragraph
+      StaticText "Site footer"

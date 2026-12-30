@@ -1,0 +1,8 @@
+{
+  "description": "CSS のパース、セレクタ照合、カスケードを、display / visibility / list-style-type が a11y ツリーに与える影響で確かめる。",
+  "pages": [
+    { "name": "display", "path": "/display.html", "a11y": "pass", "image": "failing" },
+    { "name": "selectors", "path": "/selectors.html", "a11y": "pass", "image": "failing" },
+    { "name": "cascade", "path": "/cascade.html", "a11y": "pass", "image": "failing" }
+  ]
+}

@@ -1,10 +1,10 @@
 //! HTML parsing (HTML Standard §13.2).
 //!
-//! A subset: enough structure for well-formed documents. Not implemented yet,
-//! and tracked as separate work: the adoption agency algorithm, table and
-//! select insertion modes, foster parenting, templates, foreign content, the
-//! full named character reference table, and encoding detection.
+//! A subset. Not implemented: foster parenting of misplaced table content, the
+//! select insertion modes beyond option handling, templates, foreign content
+//! (SVG, MathML), frameset, `document.write`, and encoding detection.
 
+mod named_references;
 mod tokenizer;
 mod tree_builder;
 

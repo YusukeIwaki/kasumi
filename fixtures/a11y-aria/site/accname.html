@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Accessible names</title>
+</head>
+<body>
+<h1 id="title">Accessible names</h1>
+<button aria-label="Close dialog">X</button>
+<button aria-labelledby="title">Ignored content</button>
+<button aria-labelledby="l1 l2">Ignored</button>
+<span id="l1">First</span> <span id="l2">second</span>
+<button aria-labelledby="missing">Falls back to content</button>
+<button aria-label="">Empty label uses content</button>
+<button aria-label="  Trimmed   label  ">x</button>
+<button title="Title only"></button>
+<button title="Title ignored">Content wins</button>
+<button><img src="/pixel.png" width="20" height="20" alt="Image name"> and text</button>
+<button><span aria-hidden="true">★</span> Star</button>
+<button><span hidden>Hidden</span> Visible</button>
+<button aria-labelledby="hid">Named by hidden</button>
+<span id="hid" hidden>Hidden label text</span>
+<a href="/a" aria-label="Link label">link text</a>
+<a href="/b" title="Link title">link with title</a>
+<a href="/c"><img src="/pixel.png" width="20" height="20" alt=""></a>
+<a href="/d"></a>
+<h2 aria-label="Heading label">Heading content</h2>
+<h2>Heading <span>with</span> <em>nested</em>   spacing</h2>
+<p aria-label="Paragraph label">Paragraph content</p>
+<div aria-label="Div label">Div content</div>
+<ul aria-label="List label"><li>Item</li></ul>
+<img src="/pixel.png" width="20" height="20" aria-label="ARIA over alt" alt="Alt text">
+<img src="/pixel.png" width="20" height="20" title="Image title">
+<nav aria-labelledby="navh"><h2 id="navh">Nav heading</h2></nav>
+<section aria-labelledby="sech"><h2 id="sech">Section heading</h2></section>
+<table aria-label="Table label"><tr><td>Cell</td></tr></table>
+<button aria-describedby="desc">Described</button>
+<p id="desc">Description text</p>
+</body>
+</html>

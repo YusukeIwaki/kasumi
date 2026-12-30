@@ -7,10 +7,7 @@ use crate::{Session, params};
 pub fn dispatch(session: &mut Session, command: &str, params: &Value) -> CommandResult {
     match command {
         "evaluate" => evaluate(session, params),
-        _ => Err(BidiError::new(
-            ErrorCode::UnknownCommand,
-            format!("script.{command}"),
-        )),
+        _ => Err(BidiError::new(ErrorCode::UnknownCommand, format!("script.{command}"))),
     }
 }
 

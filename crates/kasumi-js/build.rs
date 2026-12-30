@@ -31,10 +31,7 @@ fn main() {
 
 fn link_with_pkg_config() {
     for package in ["javascriptcoregtk-4.1", "javascriptcoregtk-4.0"] {
-        let Ok(output) = Command::new("pkg-config")
-            .args(["--libs", package])
-            .output()
-        else {
+        let Ok(output) = Command::new("pkg-config").args(["--libs", package]).output() else {
             panic!("kasumi-js: pkg-config is not installed");
         };
         if !output.status.success() {

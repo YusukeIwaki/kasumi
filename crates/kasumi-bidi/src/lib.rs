@@ -58,10 +58,7 @@ impl Session {
     pub fn handle_message(&mut self, text: &str) -> Outcome {
         let mut messages = vec![self.respond(text)];
         messages.extend(self.pending_events());
-        Outcome {
-            messages,
-            close_browser: self.close_browser,
-        }
+        Outcome { messages, close_browser: self.close_browser }
     }
 
     /// Events that happened since the last call and that the client subscribed to.
@@ -102,10 +99,7 @@ impl Session {
         let params = params::object(command, "params")?;
 
         if !self.active && method != "session.status" && method != "session.new" {
-            return Err(BidiError::new(
-                ErrorCode::InvalidSessionId,
-                "no active session",
-            ));
+            return Err(BidiError::new(ErrorCode::InvalidSessionId, "no active session"));
         }
 
         let unknown = || BidiError::new(ErrorCode::UnknownCommand, method);

@@ -9,9 +9,7 @@ use crate::{Session, params};
 pub fn dispatch(session: &mut Session, command: &str, params: &Value) -> CommandResult {
     match command {
         "getTree" => {
-            let root = session
-                .engine
-                .accessibility_tree(params::string(params, "context")?)?;
+            let root = session.engine.accessibility_tree(params::string(params, "context")?)?;
             Ok(json!({ "root": node(&root) }))
         }
         _ => Err(BidiError::new(
@@ -38,6 +36,7 @@ fn node(node: &AxNode) -> Value {
                 let value = match value {
                     AxProperty::Bool(value) => json!(value),
                     AxProperty::Number(value) => json!(value),
+                    AxProperty::Text(value) => json!(value),
                 };
                 ((*key).to_owned(), value)
             })
@@ -45,10 +44,7 @@ fn node(node: &AxNode) -> Value {
         object.insert("properties".into(), Value::Object(properties));
     }
     if !node.children.is_empty() {
-        object.insert(
-            "children".into(),
-            node.children.iter().map(self::node).collect(),
-        );
+        object.insert("children".into(), node.children.iter().map(self::node).collect());
     }
     Value::Object(object)
 }

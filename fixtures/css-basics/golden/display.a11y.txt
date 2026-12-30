@@ -1,0 +1,47 @@
+RootWebArea "CSS display" focused
+  heading "CSS display" level=1
+    StaticText "CSS display"
+  StaticText "made visible again"
+  StaticText "Spans:"
+  StaticText "block span"
+  StaticText "inline span"
+  StaticText "another block span"
+  StaticText "tail"
+  StaticText "inline div"
+  StaticText " "
+  StaticText "second inline div"
+  paragraph
+    StaticText "An "
+    StaticText "inline-block"
+    StaticText " span"
+  list
+    listitem level=1
+      StaticText "No marker"
+    listitem level=1
+      StaticText "No marker either"
+  list
+    listitem level=1
+      ListMarker "■ "
+      StaticText "Square marker"
+  list
+    listitem level=1
+      ListMarker "I. "
+      StaticText "Roman one"
+    listitem level=1
+      ListMarker "II. "
+      StaticText "Roman two"
+  list
+    listitem level=1
+      StaticText "Item without marker"
+    listitem level=1
+      ListMarker "• "
+      StaticText "Item with marker"
+  StaticText "flex item one"
+  StaticText "flex item two"
+  paragraph
+    StaticText "Child of display contents"
+  listitem level=1
+    ListMarker "• "
+    StaticText "span as list item"
+  paragraph
+    StaticText "hidden attribute overridden"

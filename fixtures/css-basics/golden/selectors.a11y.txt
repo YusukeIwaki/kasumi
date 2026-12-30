@@ -1,0 +1,66 @@
+RootWebArea "CSS selectors" focused
+  paragraph
+    StaticText "first-child"
+  paragraph
+    StaticText "class"
+  paragraph
+    StaticText "id"
+  paragraph
+    StaticText "attribute presence"
+  paragraph
+    StaticText "attribute equals"
+  paragraph
+    StaticText "attribute word"
+  paragraph
+    StaticText "attribute dash"
+  paragraph
+    StaticText "attribute prefix"
+  paragraph
+    StaticText "attribute suffix"
+  paragraph
+    StaticText "attribute substring"
+  paragraph
+    StaticText "child"
+  paragraph
+    StaticText "descendant"
+  heading "Heading" level=2
+    StaticText "Heading"
+  paragraph
+    StaticText "adjacent sibling"
+  paragraph
+    StaticText "general sibling"
+  paragraph
+    StaticText "not"
+  paragraph
+    StaticText "uppercase type selector"
+  paragraph
+    StaticText "universal"
+  paragraph
+    StaticText "two classes"
+  paragraph
+    StaticText "from root"
+  paragraph
+    StaticText "root pseudo"
+  paragraph
+    StaticText "is"
+  paragraph
+    StaticText "where"
+  paragraph
+    StaticText "odd child"
+  paragraph
+    StaticText "last-of-type"
+  paragraph
+    StaticText "first child wins over section child"
+  paragraph
+    StaticText "section descendant"
+  list
+    listitem level=1
+      ListMarker "• "
+      paragraph
+        StaticText "li one (only child)"
+    listitem level=1
+      ListMarker "• "
+      paragraph
+        StaticText "li two"
+      paragraph
+        StaticText "li two second (last child)"

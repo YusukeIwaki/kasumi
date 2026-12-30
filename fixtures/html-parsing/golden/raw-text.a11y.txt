@@ -1,0 +1,16 @@
+RootWebArea "Raw <b>text</b> &" focused
+  heading "Raw text elements" level=1
+    StaticText "Raw text elements"
+  paragraph
+    StaticText "Before"
+    StaticText "after"
+  textbox value="<b>not bold</b> & decoded" multiline
+    StaticText "<b>not bold</b> & decoded"
+  paragraph
+    StaticText "Text with a <tag> and a lone < sign and <3 hearts"
+  paragraph
+    StaticText "After "
+    StaticText "the"
+    StaticText " comments"
+  paragraph
+    StaticText "End"

@@ -64,11 +64,34 @@ BiDi:
 
 - ビューポートは 1280x1024、デバイスピクセル比 1。
 - `browsingContext.captureScreenshot` はビューポート全体の PNG を返す。縮小とぼかしは比較する側が行う。
-- エンジン内部のモジュール分割(net, html, dom, css, layout, a11y, paint)は、最初の実装が入るときに `kasumi-engine/src/` のモジュールとして作る。今あるのは `net`(URL、HTTP)、`html`(トークナイザ、ツリー構築)、`dom`(アリーナ上のノード木)、`a11y`。クレートに分けるのはビルド時間や組み込みの都合で必要になってから。
+- エンジン内部のモジュール分割(net, html, dom, css, layout, a11y, paint)は、最初の実装が入るときに `kasumi-engine/src/` のモジュールとして作る。今あるのは `net`(URL、HTTP)、`html`(トークナイザ、ツリー構築)、`dom`(アリーナ上のノード木)、`css`(パーサ、セレクタ、メディアクエリ)、`style`(カスケード)、`a11y`。クレートに分けるのはビルド時間や組み込みの都合で必要になってから。
 
 ## JavaScriptCore のリンク
 
 `crates/kasumi-js/build.rs` が決める。macOS / iOS はシステムのフレームワーク、Linux は `pkg-config` で `javascriptcoregtk-4.1`。それ以外(Android など)は `KASUMI_JSC_LIB_DIR` で自前ビルドを指す。
+
+## テストの種類
+
+| 場所 | 何を確かめるか |
+| --- | --- |
+| `tests/bidi/` | BiDi コマンド・イベント単体の振る舞い |
+| `tests/golden/` | 各フィクスチャを開いた直後の a11y ツリーと画像が Chromium と一致するか |
+| `tests/scenarios/` | エージェントの一連の操作(開く → 探す → クリック → 遷移先を見る)が通るか |
+| `tests/support/*.test.ts` | 比較ロジック自体 |
+
+## ページを開いてから a11y ツリーが出るまで
+
+1. `net::http` が本文を取得する。
+2. `html` がトークン列にし、ツリー構築で `dom::Document` を作る。HTML Standard §13.2 のサブセットで、未対応の範囲は `html/mod.rs` の冒頭に列挙してある。
+3. `style` 要素と `<link rel="stylesheet">`(`@import` を含む)を取得して `css` がパースする。
+4. `style::compute` が UA スタイルシートと合わせてカスケードし、要素ごとの算出値を出す。算出しているのは、今のところ a11y が必要とする `display` `visibility` `list-style-type` `white-space` だけ。
+5. `a11y::build` が DOM と算出値から `AxNode` の木を作る。ロールは Chromium の内部ロール名。
+
+レイアウトがまだ無いので、テキストの行は `display` から近似している(`a11y/text.rs`)。ブロックレベルの箱の開始と終了を行の区切りとみなし、空白の畳み込みと行頭・行末の空白の除去を行う。
+
+スタイルは `kasumi:accessibility.getTree` のたびに計算し直す(キャッシュは無い)。要素数 × ルール数の総当たりなので、大きなページで遅くなったら索引を入れる。
+
+Chromium の a11y ツリーについて実験で分かった規則は `docs/chromium-a11y.md` にまとめてある。
 
 ## テストの種類
 

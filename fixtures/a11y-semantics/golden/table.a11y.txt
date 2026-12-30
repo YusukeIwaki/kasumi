@@ -1,0 +1,54 @@
+RootWebArea "Tables" focused
+  table "Monthly rainfall"
+    caption
+      StaticText "Monthly rainfall"
+    rowgroup
+      row
+        columnheader "Month"
+          StaticText "Month"
+        columnheader "Rain (mm)"
+          StaticText "Rain (mm)"
+        columnheader "Days"
+          StaticText "Days"
+    row
+      rowheader "January"
+        StaticText "January"
+      cell "68"
+        StaticText "68"
+      cell "11"
+        StaticText "11"
+    row
+      rowheader "February"
+        StaticText "February"
+      cell "71"
+        StaticText "71"
+      cell "10"
+        StaticText "10"
+    rowgroup
+      row
+        rowheader "Total"
+          StaticText "Total"
+        cell "139 over 21 days"
+          StaticText "139 over 21 days"
+  LayoutTable
+    LayoutTableRow
+      LayoutTableCell "No header"
+        StaticText "No header"
+      LayoutTableCell "cells"
+        StaticText "cells"
+    LayoutTableRow
+      LayoutTableCell "implicit"
+        StaticText "implicit"
+      LayoutTableCell "tbody"
+        StaticText "tbody"
+  table
+    row
+      rowheader "Name"
+        StaticText "Name"
+      cell "Kasumi"
+        StaticText "Kasumi"
+    row
+      rowheader "Kind"
+        StaticText "Kind"
+      cell "Browser"
+        StaticText "Browser"
