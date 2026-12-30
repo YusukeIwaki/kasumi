@@ -73,6 +73,22 @@ BiDi:
 - `browsingContext.captureScreenshot` はビューポート全体の PNG を返す。縮小とぼかしは比較する側が行う。
 - エンジン内部のモジュール分割(net, html, dom, css, layout, a11y, paint)は、最初の実装が入るときに `kasumi-engine/src/` のモジュールとして作る。今あるのは `net`(URL、HTTP)、`html`(トークナイザ、ツリー構築、直列化)、`dom`(アリーナ上のノード木)、`css`(パーサ、セレクタ、メディアクエリ)、`style`(カスケード)、`a11y`、`js`(スクリプトとの橋渡し)、`layout`、`paint`。クレートに分けるのはビルド時間や組み込みの都合で必要になってから。
 
+## TLS
+
+TLS は OS が提供する実装を使う(#2 のうち TLS についての決定)。JavaScriptCore と同じく、同梱せずに借りる。
+
+| 環境 | 使うもの |
+| --- | --- |
+| Linux | システムの OpenSSL(libssl) |
+| macOS / iOS | Secure Transport(ソケットを自分で持てるため。非推奨扱いなので、将来 Network.framework へ移る可能性がある) |
+| Android | Java の `SSLEngine` を JNI 経由で使う(NDK には TLS の C API が無い) |
+
+- ソケットはエンジンのイベントループ(epoll / kqueue)が持ち、TLS の実装には暗号化と復号だけをさせる。上の 3 つはいずれもその使い方ができる。
+- FFI は `kasumi-js` と同じ形で、専用のクレート(`kasumi-tls`)に閉じ込める。エンジンからは「平文を渡すと暗号文が出る」安全なインターフェースだけが見える。
+- 証明書の検証は OS の証明書ストアに従う。OS に登録された独自のルート証明書もそのまま信頼される。
+- クライアント証明書は、ファイルで渡す方法と、OS の証明書ストアにあるものを使う方法の両方を、同じ仕組みの上に載せられる。
+- OS ごとに対応する暗号やエラーの出方が違うので、テストは各 OS で走らせる必要がある。
+
 ## JavaScriptCore のリンク
 
 `crates/kasumi-js/build.rs` が決める。macOS / iOS はシステムのフレームワーク、Linux は `pkg-config` で `javascriptcoregtk-4.1`。それ以外(Android など)は `KASUMI_JSC_LIB_DIR` で自前ビルドを指す。
