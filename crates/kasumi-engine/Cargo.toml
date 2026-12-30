@@ -3,6 +3,7 @@ name = "kasumi-engine"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 
 [dependencies]
 kasumi-js = { version = "0.0.0", path = "../kasumi-js" }
