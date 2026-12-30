@@ -1041,8 +1041,10 @@ impl Runtime {
         {
             context.fire("setReadyState", "\"complete\"");
             context.fire("fire", "\"window\", \"load\", false");
+            // The contexts of the document's iframes are announced before its load.
+            self.find_frames(id);
             let info = navigation.info(id);
-            emit(&mut self.subscribers, Event::Load(info.clone()));
+            self.emit(Event::Load(info.clone()));
             navigation.reached(NavigationWait::Complete, &info);
             self.settled(id);
         } else {
