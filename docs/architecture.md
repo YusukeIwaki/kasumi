@@ -88,7 +88,7 @@ BiDi:
 - `browsingContext.create` / `browsingContext.getTree` / `browsingContext.close`
 - `browsingContext.captureScreenshot`(ビューポート全体の PNG。`clip` や `origin` などの引数は未対応)
 - `browsingContext.locateNodes`(`css`、`accessibility`、`innerText`。`xpath` と `context` は `unsupported operation`)
-- `browsingContext.navigate`(`http:`、`https:`(Linux のみ)、`about:blank`。リダイレクト、cookie は未対応。gzip と deflate の応答は展開する。本文は UTF-8 の HTML として解釈する。`wait` は仕様どおりで、省略時は `none`)
+- `browsingContext.navigate`(`http:`、`https:`(Linux のみ)、`about:blank`。URL は WHATWG URL のパーサで読む。Chromium と同じく現在の文書を基準にはせず、相対 URL は `invalid argument`。IDNA、IPv6、`file:`、認証情報つきの URL は未対応で `unknown error`。期待値は `bun tools/url-capture.ts` で Chromium から採取する。リダイレクト、cookie は未対応。gzip と deflate の応答は展開する。本文は UTF-8 の HTML として解釈する。`wait` は仕様どおりで、省略時は `none`)
 - `script.evaluate` / `script.callFunction` / `script.disown` / `script.getRealms`(値の直列化は下の「スクリプトの値の受け渡し」。`awaitPromise` は受け取るだけで、Promise を待たない。サンドボックスは未対応)
 - イベント: `browsingContext.contextCreated` / `browsingContext.contextDestroyed` / `navigationStarted` / `navigationFailed` / `navigationAborted` / `domContentLoaded` / `load`
 

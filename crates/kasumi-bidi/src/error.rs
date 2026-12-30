@@ -51,6 +51,7 @@ impl From<kasumi_engine::EngineError> for BidiError {
     fn from(error: kasumi_engine::EngineError) -> Self {
         let code = match error {
             kasumi_engine::EngineError::NoSuchContext(_) => ErrorCode::NoSuchFrame,
+            kasumi_engine::EngineError::InvalidUrl(_) => ErrorCode::InvalidArgument,
             kasumi_engine::EngineError::NavigationFailed(_)
             | kasumi_engine::EngineError::NavigationAborted
             | kasumi_engine::EngineError::Stopped => ErrorCode::UnknownError,

@@ -89,6 +89,8 @@ pub enum Event {
 #[derive(Debug, Clone, PartialEq)]
 pub enum EngineError {
     NoSuchContext(ContextId),
+    /// The string given to `navigate` is not a URL. Carries a human-readable reason.
+    InvalidUrl(String),
     /// The document could not be fetched. Carries a human-readable reason.
     NavigationFailed(String),
     /// The navigation was given up: another one started, or the context closed.
@@ -101,6 +103,7 @@ impl std::fmt::Display for EngineError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             EngineError::NoSuchContext(id) => write!(f, "no such browsing context: {id}"),
+            EngineError::InvalidUrl(reason) => write!(f, "invalid URL: {reason}"),
             EngineError::NavigationFailed(reason) => write!(f, "navigation failed: {reason}"),
             EngineError::NavigationAborted => f.write_str("navigation aborted"),
             EngineError::Stopped => f.write_str("engine has stopped"),

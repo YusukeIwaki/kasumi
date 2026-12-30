@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use crate::css::{self, Selector};
 use crate::dom::{Document, Element, NodeData, NodeId};
-use crate::net::url::{self, HttpUrl};
+use crate::net::url::{self, Url};
 use crate::style::{self, AuthorStyles};
 use crate::{JsException, JsValue, a11y, html};
 
@@ -27,7 +27,7 @@ pub(crate) const HOST_FUNCTION: &str = "__kasumi_host";
 pub(crate) struct Page {
     pub document: Document,
     /// `None` for about:blank.
-    pub url: Option<HttpUrl>,
+    pub url: Option<Url>,
     /// The external style sheets the document has asked for, by URL.
     pub stylesheets: HashMap<String, Stylesheet>,
     /// When the earliest timer of the page's scripts is due.
@@ -62,7 +62,7 @@ impl Page {
 /// Collects the author style sheets of a document in cascade order: `style`
 /// elements and `<link rel="stylesheet">`, each preceded by what it imports.
 /// External style sheets the page has not asked for yet are added to `missing`.
-pub(crate) fn author_styles(page: &Page, missing: &mut Vec<HttpUrl>) -> AuthorStyles {
+pub(crate) fn author_styles(page: &Page, missing: &mut Vec<Url>) -> AuthorStyles {
     let mut styles = AuthorStyles::default();
     let base = page.url.as_ref().map(|url| url.href.clone());
     for node in page.document.elements() {
@@ -103,12 +103,14 @@ pub(crate) fn author_styles(page: &Page, missing: &mut Vec<HttpUrl>) -> AuthorSt
 fn external_stylesheet(
     styles: &mut AuthorStyles,
     page: &Page,
-    missing: &mut Vec<HttpUrl>,
+    missing: &mut Vec<Url>,
     base: &str,
     reference: &str,
     depth: u8,
 ) {
-    let Ok(target) = url::parse_http(base).and_then(|base| url::resolve(&base, reference)) else {
+    let Ok(target) =
+        url::parse(base, None).and_then(|base| url::parse_fetchable(reference, Some(&base)))
+    else {
         return;
     };
     match page.stylesheets.get(&target.href) {
@@ -123,7 +125,7 @@ fn external_stylesheet(
 fn add_stylesheet(
     styles: &mut AuthorStyles,
     page: &Page,
-    missing: &mut Vec<HttpUrl>,
+    missing: &mut Vec<Url>,
     text: &str,
     base: Option<&str>,
     depth: u8,

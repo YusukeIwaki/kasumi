@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use kasumi_tls::{ConnectionId, Reactor, Security};
 
 use super::coding::Decoder;
-use super::url::HttpUrl;
+use super::url::Url;
 
 /// How long a request may make no progress before it fails.
 const TIMEOUT: Duration = Duration::from_secs(30);
@@ -95,7 +95,7 @@ impl Client {
     }
 
     /// Starts a GET request. Its outcome is delivered by [`Client::wait`].
-    pub fn get(&mut self, url: &HttpUrl) -> RequestId {
+    pub fn get(&mut self, url: &Url) -> RequestId {
         self.next_request += 1;
         let id = RequestId(self.next_request);
         let request = format!(
@@ -104,18 +104,18 @@ impl Client {
              User-Agent: kasumi/{}\r\n\
              Accept: text/html,application/xhtml+xml,*/*;q=0.8\r\n\
              Accept-Encoding: gzip, deflate\r\n\r\n",
-            url.target,
+            url.target(),
             url.authority(),
             env!("CARGO_PKG_VERSION"),
         );
-        let security = if url.secure {
+        let security = if url.secure() {
             Security::Tls { verify: !self.accept_insecure_certificates }
         } else {
             Security::Plain
         };
         self.dispatch(Exchange {
             id,
-            origin: (security, url.host.clone(), url.port),
+            origin: (security, url.host().to_owned(), url.port()),
             href: url.href.clone(),
             request: request.into_bytes(),
             sent: 0,

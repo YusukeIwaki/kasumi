@@ -17,7 +17,7 @@ use kasumi_tls::{Reactor, Waker};
 use crate::dom::{Document, NodeData, NodeId};
 use crate::js::{self, Page, Stylesheet};
 use crate::net::http::{Client, RequestId, Response};
-use crate::net::url::{self, HttpUrl};
+use crate::net::url::{self, Url, UrlError};
 use crate::style::AuthorStyles;
 use crate::{
     AxNode, ContextId, ContextInfo, EngineError, Event, HelperCall, JsValue, NavigationInfo,
@@ -122,7 +122,7 @@ impl Navigation {
 
 enum Stage {
     /// The document has been requested. The context still shows the previous one.
-    Requested(Option<HttpUrl>),
+    Requested(Option<Url>),
     /// The context shows the new document, which is being parsed.
     Parsing {
         parser: html::Parser,
@@ -315,12 +315,17 @@ impl Runtime {
         if let Err(error) = self.context(id) {
             return reply(Err(error));
         }
-        let target = if input.trim() == "about:blank" {
-            None
-        } else {
-            match url::parse_http(input) {
+        // Like Chromium, the URL is not resolved against the current document:
+        // a relative URL is an invalid argument.
+        let target = match url::parse(input, None) {
+            Ok(target) if target.href == "about:blank" => None,
+            Ok(_) => match url::parse_fetchable(input, None) {
                 Ok(target) => Some(target),
-                Err(reason) => return reply(Err(EngineError::NavigationFailed(reason))),
+                Err(error) => return reply(Err(EngineError::NavigationFailed(error.reason()))),
+            },
+            Err(UrlError::Invalid(reason)) => return reply(Err(EngineError::InvalidUrl(reason))),
+            Err(UrlError::Unsupported(reason)) => {
+                return reply(Err(EngineError::NavigationFailed(reason)));
             }
         };
         self.abort_navigation(id);
@@ -594,7 +599,7 @@ enum Script {
     Inline(String),
     /// `defer`: the script runs once parsing is over.
     External {
-        url: HttpUrl,
+        url: Url,
         defer: bool,
     },
 }
@@ -628,7 +633,7 @@ fn prepare_script(page: &Page, script: NodeId) -> Option<Script> {
         // defer and async apply to external scripts only.
         return Some(Script::Inline(code));
     };
-    let url = url::resolve(page.url.as_ref()?, source).ok()?;
+    let url = url::parse_fetchable(source, Some(page.url.as_ref()?)).ok()?;
     // Async scripts run when fetched; running them after parsing is one valid order.
     let defer = element.attribute("defer").is_some() || element.attribute("async").is_some();
     Some(Script::External { url, defer })

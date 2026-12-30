@@ -1,0 +1,279 @@
+{
+  "chromium": "Chrome/159.0.8154.112/@320e043c27115e490236803d38a3bac84239eff5",
+  "navigate": [
+    {
+      "input": "{origin}",
+      "url": "{origin}/",
+      "target": "/"
+    },
+    {
+      "input": "{origin}?q",
+      "url": "{origin}/?q",
+      "target": "/?q"
+    },
+    {
+      "input": "{origin}#f",
+      "url": "{origin}/#f",
+      "target": "/"
+    },
+    {
+      "input": "{origin}/?",
+      "url": "{origin}/?",
+      "target": "/?"
+    },
+    {
+      "input": "{origin}/#",
+      "url": "{origin}/#",
+      "target": "/"
+    },
+    {
+      "input": "{origin}/日本 語?q=あ'\"<>#フ ラ",
+      "url": "{origin}/%E6%97%A5%E6%9C%AC%20%E8%AA%9E?q=%E3%81%82%27%22%3C%3E#%E3%83%95%20%E3%83%A9",
+      "target": "/%E6%97%A5%E6%9C%AC%20%E8%AA%9E?q=%E3%81%82%27%22%3C%3E"
+    },
+    {
+      "input": "{origin}/a/./b/../c",
+      "url": "{origin}/a/c",
+      "target": "/a/c"
+    },
+    {
+      "input": "{origin}/a/%2e%2E/b",
+      "url": "{origin}/b",
+      "target": "/b"
+    },
+    {
+      "input": "{origin}/a/b/..",
+      "url": "{origin}/a/",
+      "target": "/a/"
+    },
+    {
+      "input": "{origin}/a/b/.",
+      "url": "{origin}/a/b/",
+      "target": "/a/b/"
+    },
+    {
+      "input": "{origin}/../../up",
+      "url": "{origin}/up",
+      "target": "/up"
+    },
+    {
+      "input": "HTTP://127.0.0.1:{port}/Upper?Q=1",
+      "url": "{origin}/Upper?Q=1",
+      "target": "/Upper?Q=1"
+    },
+    {
+      "input": "  {origin}/trim  ",
+      "url": "{origin}/trim",
+      "target": "/trim"
+    },
+    {
+      "input": "{origin}/ta\tb\nnl",
+      "url": "{origin}/tabnl",
+      "target": "/tabnl"
+    },
+    {
+      "input": "{origin}\\back\\slash?a\\b",
+      "url": "{origin}/back/slash?a\\b",
+      "target": "/back/slash?a\\b"
+    },
+    {
+      "input": "http:\\\\127.0.0.1:{port}/backslash-authority",
+      "url": "{origin}/backslash-authority",
+      "target": "/backslash-authority"
+    },
+    {
+      "input": "http:/127.0.0.1:{port}/one-slash",
+      "url": "{origin}/one-slash",
+      "target": "/one-slash"
+    },
+    {
+      "input": "http:127.0.0.1:{port}/no-slash",
+      "url": "{origin}/no-slash",
+      "target": "/no-slash"
+    },
+    {
+      "input": "http:////127.0.0.1:{port}/many-slashes",
+      "url": "{origin}/many-slashes",
+      "target": "/many-slashes"
+    },
+    {
+      "input": "{origin}/%7Etilde/%zz/100%",
+      "url": "{origin}/%7Etilde/%zz/100%",
+      "target": "/%7Etilde/%zz/100%"
+    },
+    {
+      "input": "{origin}/path{curly}^`|[]?{curly}^`|[]#{curly}^`|[]",
+      "url": "{origin}/path%7Bcurly%7D%5E%60%7C[]?{curly}^`|[]#{curly}^%60|[]",
+      "target": "/path%7Bcurly%7D%5E%60%7C[]?{curly}^`|[]"
+    },
+    {
+      "input": "{origin}/semi;colon=1,2+3 4?a=b+c d&e=%20",
+      "url": "{origin}/semi;colon=1,2+3%204?a=b+c%20d&e=%20",
+      "target": "/semi;colon=1,2+3%204?a=b+c%20d&e=%20"
+    },
+    {
+      "input": "{origin}//double//slash//",
+      "url": "{origin}//double//slash//",
+      "target": "//double//slash//"
+    },
+    {
+      "input": "http://127.1:{port}/short-ipv4",
+      "url": "{origin}/short-ipv4",
+      "target": "/short-ipv4"
+    },
+    {
+      "input": "http://0x7f.0.0.1:{port}/hex-ipv4",
+      "url": "{origin}/hex-ipv4",
+      "target": "/hex-ipv4"
+    },
+    {
+      "input": "http://2130706433:{port}/number-ipv4",
+      "url": "{origin}/number-ipv4",
+      "target": "/number-ipv4"
+    },
+    {
+      "input": "http://127.0.0.1.:{port}/trailing-dot",
+      "url": "{origin}/trailing-dot",
+      "target": "/trailing-dot"
+    },
+    {
+      "input": "http://%31%32%37.0.0.1:{port}/encoded-host",
+      "url": "{origin}/encoded-host",
+      "target": "/encoded-host"
+    },
+    {
+      "input": "about:blank",
+      "url": "about:blank"
+    },
+    {
+      "input": "c/d",
+      "error": "invalid argument"
+    },
+    {
+      "input": "/abs",
+      "error": "invalid argument"
+    },
+    {
+      "input": "?q",
+      "error": "invalid argument"
+    },
+    {
+      "input": "#f",
+      "error": "invalid argument"
+    },
+    {
+      "input": "",
+      "error": "invalid argument"
+    },
+    {
+      "input": "http://",
+      "error": "invalid argument"
+    },
+    {
+      "input": "http://127.0.0.1:99999/",
+      "error": "invalid argument"
+    },
+    {
+      "input": "http://127.0.0.1:port/",
+      "error": "invalid argument"
+    },
+    {
+      "input": "http://exa mple/",
+      "error": "invalid argument"
+    },
+    {
+      "input": "http://1.2.3.4.5/",
+      "error": "invalid argument"
+    },
+    {
+      "input": "http://256.0.0.1/",
+      "error": "invalid argument"
+    },
+    {
+      "input": "://x",
+      "error": "invalid argument"
+    }
+  ],
+  "references": [
+    {
+      "reference": "/news/2",
+      "target": "/news/2"
+    },
+    {
+      "reference": "radar.html?frame=3",
+      "target": "/base/dir/radar.html?frame=3"
+    },
+    {
+      "reference": "../x",
+      "target": "/base/x"
+    },
+    {
+      "reference": "../../../x",
+      "target": "/x"
+    },
+    {
+      "reference": "//127.0.0.1:{port}/protocol-relative",
+      "target": "/protocol-relative"
+    },
+    {
+      "reference": "?only=query",
+      "target": "/base/dir/page.html?only=query"
+    },
+    {
+      "reference": "./",
+      "target": "/base/dir/"
+    },
+    {
+      "reference": "..",
+      "target": "/base/"
+    },
+    {
+      "reference": "sub/./a/../b",
+      "target": "/base/dir/sub/b"
+    },
+    {
+      "reference": "日本語.js?あ",
+      "target": "/base/dir/%E6%97%A5%E6%9C%AC%E8%AA%9E.js?%E3%81%82"
+    },
+    {
+      "reference": "a b.js",
+      "target": "/base/dir/a%20b.js"
+    },
+    {
+      "reference": "\\backslash",
+      "target": "/backslash"
+    },
+    {
+      "reference": "http:scheme-relative",
+      "target": "/base/dir/scheme-relative"
+    },
+    {
+      "reference": "http:/scheme-absolute-path",
+      "target": "/scheme-absolute-path"
+    },
+    {
+      "reference": "  spaced.js  ",
+      "target": "/base/dir/spaced.js"
+    },
+    {
+      "reference": "x.js#fragment",
+      "target": "/base/dir/x.js"
+    },
+    {
+      "reference": "%E3%81%82.js",
+      "target": "/base/dir/%E3%81%82.js"
+    },
+    {
+      "reference": "a?b?c",
+      "target": "/base/dir/a?b?c"
+    },
+    {
+      "reference": ";param",
+      "target": "/base/dir/;param"
+    },
+    {
+      "reference": "{origin}/absolute?x#y",
+      "target": "/absolute?x"
+    }
+  ]
+}
