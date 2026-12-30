@@ -1,0 +1,5 @@
+RootWebArea "BOM だけ" focused
+  heading "BOM だけ" level=1
+    StaticText "BOM だけ"
+  paragraph
+    StaticText "文字コードの判定: 日本語と “quotes” と emoji 🎈"

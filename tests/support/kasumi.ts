@@ -9,6 +9,13 @@ export interface Kasumi {
   bidi: BidiClient;
   /** Resolves with the exit code once the process has ended. */
   exited: Promise<number>;
+  /**
+   * Resolves with the first line kasumi has written to standard error that
+   * matches, including earlier ones. Rejects if none comes in time.
+   */
+  waitForStderr(pattern: RegExp): Promise<string>;
+  /** The lines written to standard error so far. */
+  stderrLines(): string[];
   close(): Promise<void>;
 }
 
@@ -19,14 +26,52 @@ export interface Kasumi {
 export async function launch(env: Record<string, string> = {}): Promise<Kasumi> {
   const child = Bun.spawn([BINARY, "--port", "0"], {
     stdout: "pipe",
-    stderr: "inherit",
+    stderr: "pipe",
     env: { ...process.env, ...env },
   });
+  const lines: string[] = [];
+  const waiters: { pattern: RegExp; resolve(line: string): void }[] = [];
+  void (async () => {
+    const decoder = new TextDecoder();
+    let partial = "";
+    for await (const chunk of child.stderr) {
+      // Still shown, as when the process wrote to the terminal itself.
+      process.stderr.write(chunk);
+      partial += decoder.decode(chunk, { stream: true });
+      const complete = partial.split("\n");
+      partial = complete.pop()!;
+      for (const line of complete) {
+        lines.push(line);
+        for (const waiter of waiters.splice(0)) {
+          if (waiter.pattern.test(line)) waiter.resolve(line);
+          else waiters.push(waiter);
+        }
+      }
+    }
+  })();
   const endpoint = await readEndpoint(child.stdout);
   const bidi = await BidiClient.connect(endpoint);
   return {
     bidi,
     exited: child.exited,
+    stderrLines: () => [...lines],
+    waitForStderr(pattern) {
+      const seen = lines.find((line) => pattern.test(line));
+      if (seen !== undefined) return Promise.resolve(seen);
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(
+          () => reject(new Error(`kasumi wrote nothing matching ${pattern} to standard error`)),
+          2000,
+        );
+        waiters.push({
+          pattern,
+          resolve(line) {
+            clearTimeout(timer);
+            resolve(line);
+          },
+        });
+      });
+    },
     async close() {
       bidi.close();
       child.kill();

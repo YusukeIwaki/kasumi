@@ -1,0 +1,5 @@
+RootWebArea "引用符つきのヘッダー" focused
+  heading "引用符つきのヘッダー" level=1
+    StaticText "引用符つきのヘッダー"
+  paragraph
+    StaticText "文字コードの判定: 日本語と “quotes” と emoji 🎈"

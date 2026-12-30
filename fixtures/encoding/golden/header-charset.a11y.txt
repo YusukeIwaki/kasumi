@@ -1,0 +1,5 @@
+RootWebArea "ヘッダーだけ" focused
+  heading "ヘッダーだけ" level=1
+    StaticText "ヘッダーだけ"
+  paragraph
+    StaticText "文字コードの判定: 日本語と “quotes” と emoji 🎈"

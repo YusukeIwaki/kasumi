@@ -1,0 +1,5 @@
+RootWebArea "BOM つきのスタイルシート" focused
+  heading "BOM つきのスタイルシート" level=1
+    StaticText "BOM つきのスタイルシート"
+  paragraph
+    StaticText "文字コードの判定: 日本語と “quotes” と emoji 🎈"

@@ -88,7 +88,7 @@ BiDi:
 - `browsingContext.create` / `browsingContext.getTree` / `browsingContext.close`
 - `browsingContext.captureScreenshot`(ビューポート全体の PNG。`clip` や `origin` などの引数は未対応)
 - `browsingContext.locateNodes`(`css`、`accessibility`、`innerText`。`xpath` と `context` は `unsupported operation`)
-- `browsingContext.navigate`(`http:`、`https:`(Linux のみ)、`about:blank`。URL は WHATWG URL のパーサで読む。Chromium と同じく現在の文書を基準にはせず、相対 URL は `invalid argument`。IDNA、IPv6、`file:`、認証情報つきの URL は未対応で `unknown error`。期待値は `bun tools/url-capture.ts` で Chromium から採取する。リダイレクト、cookie は未対応。gzip と deflate の応答は展開する。本文は UTF-8 の HTML として解釈する。`wait` は仕様どおりで、省略時は `none`)
+- `browsingContext.navigate`(`http:`、`https:`(Linux のみ)、`about:blank`。URL は WHATWG URL のパーサで読む。Chromium と同じく現在の文書を基準にはせず、相対 URL は `invalid argument`。IDNA、IPv6、`file:`、認証情報つきの URL は未対応で `unknown error`。期待値は `bun tools/url-capture.ts` で Chromium から採取する。リダイレクト、cookie は未対応。gzip と deflate の応答は展開する。本文は UTF-8 の HTML として解釈する(「外部クレート」の文字コードの項)。`wait` は仕様どおりで、省略時は `none`)
 - `script.evaluate` / `script.callFunction` / `script.disown` / `script.getRealms`(値の直列化は下の「スクリプトの値の受け渡し」。`awaitPromise` は受け取るだけで、Promise を待たない。サンドボックスは未対応)
 - イベント: `browsingContext.contextCreated` / `browsingContext.contextDestroyed` / `navigationStarted` / `navigationFailed` / `navigationAborted` / `domContentLoaded` / `load`
 
@@ -120,7 +120,7 @@ BiDi:
 
 - ビューポートは 1280x1024、デバイスピクセル比 1。
 - `browsingContext.captureScreenshot` はビューポート全体の PNG を返す。縮小とぼかしは比較する側が行う。
-- エンジンの内部は `kasumi-engine/src/` のモジュールに分ける。今あるのは `runtime`(エンジンスレッドのイベントループ、ナビゲーションの進行、タイマー)、`net`(URL、HTTP、応答の符号化)、`inflate`(DEFLATE の展開)、`html`(トークナイザ、ツリー構築、直列化)、`dom`(アリーナ上のノード木)、`css`(パーサ、セレクタ、メディアクエリ)、`style`(カスケード)、`a11y`、`js`(スクリプトとの橋渡し)、`layout`、`paint`。クレートに分けるのはビルド時間や組み込みの都合で必要になってから。
+- エンジンの内部は `kasumi-engine/src/` のモジュールに分ける。今あるのは `runtime`(エンジンスレッドのイベントループ、ナビゲーションの進行、タイマー)、`net`(URL、HTTP、応答の符号化、文字コードの判定)、`inflate`(DEFLATE の展開)、`html`(トークナイザ、ツリー構築、直列化)、`dom`(アリーナ上のノード木)、`css`(パーサ、セレクタ、メディアクエリ)、`style`(カスケード)、`a11y`、`js`(スクリプトとの橋渡し)、`layout`、`paint`。クレートに分けるのはビルド時間や組み込みの都合で必要になってから。
 
 ## 外部クレート
 
@@ -134,7 +134,7 @@ BiDi:
 土台ごとの方針:
 
 - 圧縮の展開: 自作。下の「圧縮の展開」。
-- 文字コード: 読むのは UTF-8 だけ。Shift_JIS、EUC-JP、windows-1252 などの変換表は持たず、`encoding_rs` などのクレートも入れない。UTF-8 以外が宣言されたページも UTF-8 として読み、読めないバイトは U+FFFD にする(#42)。困るサイトが出たら、そのとき必要な表だけ足すかを改めて判断する。
+- 文字コード: 読むのは UTF-8 だけ。Shift_JIS、EUC-JP、windows-1252 などの変換表は持たず、`encoding_rs` などのクレートも入れない。UTF-8 以外が宣言されたページも UTF-8 として読み、読めないバイトは U+FFFD にする。宣言(BOM、`Content-Type` の `charset`、`meta` の先読み)は `net/encoding.rs` がブラウザと同じ手順で判定し、UTF-8 以外なら標準エラーに `kasumi: warning: …` を出す。判定とデコードは分けてあるので、表を足すときはデコードだけを差し替える。困るサイトが出たら、そのとき必要な表だけ足すかを改めて判断する。
 - Unicode データ: クレートは入れない。今は Rust の標準ライブラリで足りている。行の折り返しは簡易規則(空白で折る、日本語は文字間で折る)。IDNA は必要になってから(#37)。必要になった箇所だけ、簡易規則か小さな表を自作する。
 - 画像のデコード(#15、後回し): PNG と JPEG だけ自作する。PNG は自作の inflate を使う。JPEG は、縮小してぼかして比べるだけなので、粗い解像度だけ取り出す軽い実装でよい。WebP と AVIF は対応せず、`Accept` ヘッダーでも名乗らない。どの形式でも寸法だけは読み、レイアウトに反映する。
 

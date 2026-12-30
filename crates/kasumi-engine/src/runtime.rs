@@ -16,6 +16,7 @@ use kasumi_tls::{Reactor, Waker};
 
 use crate::dom::{Document, NodeData, NodeId};
 use crate::js::{self, Page, Stylesheet};
+use crate::net::encoding;
 use crate::net::http::{Client, RequestId, Response};
 use crate::net::url::{self, Url, UrlError};
 use crate::style::AuthorStyles;
@@ -396,14 +397,29 @@ impl Runtime {
         let Some((id, purpose)) = self.fetches.remove(&request) else { return };
         let Ok(context) = self.context(&id) else { return };
         // A subresource that cannot be loaded contributes nothing.
+        let page_url = context.info.url.clone();
         let text = |response: std::result::Result<Response, String>| {
             let response =
                 response.ok().filter(|response| (200..300).contains(&response.status))?;
-            Some(String::from_utf8_lossy(&response.body).into_owned())
+            let content_type = response.header("content-type");
+            let declared = encoding::declared_by_resource(content_type, &response.body);
+            let (text, warning) = encoding::decode(&response.body, declared.as_ref());
+            if let Some(warning) = warning {
+                warn(&format!("a resource of {page_url}: {warning}"));
+            }
+            Some(text)
         };
         match purpose {
             Purpose::Document => match response {
-                Ok(response) => self.commit(&id, &String::from_utf8_lossy(&response.body)),
+                Ok(response) => {
+                    let content_type = response.header("content-type");
+                    let declared = encoding::declared_by_document(content_type, &response.body);
+                    let (source, warning) = encoding::decode(&response.body, declared.as_ref());
+                    if let (Some(warning), Some(navigation)) = (warning, &context.navigation) {
+                        warn(&format!("{}: {warning}", navigation.url));
+                    }
+                    self.commit(&id, &source);
+                }
                 Err(reason) => {
                     let Some(navigation) = context.navigation.take() else { return };
                     self.emit(Event::NavigationFailed(navigation.info(&id)));
@@ -658,4 +674,10 @@ fn request_stylesheets(
         fetches.insert(request, (context.info.id.clone(), Purpose::Stylesheet(target.href)));
     }
     styles
+}
+
+/// Reports something the user of the engine should know about but that is
+/// not an error: the page keeps working, possibly not as its author meant.
+fn warn(message: &str) {
+    eprintln!("kasumi: warning: {message}");
 }

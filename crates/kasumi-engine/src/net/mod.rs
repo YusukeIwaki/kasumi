@@ -1,5 +1,6 @@
-//! Networking: URL parsing and the HTTP client.
+//! Networking: URL parsing, the HTTP client and character encodings.
 
 pub(crate) mod coding;
+pub(crate) mod encoding;
 pub(crate) mod http;
 pub(crate) mod url;
