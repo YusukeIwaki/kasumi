@@ -134,25 +134,32 @@ test("startNodes limit an accessibility locator, and can match themselves", asyn
   expect(await locate(accessibility({ role: "button" }), { startNodes })).toEqual([]);
 });
 
-test("an innerText locator finds the deepest elements that contain the text", async () => {
+test("an innerText locator finds the deepest elements with exactly that text", async () => {
   expect(await describe(await locate(innerText("Pears")))).toEqual(['a "Pears"']);
-  expect(await describe(await locate(innerText("apples")))).toEqual(['b "apples"', "button#add"]);
+  expect(await describe(await locate(innerText("apples")))).toEqual(['b "apples"']);
+  // An element with children matches when none of them does.
+  expect(await describe(await locate(innerText("Two apples and a pear")))).toEqual([
+    'p "Two apples and a pear"',
+  ]);
 });
 
-test("an innerText locator can ignore case and require the full text", async () => {
+test("an innerText locator can ignore case", async () => {
   expect(await describe(await locate(innerText("APPLES", { ignoreCase: true })))).toEqual([
     'a "Apples"',
     'b "apples"',
-    "button#add",
   ]);
-  expect(await describe(await locate(innerText("apples", { matchType: "full" })))).toEqual([
+});
+
+test("a partial innerText locator finds the deepest elements that contain the text", async () => {
+  expect(await describe(await locate(innerText("apples", { matchType: "partial" })))).toEqual([
     'b "apples"',
+    "button#add",
   ]);
 });
 
 test("maxDepth stops an innerText locator from descending", async () => {
   const [basket] = await locate(css("#basket"));
-  const nodes = await locate(innerText("apples", { maxDepth: 0 }), {
+  const nodes = await locate(innerText("apples", { matchType: "partial", maxDepth: 0 }), {
     startNodes: [{ sharedId: basket!.sharedId }],
   });
   expect(await describe(nodes)).toEqual(["section#basket"]);

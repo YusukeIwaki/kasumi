@@ -102,7 +102,7 @@ BiDi:
 - ノードの `sharedId` は「レルムの番号.ノードの id」。プレリュードの `__kasumi.nodeId` / `__kasumi.node` で id とノードを行き来する。ナビゲーションの前の `sharedId` は `no such node` になる。
 - レルムの番号は `ContextInfo::realm`。文書が替わるたびに新しくなり、BiDi では `realm-<番号>` として見える。
 - `maxObjectDepth` の既定は null(無制限)、`maxDomDepth` の既定は 0。同じオブジェクトが 2 回出てきたら、2 回目は `internalId` で 1 回目を指す。
-- `browsingContext.locateNodes` も同じ関数の中で探す。`css` は `querySelectorAll`、`innerText` は仕様の手順どおり(文字を含むいちばん深い要素)。`accessibility` だけはエンジンに聞く(`__kasumi.accessible`): a11y ツリーを作り、ロールと名前が一致するノードの元の要素を返す。ロールと名前は `kasumi:accessibility.getTree` に出るものと比べる。エージェントがツリーで見たロールと名前を、そのまま指定できるようにするため(#24)。そのため、ツリーに出ない要素は見つからず、ロールは `image` のように Chromium の内部名になる(ARIA の `img` ではない)。Chromium の BiDi がどちらの語彙で比べるかは未確認。
+- `browsingContext.locateNodes` も同じ関数の中で探す。`css` は `querySelectorAll`、`innerText` は仕様の手順どおり(文字を含むいちばん深い要素)。`accessibility` だけはエンジンに聞く(`__kasumi.accessible`): a11y ツリーを作り、ロールと名前が一致するノードの元の要素を返す。ロールと名前は `kasumi:accessibility.getTree` に出るものと比べる。エージェントがツリーで見たロールと名前を、そのまま指定できる(#24)。ツリーに出ない要素は見つからず、ロールは `image` のように Chromium の内部名になる(ARIA の `img` ではない)。Chromium の BiDi も同じ(実機で確認済み)。`innerText` の `matchType` の既定が `full` であることも Chromium に合わせてある。
 - `innerText` はまだ `textContent` と同じ(描画されない文字も含む)なので、`innerText` ロケータもそれに従う。
 - まだ Chromium と違うところ: `querySelectorAll` などの結果はただの配列なので、`nodelist` / `htmlcollection` ではなく `array` になる(#47)。Proxy は見分けられないので `object` になる。
 

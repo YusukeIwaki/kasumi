@@ -246,11 +246,12 @@
     };
   };
 
-  // "Locate nodes using inner text": the deepest elements whose text contains
-  // (or, for a full match, is) the text that is searched for.
+  // "Locate nodes using inner text": the deepest elements whose text is the
+  // text that is searched for or, for a partial match, contains it.
   const withText = (nodes, locator, depth) => {
     const found = [];
     const fold = (text) => (locator.ignoreCase ? text.toLowerCase() : text);
+    const partial = locator.matchType === "partial";
     for (const node of nodes) {
       if (node.nodeType === 9 || node.nodeType === 11) {
         found.push(...withText([...node.children], locator, depth));
@@ -260,13 +261,12 @@
       const text = fold(node.innerText);
       if (!text.includes(fold(locator.value))) continue;
       const children = [...node.children];
-      if (children.length === 0 || depth === 0) {
-        if (locator.matchType !== "full" || text === fold(locator.value)) found.push(node);
-        continue;
-      }
-      const below = withText(children, locator, depth === null ? null : depth - 1);
-      if (below.length === 0 && locator.matchType !== "full") found.push(node);
-      else found.push(...below);
+      const below =
+        children.length === 0 || depth === 0
+          ? []
+          : withText(children, locator, depth === null ? null : depth - 1);
+      if (below.length > 0) found.push(...below);
+      else if (partial || text === fold(locator.value)) found.push(node);
     }
     return found;
   };
