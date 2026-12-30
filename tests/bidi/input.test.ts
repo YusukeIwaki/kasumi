@@ -1,0 +1,253 @@
+// input.performActions with a mouse: hit testing, the events of a click, and
+// what a click does by default.
+
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
+import { click } from "../support/actions";
+import type { Json } from "../support/bidi";
+import { type Kasumi, launchWithSession } from "../support/kasumi";
+import { type FixtureServer, serveFixture } from "../support/server";
+
+const PAGE = `
+  <p id="outer"><button id="plain">Count</button> <span id="count">0</span></p>
+  <p><input type="checkbox" id="box"> <label for="box" id="label">Remember</label></p>
+  <p><label id="wrap">Wrapped <input type="checkbox" id="inner"></label></p>
+  <p><input type="radio" name="size" id="small" checked> <input type="radio" name="size" id="large"></p>
+  <p><button id="off" disabled>Off</button> <input type="checkbox" id="stubborn"></p>
+  <p><a id="link" href="LINK"><b id="bold">Go</b> there</a></p>
+  <div id="far" style="margin-top: 3000px">Far away</div>`;
+
+const SCRIPT = `
+  globalThis.log = [];
+  // The tests refer to the elements by their ids.
+  for (const element of document.querySelectorAll("[id]")) globalThis[element.id] = element;
+  for (const type of ["pointerdown", "mousedown", "focus", "pointerup", "mouseup", "click", "input", "change"]) {
+    document.addEventListener(type, (event) => log.push(type + ":" + (event.target.id || event.target.localName)), true);
+  }
+  plain.addEventListener("click", () => (count.textContent = Number(count.textContent) + 1));
+  stubborn.addEventListener("click", (event) => event.preventDefault());`;
+
+let server: FixtureServer;
+beforeAll(async () => {
+  server = await serveFixture("http-basics");
+});
+afterAll(() => server.stop());
+
+let kasumi: Kasumi;
+let context: string;
+beforeEach(async () => {
+  kasumi = await launchWithSession();
+  ({ context } = await kasumi.bidi.send("browsingContext.create", { type: "tab" }));
+  await evaluate(
+    `document.body.innerHTML = ${JSON.stringify(PAGE.replace("LINK", `${server.origin}/length`))}`,
+  );
+  await evaluate(SCRIPT);
+});
+afterEach(() => kasumi.close());
+
+async function evaluate(expression: string) {
+  const result = await kasumi.bidi.send("script.evaluate", {
+    expression,
+    target: { context },
+    awaitPromise: false,
+    serializationOptions: { maxObjectDepth: 0 },
+  });
+  if (result.type === "exception") throw new Error(result.exceptionDetails.text);
+  return result.result.value;
+}
+
+async function node(selector: string): Promise<Json> {
+  const { nodes } = await kasumi.bidi.send("browsingContext.locateNodes", {
+    context,
+    locator: { type: "css", value: selector },
+  });
+  return nodes[0];
+}
+
+const clickOn = async (selector: string) => click(kasumi.bidi, context, await node(selector));
+const log = async () => (await evaluate("log.splice(0).join(' ')")) as string;
+
+/** The lines of the accessibility tree that mention `text`, trimmed. */
+async function treeLines(text: string): Promise<string[]> {
+  const { root } = await kasumi.bidi.send("kasumi:accessibility.getTree", { context });
+  const lines: string[] = [];
+  const walk = (ax: Json) => {
+    const properties = Object.entries(ax.properties ?? {})
+      .map(([key, value]) => (value === true ? key : `${key}=${value}`))
+      .sort();
+    const line = [ax.role, JSON.stringify(ax.name ?? ""), ...properties].join(" ");
+    if (line.includes(text)) lines.push(line);
+    for (const child of ax.children ?? []) walk(child);
+  };
+  walk(root);
+  return lines;
+}
+
+const pointer = (actions: Json[]) =>
+  kasumi.bidi.send("input.performActions", {
+    context,
+    actions: [{ type: "pointer", id: "mouse", parameters: { pointerType: "mouse" }, actions }],
+  });
+
+test("a click fires the pointer and mouse events on the element, then click", async () => {
+  await clickOn("#plain");
+  expect(await log()).toBe(
+    "pointerdown:plain mousedown:plain focus:plain pointerup:plain mouseup:plain click:plain",
+  );
+  expect(await evaluate("count.textContent")).toBe("1");
+});
+
+test("the events are trusted and carry where the pointer is", async () => {
+  await evaluate(`plain.addEventListener("click", (event) => (globalThis.seen =
+    [event.isTrusted, event.constructor.name, event.button, event.detail, event.clientX > 0, event.clientY > 0].join()))`);
+  await clickOn("#plain");
+  expect(await evaluate("seen")).toBe("true,PointerEvent,0,1,true,true");
+});
+
+test("a click focuses a button, which the accessibility tree shows", async () => {
+  expect(await treeLines('button "Count"')).toEqual(['button "Count"']);
+  await clickOn("#plain");
+  expect(await treeLines('button "Count"')).toEqual(['button "Count" focused']);
+  expect(await evaluate("document.activeElement.id")).toBe("plain");
+
+  // Clicking what cannot be focused takes the focus away again.
+  await clickOn("#count");
+  expect(await treeLines('button "Count"')).toEqual(['button "Count"']);
+  expect(await evaluate("document.activeElement === document.body")).toBe(true);
+});
+
+test("a click checks a checkbox", async () => {
+  await clickOn("#box");
+  expect(await log()).toEndWith("click:box input:box change:box");
+  expect(await treeLines('"Remember"')).toContain('checkbox "Remember" checked focused');
+  await clickOn("#box");
+  expect(await treeLines('"Remember"')).toContain('checkbox "Remember" focused');
+});
+
+test("a click on a label clicks its control", async () => {
+  await clickOn("#label");
+  expect(await log()).toEndWith("click:label focus:box click:box input:box change:box");
+  expect(await evaluate("box.checked")).toBe(true);
+
+  await clickOn("#wrap");
+  expect(await evaluate("inner.checked")).toBe(true);
+  expect(await evaluate("document.activeElement.id")).toBe("inner");
+});
+
+test("a click selects a radio button and deselects the other of its group", async () => {
+  await clickOn("#large");
+  expect(await evaluate("[small.checked, large.checked].join()")).toBe("false,true");
+});
+
+test("a click handler can prevent the default action", async () => {
+  await clickOn("#stubborn");
+  expect(await evaluate("stubborn.checked")).toBe(false);
+  expect(await log()).not.toContain("change");
+});
+
+test("a disabled control gets the pointer events, and is not clicked", async () => {
+  await clickOn("#off");
+  expect(await log()).toBe("pointerdown:off pointerup:off");
+});
+
+test("a click on a link, or on something inside it, navigates", async () => {
+  await kasumi.bidi.send("session.subscribe", { events: ["browsingContext.load"] });
+  await clickOn("#bold");
+  const loaded = await kasumi.bidi.waitForEvent("browsingContext.load");
+  expect(loaded.params.url).toBe(`${server.origin}/length`);
+  expect(await evaluate("document.title")).toBe("Content-Length");
+});
+
+test("a link whose click was cancelled does not navigate", async () => {
+  await evaluate(`link.addEventListener("click", (event) => event.preventDefault())`);
+  await clickOn("#link");
+  await Bun.sleep(100);
+  expect(await evaluate("location.href")).toBe("about:blank");
+});
+
+test("the element at the pointer is clicked, wherever the pointer came from", async () => {
+  const position = await evaluate(`{
+    globalThis.at = [];
+    document.addEventListener("click", (event) => at.push(event.clientX, event.clientY, event.target.id));
+    0 }`);
+  expect(position).toBe(0);
+  await clickOn("#plain");
+  const [x, y] = ((await evaluate("at.join()")) as string).split(",").map(Number);
+
+  // The same point, given in viewport coordinates and then relative to the pointer.
+  await pointer([
+    { type: "pointerMove", x: 0, y: 0 },
+    { type: "pointerMove", x: x!, y: y!, origin: "viewport" },
+    { type: "pointerMove", x: 0, y: 0, origin: "pointer" },
+    { type: "pointerDown", button: 0 },
+    { type: "pause", duration: 1 },
+    { type: "pointerUp", button: 0 },
+  ]);
+  expect(await evaluate("at.join()")).toBe(`${x},${y},plain,${x},${y},plain`);
+});
+
+test("pressing on one element and releasing on another clicks their common ancestor", async () => {
+  await pointer([
+    { type: "pointerMove", x: 0, y: 0, origin: { type: "element", element: await node("#plain") } },
+    { type: "pointerDown", button: 0 },
+    { type: "pointerMove", x: 0, y: 0, origin: { type: "element", element: await node("#count") } },
+    { type: "pointerUp", button: 0 },
+  ]);
+  expect(await log()).toEndWith("pointerup:count mouseup:count click:outer");
+});
+
+test("releaseActions releases a button that is still down", async () => {
+  await pointer([
+    { type: "pointerMove", x: 0, y: 0, origin: { type: "element", element: await node("#plain") } },
+    { type: "pointerDown", button: 0 },
+  ]);
+  expect(await log()).not.toContain("click");
+  await kasumi.bidi.send("input.releaseActions", { context });
+  expect(await log()).toBe("pointerup:plain mouseup:plain click:plain");
+});
+
+test("a point outside the viewport fails with move target out of bounds", async () => {
+  const error = await pointer([{ type: "pointerMove", x: 5000, y: 10 }]).catch((e) => e);
+  expect(error.code).toBe("move target out of bounds");
+  const far = await clickOn("#far").catch((e) => e);
+  expect(far.code).toBe("move target out of bounds");
+});
+
+test("an unknown element origin fails with no such node", async () => {
+  const error = await pointer([
+    { type: "pointerMove", x: 0, y: 0, origin: { type: "element", element: { sharedId: "x" } } },
+  ]).catch((e) => e);
+  expect(error.code).toBe("no such node");
+});
+
+test("performActions rejects malformed actions", async () => {
+  for (const actions of [
+    [{ type: "pointerMove", x: "1", y: 0 }],
+    [{ type: "pointerMove", x: 1, y: 0, origin: "moon" }],
+    [{ type: "pointerDown" }],
+    [{ type: "pointerUp", button: -1 }],
+    [{ type: "pause", duration: -1 }],
+    [{ type: "teleport" }],
+  ]) {
+    const error = await pointer(actions).catch((e) => e);
+    expect(error.code).toBe("invalid argument");
+  }
+  const noActions = await kasumi.bidi.send("input.performActions", { context }).catch((e) => e);
+  expect(noActions.code).toBe("invalid argument");
+});
+
+test("performActions in an unknown context fails with no such frame", async () => {
+  const error = await kasumi.bidi
+    .send("input.performActions", { context: "nope", actions: [] })
+    .catch((e) => e);
+  expect(error.code).toBe("no such frame");
+});
+
+test("input sources that are not implemented say so", async () => {
+  const error = await kasumi.bidi
+    .send("input.performActions", {
+      context,
+      actions: [{ type: "key", id: "keys", actions: [{ type: "keyDown", value: "a" }] }],
+    })
+    .catch((e) => e);
+  expect(error.code).toBe("unsupported operation");
+});

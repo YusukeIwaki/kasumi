@@ -18,9 +18,11 @@ afterAll(async () => {
   await server.stop();
 });
 
-test.failing("clicking the second headline opens its news page", async () => {
+let context: string;
+
+test("clicking the second headline opens its news page", async () => {
   const { bidi } = kasumi;
-  const { context } = await bidi.send("browsingContext.create", { type: "tab" });
+  ({ context } = await bidi.send("browsingContext.create", { type: "tab" }));
   await bidi.send("browsingContext.navigate", {
     context,
     url: `${server.origin}/`,
@@ -35,5 +37,9 @@ test.failing("clicking the second headline opens its news page", async () => {
   const { contexts } = await bidi.send("browsingContext.getTree");
   expect(contexts[0].url).toBe(`${server.origin}/news/2`);
   await expectA11yToMatchGolden(bidi, context, "portal-news", "news-2");
-  await expectScreenshotToMatchGolden(bidi, context, "portal-news", "news-2");
+});
+
+// Fails as long as the image of this page does (fixture.json).
+test.failing("the news page looks like it does in Chromium", async () => {
+  await expectScreenshotToMatchGolden(kasumi.bidi, context, "portal-news", "news-2");
 });

@@ -22,7 +22,7 @@ use crate::net::url::{self, Url, UrlError};
 use crate::style::AuthorStyles;
 use crate::{
     AxNode, ContextId, ContextInfo, EngineError, Event, HelperCall, JsValue, NavigationInfo,
-    NavigationWait, Result, a11y, html, layout, paint, style,
+    NavigationWait, PointerAction, Result, a11y, html, layout, paint, style,
 };
 
 /// Receives every event. Returns `false` once it is no longer interested.
@@ -39,6 +39,9 @@ pub(crate) enum Request {
     Navigate(ContextId, String, NavigationWait, NavigationReply),
     AccessibilityTree(ContextId, Sender<Result<AxNode>>),
     Screenshot(ContextId, Sender<Result<Vec<u8>>>),
+    Pointer(ContextId, Vec<PointerAction>, Sender<Result<()>>),
+    ReleasePointer(ContextId, Sender<Result<()>>),
+    Center(ContextId, u64, Sender<Result<(f64, f64)>>),
     CallHelper {
         context: ContextId,
         helper: &'static str,
@@ -55,6 +58,9 @@ struct BrowsingContext {
     page: Rc<RefCell<Page>>,
     /// The navigation under way, from its start until `load`.
     navigation: Option<Navigation>,
+    /// Where the mouse pointer is, and which of its buttons are down.
+    pointer: (f64, f64),
+    buttons: Vec<u8>,
 }
 
 impl BrowsingContext {
@@ -201,6 +207,7 @@ pub(crate) fn spawn() -> (Sender<Request>, Waker) {
                     }
                 }
                 runtime.run_timers();
+                runtime.follow_links();
                 let timer =
                     runtime.contexts.iter().filter_map(|context| context.page.borrow().timer).min();
                 let timeout = timer.map(|due| due.saturating_duration_since(Instant::now()));
@@ -208,6 +215,7 @@ pub(crate) fn spawn() -> (Sender<Request>, Waker) {
                 for (request, response) in responses.drain(..) {
                     runtime.receive(request, response);
                 }
+                runtime.follow_links();
             }
         })
         .expect("failed to spawn the engine thread");
@@ -236,7 +244,8 @@ impl Runtime {
                 Ok(Some(author)) => {
                     let _ = reply.send(self.context(&id).map(|context| {
                         let page = context.page.borrow();
-                        a11y::build(&page.document, &style::compute(&page.document, &author))
+                        let styles = style::compute(&page.document, &author);
+                        a11y::build(&page.document, &styles, page.focus())
                     }));
                 }
                 Ok(None) => self.parked.push(Request::AccessibilityTree(id, reply)),
@@ -256,6 +265,45 @@ impl Runtime {
                     }));
                 }
                 Ok(None) => self.parked.push(Request::Screenshot(id, reply)),
+                Err(error) => {
+                    let _ = reply.send(Err(error));
+                }
+            },
+            Request::Pointer(id, actions, reply) => match self.styles(&id) {
+                Ok(Some(_)) => {
+                    let _ = reply.send(self.pointer(&id, &actions));
+                }
+                Ok(None) => self.parked.push(Request::Pointer(id, actions, reply)),
+                Err(error) => {
+                    let _ = reply.send(Err(error));
+                }
+            },
+            Request::ReleasePointer(id, reply) => {
+                let held: Result<Vec<PointerAction>> = self.context(&id).map(|context| {
+                    context
+                        .buttons
+                        .iter()
+                        .map(|button| PointerAction::Up { button: *button })
+                        .collect()
+                });
+                let _ = reply.send(held.and_then(|actions| self.pointer(&id, &actions)));
+            }
+            Request::Center(id, node, reply) => match self.styles(&id) {
+                Ok(Some(author)) => {
+                    let _ = reply.send(self.context(&id).and_then(|context| {
+                        let page = context.page.borrow();
+                        let element = NodeId::from_index(node as usize);
+                        if !page.document.contains(element) {
+                            return Err(EngineError::NoSuchNode(node));
+                        }
+                        let rects = lay_out(&page, &author);
+                        let (x, y, width, height) =
+                            layout::first_area(&rects, &page.document, element)
+                                .ok_or(EngineError::OutOfBounds)?;
+                        Ok((f64::from(x + width / 2.0), f64::from(y + height / 2.0)))
+                    }));
+                }
+                Ok(None) => self.parked.push(Request::Center(id, node, reply)),
                 Err(error) => {
                     let _ = reply.send(Err(error));
                 }
@@ -282,7 +330,14 @@ impl Runtime {
         let page =
             Rc::new(RefCell::new(Page { document: parse_without_scripts(""), ..Page::default() }));
         let js = realm(&page);
-        self.contexts.push(BrowsingContext { info: info.clone(), js, page, navigation: None });
+        self.contexts.push(BrowsingContext {
+            info: info.clone(),
+            js,
+            page,
+            navigation: None,
+            pointer: (0.0, 0.0),
+            buttons: Vec::new(),
+        });
         self.emit(Event::ContextCreated(info.clone()));
         info
     }
@@ -556,6 +611,72 @@ impl Runtime {
         }
     }
 
+    /// Performs mouse input in a context. The element under the pointer is
+    /// looked up anew for every press and release, since the handlers of one
+    /// event may change the page before the next.
+    fn pointer(&mut self, id: &str, actions: &[PointerAction]) -> Result<()> {
+        let (width, height) = crate::VIEWPORT;
+        for action in actions {
+            let context = self
+                .contexts
+                .iter_mut()
+                .find(|c| c.info.id == id)
+                .ok_or_else(|| EngineError::NoSuchContext(id.to_owned()))?;
+            let (function, button) = match *action {
+                PointerAction::Move { x, y } | PointerAction::MoveBy { x, y } => {
+                    let relative = matches!(action, PointerAction::MoveBy { .. });
+                    let (from_x, from_y) = if relative { context.pointer } else { (0.0, 0.0) };
+                    let (x, y) = (from_x + x, from_y + y);
+                    if !(0.0..=width as f64).contains(&x) || !(0.0..=height as f64).contains(&y) {
+                        return Err(EngineError::OutOfBounds);
+                    }
+                    context.pointer = (x, y);
+                    continue;
+                }
+                PointerAction::Down { button } => {
+                    if context.buttons.contains(&button) {
+                        continue;
+                    }
+                    context.buttons.push(button);
+                    ("pointerDown", button)
+                }
+                PointerAction::Up { button } => {
+                    if !context.buttons.contains(&button) {
+                        continue;
+                    }
+                    context.buttons.retain(|held| *held != button);
+                    ("pointerUp", button)
+                }
+            };
+            let (x, y) = context.pointer;
+            let author = request_stylesheets(context, &mut self.client, &mut self.fetches);
+            let target = {
+                let page = context.page.borrow();
+                layout::hit(&lay_out(&page, &author), x as f32, y as f32)
+            };
+            // Nothing is laid out where the pointer is: nothing to tell.
+            if let Some(target) = target {
+                context.fire(function, &format!("{}, {x}, {y}, {button}", target.index()));
+            }
+        }
+        Ok(())
+    }
+
+    /// Starts the navigations that links asked for.
+    fn follow_links(&mut self) {
+        let followed: Vec<(ContextId, String)> = self
+            .contexts
+            .iter()
+            .filter_map(|context| {
+                let url = context.page.borrow_mut().follow.take()?;
+                Some((context.info.id.clone(), url))
+            })
+            .collect();
+        for (id, url) in followed {
+            self.navigate(&id, &url, NavigationWait::Started, Box::new(|_| {}));
+        }
+    }
+
     /// The author style sheets of the context's document, or `None` while
     /// some of them are still on their way.
     fn styles(&mut self, id: &str) -> Result<Option<AuthorStyles>> {
@@ -603,6 +724,13 @@ impl Runtime {
 
 fn emit(subscribers: &mut Vec<Listener>, event: Event) {
     subscribers.retain_mut(|subscriber| subscriber(&event));
+}
+
+/// Lays out the page for the viewport and returns its rectangles.
+fn lay_out(page: &Page, author: &AuthorStyles) -> Vec<layout::Rect> {
+    let styles = style::compute(&page.document, author);
+    let (width, height) = crate::VIEWPORT;
+    layout::layout(&page.document, &styles, width as f32, height as f32).0
 }
 
 fn parse_without_scripts(source: &str) -> Document {

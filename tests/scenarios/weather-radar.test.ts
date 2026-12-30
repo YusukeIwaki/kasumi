@@ -18,9 +18,11 @@ afterAll(async () => {
   await server.stop();
 });
 
-test.failing("stepping the radar forward shows the rain 30 minutes ahead", async () => {
+let context: string;
+
+test("stepping the radar forward shows the rain 30 minutes ahead", async () => {
   const { bidi } = kasumi;
-  const { context } = await bidi.send("browsingContext.create", { type: "tab" });
+  ({ context } = await bidi.send("browsingContext.create", { type: "tab" }));
   await bidi.send("browsingContext.navigate", {
     context,
     url: `${server.origin}/`,
@@ -41,5 +43,9 @@ test.failing("stepping the radar forward shows the rain 30 minutes ahead", async
   await expectA11yToMatchGolden(bidi, context, "weather-radar", "radar-frame-3", (golden) =>
     golden.replace('button "次の時刻"\n', 'button "次の時刻" focused\n'),
   );
-  await expectScreenshotToMatchGolden(bidi, context, "weather-radar", "radar-frame-3");
+});
+
+// Fails as long as the image of this page does (fixture.json).
+test.failing("the radar looks like it does in Chromium", async () => {
+  await expectScreenshotToMatchGolden(kasumi.bidi, context, "weather-radar", "radar-frame-3");
 });

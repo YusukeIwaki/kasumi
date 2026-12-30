@@ -21,6 +21,42 @@ pub(crate) struct Rect {
     pub width: f32,
     pub height: f32,
     pub color: Color,
+    /// Set on the invisible rectangles that record where an element is: its
+    /// box, or one of its words. They answer what is at a point.
+    pub area: Option<NodeId>,
+}
+
+impl Rect {
+    /// Records that `node` occupies this area.
+    fn area(node: NodeId, x: f32, y: f32, width: f32, height: f32) -> Rect {
+        Rect { x, y, width, height, color: Color::TRANSPARENT, area: Some(node) }
+    }
+}
+
+/// The element at a point of the viewport: of those that occupy it, the one
+/// laid out last, which is the one painted on top.
+pub(crate) fn hit(rects: &[Rect], x: f32, y: f32) -> Option<NodeId> {
+    let inside = |rect: &&Rect| {
+        x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height
+    };
+    rects.iter().rev().filter(inside).find_map(|rect| rect.area)
+}
+
+/// Where the element is: its box, or for an inline element its first word or
+/// box. `(x, y, width, height)`; `None` if the element is not laid out.
+pub(crate) fn first_area(
+    rects: &[Rect],
+    document: &Document,
+    element: NodeId,
+) -> Option<(f32, f32, f32, f32)> {
+    rects
+        .iter()
+        .find(|rect| {
+            rect.width > 0.0
+                && rect.height > 0.0
+                && rect.area.is_some_and(|node| document.is_inclusive_ancestor(element, node))
+        })
+        .map(|rect| (rect.x, rect.y, rect.width, rect.height))
 }
 
 /// `line-height: normal` as a multiple of the font size, for common fonts.
@@ -73,9 +109,22 @@ struct Forced {
 }
 
 enum Inline {
-    Word { width: f32, font_size: f32, line_height: f32, color: Color },
-    Space { width: f32, line_height: f32 },
-    Box { fragment: Fragment, width: f32 },
+    /// `owner`: the element whose text the word is.
+    Word {
+        width: f32,
+        font_size: f32,
+        line_height: f32,
+        color: Color,
+        owner: Option<NodeId>,
+    },
+    Space {
+        width: f32,
+        line_height: f32,
+    },
+    Box {
+        fragment: Fragment,
+        width: f32,
+    },
     Break,
 }
 
@@ -332,6 +381,7 @@ impl Layout<'_> {
         fragment.max_content = max_content + edges + margin_left + margin_right;
 
         if style.visible {
+            fragment.rects.push(Rect::area(id, 0.0, 0.0, width, height));
             if style.background.a > 0 && name != "html" && name != "body" {
                 fragment.rects.push(Rect {
                     x: 0.0,
@@ -339,6 +389,7 @@ impl Layout<'_> {
                     width,
                     height,
                     color: style.background,
+                    area: None,
                 });
             }
             let color = |side: usize| style.border_color[side].unwrap_or(style.color);
@@ -355,6 +406,7 @@ impl Layout<'_> {
                         width: rect.2,
                         height: rect.3,
                         color: color(side),
+                        area: None,
                     });
                 }
             }
@@ -372,6 +424,7 @@ impl Layout<'_> {
                     width: marker_width,
                     height: size,
                     color: Color { a: 200, ..style.color },
+                    area: None,
                 });
             }
             if let Some(element) = element {
@@ -659,7 +712,11 @@ impl Layout<'_> {
                     };
                 for (start, item) in line.drain(..) {
                     match item {
-                        Inline::Word { width, font_size, color, .. } => {
+                        Inline::Word { width, font_size, color, owner, .. } => {
+                            if let Some(owner) = owner {
+                                let area = Rect::area(owner, shift + start, top, width, height);
+                                fragment.rects.push(area);
+                            }
                             // The band between the baseline and the x-height, where most ink is.
                             let ink = font_size * 0.5;
                             fragment.rects.push(Rect {
@@ -668,6 +725,7 @@ impl Layout<'_> {
                                 width,
                                 height: ink,
                                 color,
+                                area: None,
                             });
                         }
                         Inline::Box { fragment: inner, .. } => {
@@ -714,9 +772,9 @@ impl Layout<'_> {
         fragment
     }
 
-    fn words(&self, text: &str, style: &Style, color: Color, items: &mut Vec<Inline>) {
+    fn words(&self, text: &str, style: &Style, owner: Option<NodeId>, items: &mut Vec<Inline>) {
         let height = line_height(style);
-        let color = ink(style, color);
+        let color = ink(style, style.color);
         let mut word = String::new();
         let flush = |word: &mut String, items: &mut Vec<Inline>| {
             if !word.is_empty() {
@@ -725,6 +783,7 @@ impl Layout<'_> {
                     font_size: style.font_size,
                     line_height: height,
                     color,
+                    owner,
                 });
                 word.clear();
             }
@@ -756,7 +815,10 @@ impl Layout<'_> {
     /// Flattens an inline-level node into words, spaces and atomic boxes.
     fn inline_items(&self, id: NodeId, inherited: &Style, available: f32, items: &mut Vec<Inline>) {
         let element = match &self.document.node(id).data {
-            NodeData::Text(text) => return self.words(text, inherited, inherited.color, items),
+            NodeData::Text(text) => {
+                let owner = self.document.node(id).parent.filter(|_| inherited.visible);
+                return self.words(text, inherited, owner, items);
+            }
             NodeData::Element(element) => element,
             _ => return,
         };
@@ -807,6 +869,7 @@ impl Layout<'_> {
                 width,
                 height,
                 color: Color { r: 200, g: 200, b: 200, a: 255 },
+                area: None,
             });
         }
         let margins = self.horizontal_margins(id, available);
@@ -915,7 +978,7 @@ impl Layout<'_> {
             if max > min { ((value - min) / (max - min)).clamp(0.0, 1.0) } else { 0.0 }
         };
         let mut fill = |x: f32, y: f32, width: f32, height: f32, color: Color| {
-            rects.push(Rect { x, y, width, height, color })
+            rects.push(Rect { x, y, width, height, color, area: None })
         };
         match (element.name.as_str(), kind.as_deref()) {
             ("input", Some("checkbox" | "radio")) => {
@@ -1345,6 +1408,7 @@ impl Layout<'_> {
                     width: used - 2.0 * spacing,
                     height,
                     color: background,
+                    area: None,
                 });
             }
             for (cell, x, width) in placed {

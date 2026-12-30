@@ -87,6 +87,7 @@ BiDi:
 - `browser.close`
 - `browsingContext.create` / `browsingContext.getTree` / `browsingContext.close`
 - `browsingContext.captureScreenshot`(ビューポート全体の PNG。`clip` や `origin` などの引数は未対応)
+- `input.performActions` / `input.releaseActions`(マウスだけ。キーとホイールは `unsupported operation`。下の「マウスの入力」)
 - `browsingContext.locateNodes`(`css`、`accessibility`、`innerText`。`xpath` と `context` は `unsupported operation`)
 - `browsingContext.navigate`(`http:`、`https:`(Linux のみ)、`about:blank`。URL は WHATWG URL のパーサで読む。Chromium と同じく現在の文書を基準にはせず、相対 URL は `invalid argument`。IDNA、IPv6、`file:`、認証情報つきの URL は未対応で `unknown error`。期待値は `bun tools/url-capture.ts` で Chromium から採取する。リダイレクト、cookie は未対応。gzip と deflate の応答は展開する。本文は UTF-8 の HTML として解釈する(「外部クレート」の文字コードの項)。`wait` は仕様どおりで、省略時は `none`)
 - `script.evaluate` / `script.callFunction` / `script.disown` / `script.getRealms`(値の直列化は下の「スクリプトの値の受け渡し」。`awaitPromise` は受け取るだけで、Promise を待たない。サンドボックスは未対応)
@@ -105,6 +106,19 @@ BiDi:
 - `browsingContext.locateNodes` も同じ関数の中で探す。`css` は `querySelectorAll`、`innerText` は仕様の手順どおり(文字を含むいちばん深い要素)。`accessibility` だけはエンジンに聞く(`__kasumi.accessible`): a11y ツリーを作り、ロールと名前が一致するノードの元の要素を返す。ロールと名前は `kasumi:accessibility.getTree` に出るものと比べる。エージェントがツリーで見たロールと名前を、そのまま指定できる(#24)。ツリーに出ない要素は見つからず、ロールは `image` のように Chromium の内部名になる(ARIA の `img` ではない)。Chromium の BiDi も同じ(実機で確認済み)。`innerText` の `matchType` の既定が `full` であることも Chromium に合わせてある。
 - `innerText` はまだ `textContent` と同じ(描画されない文字も含む)なので、`innerText` ロケータもそれに従う。
 - まだ Chromium と違うところ: `querySelectorAll` などの結果はただの配列なので、`nodelist` / `htmlcollection` ではなく `array` になる(#47)。Proxy は見分けられないので `object` になる。
+
+## マウスの入力
+
+`Engine::pointer` が、ポインタの移動・ボタンを押す・離すを順に行う。BiDi 層は `input.performActions` をこの 3 つに直すだけで、要素を基準にした移動(`origin` が要素)は `Engine::center` で座標にしてから渡す。
+
+- **どの要素の上か**は、押すたび・離すたびにレイアウトし直して決める(前のイベントのハンドラがページを変えているかもしれないため)。レイアウトは、塗る矩形と一緒に「この要素はここにある」という見えない矩形(`layout::Rect::area`)を出す: 要素の箱ごとに 1 つ、インライン要素は単語ごとに 1 つ。ある点を含む最後の(いちばん手前に塗られる)ものが、そこにある要素。
+- 要素の中心は、その要素(または子孫)の最初の矩形の中心。ブロックなら箱の中心、インラインなら最初の単語の中心になる。仕様は「最初の client rect の中心」なので、複数の単語にまたがるインライン要素では少し左に寄る。
+- **スクロールは無い。** ビューポート(1280x1024)の外の点や要素は `move target out of bounds`。
+- イベントはプレリュードの `__kasumi.pointerDown` / `pointerUp` が発火する: `pointerdown` → `mousedown` →(フォーカスの移動)→ `pointerup` → `mouseup` → `click`。`click` は、押した要素と離した要素に共通するいちばん近い祖先に届く。順序と中身は Chromium で確かめたもの(`tests/bidi/input.test.ts`)。無効なフォーム部品には `pointerdown` / `pointerup` だけが届く。
+- **既定の動作**は `dispatchEvent` の中にある(DOM の activation behavior)。ユーザーのクリックでも、スクリプトの `element.click()` でも同じに働く: チェックボックスとラジオボタンの切り替え(`input` と `change` の発火、`preventDefault` での巻き戻し)、`label` から部品へのクリックの転送、リンクのナビゲーション。フォームの送信はまだ無い(#27)。
+- **リンク**は、ホスト操作 `navigate` がページに行き先を書き残し、イベントループが次の周回でナビゲーションを始める。同じ文書の中のフラグメントへの移動と、`target` が別のコンテキストを指すリンクは、まだ何もしない。
+- **フォーカス**は `Page::focused` にあり、`focus()` / `blur()`、`document.activeElement`、a11y ツリーの `focused` がこれを見る。Chromium と同じく、要素にフォーカスがあるときも `RootWebArea` は `focused` のまま。
+- ポインタが動いただけでは何も発火しない(`pointermove` / `mousemove` / `mouseover` などは未実装)。`pointerMove` の `duration` は待たずに飛ぶ。`pause` の `duration` はセッションのスレッドが待つ。
 
 ## kasumi: 拡張
 

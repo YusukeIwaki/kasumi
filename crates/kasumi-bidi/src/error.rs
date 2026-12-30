@@ -5,6 +5,7 @@ pub enum ErrorCode {
     InvalidArgument,
     InvalidSelector,
     InvalidSessionId,
+    MoveTargetOutOfBounds,
     NoSuchFrame,
     NoSuchHandle,
     NoSuchNode,
@@ -20,6 +21,7 @@ impl ErrorCode {
             ErrorCode::InvalidArgument => "invalid argument",
             ErrorCode::InvalidSelector => "invalid selector",
             ErrorCode::InvalidSessionId => "invalid session id",
+            ErrorCode::MoveTargetOutOfBounds => "move target out of bounds",
             ErrorCode::NoSuchFrame => "no such frame",
             ErrorCode::NoSuchHandle => "no such handle",
             ErrorCode::NoSuchNode => "no such node",
@@ -52,6 +54,8 @@ impl From<kasumi_engine::EngineError> for BidiError {
         let code = match error {
             kasumi_engine::EngineError::NoSuchContext(_) => ErrorCode::NoSuchFrame,
             kasumi_engine::EngineError::InvalidUrl(_) => ErrorCode::InvalidArgument,
+            kasumi_engine::EngineError::NoSuchNode(_) => ErrorCode::NoSuchNode,
+            kasumi_engine::EngineError::OutOfBounds => ErrorCode::MoveTargetOutOfBounds,
             kasumi_engine::EngineError::NavigationFailed(_)
             | kasumi_engine::EngineError::NavigationAborted
             | kasumi_engine::EngineError::Stopped => ErrorCode::UnknownError,

@@ -120,7 +120,23 @@
       this.inputType = init.inputType ?? "";
     }
   }
-  class FocusEvent extends UIEvent {}
+  class FocusEvent extends UIEvent {
+    constructor(type, init = {}) {
+      super(type, init);
+      this.relatedTarget = init.relatedTarget ?? null;
+    }
+  }
+  class PointerEvent extends MouseEvent {
+    constructor(type, init = {}) {
+      super(type, init);
+      this.pointerId = init.pointerId ?? 0;
+      this.pointerType = init.pointerType ?? "";
+      this.isPrimary = Boolean(init.isPrimary);
+      this.width = init.width ?? 1;
+      this.height = init.height ?? 1;
+      this.pressure = init.pressure ?? 0;
+    }
+  }
 
   const invoke = (target, event, phase) => {
     const list = listeners.get(target)?.get(event.type);
@@ -171,11 +187,20 @@
       }
       event.target = this === windowTarget ? globalThis : this;
       event[EVENT].path = [event.target, ...path.map((t) => (t === windowTarget ? globalThis : t))];
+      // A click activates the nearest element that has something to do
+      // (steps 5.4 to 5.9.6, and 11 and 12).
+      let activated = null;
+      if (event instanceof MouseEvent && event.type === "click") {
+        activated = [this, ...(event.bubbles ? path : [])].map((target) => activation(target)).find(Boolean) ?? null;
+      }
+      const undo = activated?.before?.();
       for (let i = path.length - 1; i >= 0 && !event[EVENT].stop; i--) invoke(path[i], event, 1);
       if (!event[EVENT].stop) invoke(this, event, 2);
       if (event.bubbles) for (let i = 0; i < path.length && !event[EVENT].stop; i++) invoke(path[i], event, 3);
       event.currentTarget = null;
       event.eventPhase = 0;
+      if (event.defaultPrevented) undo?.();
+      else activated?.after?.(event);
       return !event.defaultPrevented;
     }
   }
@@ -603,8 +628,12 @@
     click() {
       this.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, composed: true, view: globalThis }));
     }
-    focus() {}
-    blur() {}
+    focus() {
+      if (isFocusable(this)) moveFocus(this);
+    }
+    blur() {
+      if (focused() === this) moveFocus(null);
+    }
   }
   Object.defineProperties(Element.prototype, ParentNode);
 
@@ -773,7 +802,7 @@
       return "CSS1Compat";
     }
     get activeElement() {
-      return this.body;
+      return focused() ?? this.body;
     }
     get cookie() {
       return "";
@@ -842,6 +871,125 @@
     if (!wrapper) wrappers.set(id, (wrapper = create(id)));
     return wrapper;
   }
+
+  // ---- Focus (HTML §6.6) ----
+
+  const isDisabled = (element) => ["button", "input", "select", "textarea"].includes(element.localName) && element.hasAttribute("disabled");
+  // HTML §6.6.2 focusable areas, for the elements that are focusable by default.
+  const isFocusable = (element) => {
+    if (!(element instanceof Element) || !element.isConnected || isDisabled(element)) return false;
+    if (element.hasAttribute("tabindex")) return true;
+    if (element.localName === "a") return element.hasAttribute("href");
+    if (element.localName === "input") return element.getAttribute("type")?.toLowerCase() !== "hidden";
+    return ["button", "select", "textarea"].includes(element.localName);
+  };
+  const focused = () => wrap(call("focused"));
+  // HTML §6.6.4 focus update steps: blur on what loses the focus, then focus
+  // on what gains it.
+  const moveFocus = (element) => {
+    const old = focused();
+    if (old === element) return;
+    call("focus", element ? element[ID] : null);
+    if (old) {
+      old.dispatchEvent(new FocusEvent("blur", { relatedTarget: element }));
+      old.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: element }));
+    }
+    if (element && focused() === element) {
+      element.dispatchEvent(new FocusEvent("focus", { relatedTarget: old }));
+      element.dispatchEvent(new FocusEvent("focusin", { bubbles: true, relatedTarget: old }));
+    }
+  };
+
+  // ---- Activation behavior (DOM §2.7, HTML §6.4.4) ----
+
+  // What a click does to this element by default, if anything: `before` runs
+  // ahead of the listeners and returns how to take it back if they cancel the
+  // click; `after` runs when they have not.
+  const activation = (element) => {
+    if (!(element instanceof Element) || isDisabled(element)) return null;
+    const changed = () => {
+      if (!element.isConnected) return;
+      element.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+      element.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    switch (element.localName) {
+      case "a":
+        if (!element.hasAttribute("href")) return null;
+        // HTML §4.6.2 Links created by a and area elements. Only navigations
+        // of this context are followed.
+        return {
+          after() {
+            const target = (element.getAttribute("target") ?? "").toLowerCase();
+            if ((target === "" || target === "_self") && !element.hasAttribute("download")) call("navigate", element.getAttribute("href"));
+          },
+        };
+      case "input":
+        switch (element.getAttribute("type")?.toLowerCase()) {
+          // HTML §4.10.5.1.15 Checkbox state
+          case "checkbox":
+            return {
+              before() {
+                const was = element.checked;
+                element.checked = !was;
+                return () => (element.checked = was);
+              },
+              after: changed,
+            };
+          // HTML §4.10.5.1.16 Radio Button state
+          case "radio":
+            return {
+              before() {
+                const group = radioGroup(element);
+                const was = group.find((radio) => radio.checked) ?? null;
+                for (const radio of group) radio.checked = radio === element;
+                return () => {
+                  for (const radio of group) radio.checked = radio === was;
+                };
+              },
+              after: changed,
+            };
+        }
+        // Submitting a form is not implemented yet; other inputs do nothing.
+        return {};
+      case "button":
+        // Submitting a form is not implemented yet.
+        return {};
+      case "label":
+        // HTML §4.10.4 The label element: a click on the label is a click on
+        // its control, unless it was on interactive content inside the label.
+        return {
+          after(event) {
+            const control = labeledControl(element);
+            if (!control || isDisabled(control)) return;
+            for (let node = event.target; node && node !== element; node = node.parentNode) {
+              if (node === control || ["a", "button", "input", "select", "textarea"].includes(node.localName)) return;
+            }
+            // The user's click on a label also moves the focus to the control.
+            if (event.isTrusted && isFocusable(control)) moveFocus(control);
+            control.click();
+          },
+        };
+    }
+    return null;
+  };
+  const radioGroup = (radio) => {
+    const name = radio.getAttribute("name");
+    if (!name) return [radio];
+    const form = (node) => {
+      while (node && node.localName !== "form") node = node.parentNode;
+      return node;
+    };
+    const owner = form(radio);
+    return [...(owner ?? document).querySelectorAll("input")].filter((other) => other.getAttribute("type")?.toLowerCase() === "radio" && other.getAttribute("name") === name && form(other) === owner);
+  };
+  const labeledControl = (label) => {
+    const labelable = "button, input, meter, output, progress, select, textarea";
+    if (label.hasAttribute("for")) {
+      const control = document.getElementById(label.getAttribute("for"));
+      return control?.matches(labelable) ? control : null;
+    }
+    return [...label.querySelectorAll(labelable)].find((control) => control.getAttribute("type")?.toLowerCase() !== "hidden") ?? null;
+  };
 
   // ---- URL (a subset of the URL Standard, for http URLs) ----
 
@@ -986,6 +1134,7 @@
     CustomEvent,
     UIEvent,
     MouseEvent,
+    PointerEvent,
     KeyboardEvent,
     InputEvent,
     FocusEvent,
@@ -1029,6 +1178,32 @@
     performance: { now: () => Date.now() - started, timeOrigin: started },
   });
 
+  // ---- Pointer input ----
+
+  const POINTER = { pointerId: 1, pointerType: "mouse", isPrimary: true };
+  // The element the primary button went down on, and whether that press was
+  // mirrored by mouse events.
+  let pressed = null;
+  let mirrored = true;
+  const mouseInit = (x, y, button, down) => ({
+    bubbles: true,
+    cancelable: true,
+    composed: true,
+    view: globalThis,
+    detail: 1,
+    clientX: x,
+    clientY: y,
+    screenX: x,
+    screenY: y,
+    button,
+    buttons: down ? [1, 4, 2][button] ?? 0 : 0,
+  });
+  // Dispatches an event that comes from the user. Returns false if it was cancelled.
+  const fire = (target, event) => {
+    event.isTrusted = true;
+    return target.dispatchEvent(event);
+  };
+
   // What the engine calls into.
   const engine = {
     setReadyState(state) {
@@ -1058,6 +1233,35 @@
     },
     fire(target, type, bubbles) {
       (target === "window" ? windowTarget : document).dispatchEvent(new Event(type, { bubbles }));
+    },
+    // A mouse button went down over the element with this id (HTML §6.6.4
+    // Focus, UI Events §3.5 Mouse events, Pointer Events §4.2).
+    pointerDown(id, x, y, button) {
+      const target = wrap(id);
+      pressed = target;
+      const init = mouseInit(x, y, button, true);
+      // Cancelling pointerdown suppresses the mouse events that mirror the
+      // pointer. A disabled control gets the pointer events and nothing else.
+      mirrored = fire(target, new PointerEvent("pointerdown", { ...init, ...POINTER, pressure: 0.5 }));
+      if (!mirrored || isDisabled(target) || !fire(target, new MouseEvent("mousedown", init))) return;
+      // By default, the press moves the focus to what was pressed, or away.
+      let receiver = target;
+      while (receiver && !isFocusable(receiver)) receiver = receiver.parentNode;
+      moveFocus(receiver instanceof Element ? receiver : null);
+    },
+    // A mouse button came up over the element with this id. A click follows
+    // on the element that saw both the press and the release.
+    pointerUp(id, x, y, button) {
+      const target = wrap(id);
+      const from = pressed;
+      pressed = null;
+      const init = mouseInit(x, y, button, false);
+      fire(target, new PointerEvent("pointerup", { ...init, ...POINTER }));
+      if (mirrored && !isDisabled(target)) fire(target, new MouseEvent("mouseup", init));
+      if (button !== 0 || !from) return;
+      let common = from;
+      while (common && !common.contains(target)) common = common.parentNode;
+      if (common instanceof Element && !isDisabled(common)) fire(common, new PointerEvent("click", { ...init, ...POINTER }));
     },
     // The engine's id of a node, or undefined for anything else. With `node`,
     // this lets helpers of the embedder refer to nodes from outside the realm.

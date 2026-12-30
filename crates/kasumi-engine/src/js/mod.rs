@@ -32,6 +32,11 @@ pub(crate) struct Page {
     pub stylesheets: HashMap<String, Stylesheet>,
     /// When the earliest timer of the page's scripts is due.
     pub timer: Option<Instant>,
+    /// The element that has the focus, if one has.
+    pub focused: Option<NodeId>,
+    /// Where a link that was followed leads. The event loop picks it up and
+    /// starts the navigation.
+    pub follow: Option<String>,
 }
 
 /// An external style sheet of a page.
@@ -52,6 +57,11 @@ impl Page {
     /// Asks the event loop to run this page's timers no later than `at`.
     pub fn wake_at(&mut self, at: Instant) {
         self.timer = Some(self.timer.map_or(at, |timer| timer.min(at)));
+    }
+
+    /// The focused element, as long as it is still in the document.
+    pub fn focus(&self) -> Option<NodeId> {
+        self.focused.filter(|node| self.document.is_inclusive_ancestor(Document::ROOT, *node))
     }
 
     pub fn href(&self) -> String {
@@ -381,7 +391,8 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
             let (role, name) = (text(1), text(2));
             // Style sheets that have not arrived yet contribute nothing.
             let author = author_styles(page, &mut Vec::new());
-            let tree = a11y::build(&page.document, &style::compute(&page.document, &author));
+            let styles = style::compute(&page.document, &author);
+            let tree = a11y::build(&page.document, &styles, page.focus());
             let mut found = Vec::new();
             tree.visit(&mut |node| {
                 let Some(source) = node.source else { return };
@@ -395,6 +406,25 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
                 }
             });
             node_list(found)
+        }
+        "focused" => optional_node(page.focus()),
+        "focus" => {
+            page.focused = optional(0)?;
+            JsValue::Undefined
+        }
+        "navigate" => {
+            // A link was followed (HTML §7.4.2.2 "navigate"). Fragments within
+            // the document and URLs that cannot be fetched lead nowhere yet.
+            let reference = string(0)?;
+            if let Ok(target) = url::parse_fetchable(reference, page.url.as_ref()) {
+                let strip = |href: &str| href.split('#').next().unwrap_or_default().to_owned();
+                let fragment_only = target.href.contains('#')
+                    && page.url.as_ref().is_some_and(|url| strip(&url.href) == strip(&target.href));
+                if !fragment_only {
+                    page.follow = Some(target.href);
+                }
+            }
+            JsValue::Undefined
         }
         "location" => JsValue::String(page.href()),
         "mediaMatches" => JsValue::Boolean(css::media_matches(string(0)?)),

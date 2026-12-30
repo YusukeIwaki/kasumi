@@ -62,6 +62,19 @@ pub struct NavigationInfo {
     pub at: SystemTime,
 }
 
+/// Something the user does with the mouse.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PointerAction {
+    /// Moves the pointer to a point of the viewport, in CSS pixels.
+    Move { x: f64, y: f64 },
+    /// Moves the pointer by this much from where it is.
+    MoveBy { x: f64, y: f64 },
+    /// Presses a button (0: primary, 1: middle, 2: secondary).
+    Down { button: u8 },
+    /// Releases a button.
+    Up { button: u8 },
+}
+
 /// How far a navigation must have come before its caller is told.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum NavigationWait {
@@ -95,6 +108,10 @@ pub enum EngineError {
     NavigationFailed(String),
     /// The navigation was given up: another one started, or the context closed.
     NavigationAborted,
+    /// The context's current document has no node with that number.
+    NoSuchNode(u64),
+    /// A point outside the viewport, or an element that is not on it.
+    OutOfBounds,
     /// The engine thread is gone.
     Stopped,
 }
@@ -106,6 +123,8 @@ impl std::fmt::Display for EngineError {
             EngineError::InvalidUrl(reason) => write!(f, "invalid URL: {reason}"),
             EngineError::NavigationFailed(reason) => write!(f, "navigation failed: {reason}"),
             EngineError::NavigationAborted => f.write_str("navigation aborted"),
+            EngineError::NoSuchNode(node) => write!(f, "no such node: {node}"),
+            EngineError::OutOfBounds => f.write_str("the target is outside the viewport"),
             EngineError::Stopped => f.write_str("engine has stopped"),
         }
     }
@@ -187,6 +206,26 @@ impl Engine {
     /// The accessibility tree of the context's current document.
     pub fn accessibility_tree(&self, id: &str) -> Result<AxNode> {
         self.call(|reply| runtime::Request::AccessibilityTree(id.to_owned(), reply))?
+    }
+
+    /// Performs mouse input in the context, in order: the element under the
+    /// pointer receives the events of each press and release, and a click does
+    /// what clicks do (focus, checkboxes, links). Stops at the first action
+    /// that fails.
+    pub fn pointer(&self, id: &str, actions: &[PointerAction]) -> Result<()> {
+        self.call(|reply| runtime::Request::Pointer(id.to_owned(), actions.to_vec(), reply))?
+    }
+
+    /// Releases the mouse buttons that are down in the context.
+    pub fn release_pointer(&self, id: &str) -> Result<()> {
+        self.call(|reply| runtime::Request::ReleasePointer(id.to_owned(), reply))?
+    }
+
+    /// The point of the viewport at the middle of a node (given by the number
+    /// scripts know it by): of its box, or of the first piece of an inline
+    /// element.
+    pub fn center(&self, id: &str, node: u64) -> Result<(f64, f64)> {
+        self.call(|reply| runtime::Request::Center(id.to_owned(), node, reply))?
     }
 
     /// A PNG of the context's viewport.

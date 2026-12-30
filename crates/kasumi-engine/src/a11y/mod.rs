@@ -59,7 +59,8 @@ impl AxNode {
     }
 }
 
-pub(crate) fn build(document: &Document, styles: &Styles) -> AxNode {
+/// `focused`: the element that has the focus, if one has.
+pub(crate) fn build(document: &Document, styles: &Styles, focused: Option<NodeId>) -> AxNode {
     let html = document.child_element(Document::ROOT, "html");
     let title = html
         .and_then(|html| document.child_element(html, "head"))
@@ -68,11 +69,12 @@ pub(crate) fn build(document: &Document, styles: &Styles) -> AxNode {
 
     let mut root = AxNode::new("RootWebArea");
     root.name = title.filter(|title| !title.is_empty());
-    // With no focused element, the document itself has focus.
+    // Chromium marks the document as focused, also while an element in it has the focus.
     root.set("focused");
 
     if let Some(body) = html.and_then(|html| document.child_element(html, "body")) {
-        let builder = Builder { document, styles, text: text::render(document, styles, body) };
+        let text = text::render(document, styles, body);
+        let builder = Builder { document, styles, text, focused };
         root.children = builder.node(body, &Context::default());
     }
     root
@@ -114,6 +116,7 @@ struct Builder<'a> {
     document: &'a Document,
     styles: &'a Styles,
     text: text::RenderedText,
+    focused: Option<NodeId>,
 }
 
 impl Builder<'_> {
@@ -247,6 +250,9 @@ impl Builder<'_> {
             node.value = roles::aria_value(self, id, element, role);
         }
         roles::properties(self, id, element, role, &context, &mut node);
+        if self.focused == Some(id) {
+            node.set("focused");
+        }
         vec![node]
     }
 
