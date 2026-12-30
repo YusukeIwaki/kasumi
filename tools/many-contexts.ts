@@ -45,10 +45,22 @@ for (let round = 1; round <= 3; round++) {
   started = performance.now();
   const path = round % 2 ? "/" : "/news/2";
   for (const context of contexts) {
-    await bidi.send("browsingContext.navigate", { context, url: server.origin + path });
+    await bidi.send("browsingContext.navigate", {
+      context,
+      url: server.origin + path,
+      wait: "complete",
+    });
   }
   await report(`all navigated (round ${round})`, started);
 }
+// What the event loop is for: every context loads at the same time.
+started = performance.now();
+await Promise.all(
+  contexts.map((context) =>
+    bidi.send("browsingContext.navigate", { context, url: server.origin, wait: "complete" }),
+  ),
+);
+await report("all navigated at once", started);
 started = performance.now();
 for (const context of contexts) await bidi.send("kasumi:accessibility.getTree", { context });
 await report("accessibility tree of each", started);

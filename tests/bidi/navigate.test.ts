@@ -18,8 +18,8 @@ beforeEach(async () => {
 });
 afterEach(() => kasumi.close());
 
-const navigate = (url: string, wait?: string) =>
-  kasumi.bidi.send("browsingContext.navigate", { context, url, ...(wait ? { wait } : {}) });
+const navigate = (url: string, wait = "complete") =>
+  kasumi.bidi.send("browsingContext.navigate", { context, url, wait });
 
 async function currentUrl(): Promise<string> {
   const { contexts } = await kasumi.bidi.send("browsingContext.getTree");

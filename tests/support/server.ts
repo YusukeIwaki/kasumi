@@ -4,7 +4,7 @@
 // served statically. If the fixture has a server.ts, its default export handles
 // requests first and may return undefined to fall through to static files:
 //
-//   export default (request: Request): Response | undefined | Promise<Response | undefined> => ...
+//   export default (request: Request, server: Server): Response | undefined | Promise<Response | undefined> => ...
 
 import { existsSync } from "node:fs";
 import { join, normalize, resolve } from "node:path";
@@ -17,7 +17,10 @@ export interface FixtureServer {
   stop(): Promise<void>;
 }
 
-type Handler = (request: Request) => Response | undefined | Promise<Response | undefined>;
+type Handler = (
+  request: Request,
+  server: Bun.Server<undefined>,
+) => Response | undefined | Promise<Response | undefined>;
 
 export async function serveFixture(name: string): Promise<FixtureServer> {
   const root = join(FIXTURES, name);
@@ -30,8 +33,8 @@ export async function serveFixture(name: string): Promise<FixtureServer> {
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
-    async fetch(request) {
-      const handled = await handler?.(request);
+    async fetch(request, server) {
+      const handled = await handler?.(request, server);
       if (handled) return handled;
 
       let path = normalize(decodeURIComponent(new URL(request.url).pathname));

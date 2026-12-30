@@ -1,14 +1,23 @@
-//! A minimal blocking HTTP/1.1 client: one GET per connection.
+//! An HTTP/1.1 client that never blocks: requests are started, and their
+//! responses are collected from [`Client::wait`], where the engine thread sleeps.
+//!
+//! Connections are kept alive and reused, at most [`PER_HOST`] per host.
 //! No redirects, cookies or TLS yet.
 
-use std::io::{BufRead, BufReader, Write};
-use std::net::TcpStream;
-use std::time::Duration;
+use std::collections::{HashMap, VecDeque};
+use std::io::ErrorKind;
+use std::time::{Duration, Instant};
+
+use kasumi_tls::{ConnectionId, Reactor};
 
 use super::coding::Decoder;
 use super::url::HttpUrl;
 
+/// How long a request may make no progress before it fails.
 const TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Connections per host and port, as in Chromium.
+const PER_HOST: usize = 6;
 
 pub(crate) struct Response {
     pub status: u16,
@@ -23,151 +32,474 @@ impl Response {
     }
 }
 
-pub(crate) fn get(url: &HttpUrl) -> Result<Response, String> {
-    fetch(url).map_err(|error| format!("GET {} failed: {error}", url.href))
+/// Identifies a request from [`Client::get`] until its outcome is delivered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct RequestId(u64);
+
+/// The outcome of a request: the response, or why there is none.
+pub(crate) type Outcome = (RequestId, Result<Response, String>);
+
+type Origin = (String, u16);
+
+/// One request and the progress of its response.
+struct Exchange {
+    id: RequestId,
+    origin: Origin,
+    href: String,
+    request: Vec<u8>,
+    sent: usize,
+    parser: Parser,
+    /// When the exchange fails unless it makes progress before.
+    deadline: Instant,
 }
 
-fn fetch(url: &HttpUrl) -> std::io::Result<Response> {
-    let mut stream = TcpStream::connect((url.host.as_str(), url.port))?;
-    stream.set_read_timeout(Some(TIMEOUT))?;
-    stream.set_write_timeout(Some(TIMEOUT))?;
-    write!(
-        stream,
-        "GET {} HTTP/1.1\r\n\
-         Host: {}\r\n\
-         User-Agent: kasumi/{}\r\n\
-         Accept: text/html,application/xhtml+xml,*/*;q=0.8\r\n\
-         Accept-Encoding: gzip, deflate\r\n\
-         Connection: close\r\n\r\n",
-        url.target,
-        url.authority(),
-        env!("CARGO_PKG_VERSION"),
-    )?;
+struct Connection {
+    origin: Origin,
+    exchange: Option<Exchange>,
+    /// An earlier exchange completed on this connection. The server may have
+    /// closed it since, which only shows when it is used again.
+    reused: bool,
+}
 
-    let mut reader = BufReader::new(stream);
-    loop {
-        let mut response = read_head(&mut reader)?;
-        // Informational responses are followed by the real one.
-        if (100..200).contains(&response.status) {
-            continue;
+#[derive(Default)]
+struct Host {
+    /// Open connections, busy or idle.
+    connections: usize,
+    idle: Vec<ConnectionId>,
+    /// Requests waiting for a connection, oldest first.
+    queue: VecDeque<Exchange>,
+}
+
+pub(crate) struct Client {
+    reactor: Reactor,
+    hosts: HashMap<Origin, Host>,
+    connections: HashMap<ConnectionId, Connection>,
+    next_request: u64,
+    /// Outcomes not yet returned from `wait`.
+    done: Vec<Outcome>,
+}
+
+impl Client {
+    pub fn new(reactor: Reactor) -> Client {
+        Client {
+            reactor,
+            hosts: HashMap::new(),
+            connections: HashMap::new(),
+            next_request: 0,
+            done: Vec::new(),
         }
-        // RFC 9110 §8.4: the body is decoded as it arrives.
-        let decoder = Decoder::for_coding(response.header("content-encoding")).map_err(invalid)?;
-        response.body = match decoder {
-            Some(mut decoder) => {
-                let mut decode = |data: &[u8]| {
-                    decoder
-                        .push(data)
-                        .map_err(|error| invalid(format!("content decoding failed: {error}")))
-                };
-                read_body(&mut reader, &response, &mut decode)?;
-                decoder.finish()
+    }
+
+    /// Starts a GET request. Its outcome is delivered by [`Client::wait`].
+    pub fn get(&mut self, url: &HttpUrl) -> RequestId {
+        self.next_request += 1;
+        let id = RequestId(self.next_request);
+        let request = format!(
+            "GET {} HTTP/1.1\r\n\
+             Host: {}\r\n\
+             User-Agent: kasumi/{}\r\n\
+             Accept: text/html,application/xhtml+xml,*/*;q=0.8\r\n\
+             Accept-Encoding: gzip, deflate\r\n\r\n",
+            url.target,
+            url.authority(),
+            env!("CARGO_PKG_VERSION"),
+        );
+        self.dispatch(Exchange {
+            id,
+            origin: (url.host.clone(), url.port),
+            href: url.href.clone(),
+            request: request.into_bytes(),
+            sent: 0,
+            parser: Parser::default(),
+            deadline: Instant::now() + TIMEOUT,
+        });
+        id
+    }
+
+    /// Abandons a request: its outcome will not be delivered.
+    pub fn cancel(&mut self, id: RequestId) {
+        for host in self.hosts.values_mut() {
+            host.queue.retain(|exchange| exchange.id != id);
+        }
+        let busy = self.connections.iter().find_map(|(connection, state)| {
+            state.exchange.as_ref().is_some_and(|exchange| exchange.id == id).then_some(*connection)
+        });
+        if let Some(connection) = busy {
+            // The response would still arrive on it, so the connection cannot be reused.
+            self.discard(connection);
+        }
+    }
+
+    /// Sleeps until a response completes, the reactor is woken or `timeout`
+    /// passes, and appends the outcomes of the requests that ended to `done`.
+    pub fn wait(&mut self, timeout: Option<Duration>, done: &mut Vec<Outcome>) {
+        let now = Instant::now();
+        let deadline = self.exchanges().map(|exchange| exchange.deadline).min();
+        let timeout = match (timeout, deadline.map(|at| at.saturating_duration_since(now))) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        let mut ready = Vec::new();
+        self.reactor.wait(timeout, &mut ready);
+        for connection in ready {
+            self.drive(connection);
+        }
+
+        let now = Instant::now();
+        let expired: Vec<ConnectionId> = self
+            .connections
+            .iter()
+            .filter(|(_, state)| state.exchange.as_ref().is_some_and(|e| e.deadline <= now))
+            .map(|(connection, _)| *connection)
+            .collect();
+        for connection in expired {
+            if let Some(exchange) = self.discard(connection) {
+                self.done.push(failure(&exchange, "timed out"));
+            }
+        }
+        done.append(&mut self.done);
+    }
+
+    fn exchanges(&self) -> impl Iterator<Item = &Exchange> {
+        self.connections.values().filter_map(|connection| connection.exchange.as_ref())
+    }
+
+    /// Gives the exchange a connection, or queues it until one is free.
+    fn dispatch(&mut self, exchange: Exchange) {
+        let host = self.hosts.entry(exchange.origin.clone()).or_default();
+        if let Some(connection) = host.idle.pop() {
+            if let Some(state) = self.connections.get_mut(&connection) {
+                state.exchange = Some(exchange);
+            }
+            // An idle connection is writable; nothing will announce that.
+            self.drive(connection);
+        } else if host.connections < PER_HOST {
+            host.connections += 1;
+            let connection = self.reactor.open(&exchange.origin.0, exchange.origin.1);
+            let origin = exchange.origin.clone();
+            self.connections
+                .insert(connection, Connection { origin, exchange: Some(exchange), reused: false });
+        } else {
+            host.queue.push_back(exchange);
+        }
+    }
+
+    /// Moves the connection's exchange as far as it goes without waiting.
+    fn drive(&mut self, connection: ConnectionId) {
+        let mut buffer = [0; 16 * 1024];
+        loop {
+            let Some(state) = self.connections.get_mut(&connection) else { return };
+            let Some(exchange) = &mut state.exchange else {
+                // Nothing is expected on an idle connection: whatever happens
+                // on it (usually the server closing it) makes it unusable.
+                match self.reactor.read(connection, &mut buffer) {
+                    Err(error) if error.kind() == ErrorKind::WouldBlock => {}
+                    _ => {
+                        self.discard(connection);
+                    }
+                }
+                return;
+            };
+
+            let mut error = None;
+            while exchange.sent < exchange.request.len() {
+                match self.reactor.write(connection, &exchange.request[exchange.sent..]) {
+                    Ok(count) => {
+                        exchange.sent += count;
+                        exchange.deadline = Instant::now() + TIMEOUT;
+                    }
+                    Err(failed) if failed.kind() == ErrorKind::WouldBlock => break,
+                    Err(failed) => {
+                        error = Some(failed.to_string());
+                        break;
+                    }
+                }
+            }
+
+            let mut complete = false;
+            while error.is_none() && !complete {
+                match self.reactor.read(connection, &mut buffer) {
+                    Ok(0) => match exchange.parser.end() {
+                        Ok(()) => complete = true,
+                        Err(reason) => error = Some(reason),
+                    },
+                    Ok(count) => {
+                        exchange.deadline = Instant::now() + TIMEOUT;
+                        match exchange.parser.feed(&buffer[..count]) {
+                            Ok(finished) => complete = finished,
+                            Err(reason) => error = Some(reason),
+                        }
+                    }
+                    Err(failed) if failed.kind() == ErrorKind::WouldBlock => return,
+                    Err(failed) => error = Some(failed.to_string()),
+                }
+            }
+
+            if let Some(reason) = error {
+                let retry = state.reused && !exchange.parser.started();
+                let Some(mut exchange) = self.discard(connection) else { return };
+                if retry {
+                    // The server closed a kept-alive connection just as it was
+                    // reused (RFC 9112 §9.3.1): the request is sent again.
+                    exchange.sent = 0;
+                    exchange.parser = Parser::default();
+                    self.dispatch(exchange);
+                } else {
+                    self.done.push(failure(&exchange, &reason));
+                }
+                return;
+            }
+
+            let reusable = exchange.parser.reusable();
+            let Some(exchange) = state.exchange.take() else { return };
+            self.done.push((exchange.id, Ok(exchange.parser.finish())));
+            if !reusable {
+                self.discard(connection);
+                return;
+            }
+            state.reused = true;
+            let host = self.hosts.entry(state.origin.clone()).or_default();
+            match host.queue.pop_front() {
+                // Loop to start the next exchange on this connection.
+                Some(next) => state.exchange = Some(next),
+                None => {
+                    host.idle.push(connection);
+                    return;
+                }
+            }
+        }
+    }
+
+    /// Closes a connection, and returns the exchange that was on it. Queued
+    /// requests of the same host take the freed place.
+    fn discard(&mut self, connection: ConnectionId) -> Option<Exchange> {
+        self.reactor.close(connection);
+        let state = self.connections.remove(&connection)?;
+        if let Some(host) = self.hosts.get_mut(&state.origin) {
+            host.connections -= 1;
+            host.idle.retain(|idle| *idle != connection);
+            if let Some(next) = host.queue.pop_front() {
+                self.dispatch(next);
+            } else if host.connections == 0 {
+                self.hosts.remove(&state.origin);
+            }
+        }
+        state.exchange
+    }
+}
+
+fn failure(exchange: &Exchange, reason: &str) -> Outcome {
+    (exchange.id, Err(format!("GET {} failed: {reason}", exchange.href)))
+}
+
+#[derive(Default)]
+enum Stage {
+    #[default]
+    StatusLine,
+    Headers,
+    /// A body of known length; the count is what is still missing.
+    Sized(usize),
+    ChunkSize,
+    ChunkData(usize),
+    /// The line break after a chunk's data.
+    ChunkEnd,
+    Trailers,
+    /// The body ends when the connection closes.
+    UntilClose,
+    Done,
+}
+
+/// Parses a response from the bytes of a connection, as they arrive.
+struct Parser {
+    stage: Stage,
+    /// Bytes received and not yet consumed.
+    pending: Vec<u8>,
+    response: Response,
+    /// Undoes the content coding of the body, if it has one.
+    decoder: Option<Decoder>,
+    /// The connection can carry another exchange after this response.
+    persistent: bool,
+}
+
+impl Default for Parser {
+    fn default() -> Self {
+        Parser {
+            stage: Stage::default(),
+            pending: Vec::new(),
+            response: Response { status: 0, headers: Vec::new(), body: Vec::new() },
+            decoder: None,
+            persistent: false,
+        }
+    }
+}
+
+impl Parser {
+    /// Whether any part of a response has arrived.
+    fn started(&self) -> bool {
+        !matches!(self.stage, Stage::StatusLine) || !self.pending.is_empty()
+    }
+
+    fn reusable(&self) -> bool {
+        self.persistent && self.pending.is_empty()
+    }
+
+    /// The complete response.
+    fn finish(mut self) -> Response {
+        if let Some(decoder) = self.decoder {
+            self.response.body = decoder.finish();
+        }
+        self.response
+    }
+
+    /// RFC 9110 §8.4: the body is decoded as it arrives.
+    fn body(&mut self, from: usize, to: usize) -> Result<(), String> {
+        let data = &self.pending[from..to];
+        match &mut self.decoder {
+            Some(decoder) => {
+                decoder.push(data).map_err(|error| format!("content decoding failed: {error}"))
             }
             None => {
-                let mut body = Vec::new();
-                read_body(&mut reader, &response, &mut |data| {
-                    body.extend_from_slice(data);
-                    Ok(())
-                })?;
-                body
+                self.response.body.extend_from_slice(data);
+                Ok(())
             }
-        };
-        return Ok(response);
-    }
-}
-
-fn read_head(reader: &mut impl BufRead) -> std::io::Result<Response> {
-    // RFC 9112 §4: status-line = HTTP-version SP status-code SP [ reason-phrase ]
-    let status_line = read_line(reader)?;
-    let status = status_line
-        .strip_prefix("HTTP/1.")
-        .and_then(|rest| rest.split(' ').nth(1))
-        .and_then(|code| code.parse().ok())
-        .ok_or_else(|| invalid(format!("malformed status line: {status_line:?}")))?;
-
-    let mut headers = Vec::new();
-    loop {
-        let line = read_line(reader)?;
-        if line.is_empty() {
-            break;
         }
-        let (name, value) =
-            line.split_once(':').ok_or_else(|| invalid(format!("malformed header: {line:?}")))?;
-        headers.push((name.trim().to_ascii_lowercase(), value.trim().to_owned()));
     }
-    Ok(Response { status, headers, body: Vec::new() })
-}
 
-/// RFC 9112 §6.3: message body length. The body is handed to `sink` in the
-/// pieces it arrives in.
-fn read_body(
-    reader: &mut impl BufRead,
-    response: &Response,
-    sink: &mut dyn FnMut(&[u8]) -> std::io::Result<()>,
-) -> std::io::Result<()> {
-    if response.status == 204 || response.status == 304 {
-        return Ok(());
+    /// The connection was closed by the server.
+    fn end(&mut self) -> Result<(), String> {
+        match self.stage {
+            Stage::UntilClose | Stage::Done => Ok(()),
+            _ => Err("the connection was closed before the response was complete".into()),
+        }
     }
-    let chunked = response
-        .header("transfer-encoding")
-        .is_some_and(|value| value.to_ascii_lowercase().contains("chunked"));
-    if chunked {
-        // RFC 9112 §7.1: chunk = chunk-size [ chunk-ext ] CRLF chunk-data CRLF
+
+    /// Consumes more of the response. Returns whether it is complete.
+    fn feed(&mut self, bytes: &[u8]) -> Result<bool, String> {
+        self.pending.extend_from_slice(bytes);
+        let mut consumed = 0;
+        let result = self.advance(&mut consumed);
+        self.pending.drain(..consumed);
+        result
+    }
+
+    fn advance(&mut self, at: &mut usize) -> Result<bool, String> {
         loop {
-            let line = read_line(reader)?;
-            let size = line.split(';').next().unwrap_or_default().trim();
-            let size = u64::from_str_radix(size, 16)
-                .map_err(|_| invalid(format!("malformed chunk size: {line:?}")))?;
-            if size == 0 {
-                return Ok(()); // Trailers, if any, are not needed.
+            match self.stage {
+                Stage::StatusLine => {
+                    let Some(line) = take_line(&self.pending, at) else { return Ok(false) };
+                    // RFC 9112 §4: status-line = HTTP-version SP status-code SP [ reason-phrase ]
+                    let mut parts = line.splitn(3, ' ');
+                    let version = parts.next().unwrap_or_default();
+                    let status = parts.next().and_then(|code| code.parse().ok());
+                    let (true, Some(status)) = (version.starts_with("HTTP/1."), status) else {
+                        return Err(format!("malformed status line: {line:?}"));
+                    };
+                    self.response.status = status;
+                    self.persistent = version == "HTTP/1.1";
+                    self.stage = Stage::Headers;
+                }
+                Stage::Headers => {
+                    let Some(line) = take_line(&self.pending, at) else { return Ok(false) };
+                    if !line.is_empty() {
+                        let (name, value) = line
+                            .split_once(':')
+                            .ok_or_else(|| format!("malformed header: {line:?}"))?;
+                        self.response
+                            .headers
+                            .push((name.trim().to_ascii_lowercase(), value.trim().to_owned()));
+                        continue;
+                    }
+                    self.stage = self.body_framing()?;
+                }
+                Stage::Sized(missing) => {
+                    let count = missing.min(self.pending.len() - *at);
+                    self.body(*at, *at + count)?;
+                    *at += count;
+                    if count < missing {
+                        self.stage = Stage::Sized(missing - count);
+                        return Ok(false);
+                    }
+                    self.stage = Stage::Done;
+                }
+                Stage::ChunkSize => {
+                    // RFC 9112 §7.1: chunk = chunk-size [ chunk-ext ] CRLF chunk-data CRLF
+                    let Some(line) = take_line(&self.pending, at) else { return Ok(false) };
+                    let size = line.split(';').next().unwrap_or_default().trim();
+                    let size = usize::from_str_radix(size, 16)
+                        .map_err(|_| format!("malformed chunk size: {line:?}"))?;
+                    self.stage = if size == 0 { Stage::Trailers } else { Stage::ChunkData(size) };
+                }
+                Stage::ChunkData(missing) => {
+                    let count = missing.min(self.pending.len() - *at);
+                    self.body(*at, *at + count)?;
+                    *at += count;
+                    if count < missing {
+                        self.stage = Stage::ChunkData(missing - count);
+                        return Ok(false);
+                    }
+                    self.stage = Stage::ChunkEnd;
+                }
+                Stage::ChunkEnd => {
+                    if take_line(&self.pending, at).is_none() {
+                        return Ok(false);
+                    }
+                    self.stage = Stage::ChunkSize;
+                }
+                Stage::Trailers => {
+                    // Trailer fields are not needed; skip up to the empty line.
+                    let Some(line) = take_line(&self.pending, at) else { return Ok(false) };
+                    if line.is_empty() {
+                        self.stage = Stage::Done;
+                    }
+                }
+                Stage::UntilClose => {
+                    self.body(*at, self.pending.len())?;
+                    *at = self.pending.len();
+                    return Ok(false);
+                }
+                Stage::Done => return Ok(true),
             }
-            read_exactly(reader, size, sink)?;
-            read_line(reader)?;
         }
-    } else if let Some(length) = response.header("content-length") {
-        let length =
-            length.parse().map_err(|_| invalid(format!("invalid Content-Length: {length:?}")))?;
-        read_exactly(reader, length, sink)
-    } else {
-        read_exactly(reader, u64::MAX, sink).or_else(|error| match error.kind() {
-            // The body ends when the server closes the connection.
-            std::io::ErrorKind::UnexpectedEof => Ok(()),
-            _ => Err(error),
-        })
     }
-}
 
-/// Passes the next `length` bytes to `sink`.
-fn read_exactly(
-    reader: &mut impl BufRead,
-    mut length: u64,
-    sink: &mut dyn FnMut(&[u8]) -> std::io::Result<()>,
-) -> std::io::Result<()> {
-    while length > 0 {
-        let available = reader.fill_buf()?;
-        if available.is_empty() {
-            return Err(std::io::ErrorKind::UnexpectedEof.into());
+    /// RFC 9112 §6.3: message body length. Called at the end of the headers.
+    fn body_framing(&mut self) -> Result<Stage, String> {
+        let status = self.response.status;
+        if (100..200).contains(&status) {
+            // Informational responses are followed by the real one.
+            self.response.headers.clear();
+            return Ok(Stage::StatusLine);
         }
-        let count = available.len().min(usize::try_from(length).unwrap_or(usize::MAX));
-        sink(&available[..count])?;
-        reader.consume(count);
-        length -= count as u64;
+        let has_token = |name: &str, token: &str| {
+            self.response
+                .header(name)
+                .is_some_and(|value| value.to_ascii_lowercase().contains(token))
+        };
+        if has_token("connection", "close") {
+            self.persistent = false;
+        }
+        self.decoder = Decoder::for_coding(self.response.header("content-encoding"))?;
+        if status == 204 || status == 304 {
+            return Ok(Stage::Done);
+        }
+        if has_token("transfer-encoding", "chunked") {
+            return Ok(Stage::ChunkSize);
+        }
+        if let Some(length) = self.response.header("content-length") {
+            let length: usize =
+                length.parse().map_err(|_| format!("invalid Content-Length: {length:?}"))?;
+            return Ok(if length == 0 { Stage::Done } else { Stage::Sized(length) });
+        }
+        self.persistent = false;
+        Ok(Stage::UntilClose)
     }
-    Ok(())
 }
 
-/// Reads one line without its line terminator.
-fn read_line(reader: &mut impl BufRead) -> std::io::Result<String> {
-    let mut line = Vec::new();
-    if reader.read_until(b'\n', &mut line)? == 0 {
-        return Err(std::io::ErrorKind::UnexpectedEof.into());
-    }
-    while line.last().is_some_and(|byte| *byte == b'\n' || *byte == b'\r') {
-        line.pop();
-    }
-    Ok(String::from_utf8_lossy(&line).into_owned())
-}
-
-fn invalid(message: String) -> std::io::Error {
-    std::io::Error::new(std::io::ErrorKind::InvalidData, message)
+/// Takes one line, without its terminator, from `bytes` at `*at`, if a whole
+/// line is there.
+fn take_line(bytes: &[u8], at: &mut usize) -> Option<String> {
+    let length = bytes[*at..].iter().position(|byte| *byte == b'\n')?;
+    let line = &bytes[*at..*at + length];
+    *at += length + 1;
+    Some(String::from_utf8_lossy(line.strip_suffix(b"\r").unwrap_or(line)).into_owned())
 }
