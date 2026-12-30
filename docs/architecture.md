@@ -91,6 +91,12 @@ TLS は OS が提供する実装を使う(#2 のうち TLS についての決定
 - クライアント証明書は、ファイルで渡す方法と、OS の証明書ストアにあるものを使う方法の両方を、同じ仕組みの上に載せられる。
 - OS ごとに対応する暗号やエラーの出方が違うので、テストは各 OS で走らせる必要がある。
 
+## 圧縮の展開
+
+- `Accept-Encoding` で名乗るのは `gzip, deflate` だけ。サーバーは名乗った方式からしか選ばないので、Brotli と zstd の応答は来ない。Chromium は `gzip, deflate, br, zstd` を名乗るので、リクエストヘッダーには差がある。困るサイトが出たら Brotli を足す(固定辞書が約 120KB ある)。
+- 展開(inflate)は自作する。OS と連携する利点が無く、FFI を増やさずに済むため。PNG のデコードでも同じ実装を使う。
+- WebSocket の permessage-deflate は名乗らない。
+
 ## JavaScriptCore のリンク
 
 `crates/kasumi-js/build.rs` が決める。macOS / iOS はシステムのフレームワーク、Linux は `pkg-config` で `javascriptcoregtk-4.1`。それ以外(Android など)は `KASUMI_JSC_LIB_DIR` で自前ビルドを指す。
@@ -154,60 +160,3 @@ TLS は OS が提供する実装を使う(#2 のうち TLS についての決定
 スタイルは `kasumi:accessibility.getTree` のたびに計算し直す(キャッシュは無い)。要素数 × ルール数の総当たりなので、大きなページで遅くなったら索引を入れる。
 
 Chromium の a11y ツリーについて実験で分かった規則は `docs/chromium-a11y.md` にまとめてある。
-
-## レイアウトと描画
-
-`browsingContext.captureScreenshot` が呼ばれたときだけ、スタイル計算 → レイアウト → 描画 → PNG 化を最初から行う。結果は保持しない。
-
-- `layout.rs`: 出力は塗りつぶす矩形の列。各ボックスは自分の枠の左上を原点に矩形を作り、親が配置する。
-  - ブロックとインラインのフロー(幅の決定、余白の相殺、自動マージン、行の折り返し、`min-` / `max-` の寸法)
-  - flex コンテナ(伸縮、折り返し、主軸と交差軸の揃え、`gap`、自動マージン、縦方向)
-  - 表の自動レイアウト(列幅は中身から決め、幅の指定があれば比例配分。`border-collapse`、`border-spacing`、`caption`、`colspan`)
-  - `position: relative` / `absolute` / `fixed`
-  - float は簡易版。フロートを現在位置の左右に置き、同じコンテナ直下の行を短くする。後続のブロックの中の行は短くならない
-  - フォーム部品は Chromium の既定寸法を持つ置換要素として扱い、値やチェックの有無を塗り分ける
-  - grid、`z-index`、`vertical-align`、`rowspan`、スクロールは未実装
-- **文字はグリフとして描かない。** 単語ごとに、文字種ごとの平均字幅(Chromium で実測した値)から幅を決め、x ハイトの帯を文字色の半透明で塗る。縮小してぼかすと、文字のある場所と濃さが Chromium とおおよそ合う。フォントファイルは読まない。
-- 画像はまだデコードしない。寸法だけ確保して灰色で塗る。
-- `paint.rs`: 矩形を RGB のキャンバスに重ね、PNG にする。圧縮は固定ハフマン符号と同一バイトの連続だけの簡易な DEFLATE で、白い面の多い画面なら数十〜百 KB 程度になる。
-
-レイアウトの調整には `bun tools/image-scores.ts [fixture...]` が使える。各ページのスコアを出し、`*.actual.png` を残す。
-
-## スクリプトと DOM
-
-スクリプトから見える Web API(Node、Element、イベント、URL など)は、**JavaScript で書いたプレリュード**(`crates/kasumi-engine/src/js/prelude.js`)が実装している。プレリュードはエンジンを 1 つのホスト関数だけで呼ぶ。引数は操作名とプリミティブ値で、ノードは数値の id として行き来する(`js/mod.rs` の `call`)。
-
-```
-ページのスクリプト ──▶ prelude.js (API の形、イベントの伝播、ラッパーの同一性)
-                          │ host("setAttribute", 12, "class", "x")
-                          ▼
-                     js/mod.rs (DOM の木の読み書き、セレクタ照合、HTML のパースと直列化)
-```
-
-- FFI が 1 関数で済むので、`unsafe` は `kasumi-js` の中の小さな範囲に収まる。インターフェースごとに JSC のクラスを定義しない。
-- API の形(プロパティ、既定値、例外の種類)は JS 側、木の整合性(循環の禁止など)は Rust 側が守る。
-- ラッパーは id ごとに 1 つを `Map` で保持する。ドキュメントが生きている間は解放されない(レルムはナビゲーションごとに作り直す)。
-- 呼び出しごとに文字列の受け渡しがあるので速くはない。60fps を狙わない前提での選択。遅さが問題になったら、よく使う操作から専用の経路に置き換える。
-- エンジンからスクリプトへの通知(`DOMContentLoaded`、`load`、`readyState`)は、プレリュードが公開する `__kasumi` を評価して行う。
-
-パーサは `</script>` ごとに止まり、その時点までの木に対してスクリプトを実行する(`runtime.rs` の `load_document`)。外部スクリプトと `defer` に対応。`async` は `defer` と同じ扱い、`type="module"` は未対応。タイマーは実時間で動く。`script.evaluate` の `awaitPromise` はまだ無い。
-
-## テストの種類
-
-| 場所 | 何を確かめるか |
-| --- | --- |
-| `tests/bidi/` | BiDi コマンド・イベント単体の振る舞い |
-| `tests/golden/` | 各フィクスチャを開いた直後の a11y ツリーと画像が Chromium と一致するか |
-| `tests/scenarios/` | エージェントの一連の操作(開く → 探す → クリック → 遷移先を見る)が通るか |
-| `tests/support/*.test.ts` | 比較ロジック自体 |
-
-## ページを開いてから a11y ツリーが出るまで
-
-1. `net::http` が本文を取得する。
-2. `html` がトークン列にし、ツリー構築で `dom::Document` を作る。HTML Standard §13.2 のサブセットで、未対応の範囲は `html/mod.rs` の冒頭に列挙してある。
-3. `a11y::build` が DOM から `AxNode` の木を作る。ロールは Chromium の内部ロール名。
-
-スタイルとレイアウトがまだ無いので、a11y は次の 2 つを要素名の表で代用している(`a11y.rs` の `NOT_RENDERED` と `BREAKS_TEXT`)。CSS が入ったら算出値に置き換える。
-
-- 描画されない要素(UA スタイルシートの `display: none`)
-- テキストの行の区切り(ブロックレベルの要素)。空白の畳み込みと行頭・行末の空白の除去に使う
