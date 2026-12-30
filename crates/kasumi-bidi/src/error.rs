@@ -1,0 +1,55 @@
+//! WebDriver BiDi error codes (https://w3c.github.io/webdriver-bidi/#errors).
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ErrorCode {
+    InvalidArgument,
+    InvalidSessionId,
+    NoSuchFrame,
+    SessionNotCreated,
+    UnknownCommand,
+    UnknownError,
+}
+
+impl ErrorCode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ErrorCode::InvalidArgument => "invalid argument",
+            ErrorCode::InvalidSessionId => "invalid session id",
+            ErrorCode::NoSuchFrame => "no such frame",
+            ErrorCode::SessionNotCreated => "session not created",
+            ErrorCode::UnknownCommand => "unknown command",
+            ErrorCode::UnknownError => "unknown error",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct BidiError {
+    pub code: ErrorCode,
+    pub message: String,
+}
+
+impl BidiError {
+    pub fn new(code: ErrorCode, message: impl Into<String>) -> Self {
+        BidiError {
+            code,
+            message: message.into(),
+        }
+    }
+
+    pub fn invalid_argument(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::InvalidArgument, message)
+    }
+}
+
+impl From<kasumi_engine::EngineError> for BidiError {
+    fn from(error: kasumi_engine::EngineError) -> Self {
+        let code = match error {
+            kasumi_engine::EngineError::NoSuchContext(_) => ErrorCode::NoSuchFrame,
+            kasumi_engine::EngineError::Stopped => ErrorCode::UnknownError,
+        };
+        BidiError::new(code, error.to_string())
+    }
+}
+
+pub type CommandResult = Result<serde_json::Value, BidiError>;

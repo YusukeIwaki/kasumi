@@ -1,0 +1,4 @@
+{
+  "description": "CSS も JS もない最小の静的 HTML。見出し・段落・リンク・リスト・ボタンのロールと名前。",
+  "pages": [{ "name": "index", "path": "/", "a11y": "failing", "image": "failing" }]
+}

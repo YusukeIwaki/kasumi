@@ -1,0 +1,52 @@
+//! Raw declarations for the subset of the JavaScriptCore C API that kasumi uses.
+//! Add declarations here only when a safe wrapper in `lib.rs` needs them.
+
+#![allow(non_camel_case_types, non_snake_case, non_upper_case_globals)]
+
+use std::ffi::{c_char, c_int, c_uint, c_void};
+
+pub type JSContextRef = *const c_void;
+pub type JSGlobalContextRef = *mut c_void;
+pub type JSClassRef = *mut c_void;
+pub type JSStringRef = *mut c_void;
+pub type JSValueRef = *const c_void;
+pub type JSObjectRef = *mut c_void;
+
+pub const kJSTypeUndefined: c_uint = 0;
+pub const kJSTypeNull: c_uint = 1;
+pub const kJSTypeBoolean: c_uint = 2;
+pub const kJSTypeNumber: c_uint = 3;
+pub const kJSTypeString: c_uint = 4;
+
+unsafe extern "C" {
+    pub fn JSGlobalContextCreate(globalObjectClass: JSClassRef) -> JSGlobalContextRef;
+    pub fn JSGlobalContextRelease(ctx: JSGlobalContextRef);
+
+    pub fn JSStringCreateWithCharacters(chars: *const u16, numChars: usize) -> JSStringRef;
+    pub fn JSStringRelease(string: JSStringRef);
+    pub fn JSStringGetMaximumUTF8CStringSize(string: JSStringRef) -> usize;
+    pub fn JSStringGetUTF8CString(
+        string: JSStringRef,
+        buffer: *mut c_char,
+        bufferSize: usize,
+    ) -> usize;
+
+    pub fn JSEvaluateScript(
+        ctx: JSContextRef,
+        script: JSStringRef,
+        thisObject: JSObjectRef,
+        sourceURL: JSStringRef,
+        startingLineNumber: c_int,
+        exception: *mut JSValueRef,
+    ) -> JSValueRef;
+
+    pub fn JSValueGetType(ctx: JSContextRef, value: JSValueRef) -> c_uint;
+    pub fn JSValueToBoolean(ctx: JSContextRef, value: JSValueRef) -> bool;
+    pub fn JSValueToNumber(ctx: JSContextRef, value: JSValueRef, exception: *mut JSValueRef)
+    -> f64;
+    pub fn JSValueToStringCopy(
+        ctx: JSContextRef,
+        value: JSValueRef,
+        exception: *mut JSValueRef,
+    ) -> JSStringRef;
+}

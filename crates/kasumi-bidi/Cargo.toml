@@ -1,0 +1,9 @@
+[package]
+name = "kasumi-bidi"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+kasumi-engine = { version = "0.0.0", path = "../kasumi-engine" }
+serde_json = "1.0.157"

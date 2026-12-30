@@ -1,0 +1,102 @@
+//! The kasumi browser engine.
+//!
+//! This crate is protocol-agnostic: it knows nothing about WebDriver BiDi, JSON
+//! or sockets. Protocol adapters (`kasumi-bidi`, later a JNI / C ABI layer) drive
+//! it only through [`Engine`] and observe it only through [`Event`].
+//!
+//! All engine state lives on one dedicated thread. [`Engine`] is a cheap,
+//! cloneable, `Send` handle that talks to that thread over a channel.
+
+mod runtime;
+
+use std::sync::mpsc;
+
+pub use kasumi_js::{Exception as JsException, Value as JsValue};
+
+/// Opaque identifier of a top-level browsing context (a "tab").
+pub type ContextId = String;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ContextInfo {
+    pub id: ContextId,
+    pub url: String,
+}
+
+/// Something that happened inside the engine, in the order it happened.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Event {
+    ContextCreated(ContextInfo),
+    ContextDestroyed(ContextInfo),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum EngineError {
+    NoSuchContext(ContextId),
+    /// The engine thread is gone.
+    Stopped,
+}
+
+impl std::fmt::Display for EngineError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            EngineError::NoSuchContext(id) => write!(f, "no such browsing context: {id}"),
+            EngineError::Stopped => f.write_str("engine has stopped"),
+        }
+    }
+}
+
+impl std::error::Error for EngineError {}
+
+pub type Result<T> = std::result::Result<T, EngineError>;
+
+/// Handle to a running engine.
+#[derive(Clone)]
+pub struct Engine {
+    tx: mpsc::Sender<runtime::Request>,
+}
+
+impl Engine {
+    /// Starts the engine thread.
+    pub fn start() -> Engine {
+        Engine {
+            tx: runtime::spawn(),
+        }
+    }
+
+    /// Returns a stream of every [`Event`] from now on.
+    pub fn subscribe(&self) -> mpsc::Receiver<Event> {
+        let (tx, rx) = mpsc::channel();
+        let _ = self.tx.send(runtime::Request::Subscribe(tx));
+        rx
+    }
+
+    pub fn create_context(&self) -> Result<ContextInfo> {
+        self.call(runtime::Request::CreateContext)
+    }
+
+    pub fn close_context(&self, id: &str) -> Result<()> {
+        self.call(|reply| runtime::Request::CloseContext(id.to_owned(), reply))?
+    }
+
+    pub fn contexts(&self) -> Result<Vec<ContextInfo>> {
+        self.call(runtime::Request::Contexts)
+    }
+
+    /// Evaluates a classic script in the context's realm. A thrown exception is
+    /// the inner `Err`.
+    pub fn evaluate(
+        &self,
+        id: &str,
+        source: &str,
+    ) -> Result<std::result::Result<JsValue, JsException>> {
+        self.call(|reply| runtime::Request::Evaluate(id.to_owned(), source.to_owned(), reply))?
+    }
+
+    fn call<T>(&self, request: impl FnOnce(mpsc::Sender<T>) -> runtime::Request) -> Result<T> {
+        let (reply, response) = mpsc::channel();
+        self.tx
+            .send(request(reply))
+            .map_err(|_| EngineError::Stopped)?;
+        response.recv().map_err(|_| EngineError::Stopped)
+    }
+}

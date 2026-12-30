@@ -1,0 +1,10 @@
+[package]
+name = "kasumi"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+kasumi-bidi = { version = "0.0.0", path = "../kasumi-bidi" }
+kasumi-engine = { version = "0.0.0", path = "../kasumi-engine" }
+tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }

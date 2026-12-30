@@ -1,0 +1,77 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { type Kasumi, launchWithSession } from "../support/kasumi";
+
+let kasumi: Kasumi;
+beforeEach(async () => {
+  kasumi = await launchWithSession();
+});
+afterEach(() => kasumi.close());
+
+test("a new browser has no browsing contexts", async () => {
+  expect(await kasumi.bidi.send("browsingContext.getTree")).toEqual({ contexts: [] });
+});
+
+test("browsingContext.create adds a top-level context at about:blank", async () => {
+  const { context } = await kasumi.bidi.send("browsingContext.create", { type: "tab" });
+  const tree = await kasumi.bidi.send("browsingContext.getTree");
+  expect(tree.contexts).toHaveLength(1);
+  expect(tree.contexts[0]).toMatchObject({
+    context,
+    url: "about:blank",
+    parent: null,
+    children: [],
+    userContext: "default",
+  });
+});
+
+test("browsingContext.create rejects an invalid type", async () => {
+  const error = await kasumi.bidi.send("browsingContext.create", { type: "popup" }).catch((e) => e);
+  expect(error.code).toBe("invalid argument");
+});
+
+test("browsingContext.close removes the context", async () => {
+  const { context } = await kasumi.bidi.send("browsingContext.create", { type: "tab" });
+  await kasumi.bidi.send("browsingContext.close", { context });
+  expect(await kasumi.bidi.send("browsingContext.getTree")).toEqual({ contexts: [] });
+});
+
+test("browsingContext.close of an unknown context fails with no such frame", async () => {
+  const error = await kasumi.bidi
+    .send("browsingContext.close", { context: "nope" })
+    .catch((e) => e);
+  expect(error.code).toBe("no such frame");
+});
+
+test("subscribed clients receive contextCreated and contextDestroyed", async () => {
+  await kasumi.bidi.send("session.subscribe", { events: ["browsingContext"] });
+  const { context } = await kasumi.bidi.send("browsingContext.create", { type: "tab" });
+  const created = await kasumi.bidi.waitForEvent("browsingContext.contextCreated");
+  expect(created.params).toMatchObject({ context, url: "about:blank" });
+
+  await kasumi.bidi.send("browsingContext.close", { context });
+  const destroyed = await kasumi.bidi.waitForEvent("browsingContext.contextDestroyed");
+  expect(destroyed.params.context).toBe(context);
+});
+
+test("no events are sent without a subscription", async () => {
+  await kasumi.bidi.send("browsingContext.create", { type: "tab" });
+  await kasumi.bidi.send("browsingContext.getTree");
+  expect(kasumi.bidi.events).toEqual([]);
+});
+
+test("session.unsubscribe stops events", async () => {
+  const { subscription } = await kasumi.bidi.send("session.subscribe", {
+    events: ["browsingContext.contextCreated"],
+  });
+  await kasumi.bidi.send("session.unsubscribe", { subscriptions: [subscription] });
+  await kasumi.bidi.send("browsingContext.create", { type: "tab" });
+  await kasumi.bidi.send("browsingContext.getTree");
+  expect(kasumi.bidi.events).toEqual([]);
+});
+
+test("session.subscribe rejects unknown events", async () => {
+  const error = await kasumi.bidi
+    .send("session.subscribe", { events: ["foo.bar"] })
+    .catch((e) => e);
+  expect(error.code).toBe("invalid argument");
+});

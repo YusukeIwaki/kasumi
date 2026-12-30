@@ -1,0 +1,20 @@
+RootWebArea "Hello static" focused
+  heading "Hello, kasumi" level=1
+    StaticText "Hello, kasumi"
+  paragraph
+    StaticText "A paragraph with a "
+    link "link"
+      StaticText "link"
+    StaticText " and "
+    strong
+      StaticText "strong"
+    StaticText " text."
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "First item"
+    listitem level=1
+      ListMarker "• "
+      StaticText "Second item"
+  button "Press me"
+    StaticText "Press me"

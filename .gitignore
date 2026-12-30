@@ -1,0 +1,4 @@
+/target
+/node_modules
+*.actual.png
+*.actual.a11y.txt
