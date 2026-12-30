@@ -13,9 +13,10 @@
 use std::collections::{HashMap, VecDeque};
 use std::ffi::{CString, c_char, c_int, c_long, c_ulong, c_void};
 use std::io::{self, Read};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::ptr;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver, Sender, TryIter};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
@@ -92,9 +93,55 @@ unsafe extern "C" {
     -> bool;
 }
 
-// libdispatch and the blocks runtime are part of libSystem.
+// sys/event.h
+const EVFILT_TIMER: i16 = -7;
+const EVFILT_USER: i16 = -10;
+const EV_ADD: u16 = 0x1;
+const EV_DELETE: u16 = 0x2;
+const EV_ONESHOT: u16 = 0x10;
+const EV_CLEAR: u16 = 0x20;
+const NOTE_TRIGGER: u32 = 0x0100_0000;
+const NOTE_USECONDS: u32 = 0x2;
+/// Keeps the system from delaying the timer to save power.
+const NOTE_CRITICAL: u32 = 0x20;
+
+/// `struct kevent`
+#[repr(C)]
+struct Kevent {
+    ident: usize,
+    filter: i16,
+    flags: u16,
+    fflags: u32,
+    data: isize,
+    udata: *mut c_void,
+}
+
+impl Kevent {
+    fn new(ident: usize, filter: i16, flags: u16, fflags: u32, data: isize) -> Kevent {
+        Kevent { ident, filter, flags, fflags, data, udata: ptr::null_mut() }
+    }
+}
+
+/// `struct timespec`
+#[repr(C)]
+struct Timespec {
+    seconds: c_long,
+    nanoseconds: c_long,
+}
+
+// libdispatch, the blocks runtime and kqueue are part of libSystem.
 unsafe extern "C" {
     static _NSConcreteStackBlock: [*const c_void; 32];
+
+    fn kqueue() -> c_int;
+    fn kevent(
+        queue: c_int,
+        changes: *const Kevent,
+        change_count: c_int,
+        events: *mut Kevent,
+        event_count: c_int,
+        timeout: *const Timespec,
+    ) -> c_int;
 
     fn dispatch_queue_create(label: *const c_char, attributes: Object) -> Object;
     fn dispatch_get_global_queue(identifier: isize, flags: usize) -> Object;
@@ -154,19 +201,93 @@ impl Block {
 /// `None`: a plain wake-up. `Some`: that connection has news.
 type Notice = Option<u64>;
 
+/// Where the reactor's thread sleeps: a kqueue with one user event, which
+/// wakes it, and a timer for the timeout. The timer is a critical one:
+/// otherwise macOS delays the timers of background processes by tens of
+/// milliseconds, and a page's 10 ms interval runs at a third of its speed.
+struct Sleep(OwnedFd);
+
+/// The identifiers of the two events of the kqueue.
+const WAKE: usize = 0;
+const TIMEOUT: usize = 1;
+
+impl Sleep {
+    fn new() -> io::Result<Sleep> {
+        let queue = unsafe { kqueue() };
+        if queue < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let sleep = Sleep(unsafe { OwnedFd::from_raw_fd(queue) });
+        // EV_CLEAR: the event is over once it has been reported.
+        sleep.change(&Kevent::new(WAKE, EVFILT_USER, EV_ADD | EV_CLEAR, 0, 0))?;
+        Ok(sleep)
+    }
+
+    fn change(&self, change: &Kevent) -> io::Result<()> {
+        let zero = Timespec { seconds: 0, nanoseconds: 0 };
+        match unsafe { kevent(self.0.as_raw_fd(), change, 1, ptr::null_mut(), 0, &zero) } {
+            -1 => Err(io::Error::last_os_error()),
+            _ => Ok(()),
+        }
+    }
+
+    fn wake(&self) {
+        let _ = self.change(&Kevent::new(WAKE, EVFILT_USER, 0, NOTE_TRIGGER, 0));
+    }
+
+    /// Sleeps until woken or until `timeout` has passed.
+    fn wait(&self, timeout: Option<Duration>) {
+        if let Some(timeout) = timeout {
+            let microseconds = timeout.as_micros().clamp(1, isize::MAX as u128) as isize;
+            let timer = Kevent::new(
+                TIMEOUT,
+                EVFILT_TIMER,
+                EV_ADD | EV_ONESHOT,
+                NOTE_USECONDS | NOTE_CRITICAL,
+                microseconds,
+            );
+            if self.change(&timer).is_err() {
+                // Without a timer the sleep could be endless: do not sleep.
+                return;
+            }
+        }
+        let mut event = Kevent::new(0, 0, 0, 0, 0);
+        // An interrupted wait returns early, which callers allow for.
+        unsafe { kevent(self.0.as_raw_fd(), ptr::null(), 0, &mut event, 1, ptr::null()) };
+        if timeout.is_some() && event.filter != EVFILT_TIMER {
+            // Woken first: the timer must not go off during a later sleep.
+            let _ = self.change(&Kevent::new(TIMEOUT, EVFILT_TIMER, EV_DELETE, 0, 0));
+        }
+    }
+}
+
+/// Delivers notices to the reactor's thread and wakes it.
 #[derive(Clone)]
-pub(crate) struct Waker(Sender<Notice>);
+struct Notifier {
+    notices: Sender<Notice>,
+    sleep: Arc<Sleep>,
+}
+
+impl Notifier {
+    fn send(&self, notice: Notice) {
+        let _ = self.notices.send(notice);
+        self.sleep.wake();
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct Waker(Notifier);
 
 impl Waker {
     pub fn wake(&self) {
-        let _ = self.0.send(None);
+        self.0.send(None);
     }
 }
 
 /// What the callbacks and the reactor's thread share about one connection.
 struct Shared {
     state: Mutex<State>,
-    notify: Sender<Notice>,
+    notify: Notifier,
 }
 
 struct State {
@@ -206,7 +327,7 @@ fn find(connection: u64) -> Option<Arc<Shared>> {
 
 pub(crate) struct Reactor {
     notices: Receiver<Notice>,
-    notify: Sender<Notice>,
+    notify: Notifier,
     connections: HashMap<u64, Arc<Shared>>,
     /// The serial queue the callbacks of this reactor's connections run on.
     queue: Object,
@@ -217,7 +338,8 @@ unsafe impl Send for Reactor {}
 
 impl Reactor {
     pub fn new() -> io::Result<Reactor> {
-        let (notify, notices) = mpsc::channel();
+        let (sender, notices) = mpsc::channel();
+        let notify = Notifier { notices: sender, sleep: Arc::new(Sleep::new()?) };
         // A null attribute makes the queue serial: the callbacks of a
         // connection never overlap.
         let queue =
@@ -253,25 +375,35 @@ impl Reactor {
             Ok(connection) => state.connection = connection,
             Err(error) => {
                 state.failure = Some(error);
-                let _ = self.notify.send(Some(id));
+                self.notify.send(Some(id));
             }
         }
         ConnectionId(id)
     }
 
     pub fn wait(&mut self, timeout: Option<Duration>, ready: &mut Vec<ConnectionId>) {
-        let first = match timeout {
-            Some(timeout) => self.notices.recv_timeout(timeout).ok(),
-            // The reactor holds a sender itself, so the channel cannot disconnect.
-            None => self.notices.recv().ok(),
-        };
-        for notice in first.into_iter().chain(self.notices.try_iter()) {
+        // A notice that is already there makes the wake-up that came with it
+        // stale; that only ends a later sleep early.
+        if !self.take_notices(ready) {
+            self.notify.sleep.wait(timeout);
+            self.take_notices(ready);
+        }
+    }
+
+    /// Moves the connections with news to `ready`. Returns whether there
+    /// were any notices, plain wake-ups included.
+    fn take_notices(&mut self, ready: &mut Vec<ConnectionId>) -> bool {
+        let notices: TryIter<'_, Notice> = self.notices.try_iter();
+        let mut any = false;
+        for notice in notices {
+            any = true;
             if let Some(id) = notice.filter(|id| self.connections.contains_key(id))
                 && !ready.contains(&ConnectionId(id))
             {
                 ready.push(ConnectionId(id));
             }
         }
+        any
     }
 
     pub fn read(&mut self, id: ConnectionId, buffer: &mut [u8]) -> io::Result<usize> {
@@ -449,7 +581,7 @@ unsafe extern "C" fn state_changed(block: *const Block, state: c_int, error: Obj
         _ => return,
     }
     drop(connection);
-    let _ = shared.notify.send(Some(id));
+    shared.notify.send(Some(id));
 }
 
 /// `nw_connection_receive_completion_t`
@@ -487,7 +619,7 @@ unsafe extern "C" fn received(
         unsafe { receive(connection.connection, id) };
     }
     drop(connection);
-    let _ = shared.notify.send(Some(id));
+    shared.notify.send(Some(id));
 }
 
 /// `nw_connection_send_completion_t`
@@ -502,7 +634,7 @@ unsafe extern "C" fn sent(block: *const Block, error: Object) {
         connection.failure = Some(describe(error));
     }
     drop(connection);
-    let _ = shared.notify.send(Some(id));
+    shared.notify.send(Some(id));
 }
 
 /// `nw_parameters_configure_protocol_block_t` for TLS that checks the
