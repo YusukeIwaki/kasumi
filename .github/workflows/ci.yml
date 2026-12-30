@@ -28,7 +28,7 @@ jobs:
   # connection implementation until the Network.framework one exists (#51).
   # HTTPS tests are skipped there: TLS is not hooked up yet.
   macos:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
