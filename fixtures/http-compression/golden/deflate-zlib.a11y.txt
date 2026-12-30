@@ -1,0 +1,5 @@
+RootWebArea "deflate with a zlib header" focused
+  heading "deflate with a zlib header" level=1
+    StaticText "deflate with a zlib header"
+  paragraph
+    StaticText "The body is a zlib stream."

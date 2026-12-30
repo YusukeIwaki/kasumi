@@ -1,10 +1,11 @@
 //! A minimal blocking HTTP/1.1 client: one GET per connection.
-//! No redirects, cookies, TLS or content codings yet.
+//! No redirects, cookies or TLS yet.
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
 use std::time::Duration;
 
+use super::coding::Decoder;
 use super::url::HttpUrl;
 
 const TIMEOUT: Duration = Duration::from_secs(30);
@@ -36,7 +37,7 @@ fn fetch(url: &HttpUrl) -> std::io::Result<Response> {
          Host: {}\r\n\
          User-Agent: kasumi/{}\r\n\
          Accept: text/html,application/xhtml+xml,*/*;q=0.8\r\n\
-         Accept-Encoding: identity\r\n\
+         Accept-Encoding: gzip, deflate\r\n\
          Connection: close\r\n\r\n",
         url.target,
         url.authority(),
@@ -50,7 +51,27 @@ fn fetch(url: &HttpUrl) -> std::io::Result<Response> {
         if (100..200).contains(&response.status) {
             continue;
         }
-        response.body = read_body(&mut reader, &response)?;
+        // RFC 9110 §8.4: the body is decoded as it arrives.
+        let decoder = Decoder::for_coding(response.header("content-encoding")).map_err(invalid)?;
+        response.body = match decoder {
+            Some(mut decoder) => {
+                let mut decode = |data: &[u8]| {
+                    decoder
+                        .push(data)
+                        .map_err(|error| invalid(format!("content decoding failed: {error}")))
+                };
+                read_body(&mut reader, &response, &mut decode)?;
+                decoder.finish()
+            }
+            None => {
+                let mut body = Vec::new();
+                read_body(&mut reader, &response, &mut |data| {
+                    body.extend_from_slice(data);
+                    Ok(())
+                })?;
+                body
+            }
+        };
         return Ok(response);
     }
 }
@@ -77,11 +98,15 @@ fn read_head(reader: &mut impl BufRead) -> std::io::Result<Response> {
     Ok(Response { status, headers, body: Vec::new() })
 }
 
-/// RFC 9112 §6.3: message body length.
-fn read_body(reader: &mut impl BufRead, response: &Response) -> std::io::Result<Vec<u8>> {
-    let mut body = Vec::new();
+/// RFC 9112 §6.3: message body length. The body is handed to `sink` in the
+/// pieces it arrives in.
+fn read_body(
+    reader: &mut impl BufRead,
+    response: &Response,
+    sink: &mut dyn FnMut(&[u8]) -> std::io::Result<()>,
+) -> std::io::Result<()> {
     if response.status == 204 || response.status == 304 {
-        return Ok(body);
+        return Ok(());
     }
     let chunked = response
         .header("transfer-encoding")
@@ -91,25 +116,44 @@ fn read_body(reader: &mut impl BufRead, response: &Response) -> std::io::Result<
         loop {
             let line = read_line(reader)?;
             let size = line.split(';').next().unwrap_or_default().trim();
-            let size = usize::from_str_radix(size, 16)
+            let size = u64::from_str_radix(size, 16)
                 .map_err(|_| invalid(format!("malformed chunk size: {line:?}")))?;
             if size == 0 {
-                break; // Trailers, if any, are not needed.
+                return Ok(()); // Trailers, if any, are not needed.
             }
-            let start = body.len();
-            body.resize(start + size, 0);
-            reader.read_exact(&mut body[start..])?;
+            read_exactly(reader, size, sink)?;
             read_line(reader)?;
         }
     } else if let Some(length) = response.header("content-length") {
         let length =
             length.parse().map_err(|_| invalid(format!("invalid Content-Length: {length:?}")))?;
-        body.resize(length, 0);
-        reader.read_exact(&mut body)?;
+        read_exactly(reader, length, sink)
     } else {
-        reader.read_to_end(&mut body)?;
+        read_exactly(reader, u64::MAX, sink).or_else(|error| match error.kind() {
+            // The body ends when the server closes the connection.
+            std::io::ErrorKind::UnexpectedEof => Ok(()),
+            _ => Err(error),
+        })
     }
-    Ok(body)
+}
+
+/// Passes the next `length` bytes to `sink`.
+fn read_exactly(
+    reader: &mut impl BufRead,
+    mut length: u64,
+    sink: &mut dyn FnMut(&[u8]) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    while length > 0 {
+        let available = reader.fill_buf()?;
+        if available.is_empty() {
+            return Err(std::io::ErrorKind::UnexpectedEof.into());
+        }
+        let count = available.len().min(usize::try_from(length).unwrap_or(usize::MAX));
+        sink(&available[..count])?;
+        reader.consume(count);
+        length -= count as u64;
+    }
+    Ok(())
 }
 
 /// Reads one line without its line terminator.

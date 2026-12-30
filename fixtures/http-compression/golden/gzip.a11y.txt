@@ -1,0 +1,5 @@
+RootWebArea "gzip" focused
+  heading "gzip" level=1
+    StaticText "gzip"
+  paragraph
+    StaticText "The body is a gzip stream."

@@ -11,6 +11,7 @@ mod a11y;
 mod css;
 mod dom;
 mod html;
+mod inflate;
 mod js;
 mod layout;
 mod net;
