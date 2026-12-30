@@ -12,6 +12,7 @@ pub type JSClassRef = *mut c_void;
 pub type JSStringRef = *mut c_void;
 pub type JSValueRef = *const c_void;
 pub type JSObjectRef = *mut c_void;
+pub type JSScriptRef = *mut c_void;
 
 pub const kJSTypeUndefined: c_uint = 0;
 pub const kJSTypeNull: c_uint = 1;
@@ -93,6 +94,24 @@ unsafe extern "C" {
         thisObject: JSObjectRef,
         argumentCount: usize,
         arguments: *const JSValueRef,
+        exception: *mut JSValueRef,
+    ) -> JSValueRef;
+
+    /// Declared in JSScriptRefPrivate.h. A script that is parsed once and can
+    /// be evaluated in every context of its group. `JSEvaluateScript` copies
+    /// the source text for each evaluation, and the context keeps that copy.
+    pub fn JSScriptCreateFromString(
+        contextGroup: JSContextGroupRef,
+        url: JSStringRef,
+        startingLineNumber: c_int,
+        source: JSStringRef,
+        errorMessage: *mut JSStringRef,
+        errorLine: *mut c_int,
+    ) -> JSScriptRef;
+    pub fn JSScriptEvaluate(
+        ctx: JSContextRef,
+        script: JSScriptRef,
+        thisValue: JSValueRef,
         exception: *mut JSValueRef,
     ) -> JSValueRef;
 
