@@ -3,6 +3,7 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorCode {
     InvalidArgument,
+    InvalidSelector,
     InvalidSessionId,
     NoSuchFrame,
     NoSuchHandle,
@@ -17,6 +18,7 @@ impl ErrorCode {
     pub fn as_str(self) -> &'static str {
         match self {
             ErrorCode::InvalidArgument => "invalid argument",
+            ErrorCode::InvalidSelector => "invalid selector",
             ErrorCode::InvalidSessionId => "invalid session id",
             ErrorCode::NoSuchFrame => "no such frame",
             ErrorCode::NoSuchHandle => "no such handle",

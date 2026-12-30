@@ -124,7 +124,7 @@ fn target(session: &Session, params: &Value) -> Result<ContextInfo, BidiError> {
 }
 
 /// The parameters that shape a result: `resultOwnership` and `serializationOptions`.
-fn result_options(params: &Value) -> Result<Value, BidiError> {
+pub(crate) fn result_options(params: &Value) -> Result<Value, BidiError> {
     let ownership = match params.get("resultOwnership").map(Value::as_str) {
         None | Some(Some("none")) => "none",
         Some(Some("root")) => "root",
@@ -168,7 +168,7 @@ fn result_options(params: &Value) -> Result<Value, BidiError> {
 
 /// Has the helper carry out `request` in the context's realm, after
 /// evaluating `script` if there is one, and returns its answer.
-fn run(
+pub(crate) fn run(
     session: &Session,
     context: &ContextInfo,
     mut request: Value,
@@ -187,6 +187,7 @@ fn run(
     if let Some(code) = answer.get("error").and_then(Value::as_str) {
         let code = match code {
             "invalid argument" => ErrorCode::InvalidArgument,
+            "invalid selector" => ErrorCode::InvalidSelector,
             "no such handle" => ErrorCode::NoSuchHandle,
             "no such node" => ErrorCode::NoSuchNode,
             _ => ErrorCode::UnknownError,

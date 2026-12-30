@@ -18,6 +18,9 @@ pub struct AxNode {
     pub value: Option<String>,
     pub properties: Vec<(&'static str, AxProperty)>,
     pub children: Vec<AxNode>,
+    /// The element this node stands for. `None` for the root, for text and
+    /// for nodes that are made up (list markers, the popup of a select).
+    pub(crate) source: Option<NodeId>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -29,7 +32,22 @@ pub enum AxProperty {
 
 impl AxNode {
     fn new(role: &'static str) -> Self {
-        AxNode { role, name: None, value: None, properties: Vec::new(), children: Vec::new() }
+        AxNode {
+            role,
+            name: None,
+            value: None,
+            properties: Vec::new(),
+            children: Vec::new(),
+            source: None,
+        }
+    }
+
+    /// Calls `visitor` with this node and its descendants, in tree order.
+    pub(crate) fn visit(&self, visitor: &mut impl FnMut(&AxNode)) {
+        visitor(self);
+        for child in &self.children {
+            child.visit(visitor);
+        }
     }
 
     fn named(role: &'static str, name: impl Into<String>) -> Self {
@@ -209,6 +227,7 @@ impl Builder<'_> {
         }
 
         let mut node = AxNode::new(role);
+        node.source = Some(id);
         node.value = native.value;
         node.children = match native.children {
             Some(children) => children,

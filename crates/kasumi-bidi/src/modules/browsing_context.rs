@@ -4,6 +4,7 @@ use kasumi_engine::{ContextInfo, NavigationInfo, NavigationWait};
 use serde_json::{Value, json};
 
 use crate::error::{BidiError, CommandResult, ErrorCode};
+use crate::modules::script;
 use crate::{Session, params};
 
 pub fn dispatch(session: &mut Session, command: &str, params: &Value) -> CommandResult {
@@ -20,6 +21,7 @@ pub fn dispatch(session: &mut Session, command: &str, params: &Value) -> Command
             let contexts = session.engine.contexts()?;
             Ok(json!({ "contexts": contexts.iter().map(info).collect::<Vec<_>>() }))
         }
+        "locateNodes" => locate_nodes(session, params),
         "captureScreenshot" => {
             let png = session.engine.screenshot(params::string(params, "context")?)?;
             Ok(json!({ "data": base64(&png) }))
@@ -30,6 +32,74 @@ pub fn dispatch(session: &mut Session, command: &str, params: &Value) -> Command
         }
         _ => Err(BidiError::new(ErrorCode::UnknownCommand, format!("browsingContext.{command}"))),
     }
+}
+
+/// `browsingContext.locateNodes`. The search itself happens inside the realm,
+/// in the helper of the script module.
+fn locate_nodes(session: &mut Session, params: &Value) -> CommandResult {
+    let id = params::string(params, "context")?;
+    let locator = params::object(params, "locator")?;
+    let invalid = |message: &str| Err(BidiError::invalid_argument(message));
+    let optional =
+        |value: &Value, key: &str, valid: fn(&Value) -> bool| value.get(key).is_none_or(valid);
+    match params::string(locator, "type")? {
+        "css" => {
+            params::string(locator, "value")?;
+        }
+        "innerText" => {
+            params::string(locator, "value")?;
+            if !optional(locator, "ignoreCase", Value::is_boolean)
+                || !optional(locator, "maxDepth", Value::is_u64)
+                || !optional(locator, "matchType", |kind| kind == "full" || kind == "partial")
+            {
+                return invalid(
+                    "an innerText locator takes a boolean \"ignoreCase\", a non-negative \
+                     \"maxDepth\" and a \"matchType\" of \"full\" or \"partial\"",
+                );
+            }
+        }
+        "accessibility" => {
+            let value = params::object(locator, "value")?;
+            if !optional(value, "role", Value::is_string)
+                || !optional(value, "name", Value::is_string)
+            {
+                return invalid("\"role\" and \"name\" must be strings");
+            }
+        }
+        "xpath" | "context" => {
+            return Err(BidiError::new(
+                ErrorCode::UnsupportedOperation,
+                "this kind of locator is not supported yet",
+            ));
+        }
+        _ => return invalid("unknown kind of locator"),
+    }
+    let mut request = script::result_options(params)?;
+    request["op"] = json!("locate");
+    request["locator"] = locator.clone();
+    match params.get("maxNodeCount") {
+        None => {}
+        Some(count) if count.as_u64().is_some_and(|count| count >= 1) => {
+            request["maxNodeCount"] = count.clone();
+        }
+        Some(_) => return invalid("\"maxNodeCount\" must be a positive integer"),
+    }
+    match params.get("startNodes") {
+        None => {}
+        Some(Value::Array(nodes))
+            if !nodes.is_empty()
+                && nodes.iter().all(|node| node.get("sharedId").is_some_and(Value::is_string)) =>
+        {
+            request["startNodes"] = json!(nodes);
+        }
+        Some(_) => return invalid("\"startNodes\" must be a list of one or more nodes"),
+    }
+    let contexts = session.engine.contexts()?;
+    let context = contexts
+        .into_iter()
+        .find(|context| context.id == id)
+        .ok_or_else(|| BidiError::new(ErrorCode::NoSuchFrame, format!("no such context: {id}")))?;
+    script::run(session, &context, request, None)
 }
 
 /// `browsingContext.navigate`. Answers through `answer` once the navigation

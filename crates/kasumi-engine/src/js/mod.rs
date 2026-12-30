@@ -11,9 +11,9 @@ use std::time::{Duration, Instant};
 
 use crate::css::{self, Selector};
 use crate::dom::{Document, Element, NodeData, NodeId};
-use crate::html;
-use crate::net::url::HttpUrl;
-use crate::{JsException, JsValue};
+use crate::net::url::{self, HttpUrl};
+use crate::style::{self, AuthorStyles};
+use crate::{JsException, JsValue, a11y, html};
 
 /// Evaluated in every new realm, before any page script.
 pub(crate) const PRELUDE: &str = include_str!("prelude.js");
@@ -57,6 +57,85 @@ impl Page {
     pub fn href(&self) -> String {
         self.url.as_ref().map_or("about:blank".to_owned(), |url| url.href.clone())
     }
+}
+
+/// Collects the author style sheets of a document in cascade order: `style`
+/// elements and `<link rel="stylesheet">`, each preceded by what it imports.
+/// External style sheets the page has not asked for yet are added to `missing`.
+pub(crate) fn author_styles(page: &Page, missing: &mut Vec<HttpUrl>) -> AuthorStyles {
+    let mut styles = AuthorStyles::default();
+    let base = page.url.as_ref().map(|url| url.href.clone());
+    for node in page.document.elements() {
+        let Some(element) = page.document.element(node) else { continue };
+        if !css::media_matches(element.attribute("media").unwrap_or("")) {
+            continue;
+        }
+        match element.name.as_str() {
+            "style" => {
+                let text: String = page
+                    .document
+                    .node(node)
+                    .children
+                    .iter()
+                    .filter_map(|child| match &page.document.node(*child).data {
+                        NodeData::Text(text) => Some(text.as_str()),
+                        _ => None,
+                    })
+                    .collect();
+                add_stylesheet(&mut styles, page, missing, &text, base.as_deref(), 0);
+            }
+            "link" => {
+                let rel = element.attribute("rel").unwrap_or("").to_ascii_lowercase();
+                let is_stylesheet = rel.split_ascii_whitespace().any(|token| token == "stylesheet")
+                    && !rel.split_ascii_whitespace().any(|token| token == "alternate");
+                if let (true, Some(href), Some(base)) =
+                    (is_stylesheet, element.attribute("href"), base.as_deref())
+                {
+                    external_stylesheet(&mut styles, page, missing, base, href, 0);
+                }
+            }
+            _ => {}
+        }
+    }
+    styles
+}
+
+fn external_stylesheet(
+    styles: &mut AuthorStyles,
+    page: &Page,
+    missing: &mut Vec<HttpUrl>,
+    base: &str,
+    reference: &str,
+    depth: u8,
+) {
+    let Ok(target) = url::parse_http(base).and_then(|base| url::resolve(&base, reference)) else {
+        return;
+    };
+    match page.stylesheets.get(&target.href) {
+        Some(Stylesheet::Loaded(text)) => {
+            add_stylesheet(styles, page, missing, text, Some(&target.href), depth);
+        }
+        Some(Stylesheet::Loading | Stylesheet::Failed) => {}
+        None => missing.push(target),
+    }
+}
+
+fn add_stylesheet(
+    styles: &mut AuthorStyles,
+    page: &Page,
+    missing: &mut Vec<HttpUrl>,
+    text: &str,
+    base: Option<&str>,
+    depth: u8,
+) {
+    let sheet = css::parse_stylesheet(text);
+    // The depth limit guards against import cycles.
+    if let (Some(base), true) = (base, depth < 8) {
+        for import in &sheet.imports {
+            external_stylesheet(styles, page, missing, base, import, depth + 1);
+        }
+    }
+    styles.rules.extend(sheet.rules);
 }
 
 /// Reports an uncaught exception of a page script.
@@ -283,6 +362,37 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
             };
             page.wake_at(Instant::now() + delay);
             JsValue::Undefined
+        }
+        "accessible" => {
+            // The nodes of the accessibility tree with this role and name
+            // (null: any) that are among the start nodes and their descendants.
+            let starts: Vec<NodeId> = string(0)?
+                .split(',')
+                .filter_map(|id| id.parse().ok())
+                .map(NodeId::from_index)
+                .filter(|id| page.document.contains(*id))
+                .collect();
+            let text = |index: usize| match arguments.get(index) {
+                Some(JsValue::String(text)) => Some(text.as_str()),
+                _ => None,
+            };
+            let (role, name) = (text(1), text(2));
+            // Style sheets that have not arrived yet contribute nothing.
+            let author = author_styles(page, &mut Vec::new());
+            let tree = a11y::build(&page.document, &style::compute(&page.document, &author));
+            let mut found = Vec::new();
+            tree.visit(&mut |node| {
+                let Some(source) = node.source else { return };
+                if role.is_none_or(|role| role == node.role)
+                    && name.is_none_or(|name| Some(name) == node.name.as_deref())
+                    && starts
+                        .iter()
+                        .any(|start| page.document.is_inclusive_ancestor(*start, source))
+                {
+                    found.push(source);
+                }
+            });
+            node_list(found)
         }
         "location" => JsValue::String(page.href()),
         "mediaMatches" => JsValue::Boolean(css::media_matches(string(0)?)),

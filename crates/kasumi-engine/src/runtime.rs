@@ -21,7 +21,7 @@ use crate::net::url::{self, HttpUrl};
 use crate::style::AuthorStyles;
 use crate::{
     AxNode, ContextId, ContextInfo, EngineError, Event, HelperCall, JsValue, NavigationInfo,
-    NavigationWait, Result, a11y, css, html, layout, paint, style,
+    NavigationWait, Result, a11y, html, layout, paint, style,
 };
 
 /// Receives every event. Returns `false` once it is no longer interested.
@@ -643,7 +643,7 @@ fn request_stylesheets(
 ) -> AuthorStyles {
     let page = &mut *context.page.borrow_mut();
     let mut missing = Vec::new();
-    let styles = author_styles(page, &mut missing);
+    let styles = js::author_styles(page, &mut missing);
     for target in missing {
         if page.stylesheets.contains_key(&target.href) {
             continue;
@@ -653,83 +653,4 @@ fn request_stylesheets(
         fetches.insert(request, (context.info.id.clone(), Purpose::Stylesheet(target.href)));
     }
     styles
-}
-
-/// Collects the author style sheets of a document in cascade order: `style`
-/// elements and `<link rel="stylesheet">`, each preceded by what it imports.
-/// External style sheets the page has not asked for yet are added to `missing`.
-fn author_styles(page: &Page, missing: &mut Vec<HttpUrl>) -> AuthorStyles {
-    let mut styles = AuthorStyles::default();
-    let base = page.url.as_ref().map(|url| url.href.clone());
-    for node in page.document.elements() {
-        let Some(element) = page.document.element(node) else { continue };
-        if !css::media_matches(element.attribute("media").unwrap_or("")) {
-            continue;
-        }
-        match element.name.as_str() {
-            "style" => {
-                let text: String = page
-                    .document
-                    .node(node)
-                    .children
-                    .iter()
-                    .filter_map(|child| match &page.document.node(*child).data {
-                        NodeData::Text(text) => Some(text.as_str()),
-                        _ => None,
-                    })
-                    .collect();
-                add_stylesheet(&mut styles, page, missing, &text, base.as_deref(), 0);
-            }
-            "link" => {
-                let rel = element.attribute("rel").unwrap_or("").to_ascii_lowercase();
-                let is_stylesheet = rel.split_ascii_whitespace().any(|token| token == "stylesheet")
-                    && !rel.split_ascii_whitespace().any(|token| token == "alternate");
-                if let (true, Some(href), Some(base)) =
-                    (is_stylesheet, element.attribute("href"), base.as_deref())
-                {
-                    external_stylesheet(&mut styles, page, missing, base, href, 0);
-                }
-            }
-            _ => {}
-        }
-    }
-    styles
-}
-
-fn external_stylesheet(
-    styles: &mut AuthorStyles,
-    page: &Page,
-    missing: &mut Vec<HttpUrl>,
-    base: &str,
-    reference: &str,
-    depth: u8,
-) {
-    let Ok(target) = url::parse_http(base).and_then(|base| url::resolve(&base, reference)) else {
-        return;
-    };
-    match page.stylesheets.get(&target.href) {
-        Some(Stylesheet::Loaded(text)) => {
-            add_stylesheet(styles, page, missing, text, Some(&target.href), depth);
-        }
-        Some(Stylesheet::Loading | Stylesheet::Failed) => {}
-        None => missing.push(target),
-    }
-}
-
-fn add_stylesheet(
-    styles: &mut AuthorStyles,
-    page: &Page,
-    missing: &mut Vec<HttpUrl>,
-    text: &str,
-    base: Option<&str>,
-    depth: u8,
-) {
-    let sheet = css::parse_stylesheet(text);
-    // The depth limit guards against import cycles.
-    if let (Some(base), true) = (base, depth < 8) {
-        for import in &sheet.imports {
-            external_stylesheet(styles, page, missing, base, import, depth + 1);
-        }
-    }
-    styles.rules.extend(sheet.rules);
 }

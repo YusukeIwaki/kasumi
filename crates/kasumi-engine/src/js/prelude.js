@@ -1064,6 +1064,11 @@
     nodeId(value) {
       return value instanceof Node ? value[ID] : undefined;
     },
+    // The elements among `starts` and their descendants that the accessibility
+    // tree shows with this role and name (null: any), in tree order.
+    accessible(starts, role, name) {
+      return ids(call("accessible", starts.map(idOf).join(","), role, name)).map(wrap);
+    },
     // The node with that id, or undefined if there is none.
     node(id) {
       try {
