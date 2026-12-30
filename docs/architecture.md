@@ -11,9 +11,9 @@
 │ kasumi-bidi    │ 翻訳だけ。BiDi の JSON ⇄ Engine のメソッド / Event
 ├────────────────┤
 │ kasumi-engine  │ ブラウザ本体。プロトコルを知らない
-├────────────────┤
-│ kasumi-js      │ JavaScriptCore の安全なラッパー。unsafe はここだけ
-└────────────────┘
+├───────┬────────┤
+│ -js   │ -tls   │ OS やライブラリの安全なラッパー。unsafe はここだけ
+└───────┴────────┘
 ```
 
 依存は上から下への一方向。
@@ -21,9 +21,10 @@
 | クレート | 責務 | 持ち込まないもの |
 | --- | --- | --- |
 | `kasumi` | CLI、WebSocket サーバー | プロトコルの解釈、ブラウザの状態 |
-| `kasumi-bidi` | `Session::handle_message(&str) -> Outcome`。コマンドの検証、エラーコード、購読管理 | ソケット、ブラウザの振る舞い |
+| `kasumi-bidi` | `Session::handle_message(&str) -> Outcome` と `Session::handle_notice(Notice) -> Outcome`。コマンドの検証、エラーコード、購読管理 | ソケット、ブラウザの振る舞い |
 | `kasumi-engine` | `Engine`(操作)と `Event`(通知)。ナビゲーション、DOM、スタイル、レイアウト、a11y、描画 | JSON、BiDi の用語、JSC の型 |
 | `kasumi-js` | `Context::evaluate` とホスト関数の登録。JSC の C API を直接叩く | DOM や Web API の知識 |
+| `kasumi-tls` | 接続(開く・読む・書く・閉じる)と、エンジンスレッドが眠る場所(`Reactor`)。OS のシステムコールを直接叩く | HTTP の知識 |
 
 ## プロトコルを差し替えられる理由
 
@@ -38,10 +39,45 @@
 - **エンジンスレッドは複数にできる形にする。** コンテキストはどれか 1 本のエンジンスレッドに属し、そのスレッドがイベントループ、DOM、スクリプトを持つ。スレッドをまたぐ共有状態は持たない。今は 1 本だけで、`Engine` はそのスレッドへのチャネルを包んだハンドル(`Clone + Send`)。
 - **スレッド内では JavaScriptCore の VM を共有する。** コンテキストごとに VM を作ると 1 つあたり約 1.7 MB かかる。同じスレッドのコンテキストが 1 つの VM(ヒープ、コンパイル済みコード、GC)を共有し、グローバルオブジェクトだけを別にすると、約 0.5 MB になる。コンテキスト同士は互いのオブジェクトを見られない。
 - **解放したレルムは、まとめて回収する。** JSC のタイマー駆動の GC はランループが無いと動かないので、解放したコンテキストの数が生きている数の 1/4 を超えたら同期的に回収する(`kasumi-js` の `Drop`)。毎回回収すると、300 コンテキストではナビゲーションごとに 60 ms かかる。
-- **ネットワークはノンブロッキング I/O にする(Linux と Android は epoll、macOS / iOS は Network.framework。「TLS」の節を参照)。** WebSocket のように開いたままの接続が多数あっても、スレッドを占有しないため。1 ホストあたりの同時接続は 6 本に制限する。まだ未実装で、今はナビゲーション中の通信をエンジンスレッドでブロッキングで行っている(`net/http.rs`)。
-- **エンジンスレッドはイベントループになっている。** 要求か、いちばん早いタイマーの期限のどちらかを待つ。`setTimeout` / `setInterval` / `requestAnimationFrame`(約 1 fps)は実装済み。ソケットの待ち合わせはまだ入っていないので、ナビゲーション中は他のコンテキストのタイマーも遅れる。
+- **ネットワークはノンブロッキング I/O(Linux と Android は epoll、macOS / iOS は Network.framework。「TLS」の節を参照)。** WebSocket のように開いたままの接続が多数あっても、スレッドを占有しないため。接続は keep-alive で使い回し、1 ホスト(とポート)あたりの同時接続は Chromium と同じ 6 本。超えた分は順番を待つ。この上限はコンテキストごとではなくエンジンスレッド全体で数える。名前解決だけはブロッキングの API しか無いので、別スレッドで行う。
+- **エンジンスレッドはイベントループになっている。** 要求、通信の進展、いちばん早いタイマーの期限のどれかを `kasumi-tls` の `Reactor::wait` で待つ。エンジンスレッドは通信を待って止まることがない。応答が届いたら、それを待っていた処理(下の「読み込みの進み方」)の続きを進める。
+- **`Engine` のメソッドのうち、通信を待つものは結果をコールバックで返す。** 今は `navigate` だけ。それ以外は呼び出したスレッドが返事を待つ(エンジンスレッドはすぐ返すので、待ち時間は短い)。イベントも購読者のコールバックで届く。どちらのコールバックもエンジンスレッドで呼ばれるので、中でブロックしてはいけない。
 - **時間は実時間で進める。** タイマーを先送りする仮想時計は使わない。ポーリングするページが、待ち時間なしでサーバーを叩き続けることになるため。
 - **`wait: "complete"` は仕様どおり `load` で返す。** Chrome と Firefox の BiDi も同じ。「通信が落ち着くまで待つ」(Puppeteer の `networkidle0` など)は BiDi の機能ではなく、クライアントが `network.*` イベントで未完了のリクエストを数えて実現している。kasumi は独自の待機コマンドを作らず、`network.beforeRequestSent` / `responseCompleted` / `fetchError` を仕様どおりに送ることで、既存のクライアントの待ち方がそのまま働くようにする。
+
+### 読み込みの進み方
+
+ナビゲーションは `runtime.rs` の `Navigation` が段階を持ち、応答が届くたびに `advance` で進めるところまで進む。
+
+1. **文書を要求した。** 応答が届くまで、コンテキストは前の文書を見せ続ける。届いたら新しい文書と新しいレルムに切り替える。
+2. **パース中。** `<script src>` に当たると取得を始め、届くまでパーサだけが止まる(`defer` / `async` は止めずに取得だけ始める)。止まっている間も、そこまでの木はページにあり、タイマーや `script.evaluate` から見える。
+3. **パース完了。** `defer` のスクリプトが全部届いたら文書順に実行し、`DOMContentLoaded`。
+4. **`DOMContentLoaded` 済み。** スタイルシート(`<link>` と `@import`)が全部届いたら `load`。
+
+- スタイルシートは、パーサが止まるたび・終わったときと、スタイルを使う要求(a11y ツリー、スクリーンショット)が来たときに、文書から探して未取得のものを要求する。届いていないものがある間、a11y ツリーとスクリーンショットの要求は届くまで保留する(エンジンスレッドは止めない)。
+- 進行中のナビゲーションがあるコンテキストで新しいナビゲーションを始めると、前のものは中止になる(`navigationAborted`、待っていた `navigate` は `unknown error`)。コンテキストを閉じたときも、待っていた `navigate` はエラーで終わる。
+- 取得が 30 秒進まなければ失敗にする。
+- 応答を届いた分ずつ受け取る口(`fetch` のストリーミング、Server-Sent Events 用)はまだ無い。HTTP の状態機械は届いた分ずつ進むが、エンジンには完了した応答だけを渡している。
+
+### BiDi クライアントへの送信
+
+`kasumi`(bin)は接続ごとに、読むスレッドと、セッションを動かして書くスレッドを持つ。セッションのスレッドは、クライアントからのメッセージとエンジンからの通知(`Notice`: イベント、後から返るコマンドの結果)が届いた順に並ぶ 1 本のキューを処理する。そのため、イベントはコマンドの応答を待たずに送られ、`navigate` が終わっていなくても次のコマンドを受け付ける。
+
+ナビゲーションのイベントは、それを待っていた `navigate` の応答より先に送る。
+
+### 計測
+
+`bun tools/many-contexts.ts`(Linux aarch64、release ビルド、ローカルのサーバー、2026-12-30):
+
+| | メモリ (RSS) | 1 コンテキストあたり |
+| --- | --- | --- |
+| 起動直後 | 10 MB | |
+| 空のコンテキスト 300 個 | 166 MB | 1.1 ms |
+| 順にナビゲーション(3 巡) | 255〜290 MB | 2.5 ms |
+| 300 個を同時にナビゲーション | 274 MB | 2.5 ms |
+| a11y ツリーを順に取得 | 269 MB | 1.7 ms |
+
+ブロッキングだったときは順のナビゲーションが 2.3 ms だった。スレッドをまたぐ往復が増えた分だけ遅い。ローカルのサーバーは即答するので、同時に開いても 1 スレッドでの処理時間がそのまま出る。差が出るのは応答が遅いサーバーで、待ち時間が重なる。バイナリは 857 KB から 922 KB になった。
 
 ## 現在の実装範囲
 
@@ -51,11 +87,9 @@ BiDi:
 - `browser.close`
 - `browsingContext.create` / `browsingContext.getTree` / `browsingContext.close`
 - `browsingContext.captureScreenshot`(ビューポート全体の PNG。`clip` や `origin` などの引数は未対応)
-- `browsingContext.navigate`(`http:` と `about:blank` のみ。リダイレクト、cookie、HTTPS、圧縮は未対応。本文は UTF-8 の HTML として解釈する)
+- `browsingContext.navigate`(`http:` と `about:blank` のみ。リダイレクト、cookie、HTTPS、圧縮は未対応。本文は UTF-8 の HTML として解釈する。`wait` は仕様どおりで、省略時は `none`)
 - `script.evaluate`(ページの DOM にアクセスできる。直列化はプリミティブのみ。`awaitPromise` は未対応)
-- イベント: `browsingContext.contextCreated` / `browsingContext.contextDestroyed` / `navigationStarted` / `navigationFailed` / `domContentLoaded` / `load`
-
-イベントは今のところコマンドへの応答の直後にしか送られない(非同期に起きるイベントがまだ無いため)。
+- イベント: `browsingContext.contextCreated` / `browsingContext.contextDestroyed` / `navigationStarted` / `navigationFailed` / `navigationAborted` / `domContentLoaded` / `load`
 
 ## kasumi: 拡張
 
@@ -87,6 +121,7 @@ TLS は OS が提供する実装を使う(#2 のうち TLS についての決定
 - そのため、エンジンから見えるインターフェースは「暗号化と復号」ではなく**接続**の単位にする: 開く、読む、書く、閉じる、そして「読めるようになった」「書けるようになった」「閉じた」の通知。平文の HTTP も同じインターフェースを通る。HTTP の状態機械はこの上に載り、OS の違いを知らない。
 - Linux と Android では、その裏でソケットをイベントループ(epoll)に載せる。macOS / iOS では Network.framework のコールバックをエンジンスレッドへの通知に変換する。
 - FFI は `kasumi-js` と同じ形で、専用のクレート(`kasumi-tls`)に閉じ込める。
+- **今あるのは平文の TCP だけ**で、実装は 2 つ。Linux / Android 用の epoll(`epoll.rs`)と、それ以外の OS 用の「接続ごとにスレッドを立ててブロッキングで読む」実装(`threads.rs`)。後者は Network.framework の実装ができるまでのつなぎで、形は同じ(接続を持つのは別の誰かで、エンジンスレッドは通知だけを受け取る)。Linux でも `RUSTFLAGS="--cfg kasumi_threads"` でビルドすると後者になり、CI は両方でテストを走らせる。
 - 証明書の検証は OS の証明書ストアに従う。OS に登録された独自のルート証明書もそのまま信頼される。
 - クライアント証明書は、ファイルで渡す方法と、OS の証明書ストアにあるものを使う方法の両方を、同じ仕組みの上に載せられる。
 - OS ごとに対応する暗号やエラーの出方が違うので、テストは各 OS で走らせる必要がある。
@@ -136,7 +171,7 @@ TLS は OS が提供する実装を使う(#2 のうち TLS についての決定
 - 呼び出しごとに文字列の受け渡しがあるので速くはない。60fps を狙わない前提での選択。遅さが問題になったら、よく使う操作から専用の経路に置き換える。
 - エンジンからスクリプトへの通知(`DOMContentLoaded`、`load`、`readyState`)は、プレリュードが公開する `__kasumi` を評価して行う。
 
-パーサは `</script>` ごとに止まり、その時点までの木に対してスクリプトを実行する(`runtime.rs` の `load_document`)。外部スクリプトと `defer` に対応。`async` は `defer` と同じ扱い、`type="module"` は未対応。タイマーは実時間で動く。`script.evaluate` の `awaitPromise` はまだ無い。
+パーサは `</script>` ごとに止まり、その時点までの木に対してスクリプトを実行する(`runtime.rs` の `advance`)。外部スクリプトと `defer` に対応。`async` は `defer` と同じ扱い、`type="module"` は未対応。タイマーは実時間で動く。`script.evaluate` の `awaitPromise` はまだ無い。
 
 ## テストの種類
 
@@ -149,9 +184,9 @@ TLS は OS が提供する実装を使う(#2 のうち TLS についての決定
 
 ## ページを開いてから a11y ツリーが出るまで
 
-1. `net::http` が本文を取得する。
+1. `net::http` が本文を取得する(届くまでの間、エンジンスレッドは他の仕事をする)。
 2. `html` がトークン列にし、ツリー構築で `dom::Document` を作る。HTML Standard §13.2 のサブセットで、未対応の範囲は `html/mod.rs` の冒頭に列挙してある。
-3. `style` 要素と `<link rel="stylesheet">`(`@import` を含む)を取得して `css` がパースする。
+3. `style` 要素と、取得済みの `<link rel="stylesheet">`(`@import` を含む)を `css` がパースする。
 4. `style::compute` が UA スタイルシートと合わせてカスケードし、要素ごとの算出値を出す。算出しているのは、a11y とレイアウトが使うプロパティだけ(`display`、`visibility`、フォントの大きさと太さ、色、背景色、余白、枠線、幅と高さなど)。
 5. `a11y::build` が DOM と算出値から `AxNode` の木を作る。ロールは Chromium の内部ロール名。
 

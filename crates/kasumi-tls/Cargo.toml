@@ -1,0 +1,12 @@
+[package]
+name = "kasumi-tls"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+
+[lints.rust]
+# `--cfg kasumi_threads` selects the portable implementation on Linux, to test it there.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kasumi_threads)"] }

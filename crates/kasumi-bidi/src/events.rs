@@ -11,6 +11,7 @@ const EVENTS: &[&str] = &[
     "browsingContext.contextDestroyed",
     "browsingContext.navigationStarted",
     "browsingContext.navigationFailed",
+    "browsingContext.navigationAborted",
     "browsingContext.domContentLoaded",
     "browsingContext.load",
 ];
@@ -35,6 +36,9 @@ pub fn to_bidi(event: &Event) -> (&'static str, Value) {
         }
         Event::NavigationFailed(navigation) => {
             ("browsingContext.navigationFailed", navigation_info(navigation))
+        }
+        Event::NavigationAborted(navigation) => {
+            ("browsingContext.navigationAborted", navigation_info(navigation))
         }
         Event::DomContentLoaded(navigation) => {
             ("browsingContext.domContentLoaded", navigation_info(navigation))

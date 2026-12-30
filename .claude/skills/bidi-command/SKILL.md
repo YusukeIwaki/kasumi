@@ -20,4 +20,5 @@ BiDi は kasumi の第一プロトコルだが、唯一とは限らない。**Bi
 - サブセット実装でよいが、**実装した範囲は仕様どおり**にする。未対応のパラメータを黙って無視しない。意味が変わるものは `invalid argument` か `unsupported operation` を返す。
 - 未実装のコマンドは `unknown command`。
 - 標準に無い機能は `kasumi:` プレフィックスの拡張モジュールにする(例: `kasumi:accessibility.getTree`)。標準モジュールに独自コマンドやフィールドを足さない。拡張を足したら `docs/architecture.md` の一覧に追記する。
-- 新しいトランスポートやプロトコルを足すときも、`Session::handle_message` の形(テキストを受けてテキストを返す)を保つ。
+- 新しいトランスポートやプロトコルを足すときも、`Session` の形(`handle_message` はテキスト、`handle_notice` はエンジンからの通知を受けて、送るテキストを返す)を保つ。
+- 通信を待つコマンドは、セッションのスレッドで待たない。`browsingContext.navigate` のように、エンジンのコールバックから `Session::answer_later` で後から応答する。

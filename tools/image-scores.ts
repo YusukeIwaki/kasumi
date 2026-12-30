@@ -16,7 +16,11 @@ for (const name of names) {
   const server = await serveFixture(name);
   for (const page of fixture.pages) {
     const { context } = await kasumi.bidi.send("browsingContext.create", { type: "tab" });
-    await kasumi.bidi.send("browsingContext.navigate", { context, url: server.origin + page.path });
+    await kasumi.bidi.send("browsingContext.navigate", {
+      context,
+      url: server.origin + page.path,
+      wait: "complete",
+    });
     const { data } = await kasumi.bidi.send("browsingContext.captureScreenshot", { context });
     const actual = Buffer.from(data, "base64");
     const diff = compareImages(actual, await Bun.file(goldenPath(name, page.name, "png")).bytes());

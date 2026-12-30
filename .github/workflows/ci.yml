@@ -16,3 +16,10 @@ jobs:
       - run: cargo clippy --all-targets -- -D warnings
       - run: bun run typecheck
       - run: bun run test
+      # The portable connection implementation, which other platforms use.
+      - run: cargo build --quiet --target-dir target/threads
+        env:
+          RUSTFLAGS: --cfg kasumi_threads
+      - run: bun test
+        env:
+          KASUMI_BIN: target/threads/debug/kasumi

@@ -28,13 +28,27 @@ pub(crate) struct Page {
     pub document: Document,
     /// `None` for about:blank.
     pub url: Option<HttpUrl>,
-    /// Style sheets already fetched, by URL. `None`: the fetch failed.
-    pub stylesheets: HashMap<String, Option<String>>,
+    /// The external style sheets the document has asked for, by URL.
+    pub stylesheets: HashMap<String, Stylesheet>,
     /// When the earliest timer of the page's scripts is due.
     pub timer: Option<Instant>,
 }
 
+/// An external style sheet of a page.
+pub(crate) enum Stylesheet {
+    /// Requested, and not answered yet.
+    Loading,
+    Loaded(String),
+    /// It could not be loaded, and contributes nothing.
+    Failed,
+}
+
 impl Page {
+    /// Whether a style sheet the document asked for has not arrived yet.
+    pub fn awaits_stylesheets(&self) -> bool {
+        self.stylesheets.values().any(|sheet| matches!(sheet, Stylesheet::Loading))
+    }
+
     /// Asks the event loop to run this page's timers no later than `at`.
     pub fn wake_at(&mut self, at: Instant) {
         self.timer = Some(self.timer.map_or(at, |timer| timer.min(at)));

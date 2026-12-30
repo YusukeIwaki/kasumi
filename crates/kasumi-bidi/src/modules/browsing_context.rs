@@ -1,6 +1,6 @@
 use std::time::UNIX_EPOCH;
 
-use kasumi_engine::{ContextInfo, NavigationInfo};
+use kasumi_engine::{ContextInfo, NavigationInfo, NavigationWait};
 use serde_json::{Value, json};
 
 use crate::error::{BidiError, CommandResult, ErrorCode};
@@ -20,24 +20,6 @@ pub fn dispatch(session: &mut Session, command: &str, params: &Value) -> Command
             let contexts = session.engine.contexts()?;
             Ok(json!({ "contexts": contexts.iter().map(info).collect::<Vec<_>>() }))
         }
-        "navigate" => {
-            let context = params::string(params, "context")?;
-            let url = params::string(params, "url")?;
-            // The engine only returns once the document has loaded, so every
-            // readiness state is already reached when the command completes.
-            match params.get("wait") {
-                None => {}
-                Some(Value::String(wait))
-                    if ["none", "interactive", "complete"].contains(&wait.as_str()) => {}
-                Some(_) => {
-                    return Err(BidiError::invalid_argument(
-                        "\"wait\" must be \"none\", \"interactive\" or \"complete\"",
-                    ));
-                }
-            }
-            let navigation = session.engine.navigate(context, url)?;
-            Ok(json!({ "navigation": navigation.navigation, "url": navigation.url }))
-        }
         "captureScreenshot" => {
             let png = session.engine.screenshot(params::string(params, "context")?)?;
             Ok(json!({ "data": base64(&png) }))
@@ -48,6 +30,36 @@ pub fn dispatch(session: &mut Session, command: &str, params: &Value) -> Command
         }
         _ => Err(BidiError::new(ErrorCode::UnknownCommand, format!("browsingContext.{command}"))),
     }
+}
+
+/// `browsingContext.navigate`. Answers through `answer` once the navigation
+/// has come as far as `wait` asks for.
+pub fn navigate(
+    session: &mut Session,
+    params: &Value,
+    answer: impl FnOnce(CommandResult) + Send + 'static,
+) -> Result<(), BidiError> {
+    let context = params::string(params, "context")?;
+    let url = params::string(params, "url")?;
+    let wait = match params.get("wait").map(Value::as_str) {
+        None | Some(Some("none")) => NavigationWait::Started,
+        Some(Some("interactive")) => NavigationWait::Interactive,
+        Some(Some("complete")) => NavigationWait::Complete,
+        Some(_) => {
+            return Err(BidiError::invalid_argument(
+                "\"wait\" must be \"none\", \"interactive\" or \"complete\"",
+            ));
+        }
+    };
+    session.engine.navigate(context, url, wait, move |result| {
+        answer(match result {
+            Ok(navigation) => {
+                Ok(json!({ "navigation": navigation.navigation, "url": navigation.url }))
+            }
+            Err(error) => Err(error.into()),
+        });
+    });
+    Ok(())
 }
 
 /// `browsingContext.NavigationInfo`.

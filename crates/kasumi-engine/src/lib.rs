@@ -4,8 +4,9 @@
 //! or sockets. Protocol adapters (`kasumi-bidi`, later a JNI / C ABI layer) drive
 //! it only through [`Engine`] and observe it only through [`Event`].
 //!
-//! All engine state lives on one dedicated thread. [`Engine`] is a cheap,
-//! cloneable, `Send` handle that talks to that thread over a channel.
+//! All engine state lives on one dedicated thread, which runs an event loop
+//! and never waits for the network. [`Engine`] is a cheap, cloneable, `Send`
+//! handle that talks to that thread over a channel.
 
 mod a11y;
 mod css;
@@ -18,8 +19,10 @@ mod paint;
 mod runtime;
 mod style;
 
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
 use std::time::SystemTime;
+
+use kasumi_tls::Waker;
 
 pub use a11y::{AxNode, AxProperty};
 pub use kasumi_js::{Exception as JsException, Value as JsValue};
@@ -46,6 +49,17 @@ pub struct NavigationInfo {
     pub at: SystemTime,
 }
 
+/// How far a navigation must have come before its caller is told.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum NavigationWait {
+    /// The navigation has started.
+    Started,
+    /// The document has been parsed (`DOMContentLoaded`).
+    Interactive,
+    /// The document and its resources have loaded (`load`).
+    Complete,
+}
+
 /// Something that happened inside the engine, in the order it happened.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
@@ -53,6 +67,8 @@ pub enum Event {
     ContextDestroyed(ContextInfo),
     NavigationStarted(NavigationInfo),
     NavigationFailed(NavigationInfo),
+    /// The navigation was given up before `load`, for another one.
+    NavigationAborted(NavigationInfo),
     DomContentLoaded(NavigationInfo),
     Load(NavigationInfo),
 }
@@ -62,6 +78,8 @@ pub enum EngineError {
     NoSuchContext(ContextId),
     /// The document could not be fetched. Carries a human-readable reason.
     NavigationFailed(String),
+    /// The navigation was given up: another one started, or the context closed.
+    NavigationAborted,
     /// The engine thread is gone.
     Stopped,
 }
@@ -71,6 +89,7 @@ impl std::fmt::Display for EngineError {
         match self {
             EngineError::NoSuchContext(id) => write!(f, "no such browsing context: {id}"),
             EngineError::NavigationFailed(reason) => write!(f, "navigation failed: {reason}"),
+            EngineError::NavigationAborted => f.write_str("navigation aborted"),
             EngineError::Stopped => f.write_str("engine has stopped"),
         }
     }
@@ -83,20 +102,34 @@ pub type Result<T> = std::result::Result<T, EngineError>;
 /// Handle to a running engine.
 #[derive(Clone)]
 pub struct Engine {
+    link: Arc<Link>,
+}
+
+/// The way to the engine thread. The thread ends when the last handle is dropped.
+struct Link {
     tx: mpsc::Sender<runtime::Request>,
+    waker: Waker,
+}
+
+impl Drop for Link {
+    fn drop(&mut self) {
+        // Disconnect first, so that the thread finds the channel closed when it wakes.
+        drop(std::mem::replace(&mut self.tx, mpsc::channel().0));
+        self.waker.wake();
+    }
 }
 
 impl Engine {
     /// Starts the engine thread.
     pub fn start() -> Engine {
-        Engine { tx: runtime::spawn() }
+        let (tx, waker) = runtime::spawn();
+        Engine { link: Arc::new(Link { tx, waker }) }
     }
 
-    /// Returns a stream of every [`Event`] from now on.
-    pub fn subscribe(&self) -> mpsc::Receiver<Event> {
-        let (tx, rx) = mpsc::channel();
-        let _ = self.tx.send(runtime::Request::Subscribe(tx));
-        rx
+    /// Calls `listener` with every [`Event`] from now on, on the engine thread,
+    /// until it returns `false`. It must not block.
+    pub fn subscribe(&self, listener: impl FnMut(&Event) -> bool + Send + 'static) {
+        let _ = self.send(runtime::Request::Subscribe(Box::new(listener)));
     }
 
     pub fn create_context(&self) -> Result<ContextInfo> {
@@ -111,9 +144,21 @@ impl Engine {
         self.call(runtime::Request::Contexts)
     }
 
-    /// Navigates the context to `url` and returns once the document has loaded.
-    pub fn navigate(&self, id: &str, url: &str) -> Result<NavigationInfo> {
-        self.call(|reply| runtime::Request::Navigate(id.to_owned(), url.to_owned(), reply))?
+    /// Starts navigating the context to `url` and returns at once. `done` is
+    /// called on the engine thread when the navigation has come as far as
+    /// `wait` asks for, or has failed. It must not block.
+    pub fn navigate(
+        &self,
+        id: &str,
+        url: &str,
+        wait: NavigationWait,
+        done: impl FnOnce(Result<NavigationInfo>) + Send + 'static,
+    ) {
+        let request =
+            runtime::Request::Navigate(id.to_owned(), url.to_owned(), wait, Box::new(done));
+        if let Err(runtime::Request::Navigate(.., done)) = self.send(request) {
+            done(Err(EngineError::Stopped));
+        }
     }
 
     /// The accessibility tree of the context's current document.
@@ -136,9 +181,17 @@ impl Engine {
         self.call(|reply| runtime::Request::Evaluate(id.to_owned(), source.to_owned(), reply))?
     }
 
+    /// Hands a request to the engine thread, or gives it back if the thread is gone.
+    fn send(&self, request: runtime::Request) -> std::result::Result<(), runtime::Request> {
+        self.link.tx.send(request).map_err(|unsent| unsent.0)?;
+        self.link.waker.wake();
+        Ok(())
+    }
+
+    /// Sends a request and waits for its answer.
     fn call<T>(&self, request: impl FnOnce(mpsc::Sender<T>) -> runtime::Request) -> Result<T> {
         let (reply, response) = mpsc::channel();
-        self.tx.send(request(reply)).map_err(|_| EngineError::Stopped)?;
+        self.send(request(reply)).map_err(|_| EngineError::Stopped)?;
         response.recv().map_err(|_| EngineError::Stopped)
     }
 }

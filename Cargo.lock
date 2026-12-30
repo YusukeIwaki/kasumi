@@ -140,10 +140,15 @@ name = "kasumi-engine"
 version = "0.0.0"
 dependencies = [
  "kasumi-js",
+ "kasumi-tls",
 ]
 
 [[package]]
 name = "kasumi-js"
+version = "0.0.0"
+
+[[package]]
+name = "kasumi-tls"
 version = "0.0.0"
 
 [[package]]

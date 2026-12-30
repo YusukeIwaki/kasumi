@@ -40,7 +40,8 @@ kasumi は AI エージェントが使うための超軽量ブラウザエンジ
 ## 不変条件
 
 - `kasumi-engine` はプロトコルを知らない。JSON、BiDi の用語、ソケットを持ち込まない。
-- `unsafe` は、外部のライブラリを包む専用のクレート(`kasumi-js`、TLS 用の `kasumi-tls`)の中だけに書く。JavaScriptCore や OS の型をその外に出さない。
+- `unsafe` は、外部のライブラリや OS を包む専用のクレート(`kasumi-js`、接続と TLS 用の `kasumi-tls`)の中だけに書く。JavaScriptCore や OS の型をその外に出さない。
+- エンジンスレッドでブロックしない。通信を待つ処理は、要求を出して `runtime.rs` のイベントループに戻り、応答が届いたときに続きを進める。
 - 外部クレートの追加は `needs-human`。エンジン本体(HTML, DOM, CSS, レイアウト, a11y, 描画, BiDi)は自作する。 TLS は OS が提供する実装を使う(同梱しない)。
 - テストは Bun から BiDi クライアント経由で書く(`tests/`)。Rust の `#[test]` は原則書かない。
 - テストは外部ネットワークに出ない。相手は `fixtures/` を配信するローカルの Bun サーバーだけ。

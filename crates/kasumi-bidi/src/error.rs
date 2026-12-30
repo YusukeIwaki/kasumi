@@ -44,6 +44,7 @@ impl From<kasumi_engine::EngineError> for BidiError {
         let code = match error {
             kasumi_engine::EngineError::NoSuchContext(_) => ErrorCode::NoSuchFrame,
             kasumi_engine::EngineError::NavigationFailed(_)
+            | kasumi_engine::EngineError::NavigationAborted
             | kasumi_engine::EngineError::Stopped => ErrorCode::UnknownError,
         };
         BidiError::new(code, error.to_string())

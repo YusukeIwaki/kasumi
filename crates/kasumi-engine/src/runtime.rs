@@ -1,29 +1,40 @@
-//! The engine thread: owns every browsing context and processes requests in order.
+//! The engine thread: owns every browsing context and runs the event loop.
+//!
+//! Nothing here waits for the network. A request is started, and the loop
+//! comes back to whatever it was for when the response has arrived, so one
+//! slow server never holds up another context.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
-use std::sync::mpsc::{self, RecvTimeoutError, Sender};
+use std::sync::mpsc::{self, Sender, TryRecvError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use kasumi_js::Context as JsContext;
+use kasumi_tls::{Reactor, Waker};
 
 use crate::dom::{Document, NodeData, NodeId};
-use crate::js::{self, Page};
-use crate::net::url::HttpUrl;
-use crate::net::{http, url};
+use crate::js::{self, Page, Stylesheet};
+use crate::net::http::{Client, RequestId, Response};
+use crate::net::url::{self, HttpUrl};
 use crate::style::AuthorStyles;
 use crate::{
     AxNode, ContextId, ContextInfo, EngineError, Event, JsException, JsValue, NavigationInfo,
-    Result, a11y, css, html, layout, paint, style,
+    NavigationWait, Result, a11y, css, html, layout, paint, style,
 };
 
+/// Receives every event. Returns `false` once it is no longer interested.
+pub(crate) type Listener = Box<dyn FnMut(&Event) -> bool + Send>;
+
+pub(crate) type NavigationReply = Box<dyn FnOnce(Result<NavigationInfo>) + Send>;
+
 pub(crate) enum Request {
-    Subscribe(Sender<Event>),
+    Subscribe(Listener),
     CreateContext(Sender<ContextInfo>),
     CloseContext(ContextId, Sender<Result<()>>),
     Contexts(Sender<Vec<ContextInfo>>),
-    Navigate(ContextId, String, Sender<Result<NavigationInfo>>),
+    Navigate(ContextId, String, NavigationWait, NavigationReply),
     AccessibilityTree(ContextId, Sender<Result<AxNode>>),
     Screenshot(ContextId, Sender<Result<Vec<u8>>>),
     Evaluate(ContextId, String, Sender<Result<std::result::Result<JsValue, JsException>>>),
@@ -34,12 +45,26 @@ struct BrowsingContext {
     js: JsContext,
     /// Shared with the host function of `js`. Never borrowed while script runs.
     page: Rc<RefCell<Page>>,
+    /// The navigation under way, from its start until `load`.
+    navigation: Option<Navigation>,
 }
 
 impl BrowsingContext {
-    fn new(info: ContextInfo, page: Page) -> Self {
-        let page = Rc::new(RefCell::new(page));
-        BrowsingContext { info, js: realm(&page), page }
+    /// Replaces the document, and with it the realm.
+    fn show(&mut self, page: Page) {
+        self.page = Rc::new(RefCell::new(page));
+        self.js = realm(&self.page);
+    }
+
+    fn evaluate(&mut self, code: &str) {
+        if let Err(exception) = self.js.evaluate(code) {
+            js::report(&exception);
+        }
+    }
+
+    /// Calls a function of the prelude's engine interface.
+    fn fire(&mut self, function: &str, arguments: &str) {
+        self.evaluate(&format!("__kasumi.{function}({arguments})"));
     }
 }
 
@@ -60,46 +85,122 @@ fn realm(page: &Rc<RefCell<Page>>) -> JsContext {
     js
 }
 
-#[derive(Default)]
-struct Runtime {
-    contexts: Vec<BrowsingContext>,
-    next_context: u64,
-    next_navigation: u64,
-    subscribers: Vec<Sender<Event>>,
+struct Navigation {
+    id: String,
+    url: String,
+    /// Who started the navigation and how far it must come before they are
+    /// told. `None` once they have been.
+    waiting: Option<(NavigationWait, NavigationReply)>,
+    stage: Stage,
 }
 
-pub(crate) fn spawn() -> Sender<Request> {
+impl Navigation {
+    fn info(&self, context: &str) -> NavigationInfo {
+        NavigationInfo {
+            context: context.to_owned(),
+            navigation: self.id.clone(),
+            url: self.url.clone(),
+            at: SystemTime::now(),
+        }
+    }
+
+    /// Tells whoever is waiting, if the navigation has come far enough for them.
+    fn reached(&mut self, point: NavigationWait, info: &NavigationInfo) {
+        if let Some((_, reply)) = self.waiting.take_if(|(wait, _)| *wait <= point) {
+            reply(Ok(info.clone()));
+        }
+    }
+}
+
+enum Stage {
+    /// The document has been requested. The context still shows the previous one.
+    Requested(Option<HttpUrl>),
+    /// The context shows the new document, which is being parsed.
+    Parsing {
+        parser: html::Parser,
+        /// The parser is waiting for an external script to arrive.
+        blocked: bool,
+    },
+    /// Parsing is over. Deferred scripts and `DOMContentLoaded` come next.
+    Parsed,
+    /// `DOMContentLoaded` has fired. `load` follows when the style sheets are in.
+    Interactive,
+}
+
+/// A script that runs once parsing is over.
+enum Deferred {
+    Loading,
+    Ready(String),
+    Failed,
+}
+
+/// What a response is for.
+enum Purpose {
+    Document,
+    /// The script the parser is waiting for.
+    BlockingScript,
+    /// The deferred script at this position in the document's list.
+    DeferredScript(usize),
+    /// The style sheet at this URL.
+    Stylesheet(String),
+}
+
+struct Runtime {
+    client: Client,
+    contexts: Vec<BrowsingContext>,
+    /// The deferred scripts of each context's document, in document order.
+    deferred: HashMap<ContextId, Vec<Deferred>>,
+    /// The requests under way: which context they belong to, and what for.
+    fetches: HashMap<RequestId, (ContextId, Purpose)>,
+    /// Requests that are answered once the context's style sheets have arrived.
+    parked: Vec<Request>,
+    next_context: u64,
+    next_navigation: u64,
+    subscribers: Vec<Listener>,
+}
+
+/// Starts the engine thread. The waker makes it look at its requests.
+pub(crate) fn spawn() -> (Sender<Request>, Waker) {
+    let reactor = Reactor::new().expect("failed to create the event loop");
+    let waker = reactor.waker();
     let (tx, rx) = mpsc::channel();
     thread::Builder::new()
         .name("kasumi-engine".into())
         .spawn(move || {
-            let mut runtime = Runtime::default();
-            // The event loop: wait for a request or for the next timer,
-            // whichever comes first. Ends when every `Engine` handle has been dropped.
+            let mut runtime = Runtime {
+                client: Client::new(reactor),
+                contexts: Vec::new(),
+                deferred: HashMap::new(),
+                fetches: HashMap::new(),
+                parked: Vec::new(),
+                next_context: 0,
+                next_navigation: 0,
+                subscribers: Vec::new(),
+            };
+            let mut responses = Vec::new();
+            // The event loop: handle what has come in, then sleep until a
+            // request, a response or the next timer. Ends when every `Engine`
+            // handle has been dropped.
             loop {
-                let deadline =
-                    runtime.contexts.iter().filter_map(|context| context.page.borrow().timer).min();
-                let request = match deadline {
-                    Some(deadline) => {
-                        match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
-                            Ok(request) => Some(request),
-                            Err(RecvTimeoutError::Timeout) => None,
-                            Err(RecvTimeoutError::Disconnected) => break,
-                        }
+                loop {
+                    match rx.try_recv() {
+                        Ok(request) => runtime.handle(request),
+                        Err(TryRecvError::Empty) => break,
+                        Err(TryRecvError::Disconnected) => return,
                     }
-                    None => match rx.recv() {
-                        Ok(request) => Some(request),
-                        Err(_) => break,
-                    },
-                };
-                if let Some(request) = request {
-                    runtime.handle(request);
                 }
                 runtime.run_timers();
+                let timer =
+                    runtime.contexts.iter().filter_map(|context| context.page.borrow().timer).min();
+                let timeout = timer.map(|due| due.saturating_duration_since(Instant::now()));
+                runtime.client.wait(timeout, &mut responses);
+                for (request, response) in responses.drain(..) {
+                    runtime.receive(request, response);
+                }
             }
         })
         .expect("failed to spawn the engine thread");
-    tx
+    (tx, waker)
 }
 
 impl Runtime {
@@ -116,27 +217,35 @@ impl Runtime {
             Request::Contexts(reply) => {
                 let _ = reply.send(self.contexts.iter().map(|c| c.info.clone()).collect());
             }
-            Request::Navigate(id, url, reply) => {
-                let _ = reply.send(self.navigate(&id, &url));
-            }
-            Request::AccessibilityTree(id, reply) => {
-                let _ = reply.send(self.context(&id).map(|context| {
-                    let page = &mut *context.page.borrow_mut();
-                    let author = load_author_styles(page);
-                    a11y::build(&page.document, &style::compute(&page.document, &author))
-                }));
-            }
-            Request::Screenshot(id, reply) => {
-                let _ = reply.send(self.context(&id).map(|context| {
-                    let page = &mut *context.page.borrow_mut();
-                    let author = load_author_styles(page);
-                    let styles = style::compute(&page.document, &author);
-                    let (width, height) = crate::VIEWPORT;
-                    let (rects, background) =
-                        layout::layout(&page.document, &styles, width as f32, height as f32);
-                    paint::paint(&rects, background, width, height).to_png()
-                }));
-            }
+            Request::Navigate(id, url, wait, reply) => self.navigate(&id, &url, wait, reply),
+            Request::AccessibilityTree(id, reply) => match self.styles(&id) {
+                Ok(Some(author)) => {
+                    let _ = reply.send(self.context(&id).map(|context| {
+                        let page = context.page.borrow();
+                        a11y::build(&page.document, &style::compute(&page.document, &author))
+                    }));
+                }
+                Ok(None) => self.parked.push(Request::AccessibilityTree(id, reply)),
+                Err(error) => {
+                    let _ = reply.send(Err(error));
+                }
+            },
+            Request::Screenshot(id, reply) => match self.styles(&id) {
+                Ok(Some(author)) => {
+                    let _ = reply.send(self.context(&id).map(|context| {
+                        let page = context.page.borrow();
+                        let styles = style::compute(&page.document, &author);
+                        let (width, height) = crate::VIEWPORT;
+                        let (rects, background) =
+                            layout::layout(&page.document, &styles, width as f32, height as f32);
+                        paint::paint(&rects, background, width, height).to_png()
+                    }));
+                }
+                Ok(None) => self.parked.push(Request::Screenshot(id, reply)),
+                Err(error) => {
+                    let _ = reply.send(Err(error));
+                }
+            },
             Request::Evaluate(id, source, reply) => {
                 let _ = reply.send(self.context(&id).map(|c| c.js.evaluate(&source)));
             }
@@ -147,8 +256,10 @@ impl Runtime {
         self.next_context += 1;
         let info =
             ContextInfo { id: format!("context-{}", self.next_context), url: "about:blank".into() };
-        let page = Page { document: parse_without_scripts(""), ..Page::default() };
-        self.contexts.push(BrowsingContext::new(info.clone(), page));
+        let page =
+            Rc::new(RefCell::new(Page { document: parse_without_scripts(""), ..Page::default() }));
+        let js = realm(&page);
+        self.contexts.push(BrowsingContext { info: info.clone(), js, page, navigation: None });
         self.emit(Event::ContextCreated(info.clone()));
         info
     }
@@ -159,8 +270,13 @@ impl Runtime {
             .iter()
             .position(|c| c.info.id == id)
             .ok_or_else(|| EngineError::NoSuchContext(id.to_owned()))?;
+        self.cancel_fetches(id);
         let closed = self.contexts.remove(index);
+        if let Some((_, reply)) = closed.navigation.and_then(|navigation| navigation.waiting) {
+            reply(Err(EngineError::NavigationAborted));
+        }
         self.emit(Event::ContextDestroyed(closed.info));
+        self.retry_parked();
         Ok(())
     }
 
@@ -171,59 +287,247 @@ impl Runtime {
             .ok_or_else(|| EngineError::NoSuchContext(id.to_owned()))
     }
 
-    fn navigate(&mut self, id: &str, input: &str) -> Result<NavigationInfo> {
-        self.context(id)?;
+    /// Starts a navigation. `reply` is called when it has come as far as
+    /// `wait` asks for, or has failed.
+    fn navigate(&mut self, id: &str, input: &str, wait: NavigationWait, reply: NavigationReply) {
+        if let Err(error) = self.context(id) {
+            return reply(Err(error));
+        }
         let target = if input.trim() == "about:blank" {
             None
         } else {
-            Some(url::parse_http(input).map_err(EngineError::NavigationFailed)?)
+            match url::parse_http(input) {
+                Ok(target) => Some(target),
+                Err(reason) => return reply(Err(EngineError::NavigationFailed(reason))),
+            }
         };
-        let href = target.as_ref().map_or("about:blank".to_owned(), |url| url.href.clone());
+        self.abort_navigation(id);
 
         self.next_navigation += 1;
-        let navigation = format!("navigation-{}", self.next_navigation);
-        let info = |at| NavigationInfo {
-            context: id.to_owned(),
-            navigation: navigation.clone(),
-            url: href.clone(),
-            at,
+        let mut navigation = Navigation {
+            id: format!("navigation-{}", self.next_navigation),
+            url: target.as_ref().map_or("about:blank".to_owned(), |url| url.href.clone()),
+            waiting: Some((wait, reply)),
+            stage: Stage::Requested(None),
         };
-        self.emit(Event::NavigationStarted(info(SystemTime::now())));
+        let info = navigation.info(id);
+        self.emit(Event::NavigationStarted(info.clone()));
+        navigation.reached(NavigationWait::Started, &info);
 
-        let response = match target.as_ref().map(http::get).transpose() {
-            Ok(response) => response,
-            Err(reason) => {
-                self.emit(Event::NavigationFailed(info(SystemTime::now())));
-                return Err(EngineError::NavigationFailed(reason));
+        match target {
+            Some(target) => {
+                let request = self.client.get(&target);
+                self.fetches.insert(request, (id.to_owned(), Purpose::Document));
+                navigation.stage = Stage::Requested(Some(target));
+                if let Ok(context) = self.context(id) {
+                    context.navigation = Some(navigation);
+                }
             }
-        };
-        let source = response
-            .map(|response| String::from_utf8_lossy(&response.body).into_owned())
-            .unwrap_or_default();
-
-        // A new document gets a new realm.
-        let context = self.context(id)?;
-        context.info.url = href.clone();
-        *context =
-            BrowsingContext::new(context.info.clone(), Page { url: target, ..Page::default() });
-        let deferred = load_document(context, &source);
-
-        fire(context, "setReadyState", "\"interactive\"");
-        // HTML §13.2.7 The end: deferred scripts run before DOMContentLoaded.
-        for code in deferred {
-            if let Err(exception) = context.js.evaluate(&code) {
-                js::report(&exception);
+            None => {
+                if let Ok(context) = self.context(id) {
+                    context.navigation = Some(navigation);
+                }
+                self.commit(id, "");
             }
         }
-        fire(context, "fire", "\"document\", \"DOMContentLoaded\", true");
-        self.emit(Event::DomContentLoaded(info(SystemTime::now())));
+    }
 
-        let context = self.context(id)?;
-        fire(context, "setReadyState", "\"complete\"");
-        fire(context, "fire", "\"window\", \"load\", false");
-        let loaded = info(SystemTime::now());
-        self.emit(Event::Load(loaded.clone()));
-        Ok(loaded)
+    /// Gives up the context's navigation, if one is under way.
+    fn abort_navigation(&mut self, id: &str) {
+        let Some(navigation) = self.context(id).ok().and_then(|c| c.navigation.take()) else {
+            return;
+        };
+        self.cancel_fetches(id);
+        self.emit(Event::NavigationAborted(navigation.info(id)));
+        if let Some((_, reply)) = navigation.waiting {
+            reply(Err(EngineError::NavigationAborted));
+        }
+        self.retry_parked();
+    }
+
+    /// Abandons every request made for the context's current document.
+    fn cancel_fetches(&mut self, id: &str) {
+        let client = &mut self.client;
+        self.fetches.retain(|request, (context, _)| {
+            if context == id {
+                client.cancel(*request);
+            }
+            context != id
+        });
+        self.deferred.remove(id);
+        if let Ok(context) = self.context(id) {
+            for sheet in context.page.borrow_mut().stylesheets.values_mut() {
+                if matches!(sheet, Stylesheet::Loading) {
+                    *sheet = Stylesheet::Failed;
+                }
+            }
+        }
+    }
+
+    /// A response has arrived, or its request has failed.
+    fn receive(&mut self, request: RequestId, response: std::result::Result<Response, String>) {
+        let Some((id, purpose)) = self.fetches.remove(&request) else { return };
+        let Ok(context) = self.context(&id) else { return };
+        // A subresource that cannot be loaded contributes nothing.
+        let text = |response: std::result::Result<Response, String>| {
+            let response =
+                response.ok().filter(|response| (200..300).contains(&response.status))?;
+            Some(String::from_utf8_lossy(&response.body).into_owned())
+        };
+        match purpose {
+            Purpose::Document => match response {
+                Ok(response) => self.commit(&id, &String::from_utf8_lossy(&response.body)),
+                Err(reason) => {
+                    let Some(navigation) = context.navigation.take() else { return };
+                    self.emit(Event::NavigationFailed(navigation.info(&id)));
+                    if let Some((_, reply)) = navigation.waiting {
+                        reply(Err(EngineError::NavigationFailed(reason)));
+                    }
+                }
+            },
+            Purpose::BlockingScript => {
+                if let Some(code) = text(response) {
+                    context.evaluate(&code);
+                }
+                if let Some(Navigation { stage: Stage::Parsing { blocked, .. }, .. }) =
+                    &mut context.navigation
+                {
+                    *blocked = false;
+                }
+                self.advance(&id);
+            }
+            Purpose::DeferredScript(index) => {
+                if let Some(slot) = self.deferred.get_mut(&id).and_then(|list| list.get_mut(index))
+                {
+                    *slot = text(response).map_or(Deferred::Failed, Deferred::Ready);
+                }
+                self.advance(&id);
+            }
+            Purpose::Stylesheet(href) => {
+                let sheet = text(response).map_or(Stylesheet::Failed, Stylesheet::Loaded);
+                context.page.borrow_mut().stylesheets.insert(href, sheet);
+                self.advance(&id);
+                self.retry_parked();
+            }
+        }
+    }
+
+    /// The document of the context's navigation has arrived: the context
+    /// shows it from now on, in a new realm.
+    fn commit(&mut self, id: &str, source: &str) {
+        // What the previous document was still loading is of no use any more.
+        self.cancel_fetches(id);
+        let Ok(context) = self.context(id) else { return };
+        let Some(navigation) = &mut context.navigation else { return };
+        let Stage::Requested(target) = &mut navigation.stage else { return };
+        let target = target.take();
+
+        // Outside of `Parser::run`, the tree under construction lives in the
+        // page, where scripts and other requests find it.
+        let mut parser = html::Parser::new(source);
+        let mut page = Page { url: target, ..Page::default() };
+        std::mem::swap(parser.document_mut(), &mut page.document);
+        navigation.stage = Stage::Parsing { parser, blocked: false };
+        context.info.url = navigation.url.clone();
+        context.show(page);
+        self.retry_parked();
+        self.advance(id);
+    }
+
+    /// Moves the context's navigation as far as it goes without waiting:
+    /// parsing and running scripts (HTML §4.12.1.1 Processing model), then the
+    /// end of parsing (§13.2.7 The end).
+    fn advance(&mut self, id: &str) {
+        let Some(context) = self.contexts.iter_mut().find(|c| c.info.id == id) else { return };
+        let Some(mut navigation) = context.navigation.take() else { return };
+
+        while let Stage::Parsing { parser, blocked: false } = &mut navigation.stage {
+            let script = {
+                let page = &mut *context.page.borrow_mut();
+                std::mem::swap(parser.document_mut(), &mut page.document);
+                let script = parser.run();
+                std::mem::swap(parser.document_mut(), &mut page.document);
+                script
+            };
+            let Some(script) = script else {
+                navigation.stage = Stage::Parsed;
+                context.fire("setReadyState", "\"interactive\"");
+                break;
+            };
+            let prepared = prepare_script(&context.page.borrow(), script);
+            match prepared {
+                None => {}
+                Some(Script::Inline(code)) => context.evaluate(&code),
+                Some(Script::External { url, defer: false }) => {
+                    let request = self.client.get(&url);
+                    self.fetches.insert(request, (id.to_owned(), Purpose::BlockingScript));
+                    navigation.stage = match navigation.stage {
+                        Stage::Parsing { parser, .. } => Stage::Parsing { parser, blocked: true },
+                        other => other,
+                    };
+                }
+                Some(Script::External { url, defer: true }) => {
+                    let list = self.deferred.entry(id.to_owned()).or_default();
+                    let request = self.client.get(&url);
+                    let purpose = Purpose::DeferredScript(list.len());
+                    self.fetches.insert(request, (id.to_owned(), purpose));
+                    list.push(Deferred::Loading);
+                }
+            }
+        }
+        request_stylesheets(context, &mut self.client, &mut self.fetches);
+
+        if matches!(navigation.stage, Stage::Parsed) {
+            let pending = self
+                .deferred
+                .get(id)
+                .is_some_and(|list| list.iter().any(|script| matches!(script, Deferred::Loading)));
+            if !pending {
+                // Deferred scripts run before DOMContentLoaded.
+                for script in self.deferred.remove(id).unwrap_or_default() {
+                    if let Deferred::Ready(code) = script {
+                        context.evaluate(&code);
+                    }
+                }
+                context.fire("fire", "\"document\", \"DOMContentLoaded\", true");
+                let info = navigation.info(id);
+                emit(&mut self.subscribers, Event::DomContentLoaded(info.clone()));
+                navigation.reached(NavigationWait::Interactive, &info);
+                navigation.stage = Stage::Interactive;
+                // Those scripts may have added style sheets.
+                request_stylesheets(context, &mut self.client, &mut self.fetches);
+            }
+        }
+        if matches!(navigation.stage, Stage::Interactive)
+            && !context.page.borrow().awaits_stylesheets()
+        {
+            context.fire("setReadyState", "\"complete\"");
+            context.fire("fire", "\"window\", \"load\", false");
+            let info = navigation.info(id);
+            emit(&mut self.subscribers, Event::Load(info.clone()));
+            navigation.reached(NavigationWait::Complete, &info);
+        } else {
+            context.navigation = Some(navigation);
+        }
+    }
+
+    /// The author style sheets of the context's document, or `None` while
+    /// some of them are still on their way.
+    fn styles(&mut self, id: &str) -> Result<Option<AuthorStyles>> {
+        let context = self
+            .contexts
+            .iter_mut()
+            .find(|c| c.info.id == id)
+            .ok_or_else(|| EngineError::NoSuchContext(id.to_owned()))?;
+        // The document may have gained style sheets since they were last looked for.
+        let author = request_stylesheets(context, &mut self.client, &mut self.fetches);
+        Ok((!context.page.borrow().awaits_stylesheets()).then_some(author))
+    }
+
+    fn retry_parked(&mut self) {
+        for request in std::mem::take(&mut self.parked) {
+            self.handle(request);
+        }
     }
 
     /// Runs the timers that are due in every context.
@@ -248,15 +552,12 @@ impl Runtime {
     }
 
     fn emit(&mut self, event: Event) {
-        self.subscribers.retain(|subscriber| subscriber.send(event.clone()).is_ok());
+        emit(&mut self.subscribers, event);
     }
 }
 
-/// Calls a function of the prelude's engine interface.
-fn fire(context: &mut BrowsingContext, function: &str, arguments: &str) {
-    if let Err(exception) = context.js.evaluate(&format!("__kasumi.{function}({arguments})")) {
-        js::report(&exception);
-    }
+fn emit(subscribers: &mut Vec<Listener>, event: Event) {
+    subscribers.retain_mut(|subscriber| subscriber(&event));
 }
 
 fn parse_without_scripts(source: &str) -> Document {
@@ -265,36 +566,19 @@ fn parse_without_scripts(source: &str) -> Document {
     parser.finish()
 }
 
-/// Parses `source` into the context's page, running scripts as the parser
-/// reaches them (HTML §4.12.1.1 Processing model). Returns the deferred
-/// scripts, to run once parsing is over.
-fn load_document(context: &mut BrowsingContext, source: &str) -> Vec<String> {
-    let mut parser = html::Parser::new(source);
-    let mut deferred = Vec::new();
-    while let Some(script) = parser.run() {
-        let Some((code, defer)) =
-            prepare_script(parser.document_mut(), script, &context.page.borrow())
-        else {
-            continue;
-        };
-        if defer {
-            deferred.push(code);
-            continue;
-        }
-        // The script sees the tree as parsed so far, and may change it.
-        std::mem::swap(parser.document_mut(), &mut context.page.borrow_mut().document);
-        if let Err(exception) = context.js.evaluate(&code) {
-            js::report(&exception);
-        }
-        std::mem::swap(parser.document_mut(), &mut context.page.borrow_mut().document);
-    }
-    context.page.borrow_mut().document = parser.finish();
-    deferred
+enum Script {
+    Inline(String),
+    /// `defer`: the script runs once parsing is over.
+    External {
+        url: HttpUrl,
+        defer: bool,
+    },
 }
 
-/// The source of a script element and whether it runs after parsing, or
-/// `None` if it is not a classic script to execute (HTML §4.12.1.1 "prepare a script").
-fn prepare_script(document: &Document, script: NodeId, page: &Page) -> Option<(String, bool)> {
+/// What to run for a script element, or `None` if it is not a classic script
+/// to execute (HTML §4.12.1.1 "prepare a script").
+fn prepare_script(page: &Page, script: NodeId) -> Option<Script> {
+    let document = &page.document;
     let element = document.element(script)?;
     let kind = element.attribute("type").unwrap_or("").trim().to_ascii_lowercase();
     let classic = [
@@ -318,19 +602,39 @@ fn prepare_script(document: &Document, script: NodeId, page: &Page) -> Option<(S
             })
             .collect();
         // defer and async apply to external scripts only.
-        return Some((code, false));
+        return Some(Script::Inline(code));
     };
-    let target = url::resolve(page.url.as_ref()?, source).ok()?;
-    let response =
-        http::get(&target).ok().filter(|response| (200..300).contains(&response.status))?;
-    // Async scripts run when fetched; with blocking fetches, running them after parsing is one valid order.
+    let url = url::resolve(page.url.as_ref()?, source).ok()?;
+    // Async scripts run when fetched; running them after parsing is one valid order.
     let defer = element.attribute("defer").is_some() || element.attribute("async").is_some();
-    Some((String::from_utf8_lossy(&response.body).into_owned(), defer))
+    Some(Script::External { url, defer })
+}
+
+/// Collects the author style sheets of the context's document, and requests
+/// the external ones it refers to that have not been requested before.
+fn request_stylesheets(
+    context: &mut BrowsingContext,
+    client: &mut Client,
+    fetches: &mut HashMap<RequestId, (ContextId, Purpose)>,
+) -> AuthorStyles {
+    let page = &mut *context.page.borrow_mut();
+    let mut missing = Vec::new();
+    let styles = author_styles(page, &mut missing);
+    for target in missing {
+        if page.stylesheets.contains_key(&target.href) {
+            continue;
+        }
+        page.stylesheets.insert(target.href.clone(), Stylesheet::Loading);
+        let request = client.get(&target);
+        fetches.insert(request, (context.info.id.clone(), Purpose::Stylesheet(target.href)));
+    }
+    styles
 }
 
 /// Collects the author style sheets of a document in cascade order: `style`
 /// elements and `<link rel="stylesheet">`, each preceded by what it imports.
-fn load_author_styles(page: &mut Page) -> AuthorStyles {
+/// External style sheets the page has not asked for yet are added to `missing`.
+fn author_styles(page: &Page, missing: &mut Vec<HttpUrl>) -> AuthorStyles {
     let mut styles = AuthorStyles::default();
     let base = page.url.as_ref().map(|url| url.href.clone());
     for node in page.document.elements() {
@@ -350,15 +654,16 @@ fn load_author_styles(page: &mut Page) -> AuthorStyles {
                         _ => None,
                     })
                     .collect();
-                add_stylesheet(&mut styles, page, &text, base.as_deref(), 0);
+                add_stylesheet(&mut styles, page, missing, &text, base.as_deref(), 0);
             }
             "link" => {
                 let rel = element.attribute("rel").unwrap_or("").to_ascii_lowercase();
                 let is_stylesheet = rel.split_ascii_whitespace().any(|token| token == "stylesheet")
                     && !rel.split_ascii_whitespace().any(|token| token == "alternate");
-                let href = element.attribute("href").map(str::to_owned);
-                if let (true, Some(href), Some(base)) = (is_stylesheet, href, base.as_deref()) {
-                    fetch_stylesheet(&mut styles, page, base, &href, 0);
+                if let (true, Some(href), Some(base)) =
+                    (is_stylesheet, element.attribute("href"), base.as_deref())
+                {
+                    external_stylesheet(&mut styles, page, missing, base, href, 0);
                 }
             }
             _ => {}
@@ -367,9 +672,10 @@ fn load_author_styles(page: &mut Page) -> AuthorStyles {
     styles
 }
 
-fn fetch_stylesheet(
+fn external_stylesheet(
     styles: &mut AuthorStyles,
-    page: &mut Page,
+    page: &Page,
+    missing: &mut Vec<HttpUrl>,
     base: &str,
     reference: &str,
     depth: u8,
@@ -377,23 +683,19 @@ fn fetch_stylesheet(
     let Ok(target) = url::parse_http(base).and_then(|base| url::resolve(&base, reference)) else {
         return;
     };
-    let text =
-        page.stylesheets.entry(target.href.clone()).or_insert_with(|| fetch_text(&target)).clone();
-    // A style sheet that cannot be loaded contributes nothing.
-    if let Some(text) = text {
-        add_stylesheet(styles, page, &text, Some(&target.href), depth);
+    match page.stylesheets.get(&target.href) {
+        Some(Stylesheet::Loaded(text)) => {
+            add_stylesheet(styles, page, missing, text, Some(&target.href), depth);
+        }
+        Some(Stylesheet::Loading | Stylesheet::Failed) => {}
+        None => missing.push(target),
     }
-}
-
-fn fetch_text(target: &HttpUrl) -> Option<String> {
-    let response =
-        http::get(target).ok().filter(|response| (200..300).contains(&response.status))?;
-    Some(String::from_utf8_lossy(&response.body).into_owned())
 }
 
 fn add_stylesheet(
     styles: &mut AuthorStyles,
-    page: &mut Page,
+    page: &Page,
+    missing: &mut Vec<HttpUrl>,
     text: &str,
     base: Option<&str>,
     depth: u8,
@@ -402,7 +704,7 @@ fn add_stylesheet(
     // The depth limit guards against import cycles.
     if let (Some(base), true) = (base, depth < 8) {
         for import in &sheet.imports {
-            fetch_stylesheet(styles, page, base, import, depth + 1);
+            external_stylesheet(styles, page, missing, base, import, depth + 1);
         }
     }
     styles.rules.extend(sheet.rules);
