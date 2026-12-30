@@ -68,6 +68,23 @@ export default async (
     case "/slow":
       await delay(url);
       return new Response(page("Slow", "The response takes a while."), { headers: html });
+    case "/chain":
+      // Once loaded, the page runs a chain of zero-delay timers and reports how long it took.
+      await delay(url);
+      return new Response(
+        `<!doctype html><title>running</title><script>
+          addEventListener("load", () => {
+            const started = performance.now();
+            let steps = 0;
+            const step = () => {
+              if (++steps < 200) setTimeout(step, 0);
+              else document.title = "done " + Math.round(performance.now() - started);
+            };
+            step();
+          });
+        </script>`,
+        { headers: html },
+      );
     case "/slow.js":
       await delay(url);
       return new Response(`document.title += "${url.searchParams.get("mark") ?? ""}";`, {

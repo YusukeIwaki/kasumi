@@ -98,6 +98,9 @@ struct BrowsingContext {
     /// The document of the iframe is being loaded because a request needed
     /// it. Requests for the context wait until it has.
     waking: bool,
+    /// Until when the document counts as attended: a request for it came
+    /// recently, or it has just loaded. After that its timers are thinned out.
+    attended_until: Instant,
 }
 
 /// The context of an iframe whose document has not been needed yet. It costs
@@ -263,7 +266,18 @@ struct Runtime {
     next_realm: u64,
     next_navigation: u64,
     subscribers: Vec<Listener>,
+    /// How long a document stays attended after a request for it, or after it loaded.
+    attention: Duration,
+    /// What the timers of unattended documents are aligned to.
+    epoch: Instant,
 }
+
+/// How long a document stays attended, unless `KASUMI_ATTENTION_MS` says otherwise.
+const ATTENTION: Duration = Duration::from_secs(10);
+
+/// How often the timers of an unattended document run, as measured for the
+/// background tabs of Chromium: once a second, all documents at the same time.
+const UNATTENDED_INTERVAL: Duration = Duration::from_secs(1);
 
 /// Starts the engine thread. The waker makes it look at its requests.
 pub(crate) fn spawn() -> (Sender<Request>, Waker) {
@@ -284,6 +298,11 @@ pub(crate) fn spawn() -> (Sender<Request>, Waker) {
                 next_realm: 0,
                 next_navigation: 0,
                 subscribers: Vec::new(),
+                attention: std::env::var("KASUMI_ATTENTION_MS")
+                    .ok()
+                    .and_then(|ms| ms.parse().ok())
+                    .map_or(ATTENTION, Duration::from_millis),
+                epoch: Instant::now(),
             };
             let mut responses = Vec::new();
             // The event loop: handle what has come in, then sleep until a
@@ -299,8 +318,12 @@ pub(crate) fn spawn() -> (Sender<Request>, Waker) {
                 }
                 runtime.run_timers();
                 runtime.follow_links();
-                let timer =
-                    runtime.contexts.iter().filter_map(|context| context.page.borrow().timer).min();
+                let now = Instant::now();
+                let timer = runtime
+                    .contexts
+                    .iter()
+                    .filter_map(|context| runtime.timer_due(context, now))
+                    .min();
                 let timeout = timer.map(|due| due.saturating_duration_since(Instant::now()));
                 runtime.client.wait(timeout, &mut responses);
                 for (request, response) in responses.drain(..) {
@@ -317,6 +340,7 @@ impl Runtime {
     // A failed `send` on a reply channel means the caller went away; ignore it.
     fn handle(&mut self, request: Request) {
         if let Some(id) = request.context().map(str::to_owned) {
+            self.attend(&id);
             // A navigation replaces what the iframe would have shown, so it
             // does not load that first.
             self.wake(&id, !matches!(request, Request::Navigate(..)));
@@ -466,6 +490,7 @@ impl Runtime {
             keys: Vec::new(),
             element: None,
             waking: false,
+            attended_until: Instant::now() + self.attention,
         });
         self.emit(Event::ContextCreated(info.clone()));
         info
@@ -708,6 +733,7 @@ impl Runtime {
             keys: Vec::new(),
             element: Some(frame.element),
             waking: false,
+            attended_until: Instant::now() + self.attention,
         });
         let target = match source {
             _ if !load => return,
@@ -726,8 +752,11 @@ impl Runtime {
     /// The context's navigation has ended, one way or another: what waited
     /// for the iframe's document can go on.
     fn settled(&mut self, id: &str) {
+        let attention = self.attention;
         if let Ok(context) = self.context(id) {
             context.waking = false;
+            // A page sets itself up with timers right after it has loaded.
+            context.attended_until = context.attended_until.max(Instant::now() + attention);
         }
         self.find_frames(id);
         self.retry_parked();
@@ -1107,15 +1136,79 @@ impl Runtime {
         }
     }
 
+    /// A request addresses the context: its document is attended for a while,
+    /// and the other documents of the same page (the frames around it) no
+    /// longer are. Nobody looks at several frames at once.
+    fn attend(&mut self, id: &str) {
+        let now = Instant::now();
+        let root = |runtime: &Runtime, id: &str| {
+            let mut current = id.to_owned();
+            while let Some(parent) = runtime
+                .contexts
+                .iter()
+                .find(|context| context.info.id == current)
+                .and_then(|context| context.info.parent.clone())
+            {
+                current = parent;
+            }
+            current
+        };
+        let page = root(self, id);
+        let others: Vec<ContextId> = self
+            .contexts
+            .iter()
+            .filter(|context| {
+                context.info.id != id && (context.info.parent.is_some() || context.info.id == page)
+            })
+            .map(|context| context.info.id.clone())
+            .filter(|other| root(self, other) == page)
+            .collect();
+        let until = now + self.attention;
+        for context in &mut self.contexts {
+            if context.info.id == id {
+                if context.attended_until <= now {
+                    // Timers that were held back are looked at again right away.
+                    context.page.borrow_mut().wake_at(now);
+                }
+                context.attended_until = until;
+            } else if others.contains(&context.info.id) {
+                context.attended_until = context.attended_until.min(now);
+            }
+        }
+    }
+
+    /// Whether the context's document gets its timers as they are due.
+    fn is_attended(&self, context: &BrowsingContext, now: Instant) -> bool {
+        context.navigation.is_some() || now < context.attended_until
+    }
+
+    /// When the timers of the context's document run next: when the first is
+    /// due or, for an unattended document, at the next shared tick after that.
+    fn timer_due(&self, context: &BrowsingContext, now: Instant) -> Option<Instant> {
+        let due = context.page.borrow().timer?;
+        if self.is_attended(context, now) {
+            return Some(due);
+        }
+        let interval = UNATTENDED_INTERVAL.as_nanos();
+        let ticks = due.saturating_duration_since(self.epoch).as_nanos().div_ceil(interval);
+        Some(self.epoch + Duration::from_nanos((ticks * interval) as u64))
+    }
+
     /// Runs the timers that are due in every context.
     fn run_timers(&mut self) {
         let now = Instant::now();
-        for context in &mut self.contexts {
-            if !context.page.borrow().timer.is_some_and(|due| due <= now) {
-                continue;
-            }
+        let due: Vec<(usize, bool)> = self
+            .contexts
+            .iter()
+            .enumerate()
+            .filter(|(_, context)| self.timer_due(context, now).is_some_and(|due| due <= now))
+            .map(|(index, context)| (index, self.is_attended(context, now)))
+            .collect();
+        for (index, attended) in due {
+            let context = &mut self.contexts[index];
             context.page.borrow_mut().timer = None;
-            match context.js.evaluate("__kasumi.runTimers()") {
+            // Animation frames are for documents somebody looks at.
+            match context.js.evaluate(&format!("__kasumi.runTimers({attended})")) {
                 Ok(JsValue::Number(wait)) if wait >= 0.0 => {
                     context
                         .page

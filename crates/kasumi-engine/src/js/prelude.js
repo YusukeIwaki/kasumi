@@ -834,6 +834,14 @@
     get compatMode() {
       return "CSS1Compat";
     }
+    // Pages are never told that nobody is looking: their behaviour, and with
+    // it the accessibility tree, stays what it would be in the foreground.
+    get visibilityState() {
+      return "visible";
+    }
+    get hidden() {
+      return false;
+    }
     get activeElement() {
       return focused() ?? this.body;
     }
@@ -1231,7 +1239,11 @@
     clearInterval: (id) => void timers.delete(id),
     queueMicrotask: (callback) => void Promise.resolve().then(callback),
     // Frames are produced on demand, so animation callbacks run at about 1 fps.
-    requestAnimationFrame: (callback) => schedule(() => callback(Date.now() - started), 1000, false, []),
+    requestAnimationFrame: (callback) => {
+      const id = schedule(() => callback(Date.now() - started), 1000, false, []);
+      timers.get(id).frame = true;
+      return id;
+    },
     cancelAnimationFrame: (id) => void timers.delete(id),
     performance: { now: () => Date.now() - started, timeOrigin: started },
   });
@@ -1388,9 +1400,12 @@
     },
     // Runs the timers that are due and returns the milliseconds until the
     // next one, or -1 if none is pending.
-    runTimers() {
+    // `frames`: whether animation frames are produced. Without, their
+    // callbacks stay pending, as in a tab that is not shown.
+    runTimers(frames) {
       const now = Date.now();
-      const due = [...timers].filter(([, timer]) => timer.time <= now).sort((a, b) => a[1].time - b[1].time || a[0] - b[0]);
+      const runs = (timer) => frames || !timer.frame;
+      const due = [...timers].filter(([, timer]) => timer.time <= now && runs(timer)).sort((a, b) => a[1].time - b[1].time || a[0] - b[0]);
       for (const [id, timer] of due) {
         // An earlier callback may have cleared this one.
         if (!timers.has(id)) continue;
@@ -1404,7 +1419,7 @@
         }
       }
       let next = Infinity;
-      for (const timer of timers.values()) next = Math.min(next, timer.time);
+      for (const timer of timers.values()) if (runs(timer)) next = Math.min(next, timer.time);
       return next === Infinity ? -1 : Math.max(0, next - Date.now());
     },
     fire(target, type, bubbles) {
