@@ -6,10 +6,13 @@ use std::time::SystemTime;
 
 use kasumi_js::Context as JsContext;
 
+use crate::dom::Document;
 use crate::net::{http, url};
 use crate::{
-    ContextId, ContextInfo, EngineError, Event, JsException, JsValue, NavigationInfo, Result,
+    AxNode, ContextId, ContextInfo, EngineError, Event, JsException, JsValue, NavigationInfo,
+    Result,
 };
+use crate::{a11y, html};
 
 pub(crate) enum Request {
     Subscribe(Sender<Event>),
@@ -17,6 +20,7 @@ pub(crate) enum Request {
     CloseContext(ContextId, Sender<Result<()>>),
     Contexts(Sender<Vec<ContextInfo>>),
     Navigate(ContextId, String, Sender<Result<NavigationInfo>>),
+    AccessibilityTree(ContextId, Sender<Result<AxNode>>),
     Evaluate(
         ContextId,
         String,
@@ -27,8 +31,7 @@ pub(crate) enum Request {
 struct BrowsingContext {
     info: ContextInfo,
     js: JsContext,
-    /// The response the current document came from. `None` for about:blank.
-    response: Option<http::Response>,
+    document: Document,
 }
 
 #[derive(Default)]
@@ -71,6 +74,9 @@ impl Runtime {
             Request::Navigate(id, url, reply) => {
                 let _ = reply.send(self.navigate(&id, &url));
             }
+            Request::AccessibilityTree(id, reply) => {
+                let _ = reply.send(self.context(&id).map(|c| a11y::build(&c.document)));
+            }
             Request::Evaluate(id, source, reply) => {
                 let _ = reply.send(self.context(&id).map(|c| c.js.evaluate(&source)));
             }
@@ -86,7 +92,7 @@ impl Runtime {
         self.contexts.push(BrowsingContext {
             info: info.clone(),
             js: JsContext::new(),
-            response: None,
+            document: html::parse(b""),
         });
         self.emit(Event::ContextCreated(info.clone()));
         info
@@ -136,7 +142,8 @@ impl Runtime {
         let context = self.context(id)?;
         context.info.url = href.clone();
         context.js = JsContext::new();
-        context.response = response;
+        context.document =
+            html::parse(response.as_ref().map_or(&[][..], |response| &response.body));
 
         self.emit(Event::DomContentLoaded(info(SystemTime::now())));
         let loaded = info(SystemTime::now());

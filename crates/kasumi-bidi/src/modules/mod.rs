@@ -3,5 +3,6 @@
 
 pub mod browser;
 pub mod browsing_context;
+pub mod kasumi_accessibility;
 pub mod script;
 pub mod session;

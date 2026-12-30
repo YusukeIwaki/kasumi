@@ -44,7 +44,7 @@ BiDi:
 - `session.status` / `session.new` / `session.end` / `session.subscribe` / `session.unsubscribe`
 - `browser.close`
 - `browsingContext.create` / `browsingContext.getTree` / `browsingContext.close`
-- `browsingContext.navigate`(`http:` と `about:blank` のみ。リダイレクト、cookie、HTTPS、圧縮は未対応。取得した本文はまだ解釈しない)
+- `browsingContext.navigate`(`http:` と `about:blank` のみ。リダイレクト、cookie、HTTPS、圧縮は未対応。本文は UTF-8 の HTML として解釈する)
 - `script.evaluate`(プリミティブの直列化のみ。`awaitPromise` は未対応)
 - イベント: `browsingContext.contextCreated` / `browsingContext.contextDestroyed` / `navigationStarted` / `navigationFailed` / `domContentLoaded` / `load`
 
@@ -56,7 +56,7 @@ BiDi:
 
 | コマンド | 状態 | 内容 |
 | --- | --- | --- |
-| `kasumi:accessibility.getTree` | 未実装(テストが期待する形は決まっている) | `{ context }` → `{ root: AXNode }` |
+| `kasumi:accessibility.getTree` | 実装済み | `{ context }` → `{ root: AXNode }` |
 
 `AXNode` は `{ role, name?, value?, properties?, children? }`。`role` は Chromium の内部ロール名(`RootWebArea`, `StaticText`, `heading` …)。無視されるノードは含めない。定義は `tests/support/a11y.ts`。
 
@@ -64,7 +64,7 @@ BiDi:
 
 - ビューポートは 1280x1024、デバイスピクセル比 1。
 - `browsingContext.captureScreenshot` はビューポート全体の PNG を返す。縮小とぼかしは比較する側が行う。
-- エンジン内部のモジュール分割(net, html, dom, css, layout, a11y, paint)は、最初の実装が入るときに `kasumi-engine/src/` のモジュールとして作る。クレートに分けるのはビルド時間や組み込みの都合で必要になってから。
+- エンジン内部のモジュール分割(net, html, dom, css, layout, a11y, paint)は、最初の実装が入るときに `kasumi-engine/src/` のモジュールとして作る。今あるのは `net`(URL、HTTP)、`html`(トークナイザ、ツリー構築)、`dom`(アリーナ上のノード木)、`a11y`。クレートに分けるのはビルド時間や組み込みの都合で必要になってから。
 
 ## JavaScriptCore のリンク
 
@@ -78,3 +78,14 @@ BiDi:
 | `tests/golden/` | 各フィクスチャを開いた直後の a11y ツリーと画像が Chromium と一致するか |
 | `tests/scenarios/` | エージェントの一連の操作(開く → 探す → クリック → 遷移先を見る)が通るか |
 | `tests/support/*.test.ts` | 比較ロジック自体 |
+
+## ページを開いてから a11y ツリーが出るまで
+
+1. `net::http` が本文を取得する。
+2. `html` がトークン列にし、ツリー構築で `dom::Document` を作る。HTML Standard §13.2 のサブセットで、未対応の範囲は `html/mod.rs` の冒頭に列挙してある。
+3. `a11y::build` が DOM から `AxNode` の木を作る。ロールは Chromium の内部ロール名。
+
+スタイルとレイアウトがまだ無いので、a11y は次の 2 つを要素名の表で代用している(`a11y.rs` の `NOT_RENDERED` と `BREAKS_TEXT`)。CSS が入ったら算出値に置き換える。
+
+- 描画されない要素(UA スタイルシートの `display: none`)
+- テキストの行の区切り(ブロックレベルの要素)。空白の畳み込みと行頭・行末の空白の除去に使う

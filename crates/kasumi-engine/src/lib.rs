@@ -7,12 +7,16 @@
 //! All engine state lives on one dedicated thread. [`Engine`] is a cheap,
 //! cloneable, `Send` handle that talks to that thread over a channel.
 
+mod a11y;
+mod dom;
+mod html;
 mod net;
 mod runtime;
 
 use std::sync::mpsc;
 use std::time::SystemTime;
 
+pub use a11y::{AxNode, AxProperty};
 pub use kasumi_js::{Exception as JsException, Value as JsValue};
 
 /// Opaque identifier of a top-level browsing context (a "tab").
@@ -104,6 +108,11 @@ impl Engine {
     /// Navigates the context to `url` and returns once the document has loaded.
     pub fn navigate(&self, id: &str, url: &str) -> Result<NavigationInfo> {
         self.call(|reply| runtime::Request::Navigate(id.to_owned(), url.to_owned(), reply))?
+    }
+
+    /// The accessibility tree of the context's current document.
+    pub fn accessibility_tree(&self, id: &str) -> Result<AxNode> {
+        self.call(|reply| runtime::Request::AccessibilityTree(id.to_owned(), reply))?
     }
 
     /// Evaluates a classic script in the context's realm. A thrown exception is
