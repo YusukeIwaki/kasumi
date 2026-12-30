@@ -427,6 +427,29 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
             });
             node_list(found)
         }
+        "rendered" => {
+            // Of these elements, the ones that generate a box and are visible.
+            let author = author_styles(page, &mut Vec::new());
+            let styles = style::compute(&page.document, &author);
+            let shown = |id: &NodeId| {
+                let mut node = Some(*id);
+                while let Some(current) = node.filter(|node| page.document.element(*node).is_some())
+                {
+                    if styles.get(current).is_none_or(|style| style.display == style::Display::None)
+                    {
+                        return false;
+                    }
+                    node = page.document.node(current).parent;
+                }
+                styles.get(*id).is_some_and(|style| style.visible)
+            };
+            let candidates = string(0)?
+                .split(',')
+                .filter_map(|id| id.parse().ok())
+                .map(NodeId::from_index)
+                .filter(|id| page.document.contains(*id));
+            node_list(candidates.filter(shown))
+        }
         "focused" => optional_node(page.focus()),
         "focus" => {
             page.focused = optional(0)?;

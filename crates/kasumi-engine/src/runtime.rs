@@ -21,8 +21,8 @@ use crate::net::http::{Client, RequestId, Response};
 use crate::net::url::{self, Url, UrlError};
 use crate::style::AuthorStyles;
 use crate::{
-    AxNode, ContextId, ContextInfo, EngineError, Event, HelperCall, JsValue, NavigationInfo,
-    NavigationWait, PointerAction, Result, a11y, html, layout, paint, style,
+    AxNode, ContextId, ContextInfo, EngineError, Event, HelperCall, JsValue, KeyAction,
+    NavigationInfo, NavigationWait, PointerAction, Result, a11y, html, layout, paint, style,
 };
 
 /// Receives every event. Returns `false` once it is no longer interested.
@@ -40,7 +40,8 @@ pub(crate) enum Request {
     AccessibilityTree(ContextId, Sender<Result<AxNode>>),
     Screenshot(ContextId, Sender<Result<Vec<u8>>>),
     Pointer(ContextId, Vec<PointerAction>, Sender<Result<()>>),
-    ReleasePointer(ContextId, Sender<Result<()>>),
+    Keyboard(ContextId, Vec<KeyAction>, Sender<Result<()>>),
+    ReleaseInput(ContextId, Sender<Result<()>>),
     Center(ContextId, u64, Sender<Result<(f64, f64)>>),
     CallHelper {
         context: ContextId,
@@ -61,6 +62,8 @@ struct BrowsingContext {
     /// Where the mouse pointer is, and which of its buttons are down.
     pointer: (f64, f64),
     buttons: Vec<u8>,
+    /// The keys that are down, as (key, code), in the order they went down.
+    keys: Vec<(String, String)>,
 }
 
 impl BrowsingContext {
@@ -278,13 +281,34 @@ impl Runtime {
                     let _ = reply.send(Err(error));
                 }
             },
-            Request::ReleasePointer(id, reply) => {
-                let held: Result<Vec<PointerAction>> = self.context(&id).map(|context| {
-                    context
-                        .buttons
-                        .iter()
-                        .map(|button| PointerAction::Up { button: *button })
-                        .collect()
+            Request::Keyboard(id, actions, reply) => {
+                let _ = reply.send(self.context(&id).map(|context| {
+                    for action in actions {
+                        let (function, key, code) = match action {
+                            KeyAction::Down { key, code } => {
+                                context.keys.push((key.clone(), code.clone()));
+                                ("keyDown", key, code)
+                            }
+                            KeyAction::Up { key, code } => {
+                                context.keys.retain(|held| held.0 != key);
+                                ("keyUp", key, code)
+                            }
+                        };
+                        context
+                            .fire(function, &format!("{}, {}", js_string(&key), js_string(&code)));
+                    }
+                }));
+            }
+            Request::ReleaseInput(id, reply) => {
+                // What went down last comes up first.
+                let held = self.context(&id).map(|context| {
+                    let keys: Vec<(String, String)> = context.keys.drain(..).rev().collect();
+                    for (key, code) in keys {
+                        context
+                            .fire("keyUp", &format!("{}, {}", js_string(&key), js_string(&code)));
+                    }
+                    let buttons = context.buttons.iter().rev();
+                    buttons.map(|button| PointerAction::Up { button: *button }).collect::<Vec<_>>()
                 });
                 let _ = reply.send(held.and_then(|actions| self.pointer(&id, &actions)));
             }
@@ -337,6 +361,7 @@ impl Runtime {
             navigation: None,
             pointer: (0.0, 0.0),
             buttons: Vec::new(),
+            keys: Vec::new(),
         });
         self.emit(Event::ContextCreated(info.clone()));
         info
@@ -725,6 +750,27 @@ impl Runtime {
 
 fn emit(subscribers: &mut Vec<Listener>, event: Event) {
     subscribers.retain_mut(|subscriber| subscriber(&event));
+}
+
+/// `text` as a JavaScript string literal.
+fn js_string(text: &str) -> String {
+    let mut literal = String::with_capacity(text.len() + 2);
+    literal.push('"');
+    for c in text.chars() {
+        match c {
+            '"' | '\\' => {
+                literal.push('\\');
+                literal.push(c);
+            }
+            // Control characters and the line separators cannot stand in a literal as they are.
+            c if c < ' ' || c == '\u{2028}' || c == '\u{2029}' => {
+                literal.push_str(&format!("\\u{{{:x}}}", c as u32));
+            }
+            c => literal.push(c),
+        }
+    }
+    literal.push('"');
+    literal
 }
 
 /// Lays out the page for the viewport and returns its rectangles.

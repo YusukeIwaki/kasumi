@@ -1,9 +1,9 @@
-//! The `input` module. Only the mouse so far.
+//! The `input` module: the mouse and the keyboard.
 
 use std::thread;
 use std::time::Duration;
 
-use kasumi_engine::{ContextInfo, PointerAction};
+use kasumi_engine::{ContextInfo, KeyAction, PointerAction};
 use serde_json::{Value, json};
 
 use crate::error::{BidiError, CommandResult, ErrorCode};
@@ -13,7 +13,7 @@ pub fn dispatch(session: &mut Session, command: &str, params: &Value) -> Command
     match command {
         "performActions" => perform_actions(session, params),
         "releaseActions" => {
-            session.engine.release_pointer(params::string(params, "context")?)?;
+            session.engine.release_input(params::string(params, "context")?)?;
             Ok(json!({}))
         }
         _ => Err(BidiError::new(ErrorCode::UnknownCommand, format!("input.{command}"))),
@@ -24,6 +24,7 @@ pub fn dispatch(session: &mut Session, command: &str, params: &Value) -> Command
 enum Step {
     Pause(Duration),
     Pointer(PointerAction),
+    Key(KeyAction),
     /// A move relative to the middle of a node, given by its sharedId.
     MoveToNode {
         shared_id: String,
@@ -67,7 +68,8 @@ fn perform_actions(session: &mut Session, params: &Value) -> CommandResult {
                 }
                 actions.iter().map(pointer_step).collect()
             }
-            "key" | "wheel" => return Err(unsupported("only pointer input is supported")),
+            "key" => actions.iter().map(key_step).collect(),
+            "wheel" => return Err(unsupported("there is no scrolling, and so no wheel input")),
             _ => return invalid("unknown type of input source"),
         };
         sequences.push(steps?);
@@ -85,6 +87,10 @@ fn perform_actions(session: &mut Session, params: &Value) -> CommandResult {
                     continue;
                 }
                 Step::Pointer(action) => *action,
+                Step::Key(action) => {
+                    session.engine.keyboard(&context.id, std::slice::from_ref(action))?;
+                    continue;
+                }
                 Step::MoveToNode { shared_id, x, y } => {
                     let node = node_number(&context, shared_id)?;
                     let (center_x, center_y) = session.engine.center(&context.id, node)?;
@@ -128,6 +134,90 @@ fn pause(action: &Value) -> Result<Step, BidiError> {
     match params::string(action, "type")? {
         "pause" => Ok(Step::Pause(duration(action)?)),
         _ => invalid("an input source of type \"none\" can only pause"),
+    }
+}
+
+fn key_step(action: &Value) -> Result<Step, BidiError> {
+    let key = || {
+        let value = params::string(action, "value")?;
+        let mut characters = value.chars();
+        match (characters.next(), characters.next()) {
+            (Some(character), None) => Ok(key_of(character)),
+            _ => invalid("the \"value\" of a key action must be a single character"),
+        }
+    };
+    match params::string(action, "type")? {
+        "pause" => Ok(Step::Pause(duration(action)?)),
+        "keyDown" => key().map(|(key, code)| Step::Key(KeyAction::Down { key, code })),
+        "keyUp" => key().map(|(key, code)| Step::Key(KeyAction::Up { key, code })),
+        _ => invalid("unknown key action"),
+    }
+}
+
+/// The DOM `key` and `code` of a character of a key action (WebDriver
+/// §15.4.2 Keyboard actions): the private-use characters stand for the keys
+/// that produce no character, and `code` is where a US keyboard has the key.
+fn key_of(character: char) -> (String, String) {
+    let named = |key: &str, code: &str| (key.to_owned(), code.to_owned());
+    match character {
+        '\u{E003}' => named("Backspace", "Backspace"),
+        '\u{E004}' => named("Tab", "Tab"),
+        '\u{E006}' => named("Enter", "Enter"),
+        '\u{E007}' => named("Enter", "NumpadEnter"),
+        '\u{E008}' => named("Shift", "ShiftLeft"),
+        '\u{E009}' => named("Control", "ControlLeft"),
+        '\u{E00A}' => named("Alt", "AltLeft"),
+        '\u{E00B}' => named("Pause", "Pause"),
+        '\u{E00C}' => named("Escape", "Escape"),
+        '\u{E00D}' => named(" ", "Space"),
+        '\u{E00E}' => named("PageUp", "PageUp"),
+        '\u{E00F}' => named("PageDown", "PageDown"),
+        '\u{E010}' => named("End", "End"),
+        '\u{E011}' => named("Home", "Home"),
+        '\u{E012}' => named("ArrowLeft", "ArrowLeft"),
+        '\u{E013}' => named("ArrowUp", "ArrowUp"),
+        '\u{E014}' => named("ArrowRight", "ArrowRight"),
+        '\u{E015}' => named("ArrowDown", "ArrowDown"),
+        '\u{E016}' => named("Insert", "Insert"),
+        '\u{E017}' => named("Delete", "Delete"),
+        '\u{E03D}' => named("Meta", "MetaLeft"),
+        '\u{E050}' => named("Shift", "ShiftRight"),
+        '\u{E051}' => named("Control", "ControlRight"),
+        '\u{E052}' => named("Alt", "AltRight"),
+        '\u{E053}' => named("Meta", "MetaRight"),
+        '\u{E031}'..='\u{E03C}' => {
+            let name = format!("F{}", character as u32 - 0xE030);
+            (name.clone(), name)
+        }
+        '\u{E000}'..='\u{F8FF}' => named("Unidentified", ""),
+        _ => {
+            // Each key of the US layout, as its unshifted and shifted character.
+            const KEYS: &[(&str, &str)] = &[
+                ("`~", "Backquote"),
+                ("-_", "Minus"),
+                ("=+", "Equal"),
+                ("[{", "BracketLeft"),
+                ("]}", "BracketRight"),
+                ("\\|", "Backslash"),
+                (";:", "Semicolon"),
+                ("'\"", "Quote"),
+                (",<", "Comma"),
+                (".>", "Period"),
+                ("/?", "Slash"),
+                (" ", "Space"),
+            ];
+            let code = if character.is_ascii_alphabetic() {
+                format!("Key{}", character.to_ascii_uppercase())
+            } else if character.is_ascii_digit() {
+                format!("Digit{character}")
+            } else if let Some(digit) = ")!@#$%^&*(".find(character) {
+                format!("Digit{digit}")
+            } else {
+                let key = KEYS.iter().find(|(characters, _)| characters.contains(character));
+                key.map_or(String::new(), |(_, code)| (*code).to_owned())
+            };
+            (character.to_string(), code)
+        }
     }
 }
 

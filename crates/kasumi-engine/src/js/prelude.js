@@ -110,6 +110,9 @@
       super(type, init);
       this.key = init.key ?? "";
       this.code = init.code ?? "";
+      this.location = init.location ?? 0;
+      this.keyCode = this.which = init.keyCode ?? 0;
+      this.charCode = init.charCode ?? 0;
       for (const key of ["ctrlKey", "shiftKey", "altKey", "metaKey", "repeat"]) this[key] = Boolean(init[key]);
     }
   }
@@ -712,6 +715,15 @@
   define("HTMLOptionElement", ["option"], [["value"], ["selected", "boolean"], ["disabled", "boolean"], ["label"]]);
   const textarea = define("HTMLTextAreaElement", ["textarea"], [["name"], ["disabled", "boolean"], ["required", "boolean"], ["placeholder"], ["readOnly", "boolean"]]);
   stateful(textarea, "value", "value", "setValue", (value) => String(value ?? ""));
+  // HTML §4.10.20 APIs for the text control selections
+  for (const type of [input, textarea]) {
+    Object.defineProperties(type.prototype, {
+      selectionStart: { configurable: true, get() { return selectionOf(this).start; }, set(start) { select(this, Number(start), Math.max(Number(start), selectionOf(this).end)); } },
+      selectionEnd: { configurable: true, get() { return selectionOf(this).end; }, set(end) { select(this, Math.min(selectionOf(this).start, Number(end)), Number(end)); } },
+      setSelectionRange: { configurable: true, writable: true, value(start, end) { select(this, Number(start), Number(end)); } },
+      select: { configurable: true, writable: true, value() { select(this, 0, call("value", this[ID]).length); } },
+    });
+  }
   for (const [name, tags] of [
     ["HTMLDivElement", ["div"]],
     ["HTMLSpanElement", ["span"]],
@@ -912,7 +924,10 @@
   // on what gains it.
   const moveFocus = (element) => {
     const old = focused();
+    if (element) tabStart = element;
     if (old === element) return;
+    // A text control that was edited reports it when it loses the focus.
+    if (old) commit(old);
     call("focus", element ? element[ID] : null);
     if (old) {
       old.dispatchEvent(new FocusEvent("blur", { relatedTarget: element }));
@@ -973,11 +988,12 @@
               after: changed,
             };
         }
-        // Submitting a form is not implemented yet; other inputs do nothing.
+        if (["submit", "image"].includes(element.getAttribute("type")?.toLowerCase())) return { after: () => submit(formOf(element), element) };
         return {};
       case "button":
-        // Submitting a form is not implemented yet.
-        return {};
+        // HTML §4.10.6 The button element: a submit button unless it says otherwise.
+        if (["reset", "button"].includes((element.getAttribute("type") ?? "").toLowerCase())) return {};
+        return { after: () => submit(formOf(element), element) };
       case "label":
         // HTML §4.10.4 The label element: a click on the label is a click on
         // its control, unless it was on interactive content inside the label.
@@ -996,6 +1012,23 @@
     }
     return null;
   };
+  const formOf = (node) => {
+    while (node && node.localName !== "form") node = node.parentNode;
+    return node ?? null;
+  };
+  class SubmitEvent extends Event {
+    constructor(type, init = {}) {
+      super(type, init);
+      this.submitter = init.submitter ?? null;
+    }
+  }
+  // HTML §4.10.21.3 Form submission algorithm, as far as the submit event.
+  // Sending the form and navigating are not implemented yet.
+  const submit = (form, submitter) => {
+    if (!form || !form.isConnected) return;
+    fire(form, new SubmitEvent("submit", { bubbles: true, cancelable: true, submitter }));
+  };
+
   const radioGroup = (radio) => {
     const name = radio.getAttribute("name");
     if (!name) return [radio];
@@ -1159,6 +1192,7 @@
     UIEvent,
     MouseEvent,
     PointerEvent,
+    SubmitEvent,
     KeyboardEvent,
     InputEvent,
     FocusEvent,
@@ -1228,6 +1262,124 @@
     return target.dispatchEvent(event);
   };
 
+  // ---- Keyboard input ----
+
+  const MODIFIERS = { Shift: "shiftKey", Control: "ctrlKey", Alt: "altKey", Meta: "metaKey" };
+  const modifiers = { shiftKey: false, ctrlKey: false, altKey: false, metaKey: false };
+  // The element the space bar went down on.
+  let spaced = null;
+  // Where Tab continues from: what was last focused or clicked.
+  let tabStart = null;
+  // The legacy key codes of the keys that have one that is not their character's.
+  const KEY_CODES = { Backspace: 8, Tab: 9, Enter: 13, Shift: 16, Control: 17, Alt: 18, Pause: 19, Escape: 27, " ": 32, PageUp: 33, PageDown: 34, End: 35, Home: 36, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Insert: 45, Delete: 46, Meta: 91 };
+  const keyEvent = (type, key, code) => {
+    // keypress reports the character; the others the key, where letters count as capitals.
+    const character = [...key].length === 1 ? key.codePointAt(0) : 0;
+    const keyCode = type === "keypress" ? (key === "Enter" ? 13 : character) : (KEY_CODES[key] ?? (/^[a-z0-9]$/i.test(key) ? key.toUpperCase().charCodeAt(0) : 0));
+    return new KeyboardEvent(type, { bubbles: true, cancelable: true, composed: true, view: globalThis, key, code, keyCode, charCode: type === "keypress" ? keyCode : 0, ...modifiers });
+  };
+  const isButton = (element) => element.localName === "button" || (element.localName === "input" && ["button", "submit", "reset", "image"].includes(element.getAttribute("type")?.toLowerCase()));
+  const isToggle = (element) => element.localName === "input" && ["checkbox", "radio"].includes(element.getAttribute("type")?.toLowerCase());
+  // The controls that hold text the user can edit (HTML §4.10.5.1.2 onwards).
+  const TEXT_TYPES = ["text", "search", "tel", "url", "email", "password", "number"];
+  const isTextControl = (element) => {
+    if (isDisabled(element)) return false;
+    if (element.localName === "textarea") return true;
+    return element.localName === "input" && TEXT_TYPES.includes((element.getAttribute("type") ?? "text").toLowerCase() || "text");
+  };
+
+  // The selection of each text control, as offsets into its value. Without
+  // one, the caret is at the end.
+  const selections = new WeakMap();
+  const selectionOf = (control) => {
+    const length = call("value", control[ID]).length;
+    const { start, end } = selections.get(control) ?? { start: length, end: length };
+    return { start: Math.min(start, length), end: Math.min(end, length) };
+  };
+  const select = (control, start, end) => selections.set(control, { start: Math.min(start, end), end });
+  // The text controls the user has edited since they last reported a change.
+  const edited = new WeakSet();
+  const commit = (control) => {
+    if (!edited.delete(control) || !control.isConnected) return;
+    control.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+
+  // What a key does in a text control (Input Events §5.1): beforeinput, the
+  // change to the value, input.
+  const edit = (control, key, typed) => {
+    const multiline = control.localName === "textarea";
+    const value = call("value", control[ID]);
+    const { start, end } = selectionOf(control);
+    let inputType;
+    let next = null;
+    let caret = start;
+    if (typed) {
+      inputType = "insertText";
+      next = value.slice(0, start) + key + value.slice(end);
+      caret = start + key.length;
+    } else if (key === "Enter") {
+      inputType = "insertLineBreak";
+      if (multiline) {
+        next = `${value.slice(0, start)}\n${value.slice(end)}`;
+        caret = start + 1;
+      }
+    } else if (key === "Backspace" || key === "Delete") {
+      inputType = key === "Backspace" ? "deleteContentBackward" : "deleteContentForward";
+      const from = start !== end || key === "Delete" ? start : Math.max(0, start - 1);
+      const to = start !== end || key === "Backspace" ? end : Math.min(value.length, end + 1);
+      next = value.slice(0, from) + value.slice(to);
+      caret = from;
+    } else {
+      // Keys that only move the caret.
+      const moved = { ArrowLeft: start !== end ? start : start - 1, ArrowRight: start !== end ? end : end + 1, Home: 0, End: value.length }[key];
+      if (moved !== undefined) select(control, Math.max(0, Math.min(value.length, moved)), Math.max(0, Math.min(value.length, moved)));
+      return;
+    }
+    const data = typed ? key : null;
+    const allowed = fire(control, new InputEvent("beforeinput", { bubbles: true, cancelable: true, composed: true, inputType, data }));
+    const writable = !control.hasAttribute("readonly");
+    if (allowed && writable && next !== null && next !== value) {
+      call("setValue", control[ID], next);
+      select(control, caret, caret);
+      edited.add(control);
+      fire(control, new InputEvent("input", { bubbles: true, composed: true, inputType, data }));
+    }
+    // HTML §4.10.21.2 Implicit submission: Enter in a single-line field.
+    if (allowed && key === "Enter" && !multiline) {
+      commit(control);
+      const form = formOf(control);
+      if (!form) return;
+      const controls = [...form.querySelectorAll("button, input")];
+      const button = controls.find((other) => !isDisabled(other) && (other.localName === "button" ? !["reset", "button"].includes((other.getAttribute("type") ?? "").toLowerCase()) : ["submit", "image"].includes(other.getAttribute("type")?.toLowerCase())));
+      if (button) fire(button, new PointerEvent("click", { bubbles: true, cancelable: true, composed: true, view: globalThis, ...POINTER }));
+      else if (controls.filter((other) => other.localName === "input" && isTextControl(other)).length === 1) submit(form, null);
+    }
+  };
+
+  // HTML §6.6.3 Sequential focus navigation: positive tabindex values first,
+  // in their order, then everything else in tree order.
+  const moveFocusByTab = (backwards) => {
+    const index = (element) => (element.hasAttribute("tabindex") ? Number.parseInt(element.getAttribute("tabindex"), 10) || 0 : 0);
+    const all = [...document.querySelectorAll("*")];
+    const stops = all.filter((element) => isFocusable(element) && index(element) >= 0);
+    const rendered = new Set(ids(call("rendered", stops.map((element) => element[ID]).join(","))));
+    const order = stops.filter((element) => rendered.has(element[ID]));
+    order.sort((a, b) => (index(a) || Infinity) - (index(b) || Infinity));
+    if (backwards) order.reverse();
+    let next;
+    if (!tabStart || !tabStart.isConnected) next = order[0];
+    else if (order.includes(tabStart)) next = order[order.indexOf(tabStart) + 1];
+    else {
+      // From something that is not a stop itself: the next stop after it in the tree.
+      const position = all.indexOf(tabStart);
+      next = order.find((element) => index(element) === 0 && (backwards ? all.indexOf(element) < position : all.indexOf(element) > position));
+    }
+    // Past the last stop, the focus leaves the document; the next Tab starts over.
+    moveFocus(next ?? null);
+    if (!next) tabStart = null;
+    else if (isTextControl(next)) select(next, 0, call("value", next[ID]).length);
+  };
+
   // What the engine calls into.
   const engine = {
     setReadyState(state) {
@@ -1272,6 +1424,34 @@
       let receiver = target;
       while (receiver && !isFocusable(receiver)) receiver = receiver.parentNode;
       moveFocus(receiver instanceof Element ? receiver : null);
+      tabStart = target;
+      // The caret goes where the click was; without text geometry, to the end.
+      if (receiver instanceof Element && isTextControl(receiver)) selections.delete(receiver);
+    },
+    // A key went down (UI Events §3.7 Keyboard events, Input Events).
+    keyDown(key, code) {
+      if (key in MODIFIERS) modifiers[MODIFIERS[key]] = true;
+      const target = focused() ?? document.body ?? document.documentElement;
+      spaced = null;
+      if (!fire(target, keyEvent("keydown", key, code))) return;
+      if (key === "Tab") return moveFocusByTab(modifiers.shiftKey);
+      const typed = [...key].length === 1 && !modifiers.ctrlKey && !modifiers.metaKey;
+      const link = target.localName === "a" && target.hasAttribute("href");
+      // keypress is only for keys that produce characters; Chromium leaves it out for Enter on a link.
+      if ((typed || (key === "Enter" && !link)) && !fire(target, keyEvent("keypress", key, code))) return;
+      if (isTextControl(target)) return edit(target, key, typed);
+      if (key === " ") spaced = target;
+      else if (key === "Enter" && (link || isButton(target))) fire(target, new PointerEvent("click", { bubbles: true, cancelable: true, composed: true, view: globalThis, ...POINTER }));
+    },
+    keyUp(key, code) {
+      if (key in MODIFIERS) modifiers[MODIFIERS[key]] = false;
+      const target = focused() ?? document.body ?? document.documentElement;
+      fire(target, keyEvent("keyup", key, code));
+      // The space bar clicks buttons and toggles when it is released.
+      if (key === " " && spaced === target && (isButton(target) || isToggle(target))) {
+        fire(target, new PointerEvent("click", { bubbles: true, cancelable: true, composed: true, view: globalThis, ...POINTER }));
+      }
+      spaced = null;
     },
     // A mouse button came up over the element with this id. A click follows
     // on the element that saw both the press and the release.

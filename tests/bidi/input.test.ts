@@ -256,7 +256,13 @@ test("input sources that are not implemented say so", async () => {
   const error = await kasumi.bidi
     .send("input.performActions", {
       context,
-      actions: [{ type: "key", id: "keys", actions: [{ type: "keyDown", value: "a" }] }],
+      actions: [
+        {
+          type: "wheel",
+          id: "wheel",
+          actions: [{ type: "scroll", x: 0, y: 0, deltaX: 0, deltaY: 100 }],
+        },
+      ],
     })
     .catch((e) => e);
   expect(error.code).toBe("unsupported operation");

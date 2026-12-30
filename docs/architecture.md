@@ -87,7 +87,7 @@ BiDi:
 - `browser.close`
 - `browsingContext.create` / `browsingContext.getTree` / `browsingContext.close`
 - `browsingContext.captureScreenshot`(ビューポート全体の PNG。`clip` や `origin` などの引数は未対応)
-- `input.performActions` / `input.releaseActions`(マウスだけ。キーとホイールは `unsupported operation`。下の「マウスの入力」)
+- `input.performActions` / `input.releaseActions`(マウスとキーボード。ホイールは `unsupported operation`。下の「マウスの入力」「キーボードの入力」)
 - `browsingContext.locateNodes`(`css`、`accessibility`、`innerText`。`xpath` と `context` は `unsupported operation`)
 - `browsingContext.navigate`(`http:`、`https:`(Linux のみ)、`about:blank`。URL は WHATWG URL のパーサで読む。Chromium と同じく現在の文書を基準にはせず、相対 URL は `invalid argument`。IDNA、IPv6、`file:`、認証情報つきの URL は未対応で `unknown error`。期待値は `bun tools/url-capture.ts` で Chromium から採取する。リダイレクト、cookie は未対応。gzip と deflate の応答は展開する。本文は UTF-8 の HTML として解釈する(「外部クレート」の文字コードの項)。`wait` は仕様どおりで、省略時は `none`)
 - `script.evaluate` / `script.callFunction` / `script.disown` / `script.getRealms`(値の直列化は下の「スクリプトの値の受け渡し」。`awaitPromise` は受け取るだけで、Promise を待たない。サンドボックスは未対応)
@@ -130,6 +130,20 @@ BiDi:
 - `template` の中身は、要素の子ではなく `Element::content` が指すフラグメントに入る。スクリプトからは `content`、直列化(`innerHTML`)もそちらを見る。
 - SVG と MathML の要素は `Element::namespace` で区別する。名前が同じでも HTML の要素としては扱わない(`a`、`title`、`script` など)。SVG の中の `script` は実行しない。MathML は a11y のロールが未対応で、中身だけが出る。
 - 未対応: `frameset`、`document.write`。
+
+## キーボードの入力
+
+`Engine::keyboard` が、キーを押す・離すを順に行う。キーは DOM の `key` と `code` で渡す。BiDi 層(`input.rs` の `key_of`)が、WebDriver の文字(文字を出さないキーは私用領域の文字)をそれに直す。`code` は US 配列での位置。
+
+- イベントはプレリュードの `__kasumi.keyDown` / `keyUp` が、フォーカスのある要素(無ければ `body`)に発火する。順序と中身は Chromium で記録したもの(`tests/bidi/keyboard.test.ts`): 文字を打つキーは `keydown` → `keypress` → `beforeinput` → `input` → `keyup`。`keydown` か `keypress` を取り消すと文字は入らず、`beforeinput` を取り消すと `input` が起きない。
+- **文字の入力**は、`input`(テキスト系の type)と `textarea` が対象。値はホスト操作で直接書き換える(要素の `value` プロパティを通さない)ので、React のように `value` プロパティを差し替えて変化を見張るフレームワークでも、入力が変化として見える。
+- **選択範囲**は部品ごとに値の中の位置で持つ(`selectionStart` / `selectionEnd` / `setSelectionRange` / `select`)。クリックでフォーカスしたときはカレットが末尾、Tab で入ったときは全選択。Backspace、Delete、左右の矢印、Home、End が効く。Shift を押しながらの範囲選択、コピーと貼り付け、IME の変換はまだ無い。
+- **`change`** は、打ち込んだ後にフォーカスが外れるとき(`blur` の前)と、Enter のときに発火する。
+- **Tab** は、`tabindex` が正のものを先に、残りを文書の順に回る。無効な部品、`tabindex` が負のもの、表示されていないもの(`display: none` など。ホスト操作 `rendered`)は飛ばす。最後の次は文書の外(`body`)に出て、その次で先頭に戻る。起点は、最後にフォーカスかクリックされた要素。
+- **Enter**: 1 行の欄では、フォームの送信ボタンがあればそれをクリックし、無くて欄が 1 つだけならフォームを送信する。`textarea` では改行。ボタンとリンクではクリック。
+- **スペース**: キーを離したときに、ボタンをクリックし、チェックボックスとラジオボタンを切り替える。
+- **フォームの送信**は、`submit` イベント(`SubmitEvent`)を発火するところまで。送信して遷移する部分はまだ無い(#27)。
+- 記号キーの `keyCode` は 0 のまま(英数字、スペース、制御キーだけ正しい)。`select` 要素のキー操作はまだ無い。
 
 ## kasumi: 拡張
 

@@ -77,6 +77,14 @@ pub enum PointerAction {
     Up { button: u8 },
 }
 
+/// Something the user does with the keyboard. `key` and `code` are the values
+/// of the DOM's `KeyboardEvent`: `"a"` and `"KeyA"`, `"Enter"` and `"Enter"`.
+#[derive(Debug, Clone, PartialEq)]
+pub enum KeyAction {
+    Down { key: String, code: String },
+    Up { key: String, code: String },
+}
+
 /// How far a navigation must have come before its caller is told.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum NavigationWait {
@@ -218,9 +226,16 @@ impl Engine {
         self.call(|reply| runtime::Request::Pointer(id.to_owned(), actions.to_vec(), reply))?
     }
 
-    /// Releases the mouse buttons that are down in the context.
-    pub fn release_pointer(&self, id: &str) -> Result<()> {
-        self.call(|reply| runtime::Request::ReleasePointer(id.to_owned(), reply))?
+    /// Performs keyboard input in the context, in order: the focused element
+    /// receives the events of each key, and keys do what they do (type into
+    /// text fields, move the focus, click buttons, submit forms).
+    pub fn keyboard(&self, id: &str, actions: &[KeyAction]) -> Result<()> {
+        self.call(|reply| runtime::Request::Keyboard(id.to_owned(), actions.to_vec(), reply))?
+    }
+
+    /// Releases the keys and mouse buttons that are down in the context.
+    pub fn release_input(&self, id: &str) -> Result<()> {
+        self.call(|reply| runtime::Request::ReleaseInput(id.to_owned(), reply))?
     }
 
     /// The point of the viewport at the middle of a node (given by the number
