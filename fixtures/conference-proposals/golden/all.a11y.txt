@@ -1,0 +1,189 @@
+RootWebArea "プロポーザル一覧 - かすみカンファレンス 2027" focused
+  navigation "メインメニュー"
+    link "かすみカンファレンス 2027"
+      StaticText "かすみカンファレンス 2027"
+    list
+      listitem level=1
+        link "タイムテーブル"
+          StaticText "タイムテーブル"
+      listitem level=1
+        link "プロポーザル"
+          StaticText "プロポーザル"
+      listitem level=1
+        link "ログイン"
+          StaticText "ログイン"
+  main
+    heading "プロポーザル一覧" level=1
+      StaticText "プロポーザル一覧"
+    paragraph
+      StaticText "6 件中 4 件を表示"
+    list "トラックで絞り込む"
+      listitem level=1
+        link "すべて"
+          StaticText "すべて"
+      listitem level=1
+        link "レギュラートーク"
+          StaticText "レギュラートーク"
+      listitem level=1
+        link "LT"
+          StaticText "LT"
+      listitem level=1
+        link "チョークトーク"
+          StaticText "チョークトーク"
+      listitem level=1
+        link "スポンサーセッション"
+          StaticText "スポンサーセッション"
+    article
+      paragraph
+        StaticText "レギュラートーク"
+      heading "小さなブラウザエンジンを一から作って分かったこと" level=2
+        link "小さなブラウザエンジンを一から作って分かったこと"
+          StaticText "小さなブラウザエンジンを一から作って分かったこと"
+      StaticText "霞 みどり"
+      link "霞 みどり のプロフィール"
+        StaticText "@kasumi_midori"
+      heading "扱うテーマ / 技術要素" level=3
+        StaticText "扱うテーマ / 技術要素"
+      paragraph
+        StaticText "ブラウザ、Rust、アクセシビリティ"
+      heading "背景 / 課題設定" level=3
+        StaticText "背景 / 課題設定"
+      paragraph
+        StaticText "既存のブラウザは高機能だが重い。必要な部分だけを作ると何が残るのかを確かめた。"
+      heading "このセッションで得られること" level=3
+        StaticText "このセッションで得られること"
+      list
+        listitem level=1
+          ListMarker "• "
+          StaticText "HTML パーサの最小構成"
+        listitem level=1
+          ListMarker "• "
+          StaticText "アクセシビリティツリーの作り方"
+      DescriptionList
+        term "対象者レベル"
+          StaticText "対象者レベル"
+        definition
+          StaticText "中級"
+      paragraph
+        StaticText "採択"
+        StaticText " "
+        time
+          StaticText "2027/01/09 15:00〜"
+        StaticText " "
+        StaticText "ホール A"
+      paragraph
+        button "お気に入り" disabled
+          StaticText "お気に入り"
+    article
+      paragraph
+        StaticText "LT"
+      heading "テストを先に書くと設計がどう変わるか" level=2
+        link "テストを先に書くと設計がどう変わるか"
+          StaticText "テストを先に書くと設計がどう変わるか"
+      StaticText "浜 太郎"
+      heading "扱うテーマ / 技術要素" level=3
+        StaticText "扱うテーマ / 技術要素"
+      paragraph
+        StaticText "テスト、設計"
+      heading "背景 / 課題設定" level=3
+        StaticText "背景 / 課題設定"
+      paragraph
+        StaticText "後からテストを書こうとして書けなかった経験から。"
+      heading "このセッションで得られること" level=3
+        StaticText "このセッションで得られること"
+      list
+        listitem level=1
+          ListMarker "• "
+          StaticText "テストしやすい境界の見つけ方"
+      DescriptionList
+        term "対象者レベル"
+          StaticText "対象者レベル"
+        definition
+          StaticText "初級"
+      paragraph
+        StaticText "選考中"
+      paragraph
+        button "お気に入り" disabled
+          StaticText "お気に入り"
+    article
+      paragraph
+        StaticText "チョークトーク"
+      heading "運用で学んだログの残し方" level=2
+        link "運用で学んだログの残し方"
+          StaticText "運用で学んだログの残し方"
+      StaticText "森 さくら"
+      link "森 さくら のプロフィール"
+        StaticText "@mori_sakura"
+      heading "扱うテーマ / 技術要素" level=3
+        StaticText "扱うテーマ / 技術要素"
+      paragraph
+        StaticText "運用、可観測性"
+      heading "背景 / 課題設定" level=3
+        StaticText "背景 / 課題設定"
+      paragraph
+        StaticText "障害のたびにログが足りなかった。"
+      heading "このセッションで得られること" level=3
+        StaticText "このセッションで得られること"
+      list
+        listitem level=1
+          ListMarker "• "
+          StaticText "何を残すかの判断基準"
+        listitem level=1
+          ListMarker "• "
+          StaticText "残しすぎないための工夫"
+      DescriptionList
+        term "対象者レベル"
+          StaticText "対象者レベル"
+        definition
+          StaticText "中級"
+      paragraph
+        StaticText "採択"
+        StaticText " "
+        time
+          StaticText "2027/01/10 11:00〜"
+        StaticText " "
+        StaticText "交流スペース"
+      paragraph
+        button "お気に入り" disabled
+          StaticText "お気に入り"
+    article
+      paragraph
+        StaticText "レギュラートーク"
+      heading "型で守るフォーム入力" level=2
+        link "型で守るフォーム入力"
+          StaticText "型で守るフォーム入力"
+      StaticText "岡 ひかり"
+      heading "扱うテーマ / 技術要素" level=3
+        StaticText "扱うテーマ / 技術要素"
+      paragraph
+        StaticText "TypeScript、フォーム"
+      heading "背景 / 課題設定" level=3
+        StaticText "背景 / 課題設定"
+      paragraph
+        StaticText "入力検証のコードが画面ごとに違っていた。"
+      heading "このセッションで得られること" level=3
+        StaticText "このセッションで得られること"
+      list
+        listitem level=1
+          ListMarker "• "
+          StaticText "検証ルールを型から導く方法"
+      DescriptionList
+        term "対象者レベル"
+          StaticText "対象者レベル"
+        definition
+          StaticText "初級"
+      paragraph
+        StaticText "選考中"
+      paragraph
+        button "お気に入り" disabled
+          StaticText "お気に入り"
+    navigation "ページ"
+      list
+        listitem level=1
+          StaticText "1"
+        listitem level=1
+          link "2"
+            StaticText "2"
+  contentinfo
+    paragraph
+      StaticText "© Kasumi Conference"

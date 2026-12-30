@@ -139,7 +139,7 @@ impl Builder<'_> {
             true
         }
         let mut found = false;
-        matches!(self.box_display(id), Display::Block | Display::ListItem)
+        matches!(self.box_display(id), Display::Block | Display::ListItem | Display::InlineBlock)
             && scan(self, id, &mut found)
             && found
     }

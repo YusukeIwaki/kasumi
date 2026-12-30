@@ -1,0 +1,25 @@
+* { box-sizing: border-box; }
+body { margin: 0; font-family: sans-serif; font-size: 16px; line-height: 1.5; color: #212529; }
+a { color: #0d6efd; }
+.navbar { display: flex; align-items: center; justify-content: space-between; padding: 8px 16px; background: #212529; }
+.navbar a { color: #ffffff; text-decoration: none; }
+.navbar ul { display: flex; gap: 16px; margin: 0; padding: 0; list-style: none; }
+.brand { font-size: 20px; }
+.container { max-width: 960px; margin: 0 auto; padding: 16px; }
+h1 { font-size: 32px; margin: 16px 0; }
+.count { color: #6c757d; }
+.filters, .pagination ul { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; padding: 0; list-style: none; }
+.filters a, .pagination a, .pagination span { display: block; padding: 4px 12px; border: 1px solid #dee2e6; border-radius: 4px; text-decoration: none; }
+.filters a[aria-current], .pagination span { background: #0d6efd; color: #ffffff; }
+.proposal { margin-bottom: 16px; padding: 16px; border: 1px solid #dee2e6; border-radius: 6px; }
+.track { display: inline-block; margin: 0; padding: 2px 8px; background: #e9ecef; font-size: 13px; }
+.proposal h2 { margin: 8px 0; font-size: 22px; }
+.proposal h3 { margin: 12px 0 4px; font-size: 15px; color: #495057; }
+.proposal p, .proposal ul, .proposal dl { margin: 0 0 8px; }
+.speaker { display: flex; align-items: center; gap: 8px; }
+.speaker img { border-radius: 50%; background: #adb5bd; }
+.audience { display: flex; gap: 8px; }
+.audience dd { margin: 0; }
+.badge { padding: 2px 8px; background: #6c757d; color: #ffffff; font-size: 13px; }
+.badge.accepted { background: #198754; }
+footer { padding: 16px; background: #f8f9fa; text-align: center; }

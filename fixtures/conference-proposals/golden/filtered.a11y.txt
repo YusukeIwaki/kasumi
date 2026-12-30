@@ -1,0 +1,106 @@
+RootWebArea "プロポーザル一覧 - かすみカンファレンス 2027" focused
+  navigation "メインメニュー"
+    link "かすみカンファレンス 2027"
+      StaticText "かすみカンファレンス 2027"
+    list
+      listitem level=1
+        link "タイムテーブル"
+          StaticText "タイムテーブル"
+      listitem level=1
+        link "プロポーザル"
+          StaticText "プロポーザル"
+      listitem level=1
+        link "ログイン"
+          StaticText "ログイン"
+  main
+    heading "プロポーザル一覧" level=1
+      StaticText "プロポーザル一覧"
+    paragraph
+      StaticText "2 件中 2 件を表示"
+    list "トラックで絞り込む"
+      listitem level=1
+        link "すべて"
+          StaticText "すべて"
+      listitem level=1
+        link "レギュラートーク"
+          StaticText "レギュラートーク"
+      listitem level=1
+        link "LT"
+          StaticText "LT"
+      listitem level=1
+        link "チョークトーク"
+          StaticText "チョークトーク"
+      listitem level=1
+        link "スポンサーセッション"
+          StaticText "スポンサーセッション"
+    article
+      paragraph
+        StaticText "LT"
+      heading "テストを先に書くと設計がどう変わるか" level=2
+        link "テストを先に書くと設計がどう変わるか"
+          StaticText "テストを先に書くと設計がどう変わるか"
+      StaticText "浜 太郎"
+      heading "扱うテーマ / 技術要素" level=3
+        StaticText "扱うテーマ / 技術要素"
+      paragraph
+        StaticText "テスト、設計"
+      heading "背景 / 課題設定" level=3
+        StaticText "背景 / 課題設定"
+      paragraph
+        StaticText "後からテストを書こうとして書けなかった経験から。"
+      heading "このセッションで得られること" level=3
+        StaticText "このセッションで得られること"
+      list
+        listitem level=1
+          ListMarker "• "
+          StaticText "テストしやすい境界の見つけ方"
+      DescriptionList
+        term "対象者レベル"
+          StaticText "対象者レベル"
+        definition
+          StaticText "初級"
+      paragraph
+        StaticText "選考中"
+      paragraph
+        button "お気に入り" disabled
+          StaticText "お気に入り"
+    article
+      paragraph
+        StaticText "LT"
+      heading "5分でわかる文字コードの歴史" level=2
+        link "5分でわかる文字コードの歴史"
+          StaticText "5分でわかる文字コードの歴史"
+      StaticText "林 けんじ"
+      link "林 けんじ のプロフィール"
+        StaticText "@hayashi_k"
+      heading "扱うテーマ / 技術要素" level=3
+        StaticText "扱うテーマ / 技術要素"
+      paragraph
+        StaticText "文字コード"
+      heading "背景 / 課題設定" level=3
+        StaticText "背景 / 課題設定"
+      paragraph
+        StaticText "文字化けの原因を説明できなかった。"
+      heading "このセッションで得られること" level=3
+        StaticText "このセッションで得られること"
+      list
+        listitem level=1
+          ListMarker "• "
+          StaticText "主要な文字コードの関係"
+      DescriptionList
+        term "対象者レベル"
+          StaticText "対象者レベル"
+        definition
+          StaticText "初級"
+      paragraph
+        StaticText "選考中"
+      paragraph
+        button "お気に入り" disabled
+          StaticText "お気に入り"
+    navigation "ページ"
+      list
+        listitem level=1
+          StaticText "1"
+  contentinfo
+    paragraph
+      StaticText "© Kasumi Conference"
