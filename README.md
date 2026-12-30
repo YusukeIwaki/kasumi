@@ -21,6 +21,37 @@ AI エージェントが使うための超軽量ブラウザエンジン。
 
 そのため、React / Next.js のサイトはまだ操作できない。対応している BiDi のコマンドと細かい制限は [docs/architecture.md](docs/architecture.md) の「現在の実装範囲」。
 
+## canary ビルド
+
+main が変わるたびに、release ビルドを [`canary` プレリリース](https://github.com/YusukeIwaki/kasumi/releases/tag/canary)に置き直している(`.github/workflows/canary.yml`)。どれも全テストを通したもの。
+
+| ファイル | 動く環境 | 実行時に必要なパッケージ |
+| --- | --- | --- |
+| `kasumi-linux-{amd64,arm64}-gnu.tar.gz` | Debian 12 以降、Ubuntu 24.04 以降 | `libjavascriptcoregtk-4.1-0`、`ca-certificates` |
+| `kasumi-linux-{amd64,arm64}-musl.tar.gz` | Alpine 3.22 以降 | `webkit2gtk-4.1` |
+| `kasumi-macos-arm64.tar.gz` | macOS(Apple シリコン) | なし |
+
+中身は `kasumi` というバイナリ 1 つ。JavaScriptCore と TLS は OS のものを使うので、Linux ではパッケージが要る。`arm64` は、Apple シリコンの Mac の Docker で Rosetta を使わずに動く。
+
+```dockerfile
+FROM debian:bookworm-slim
+ARG TARGETARCH
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends libjavascriptcoregtk-4.1-0 ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+ADD https://github.com/YusukeIwaki/kasumi/releases/download/canary/kasumi-linux-${TARGETARCH}-gnu.tar.gz /tmp/kasumi.tar.gz
+RUN tar -xzf /tmp/kasumi.tar.gz -C /usr/local/bin && rm /tmp/kasumi.tar.gz
+EXPOSE 9222
+CMD ["kasumi", "--host", "0.0.0.0", "--port", "9222"]
+```
+
+Alpine なら、`FROM alpine:3.22`、`RUN apk add --no-cache webkit2gtk-4.1`、ファイル名の `gnu` を `musl` に替える。macOS では次のとおり。
+
+```sh
+curl -fsSL https://github.com/YusukeIwaki/kasumi/releases/download/canary/kasumi-macos-arm64.tar.gz | tar -xz
+./kasumi --port 9222   # BiDi listening on ws://127.0.0.1:9222/session
+```
+
 ## 300 コンテキスト並列
 
 1 プロセスの中で 300 のページを同時に開いて操作できる軽さを、製品としての価値に据えている。現状の実測(Linux x86_64、release ビルド、`bun tools/many-contexts.ts`):
