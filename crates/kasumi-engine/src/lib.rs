@@ -7,9 +7,11 @@
 //! All engine state lives on one dedicated thread. [`Engine`] is a cheap,
 //! cloneable, `Send` handle that talks to that thread over a channel.
 
+mod net;
 mod runtime;
 
 use std::sync::mpsc;
+use std::time::SystemTime;
 
 pub use kasumi_js::{Exception as JsException, Value as JsValue};
 
@@ -22,16 +24,32 @@ pub struct ContextInfo {
     pub url: String,
 }
 
+/// One navigation of a browsing context, at one point of its progress.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NavigationInfo {
+    pub context: ContextId,
+    /// Opaque identifier of the navigation; the same for all of its events.
+    pub navigation: String,
+    pub url: String,
+    pub at: SystemTime,
+}
+
 /// Something that happened inside the engine, in the order it happened.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
     ContextCreated(ContextInfo),
     ContextDestroyed(ContextInfo),
+    NavigationStarted(NavigationInfo),
+    NavigationFailed(NavigationInfo),
+    DomContentLoaded(NavigationInfo),
+    Load(NavigationInfo),
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum EngineError {
     NoSuchContext(ContextId),
+    /// The document could not be fetched. Carries a human-readable reason.
+    NavigationFailed(String),
     /// The engine thread is gone.
     Stopped,
 }
@@ -40,6 +58,7 @@ impl std::fmt::Display for EngineError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             EngineError::NoSuchContext(id) => write!(f, "no such browsing context: {id}"),
+            EngineError::NavigationFailed(reason) => write!(f, "navigation failed: {reason}"),
             EngineError::Stopped => f.write_str("engine has stopped"),
         }
     }
@@ -80,6 +99,11 @@ impl Engine {
 
     pub fn contexts(&self) -> Result<Vec<ContextInfo>> {
         self.call(runtime::Request::Contexts)
+    }
+
+    /// Navigates the context to `url` and returns once the document has loaded.
+    pub fn navigate(&self, id: &str, url: &str) -> Result<NavigationInfo> {
+        self.call(|reply| runtime::Request::Navigate(id.to_owned(), url.to_owned(), reply))?
     }
 
     /// Evaluates a classic script in the context's realm. A thrown exception is

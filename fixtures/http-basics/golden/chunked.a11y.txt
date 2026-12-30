@@ -1,0 +1,5 @@
+RootWebArea "Chunked" focused
+  heading "Chunked" level=1
+    StaticText "Chunked"
+  paragraph
+    StaticText "The body arrives in several chunks."

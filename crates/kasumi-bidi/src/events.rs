@@ -3,12 +3,16 @@
 use kasumi_engine::Event;
 use serde_json::{Value, json};
 
-use crate::modules::browsing_context;
+use crate::modules::browsing_context::{info, navigation_info};
 
 /// Every event this implementation can emit.
 const EVENTS: &[&str] = &[
     "browsingContext.contextCreated",
     "browsingContext.contextDestroyed",
+    "browsingContext.navigationStarted",
+    "browsingContext.navigationFailed",
+    "browsingContext.domContentLoaded",
+    "browsingContext.load",
 ];
 
 /// Whether `name` is an event, or a module with at least one event.
@@ -27,14 +31,21 @@ pub fn matches(subscribed: &str, event: &str) -> bool {
 /// Returns the BiDi method name and params for an engine event.
 pub fn to_bidi(event: &Event) -> (&'static str, Value) {
     match event {
-        Event::ContextCreated(context) => (
-            "browsingContext.contextCreated",
-            browsing_context::info(context),
+        Event::ContextCreated(context) => ("browsingContext.contextCreated", info(context)),
+        Event::ContextDestroyed(context) => ("browsingContext.contextDestroyed", info(context)),
+        Event::NavigationStarted(navigation) => (
+            "browsingContext.navigationStarted",
+            navigation_info(navigation),
         ),
-        Event::ContextDestroyed(context) => (
-            "browsingContext.contextDestroyed",
-            browsing_context::info(context),
+        Event::NavigationFailed(navigation) => (
+            "browsingContext.navigationFailed",
+            navigation_info(navigation),
         ),
+        Event::DomContentLoaded(navigation) => (
+            "browsingContext.domContentLoaded",
+            navigation_info(navigation),
+        ),
+        Event::Load(navigation) => ("browsingContext.load", navigation_info(navigation)),
     }
 }
 

@@ -35,7 +35,7 @@
 
 エンジンの状態はすべて専用スレッド(`kasumi-engine`)が持つ。`Engine` はそのスレッドへのチャネルを包んだハンドルで、`Clone + Send`。JSC のコンテキストはスレッドをまたげないので、この形が前提になる。
 
-現状のエンジンスレッドは要求を順に処理するだけのループ。タイマー、ネットワーク、Promise のジョブキューを扱うイベントループは未設計(issue 参照)。
+現状のエンジンスレッドは要求を順に処理するだけのループで、ナビゲーション中のネットワーク I/O もこのスレッドでブロッキングで行う(`net/http.rs`)。タイマー、ネットワーク、Promise のジョブキューを扱うイベントループは未設計(issue 参照)。
 
 ## 現在の実装範囲
 
@@ -44,8 +44,9 @@ BiDi:
 - `session.status` / `session.new` / `session.end` / `session.subscribe` / `session.unsubscribe`
 - `browser.close`
 - `browsingContext.create` / `browsingContext.getTree` / `browsingContext.close`
+- `browsingContext.navigate`(`http:` と `about:blank` のみ。リダイレクト、cookie、HTTPS、圧縮は未対応。取得した本文はまだ解釈しない)
 - `script.evaluate`(プリミティブの直列化のみ。`awaitPromise` は未対応)
-- イベント: `browsingContext.contextCreated` / `browsingContext.contextDestroyed`
+- イベント: `browsingContext.contextCreated` / `browsingContext.contextDestroyed` / `navigationStarted` / `navigationFailed` / `domContentLoaded` / `load`
 
 イベントは今のところコマンドへの応答の直後にしか送られない(非同期に起きるイベントがまだ無いため)。
 
@@ -68,3 +69,12 @@ BiDi:
 ## JavaScriptCore のリンク
 
 `crates/kasumi-js/build.rs` が決める。macOS / iOS はシステムのフレームワーク、Linux は `pkg-config` で `javascriptcoregtk-4.1`。それ以外(Android など)は `KASUMI_JSC_LIB_DIR` で自前ビルドを指す。
+
+## テストの種類
+
+| 場所 | 何を確かめるか |
+| --- | --- |
+| `tests/bidi/` | BiDi コマンド・イベント単体の振る舞い |
+| `tests/golden/` | 各フィクスチャを開いた直後の a11y ツリーと画像が Chromium と一致するか |
+| `tests/scenarios/` | エージェントの一連の操作(開く → 探す → クリック → 遷移先を見る)が通るか |
+| `tests/support/*.test.ts` | 比較ロジック自体 |

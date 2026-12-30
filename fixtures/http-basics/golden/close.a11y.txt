@@ -1,0 +1,5 @@
+RootWebArea "Connection close" focused
+  heading "Connection close" level=1
+    StaticText "Connection close"
+  paragraph
+    StaticText "The body ends when the connection closes."

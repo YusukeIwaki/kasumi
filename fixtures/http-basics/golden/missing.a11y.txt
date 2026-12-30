@@ -1,0 +1,5 @@
+RootWebArea "Not Found" focused
+  heading "Not Found" level=1
+    StaticText "Not Found"
+  paragraph
+    StaticText "A 404 response still has a document."

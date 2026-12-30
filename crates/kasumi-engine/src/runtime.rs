@@ -2,16 +2,21 @@
 
 use std::sync::mpsc::{self, Sender};
 use std::thread;
+use std::time::SystemTime;
 
 use kasumi_js::Context as JsContext;
 
-use crate::{ContextId, ContextInfo, EngineError, Event, JsException, JsValue, Result};
+use crate::net::{http, url};
+use crate::{
+    ContextId, ContextInfo, EngineError, Event, JsException, JsValue, NavigationInfo, Result,
+};
 
 pub(crate) enum Request {
     Subscribe(Sender<Event>),
     CreateContext(Sender<ContextInfo>),
     CloseContext(ContextId, Sender<Result<()>>),
     Contexts(Sender<Vec<ContextInfo>>),
+    Navigate(ContextId, String, Sender<Result<NavigationInfo>>),
     Evaluate(
         ContextId,
         String,
@@ -22,12 +27,15 @@ pub(crate) enum Request {
 struct BrowsingContext {
     info: ContextInfo,
     js: JsContext,
+    /// The response the current document came from. `None` for about:blank.
+    response: Option<http::Response>,
 }
 
 #[derive(Default)]
 struct Runtime {
     contexts: Vec<BrowsingContext>,
     next_context: u64,
+    next_navigation: u64,
     subscribers: Vec<Sender<Event>>,
 }
 
@@ -60,6 +68,9 @@ impl Runtime {
             Request::Contexts(reply) => {
                 let _ = reply.send(self.contexts.iter().map(|c| c.info.clone()).collect());
             }
+            Request::Navigate(id, url, reply) => {
+                let _ = reply.send(self.navigate(&id, &url));
+            }
             Request::Evaluate(id, source, reply) => {
                 let _ = reply.send(self.context(&id).map(|c| c.js.evaluate(&source)));
             }
@@ -75,6 +86,7 @@ impl Runtime {
         self.contexts.push(BrowsingContext {
             info: info.clone(),
             js: JsContext::new(),
+            response: None,
         });
         self.emit(Event::ContextCreated(info.clone()));
         info
@@ -89,6 +101,47 @@ impl Runtime {
         let closed = self.contexts.remove(index);
         self.emit(Event::ContextDestroyed(closed.info));
         Ok(())
+    }
+
+    fn navigate(&mut self, id: &str, input: &str) -> Result<NavigationInfo> {
+        self.context(id)?;
+        let target = if input.trim() == "about:blank" {
+            None
+        } else {
+            Some(url::parse_http(input).map_err(EngineError::NavigationFailed)?)
+        };
+        let href = target
+            .as_ref()
+            .map_or("about:blank".to_owned(), |url| url.href.clone());
+
+        self.next_navigation += 1;
+        let navigation = format!("navigation-{}", self.next_navigation);
+        let info = |at| NavigationInfo {
+            context: id.to_owned(),
+            navigation: navigation.clone(),
+            url: href.clone(),
+            at,
+        };
+        self.emit(Event::NavigationStarted(info(SystemTime::now())));
+
+        let response = match target.as_ref().map(http::get).transpose() {
+            Ok(response) => response,
+            Err(reason) => {
+                self.emit(Event::NavigationFailed(info(SystemTime::now())));
+                return Err(EngineError::NavigationFailed(reason));
+            }
+        };
+
+        // A new document gets a new realm.
+        let context = self.context(id)?;
+        context.info.url = href.clone();
+        context.js = JsContext::new();
+        context.response = response;
+
+        self.emit(Event::DomContentLoaded(info(SystemTime::now())));
+        let loaded = info(SystemTime::now());
+        self.emit(Event::Load(loaded.clone()));
+        Ok(loaded)
     }
 
     fn context(&mut self, id: &str) -> Result<&mut BrowsingContext> {
