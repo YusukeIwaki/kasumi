@@ -58,6 +58,9 @@ pub struct Exception {
 /// other's objects.
 pub struct Context {
     raw: ffi::JSGlobalContextRef,
+    /// The functions `call_helper` has compiled, by the address of their
+    /// source. Protected from collection until the context is dropped.
+    helpers: HashMap<usize, ffi::JSObjectRef>,
 }
 
 impl Context {
@@ -68,7 +71,7 @@ impl Context {
             .with(|group| unsafe { ffi::JSGlobalContextCreateInGroup(*group, ptr::null_mut()) });
         assert!(!raw.is_null(), "JSGlobalContextCreateInGroup failed");
         COUNTS.with(|counts| counts.set((counts.get().0 + 1, counts.get().1)));
-        Context { raw }
+        Context { raw, helpers: HashMap::new() }
     }
 
     /// Installs `function` as the global function `name`. A context has at most
@@ -89,6 +92,95 @@ impl Context {
 
     /// Evaluates `source` as a classic script and returns its completion value.
     pub fn evaluate(&mut self, source: &str) -> Result<Value, Exception> {
+        match self.run(source) {
+            // SAFETY: `result` was just produced by this context and is still
+            // reachable from the C stack, which JSC scans conservatively.
+            Ok(result) => Ok(unsafe { copy_out(self.raw, result) }),
+            Err(thrown) => Err(Exception { text: self.stringify(thrown) }),
+        }
+    }
+
+    /// Calls a function of the embedder's inside this context, where it can
+    /// work with values that cannot leave: objects, and what a script produced.
+    ///
+    /// `helper` is a script whose completion value is the function. It is
+    /// evaluated once per context, so the function can keep state. The
+    /// function receives `arguments` and, when `script` is given, two more:
+    /// the completion value of that classic script, or what it threw, and
+    /// whether it threw.
+    pub fn call_helper(
+        &mut self,
+        helper: &'static str,
+        arguments: &[Value],
+        script: Option<&str>,
+    ) -> Result<Value, Exception> {
+        // Values are only safe from collection while the C stack refers to
+        // them, so they go in an array here and not in a `Vec`.
+        const MOST: usize = 6;
+        assert!(arguments.len() + 2 <= MOST, "too many arguments for a helper");
+        let function = self.helper(helper)?;
+        let mut values: [ffi::JSValueRef; MOST] = [ptr::null(); MOST];
+        let mut count = 0;
+        for argument in arguments {
+            // SAFETY: `self.raw` is a live context.
+            values[count] = unsafe { copy_in(self.raw, argument) };
+            count += 1;
+        }
+        if let Some(script) = script {
+            let (value, threw) = match self.run(script) {
+                Ok(value) => (value, false),
+                Err(thrown) => (thrown, true),
+            };
+            values[count] = value;
+            // SAFETY: `self.raw` is a live context.
+            values[count + 1] = unsafe { ffi::JSValueMakeBoolean(self.raw, threw) };
+            count += 2;
+        }
+        let mut exception: ffi::JSValueRef = ptr::null();
+        // SAFETY: `function` is a function of this context, and `values`
+        // holds `count` live values of it.
+        let result = unsafe {
+            ffi::JSObjectCallAsFunction(
+                self.raw,
+                function,
+                ptr::null_mut(),
+                count,
+                values.as_ptr(),
+                &mut exception,
+            )
+        };
+        if result.is_null() {
+            return Err(Exception { text: self.stringify(exception) });
+        }
+        // SAFETY: `result` was just produced by this context.
+        Ok(unsafe { copy_out(self.raw, result) })
+    }
+
+    /// The function `source` evaluates to, compiled on first use.
+    fn helper(&mut self, source: &'static str) -> Result<ffi::JSObjectRef, Exception> {
+        let key = source.as_ptr() as usize;
+        if let Some(function) = self.helpers.get(&key) {
+            return Ok(*function);
+        }
+        let value =
+            self.run(source).map_err(|thrown| Exception { text: self.stringify(thrown) })?;
+        // SAFETY: `value` is a live value of this context; a null exception
+        // pointer is allowed. The function is protected for as long as it is
+        // in `helpers`.
+        let function = unsafe {
+            let object = ffi::JSValueToObject(self.raw, value, ptr::null_mut());
+            if object.is_null() || !ffi::JSObjectIsFunction(self.raw, object) {
+                return Err(Exception { text: "the helper is not a function".into() });
+            }
+            ffi::JSValueProtect(self.raw, object);
+            object
+        };
+        self.helpers.insert(key, function);
+        Ok(function)
+    }
+
+    /// Evaluates a classic script. `Err` carries the value it threw.
+    fn run(&mut self, source: &str) -> Result<ffi::JSValueRef, ffi::JSValueRef> {
         let script = JsString::new(source);
         let mut exception: ffi::JSValueRef = ptr::null();
         // SAFETY: `self.raw` and `script` are valid for the duration of the call.
@@ -102,12 +194,7 @@ impl Context {
                 &mut exception,
             )
         };
-        if result.is_null() {
-            return Err(Exception { text: self.stringify(exception) });
-        }
-        // SAFETY: `result` was just produced by this context and is still reachable
-        // from the C stack, which JSC scans conservatively.
-        Ok(unsafe { copy_out(self.raw, result) })
+        if result.is_null() { Err(exception) } else { Ok(result) }
     }
 
     fn stringify(&self, value: ffi::JSValueRef) -> String {
@@ -222,8 +309,11 @@ impl Drop for Context {
             due
         });
         // SAFETY: `raw` was created by this type and is released once. The
-        // collection runs while it is still valid.
+        // collection runs while it is still valid. Each helper was protected once.
         unsafe {
+            for function in self.helpers.values() {
+                ffi::JSValueUnprotect(self.raw, *function);
+            }
             if collect {
                 ffi::JSSynchronousGarbageCollectForDebugging(self.raw);
             }

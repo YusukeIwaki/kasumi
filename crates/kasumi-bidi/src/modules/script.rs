@@ -1,12 +1,21 @@
-use kasumi_engine::JsValue;
+//! The `script` module. Values never leave the realm as such: a helper script
+//! (`script.js`) serializes them there, and keeps the objects the client owns.
+
+use kasumi_engine::{ContextInfo, JsValue};
 use serde_json::{Value, json};
 
 use crate::error::{BidiError, CommandResult, ErrorCode};
 use crate::{Session, params};
 
+/// Runs inside every realm that a `script` command touches.
+const HELPER: &str = include_str!("script.js");
+
 pub fn dispatch(session: &mut Session, command: &str, params: &Value) -> CommandResult {
     match command {
         "evaluate" => evaluate(session, params),
+        "callFunction" => call_function(session, params),
+        "disown" => disown(session, params),
+        "getRealms" => get_realms(session, params),
         _ => Err(BidiError::new(ErrorCode::UnknownCommand, format!("script.{command}"))),
     }
 }
@@ -14,50 +23,179 @@ pub fn dispatch(session: &mut Session, command: &str, params: &Value) -> Command
 fn evaluate(session: &mut Session, params: &Value) -> CommandResult {
     let expression = params::string(params, "expression")?;
     params::boolean(params, "awaitPromise")?;
-    let target = params::object(params, "target")?;
-    let context = params::string(target, "context")?;
-    let realm = format!("realm-{context}");
-
-    Ok(match session.engine.evaluate(context, expression)? {
-        Ok(value) => json!({ "type": "success", "realm": realm, "result": remote_value(&value) }),
-        Err(exception) => json!({
-            "type": "exception",
-            "realm": realm,
-            "exceptionDetails": {
-                "text": exception.text,
-                "lineNumber": 0,
-                "columnNumber": 0,
-                "exception": { "type": "error" },
-                "stackTrace": { "callFrames": [] },
-            },
-        }),
-    })
+    let context = target(session, params)?;
+    let mut request = result_options(params)?;
+    request["op"] = json!("evaluate");
+    run(session, &context, request, Some(expression))
 }
 
-/// Serializes a value as a `script.RemoteValue`.
-fn remote_value(value: &JsValue) -> Value {
-    match value {
-        JsValue::Undefined => json!({ "type": "undefined" }),
-        JsValue::Null => json!({ "type": "null" }),
-        JsValue::Boolean(b) => json!({ "type": "boolean", "value": b }),
-        JsValue::String(s) => json!({ "type": "string", "value": s }),
-        JsValue::Number(n) => {
-            let value = if n.is_nan() {
-                json!("NaN")
-            } else if *n == f64::INFINITY {
-                json!("Infinity")
-            } else if *n == f64::NEG_INFINITY {
-                json!("-Infinity")
-            } else if *n == 0.0 && n.is_sign_negative() {
-                json!("-0")
-            } else if n.fract() == 0.0 && n.abs() < 9e15 {
-                json!(*n as i64)
-            } else {
-                json!(n)
-            };
-            json!({ "type": "number", "value": value })
-        }
-        // Object serialization is not implemented yet.
-        JsValue::Other(_) => json!({ "type": "object" }),
+fn call_function(session: &mut Session, params: &Value) -> CommandResult {
+    let declaration = params::string(params, "functionDeclaration")?;
+    params::boolean(params, "awaitPromise")?;
+    let context = target(session, params)?;
+    let arguments = match params.get("arguments") {
+        None => json!([]),
+        Some(Value::Array(arguments)) => json!(arguments),
+        Some(_) => return Err(BidiError::invalid_argument("\"arguments\" must be a list")),
+    };
+    let mut request = result_options(params)?;
+    request["op"] = json!("call");
+    request["functionDeclaration"] = json!(declaration);
+    request["arguments"] = arguments;
+    if let Some(this) = params.get("this") {
+        request["this"] = this.clone();
     }
+    run(session, &context, request, None)
+}
+
+fn disown(session: &mut Session, params: &Value) -> CommandResult {
+    let handles = params::string_list(params, "handles")?;
+    let context = target(session, params)?;
+    run(session, &context, json!({ "op": "disown", "handles": handles }), None)
+}
+
+fn get_realms(session: &mut Session, params: &Value) -> CommandResult {
+    let wanted = match params.get("context") {
+        None => None,
+        Some(_) => Some(params::string(params, "context")?),
+    };
+    let kind = match params.get("type") {
+        None => None,
+        Some(_) => Some(params::string(params, "type")?),
+    };
+    let contexts = session.engine.contexts()?;
+    if let Some(wanted) = wanted
+        && !contexts.iter().any(|context| context.id == wanted)
+    {
+        return Err(BidiError::new(ErrorCode::NoSuchFrame, format!("no such context: {wanted}")));
+    }
+    // Window realms are the only kind there is.
+    let realms: Vec<Value> = contexts
+        .iter()
+        .filter(|context| wanted.is_none_or(|wanted| context.id == wanted))
+        .filter(|_| kind.is_none_or(|kind| kind == "window"))
+        .map(|context| {
+            json!({
+                "realm": realm_id(context.realm),
+                "origin": origin(&context.url),
+                "type": "window",
+                "context": context.id,
+            })
+        })
+        .collect();
+    Ok(json!({ "realms": realms }))
+}
+
+fn realm_id(realm: u64) -> String {
+    format!("realm-{realm}")
+}
+
+/// The serialization of the origin of a document at `url` (HTML §7.1.1.2):
+/// scheme, host and port for http(s) URLs, "null" for opaque origins.
+fn origin(url: &str) -> &str {
+    match url.find("://") {
+        Some(scheme) => {
+            let authority = scheme + 3;
+            let end = url[authority..].find(['/', '?', '#']).map_or(url.len(), |at| authority + at);
+            &url[..end]
+        }
+        None => "null",
+    }
+}
+
+/// The context a command's `target` refers to: by itself, or by its realm.
+fn target(session: &Session, params: &Value) -> Result<ContextInfo, BidiError> {
+    let target = params::object(params, "target")?;
+    let contexts = session.engine.contexts()?;
+    let found = if target.get("realm").is_some() {
+        let realm = params::string(target, "realm")?;
+        contexts.into_iter().find(|context| realm_id(context.realm) == realm)
+    } else {
+        let id = params::string(target, "context")?;
+        if target.get("sandbox").is_some() {
+            return Err(BidiError::new(
+                ErrorCode::UnsupportedOperation,
+                "sandboxes are not supported",
+            ));
+        }
+        contexts.into_iter().find(|context| context.id == id)
+    };
+    found.ok_or_else(|| BidiError::new(ErrorCode::NoSuchFrame, "no such context or realm"))
+}
+
+/// The parameters that shape a result: `resultOwnership` and `serializationOptions`.
+fn result_options(params: &Value) -> Result<Value, BidiError> {
+    let ownership = match params.get("resultOwnership").map(Value::as_str) {
+        None | Some(Some("none")) => "none",
+        Some(Some("root")) => "root",
+        Some(_) => {
+            return Err(BidiError::invalid_argument(
+                "\"resultOwnership\" must be \"root\" or \"none\"",
+            ));
+        }
+    };
+    let options = match params.get("serializationOptions") {
+        None => &json!({}),
+        Some(options) if options.is_object() => options,
+        Some(_) => {
+            return Err(BidiError::invalid_argument("\"serializationOptions\" must be an object"));
+        }
+    };
+    // A depth is a non-negative integer, or null for no limit.
+    let depth = |key: &str, default: Value| match options.get(key) {
+        None => Ok(default),
+        Some(Value::Null) => Ok(Value::Null),
+        Some(depth) if depth.is_u64() => Ok(depth.clone()),
+        Some(_) => Err(BidiError::invalid_argument(format!(
+            "\"{key}\" must be a non-negative integer or null"
+        ))),
+    };
+    match options.get("includeShadowTree").map(Value::as_str) {
+        // There are no shadow trees to include yet.
+        None | Some(Some("none" | "open" | "all")) => {}
+        Some(_) => {
+            return Err(BidiError::invalid_argument(
+                "\"includeShadowTree\" must be \"none\", \"open\" or \"all\"",
+            ));
+        }
+    }
+    Ok(json!({
+        "ownership": ownership,
+        "maxObjectDepth": depth("maxObjectDepth", Value::Null)?,
+        "maxDomDepth": depth("maxDomDepth", json!(0))?,
+    }))
+}
+
+/// Has the helper carry out `request` in the context's realm, after
+/// evaluating `script` if there is one, and returns its answer.
+fn run(
+    session: &Session,
+    context: &ContextInfo,
+    mut request: Value,
+    script: Option<&str>,
+) -> CommandResult {
+    request["context"] = json!(context.id);
+    let call = session.engine.call_helper(&context.id, HELPER, &request.to_string(), script)?;
+    let internal = |reason: String| BidiError::new(ErrorCode::UnknownError, reason);
+    let answer = match call.outcome {
+        Ok(JsValue::String(answer)) => answer,
+        Ok(_) => return Err(internal("the script helper returned no answer".into())),
+        Err(exception) => return Err(internal(exception.text)),
+    };
+    let mut answer: Value = serde_json::from_str(&answer).map_err(|e| internal(e.to_string()))?;
+    // The helper reports errors of the command as { error, message }.
+    if let Some(code) = answer.get("error").and_then(Value::as_str) {
+        let code = match code {
+            "invalid argument" => ErrorCode::InvalidArgument,
+            "no such handle" => ErrorCode::NoSuchHandle,
+            "no such node" => ErrorCode::NoSuchNode,
+            _ => ErrorCode::UnknownError,
+        };
+        let message = answer.get("message").and_then(Value::as_str).unwrap_or_default();
+        return Err(BidiError::new(code, message));
+    }
+    if answer.get("type").is_some() {
+        answer["realm"] = json!(realm_id(call.realm));
+    }
+    Ok(answer)
 }

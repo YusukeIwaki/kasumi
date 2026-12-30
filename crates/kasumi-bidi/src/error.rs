@@ -5,9 +5,12 @@ pub enum ErrorCode {
     InvalidArgument,
     InvalidSessionId,
     NoSuchFrame,
+    NoSuchHandle,
+    NoSuchNode,
     SessionNotCreated,
     UnknownCommand,
     UnknownError,
+    UnsupportedOperation,
 }
 
 impl ErrorCode {
@@ -16,9 +19,12 @@ impl ErrorCode {
             ErrorCode::InvalidArgument => "invalid argument",
             ErrorCode::InvalidSessionId => "invalid session id",
             ErrorCode::NoSuchFrame => "no such frame",
+            ErrorCode::NoSuchHandle => "no such handle",
+            ErrorCode::NoSuchNode => "no such node",
             ErrorCode::SessionNotCreated => "session not created",
             ErrorCode::UnknownCommand => "unknown command",
             ErrorCode::UnknownError => "unknown error",
+            ErrorCode::UnsupportedOperation => "unsupported operation",
         }
     }
 }

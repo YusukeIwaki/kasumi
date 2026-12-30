@@ -20,7 +20,7 @@ use crate::net::http::{Client, RequestId, Response};
 use crate::net::url::{self, HttpUrl};
 use crate::style::AuthorStyles;
 use crate::{
-    AxNode, ContextId, ContextInfo, EngineError, Event, JsException, JsValue, NavigationInfo,
+    AxNode, ContextId, ContextInfo, EngineError, Event, HelperCall, JsValue, NavigationInfo,
     NavigationWait, Result, a11y, css, html, layout, paint, style,
 };
 
@@ -38,7 +38,13 @@ pub(crate) enum Request {
     Navigate(ContextId, String, NavigationWait, NavigationReply),
     AccessibilityTree(ContextId, Sender<Result<AxNode>>),
     Screenshot(ContextId, Sender<Result<Vec<u8>>>),
-    Evaluate(ContextId, String, Sender<Result<std::result::Result<JsValue, JsException>>>),
+    CallHelper {
+        context: ContextId,
+        helper: &'static str,
+        argument: String,
+        script: Option<String>,
+        reply: Sender<Result<HelperCall>>,
+    },
 }
 
 struct BrowsingContext {
@@ -52,9 +58,10 @@ struct BrowsingContext {
 
 impl BrowsingContext {
     /// Replaces the document, and with it the realm.
-    fn show(&mut self, page: Page) {
+    fn show(&mut self, page: Page, realm_id: u64) {
         self.page = Rc::new(RefCell::new(page));
         self.js = realm(&self.page);
+        self.info.realm = realm_id;
     }
 
     fn evaluate(&mut self, code: &str) {
@@ -156,6 +163,7 @@ struct Runtime {
     /// Requests that are answered once the context's style sheets have arrived.
     parked: Vec<Request>,
     next_context: u64,
+    next_realm: u64,
     next_navigation: u64,
     subscribers: Vec<Listener>,
 }
@@ -175,6 +183,7 @@ pub(crate) fn spawn() -> (Sender<Request>, Waker) {
                 fetches: HashMap::new(),
                 parked: Vec::new(),
                 next_context: 0,
+                next_realm: 0,
                 next_navigation: 0,
                 subscribers: Vec::new(),
             };
@@ -250,16 +259,25 @@ impl Runtime {
                     let _ = reply.send(Err(error));
                 }
             },
-            Request::Evaluate(id, source, reply) => {
-                let _ = reply.send(self.context(&id).map(|c| c.js.evaluate(&source)));
+            Request::CallHelper { context, helper, argument, script, reply } => {
+                let _ = reply.send(self.context(&context).map(|context| {
+                    let realm = context.info.realm;
+                    let arguments = [JsValue::String(realm.to_string()), JsValue::String(argument)];
+                    let outcome = context.js.call_helper(helper, &arguments, script.as_deref());
+                    HelperCall { realm, outcome }
+                }));
             }
         }
     }
 
     fn create_context(&mut self) -> ContextInfo {
         self.next_context += 1;
-        let info =
-            ContextInfo { id: format!("context-{}", self.next_context), url: "about:blank".into() };
+        self.next_realm += 1;
+        let info = ContextInfo {
+            id: format!("context-{}", self.next_context),
+            url: "about:blank".into(),
+            realm: self.next_realm,
+        };
         let page =
             Rc::new(RefCell::new(Page { document: parse_without_scripts(""), ..Page::default() }));
         let js = realm(&page);
@@ -421,6 +439,8 @@ impl Runtime {
     fn commit(&mut self, id: &str, source: &str) {
         // What the previous document was still loading is of no use any more.
         self.cancel_fetches(id);
+        self.next_realm += 1;
+        let realm_id = self.next_realm;
         let Ok(context) = self.context(id) else { return };
         let Some(navigation) = &mut context.navigation else { return };
         let Stage::Requested(target) = &mut navigation.stage else { return };
@@ -433,7 +453,7 @@ impl Runtime {
         std::mem::swap(parser.document_mut(), &mut page.document);
         navigation.stage = Stage::Parsing { parser, blocked: false };
         context.info.url = navigation.url.clone();
-        context.show(page);
+        context.show(page, realm_id);
         self.retry_parked();
         self.advance(id);
     }

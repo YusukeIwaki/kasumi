@@ -38,6 +38,18 @@ pub const VIEWPORT: (usize, usize) = (1280, 1024);
 pub struct ContextInfo {
     pub id: ContextId,
     pub url: String,
+    /// Identifies the context's current document and the globals of its
+    /// scripts. A navigation replaces both, and the number with them.
+    pub realm: u64,
+}
+
+/// The outcome of [`Engine::call_helper`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct HelperCall {
+    /// The realm the helper ran in: [`ContextInfo::realm`] at that time.
+    pub realm: u64,
+    /// What the helper returned, or the exception it let through.
+    pub outcome: std::result::Result<JsValue, JsException>,
 }
 
 /// One navigation of a browsing context, at one point of its progress.
@@ -179,14 +191,31 @@ impl Engine {
         self.call(|reply| runtime::Request::Screenshot(id.to_owned(), reply))?
     }
 
-    /// Evaluates a classic script in the context's realm. A thrown exception is
-    /// the inner `Err`.
-    pub fn evaluate(
+    /// Runs a function of the embedder's inside the context's realm, where it
+    /// can work with what cannot leave it: objects, nodes, what a script threw.
+    /// This is how a protocol adapter turns script values into its own format
+    /// without the engine knowing that format.
+    ///
+    /// `helper` is a script whose completion value is the function. It is
+    /// evaluated once per realm, so the function can keep state there. It is
+    /// called with the realm's number (as a string) and `argument`. With
+    /// `script`, that classic script is evaluated first, and the function gets
+    /// two more arguments: the script's completion value, or what it threw,
+    /// and whether it threw.
+    pub fn call_helper(
         &self,
         id: &str,
-        source: &str,
-    ) -> Result<std::result::Result<JsValue, JsException>> {
-        self.call(|reply| runtime::Request::Evaluate(id.to_owned(), source.to_owned(), reply))?
+        helper: &'static str,
+        argument: &str,
+        script: Option<&str>,
+    ) -> Result<HelperCall> {
+        self.call(|reply| runtime::Request::CallHelper {
+            context: id.to_owned(),
+            helper,
+            argument: argument.to_owned(),
+            script: script.map(str::to_owned),
+            reply,
+        })?
     }
 
     /// Hands a request to the engine thread, or gives it back if the thread is gone.

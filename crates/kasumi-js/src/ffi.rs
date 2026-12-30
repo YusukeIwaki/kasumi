@@ -79,6 +79,23 @@ unsafe extern "C" {
         exception: *mut JSValueRef,
     ) -> JSValueRef;
 
+    pub fn JSValueProtect(ctx: JSContextRef, value: JSValueRef);
+    pub fn JSValueUnprotect(ctx: JSContextRef, value: JSValueRef);
+    pub fn JSValueToObject(
+        ctx: JSContextRef,
+        value: JSValueRef,
+        exception: *mut JSValueRef,
+    ) -> JSObjectRef;
+    pub fn JSObjectIsFunction(ctx: JSContextRef, object: JSObjectRef) -> bool;
+    pub fn JSObjectCallAsFunction(
+        ctx: JSContextRef,
+        object: JSObjectRef,
+        thisObject: JSObjectRef,
+        argumentCount: usize,
+        arguments: *const JSValueRef,
+        exception: *mut JSValueRef,
+    ) -> JSValueRef;
+
     pub fn JSValueGetType(ctx: JSContextRef, value: JSValueRef) -> c_uint;
     pub fn JSValueToBoolean(ctx: JSContextRef, value: JSValueRef) -> bool;
     pub fn JSValueToNumber(ctx: JSContextRef, value: JSValueRef, exception: *mut JSValueRef)

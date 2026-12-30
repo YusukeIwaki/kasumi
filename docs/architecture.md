@@ -88,8 +88,20 @@ BiDi:
 - `browsingContext.create` / `browsingContext.getTree` / `browsingContext.close`
 - `browsingContext.captureScreenshot`(ビューポート全体の PNG。`clip` や `origin` などの引数は未対応)
 - `browsingContext.navigate`(`http:`、`https:`(Linux のみ)、`about:blank`。リダイレクト、cookie は未対応。gzip と deflate の応答は展開する。本文は UTF-8 の HTML として解釈する。`wait` は仕様どおりで、省略時は `none`)
-- `script.evaluate`(ページの DOM にアクセスできる。直列化はプリミティブのみ。`awaitPromise` は未対応)
+- `script.evaluate` / `script.callFunction` / `script.disown` / `script.getRealms`(値の直列化は下の「スクリプトの値の受け渡し」。`awaitPromise` は受け取るだけで、Promise を待たない。サンドボックスは未対応)
 - イベント: `browsingContext.contextCreated` / `browsingContext.contextDestroyed` / `navigationStarted` / `navigationFailed` / `navigationAborted` / `domContentLoaded` / `load`
+
+## スクリプトの値の受け渡し
+
+オブジェクトやノードはレルムの外に出せないので、BiDi の RemoteValue への直列化と LocalValue からの復元は、**レルムの中で動く JavaScript**(`kasumi-bidi/src/modules/script.js`)が行う。
+
+- エンジンが用意するのは、プロトコルを知らない口 1 つだけ: `Engine::call_helper(context, helper, argument, script)`。`helper` は関数を返すスクリプトで、レルムごとに 1 回だけ評価され、ページのスクリプトからは見えない。`script` を渡すと、それをクラシックスクリプトとして評価し、完了値(または投げられた値)を関数に渡す。関数の戻り値(文字列)がそのまま返る。
+- BiDi 層はコマンドを JSON にしてこの関数に渡し、返ってきた JSON を応答にする。別のプロトコルを足すときは、自分の関数を持ち込めばよい。
+- クライアントが持つハンドル(`resultOwnership: "root"`)の表は、この関数のクロージャにある。レルムと一緒に消える。
+- ノードの `sharedId` は「レルムの番号.ノードの id」。プレリュードの `__kasumi.nodeId` / `__kasumi.node` で id とノードを行き来する。ナビゲーションの前の `sharedId` は `no such node` になる。
+- レルムの番号は `ContextInfo::realm`。文書が替わるたびに新しくなり、BiDi では `realm-<番号>` として見える。
+- `maxObjectDepth` の既定は null(無制限)、`maxDomDepth` の既定は 0。同じオブジェクトが 2 回出てきたら、2 回目は `internalId` で 1 回目を指す。
+- まだ Chromium と違うところ: `querySelectorAll` などの結果はただの配列なので、`nodelist` / `htmlcollection` ではなく `array` になる(#47)。Proxy は見分けられないので `object` になる。
 
 ## kasumi: 拡張
 

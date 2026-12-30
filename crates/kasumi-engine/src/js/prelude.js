@@ -1059,6 +1059,20 @@
     fire(target, type, bubbles) {
       (target === "window" ? windowTarget : document).dispatchEvent(new Event(type, { bubbles }));
     },
+    // The engine's id of a node, or undefined for anything else. With `node`,
+    // this lets helpers of the embedder refer to nodes from outside the realm.
+    nodeId(value) {
+      return value instanceof Node ? value[ID] : undefined;
+    },
+    // The node with that id, or undefined if there is none.
+    node(id) {
+      try {
+        call("type", id);
+      } catch {
+        return undefined;
+      }
+      return wrap(id);
+    },
   };
   Object.defineProperty(globalThis, "__kasumi", { value: Object.freeze(engine) });
 })();
