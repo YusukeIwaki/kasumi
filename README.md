@@ -37,3 +37,7 @@ Linux では `libjavascriptcoregtk-4.1-dev` と `pkg-config` が必要。
 - [docs/architecture.md](docs/architecture.md) — 層と設計
 - [docs/golden.md](docs/golden.md) — ゴールデンの形式
 - `.claude/skills/` — 作業の型
+
+## ライセンス
+
+[MIT](LICENSE)。JavaScriptCore は別ライセンス(LGPL)で、kasumi には含めず動的リンクする。
