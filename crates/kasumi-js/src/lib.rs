@@ -6,7 +6,18 @@
 
 mod ffi;
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::ptr;
+
+/// A function the embedder exposes to scripts: receives the arguments of a
+/// call, returns its result or the message of an exception to throw.
+pub type HostFunction = Box<dyn FnMut(&[Value]) -> Result<Value, String>>;
+
+thread_local! {
+    /// Host functions by the address of the global context they belong to.
+    static HOST_FUNCTIONS: RefCell<HashMap<usize, HostFunction>> = RefCell::new(HashMap::new());
+}
 
 /// A JavaScript value copied out of the engine.
 #[derive(Debug, Clone, PartialEq)]
@@ -43,6 +54,22 @@ impl Context {
         Context { raw }
     }
 
+    /// Installs `function` as the global function `name`. A context has at most
+    /// one host function; scripts build their APIs on top of it.
+    ///
+    /// The function must not evaluate script in this context while it runs.
+    pub fn set_host_function(&mut self, name: &str, function: HostFunction) {
+        HOST_FUNCTIONS.with(|functions| functions.borrow_mut().insert(self.raw as usize, function));
+        let name = JsString::new(name);
+        // SAFETY: `self.raw` and `name` are valid; the callback has the signature JSC expects.
+        unsafe {
+            let object =
+                ffi::JSObjectMakeFunctionWithCallback(self.raw, name.raw, call_host_function);
+            let global = ffi::JSContextGetGlobalObject(self.raw);
+            ffi::JSObjectSetProperty(self.raw, global, name.raw, object, 0, ptr::null_mut());
+        }
+    }
+
     /// Evaluates `source` as a classic script and returns its completion value.
     pub fn evaluate(&mut self, source: &str) -> Result<Value, Exception> {
         let script = JsString::new(source);
@@ -61,37 +88,99 @@ impl Context {
         if result.is_null() {
             return Err(Exception { text: self.stringify(exception) });
         }
-        Ok(self.copy_out(result))
-    }
-
-    fn copy_out(&self, value: ffi::JSValueRef) -> Value {
-        // SAFETY: `value` was just produced by this context and is still reachable
+        // SAFETY: `result` was just produced by this context and is still reachable
         // from the C stack, which JSC scans conservatively.
-        unsafe {
-            match ffi::JSValueGetType(self.raw, value) {
-                ffi::kJSTypeUndefined => Value::Undefined,
-                ffi::kJSTypeNull => Value::Null,
-                ffi::kJSTypeBoolean => Value::Boolean(ffi::JSValueToBoolean(self.raw, value)),
-                ffi::kJSTypeNumber => {
-                    Value::Number(ffi::JSValueToNumber(self.raw, value, ptr::null_mut()))
-                }
-                ffi::kJSTypeString => Value::String(self.stringify(value)),
-                _ => Value::Other(self.stringify(value)),
-            }
-        }
+        Ok(unsafe { copy_out(self.raw, result) })
     }
 
     fn stringify(&self, value: ffi::JSValueRef) -> String {
-        if value.is_null() {
-            return String::new();
+        // SAFETY: `value` is null or belongs to this context.
+        unsafe { stringify(self.raw, value) }
+    }
+}
+
+/// Copies a JS value into a [`Value`].
+///
+/// # Safety
+/// `value` must be a live value of the context `ctx`.
+unsafe fn copy_out(ctx: ffi::JSContextRef, value: ffi::JSValueRef) -> Value {
+    unsafe {
+        match ffi::JSValueGetType(ctx, value) {
+            ffi::kJSTypeUndefined => Value::Undefined,
+            ffi::kJSTypeNull => Value::Null,
+            ffi::kJSTypeBoolean => Value::Boolean(ffi::JSValueToBoolean(ctx, value)),
+            ffi::kJSTypeNumber => Value::Number(ffi::JSValueToNumber(ctx, value, ptr::null_mut())),
+            ffi::kJSTypeString => Value::String(stringify(ctx, value)),
+            _ => Value::Other(stringify(ctx, value)),
         }
-        // SAFETY: `value` belongs to this context. A null result means the
-        // conversion itself threw (e.g. a Symbol), which we report as empty.
-        let string = unsafe { ffi::JSValueToStringCopy(self.raw, value, ptr::null_mut()) };
-        if string.is_null() {
-            return String::new();
+    }
+}
+
+/// `String(value)`. Empty for null pointers and for values that cannot be converted.
+///
+/// # Safety
+/// `value` must be null or a live value of the context `ctx`.
+unsafe fn stringify(ctx: ffi::JSContextRef, value: ffi::JSValueRef) -> String {
+    if value.is_null() {
+        return String::new();
+    }
+    // A null result means the conversion itself threw (e.g. a Symbol).
+    let string = unsafe { ffi::JSValueToStringCopy(ctx, value, ptr::null_mut()) };
+    if string.is_null() {
+        return String::new();
+    }
+    JsString { raw: string }.to_string()
+}
+
+/// Creates a JS value from a [`Value`]. `Other` becomes undefined.
+///
+/// # Safety
+/// `ctx` must be a live context.
+unsafe fn copy_in(ctx: ffi::JSContextRef, value: &Value) -> ffi::JSValueRef {
+    unsafe {
+        match value {
+            Value::Undefined | Value::Other(_) => ffi::JSValueMakeUndefined(ctx),
+            Value::Null => ffi::JSValueMakeNull(ctx),
+            Value::Boolean(boolean) => ffi::JSValueMakeBoolean(ctx, *boolean),
+            Value::Number(number) => ffi::JSValueMakeNumber(ctx, *number),
+            Value::String(string) => ffi::JSValueMakeString(ctx, JsString::new(string).raw),
         }
-        JsString { raw: string }.to_string()
+    }
+}
+
+/// The JSC callback behind every host function.
+unsafe extern "C" fn call_host_function(
+    ctx: ffi::JSContextRef,
+    _function: ffi::JSObjectRef,
+    _this: ffi::JSObjectRef,
+    argument_count: usize,
+    arguments: *const ffi::JSValueRef,
+    exception: *mut ffi::JSValueRef,
+) -> ffi::JSValueRef {
+    // SAFETY: JSC passes `argument_count` live values of `ctx`, and a valid
+    // out-pointer for the exception.
+    unsafe {
+        let arguments: Vec<Value> =
+            (0..argument_count).map(|i| copy_out(ctx, *arguments.add(i))).collect();
+        let key = ffi::JSContextGetGlobalContext(ctx) as usize;
+        // Taken out of the table while it runs, so that a nested call fails
+        // cleanly instead of aliasing the closure.
+        let function = HOST_FUNCTIONS.with(|functions| functions.borrow_mut().remove(&key));
+        let result = match function {
+            Some(mut function) => {
+                let result = function(&arguments);
+                HOST_FUNCTIONS.with(|functions| functions.borrow_mut().insert(key, function));
+                result
+            }
+            None => Err("host function is not available".to_owned()),
+        };
+        match result {
+            Ok(value) => copy_in(ctx, &value),
+            Err(message) => {
+                *exception = copy_in(ctx, &Value::String(message));
+                ffi::JSValueMakeUndefined(ctx)
+            }
+        }
     }
 }
 
@@ -103,6 +192,7 @@ impl Default for Context {
 
 impl Drop for Context {
     fn drop(&mut self) {
+        HOST_FUNCTIONS.with(|functions| functions.borrow_mut().remove(&(self.raw as usize)));
         // SAFETY: `raw` was created by `JSGlobalContextCreate` and is released once.
         unsafe { ffi::JSGlobalContextRelease(self.raw) }
     }

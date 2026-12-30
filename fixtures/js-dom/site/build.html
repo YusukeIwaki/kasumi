@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Building the DOM</title></head>
+<body>
+<h1 id="title">Building the DOM</h1>
+<div id="root"><p id="first">first</p><p id="second">second</p></div>
+<ul id="log"></ul>
+<script src="/log.js"></script>
+<script>
+const root = document.getElementById("root");
+const first = document.getElementById("first");
+const second = document.getElementById("second");
+
+const third = document.createElement("p");
+third.textContent = "third";
+log("appendChild returns child", root.appendChild(third) === third);
+const zero = document.createElement("p");
+zero.append("zero ", document.createElement("b"));
+zero.lastChild.textContent = "bold";
+root.insertBefore(zero, first);
+log("children", Array.from(root.children).map((child) => child.textContent));
+
+root.appendChild(first);
+log("after moving first to the end", Array.from(root.children).map((child) => child.textContent));
+log("removeChild returns child", root.removeChild(second) === second);
+log("removed parentNode", second.parentNode);
+log("removed isConnected", second.isConnected);
+third.replaceWith(second, "text after second");
+log("childNodes", Array.from(root.childNodes).map((node) => node.nodeName));
+
+const fragment = document.createDocumentFragment();
+for (const text of ["a", "b"]) {
+  const item = document.createElement("span");
+  item.textContent = text;
+  fragment.appendChild(item);
+}
+log("fragment children before insert", fragment.childNodes.length);
+root.prepend(fragment);
+log("fragment children after insert", fragment.childNodes.length);
+log("root child count", root.childElementCount);
+
+const heading = document.getElementById("title");
+heading.textContent = "Built by script";
+document.title = "Title set by script";
+log("document.title", document.title);
+
+const list = document.createElement("ol");
+list.innerHTML = "<li>one</li><li>two &amp; <em>three</em></li>";
+document.body.insertBefore(list, document.getElementById("log"));
+log("innerHTML", list.innerHTML);
+log("outerHTML", list.lastChild.outerHTML);
+list.firstChild.insertAdjacentHTML("afterend", "<li>inserted</li>");
+log("textContent", list.textContent);
+
+const clone = list.cloneNode(true);
+clone.firstChild.textContent = "cloned one";
+log("clone is detached", clone.parentNode);
+log("clone children", clone.children.length);
+log("original unchanged", list.firstChild.textContent);
+log("shallow clone children", list.cloneNode(false).childNodes.length);
+document.body.insertBefore(clone, document.getElementById("log"));
+
+const text = document.createTextNode("plain text node");
+document.body.insertBefore(text, document.getElementById("log"));
+text.data = "text node changed";
+log("text nodeType", text.nodeType);
+log("comment nodeType", document.createComment("x").nodeType);
+log("element nodeType", root.nodeType);
+log("document nodeType", document.nodeType);
+log("fragment nodeType", fragment.nodeType);
+
+attempt("append to itself", () => root.appendChild(root));
+attempt("append ancestor", () => first.appendChild(root));
+attempt("remove non-child", () => root.removeChild(heading));
+attempt("insert before non-child", () => root.insertBefore(document.createElement("i"), heading));
+attempt("invalid element name", () => document.createElement("a b"));
+log("wrapper identity", document.getElementById("root") === root);
+log("body parent", document.body.parentNode === document.documentElement);
+log("documentElement parent", document.documentElement.parentNode === document);
+log("contains", [root.contains(first), first.contains(root), root.contains(root)]);
+log("siblings", [first.previousSibling.textContent, first.nextSibling]);
+</script>
+</body>
+</html>

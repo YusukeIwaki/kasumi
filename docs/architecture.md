@@ -23,7 +23,7 @@
 | `kasumi` | CLI、WebSocket サーバー | プロトコルの解釈、ブラウザの状態 |
 | `kasumi-bidi` | `Session::handle_message(&str) -> Outcome`。コマンドの検証、エラーコード、購読管理 | ソケット、ブラウザの振る舞い |
 | `kasumi-engine` | `Engine`(操作)と `Event`(通知)。ナビゲーション、DOM、スタイル、レイアウト、a11y、描画 | JSON、BiDi の用語、JSC の型 |
-| `kasumi-js` | `Context::evaluate` など。JSC の C API を直接叩く | DOM や Web API の知識 |
+| `kasumi-js` | `Context::evaluate` とホスト関数の登録。JSC の C API を直接叩く | DOM や Web API の知識 |
 
 ## プロトコルを差し替えられる理由
 
@@ -45,7 +45,7 @@ BiDi:
 - `browser.close`
 - `browsingContext.create` / `browsingContext.getTree` / `browsingContext.close`
 - `browsingContext.navigate`(`http:` と `about:blank` のみ。リダイレクト、cookie、HTTPS、圧縮は未対応。本文は UTF-8 の HTML として解釈する)
-- `script.evaluate`(プリミティブの直列化のみ。`awaitPromise` は未対応)
+- `script.evaluate`(ページの DOM にアクセスできる。直列化はプリミティブのみ。`awaitPromise` は未対応)
 - イベント: `browsingContext.contextCreated` / `browsingContext.contextDestroyed` / `navigationStarted` / `navigationFailed` / `domContentLoaded` / `load`
 
 イベントは今のところコマンドへの応答の直後にしか送られない(非同期に起きるイベントがまだ無いため)。
@@ -70,6 +70,25 @@ BiDi:
 
 `crates/kasumi-js/build.rs` が決める。macOS / iOS はシステムのフレームワーク、Linux は `pkg-config` で `javascriptcoregtk-4.1`。それ以外(Android など)は `KASUMI_JSC_LIB_DIR` で自前ビルドを指す。
 
+## スクリプトと DOM
+
+スクリプトから見える Web API(Node、Element、イベント、URL など)は、**JavaScript で書いたプレリュード**(`crates/kasumi-engine/src/js/prelude.js`)が実装している。プレリュードはエンジンを 1 つのホスト関数だけで呼ぶ。引数は操作名とプリミティブ値で、ノードは数値の id として行き来する(`js/mod.rs` の `call`)。
+
+```
+ページのスクリプト ──▶ prelude.js (API の形、イベントの伝播、ラッパーの同一性)
+                          │ host("setAttribute", 12, "class", "x")
+                          ▼
+                     js/mod.rs (DOM の木の読み書き、セレクタ照合、HTML のパースと直列化)
+```
+
+- FFI が 1 関数で済むので、`unsafe` は `kasumi-js` の中の小さな範囲に収まる。インターフェースごとに JSC のクラスを定義しない。
+- API の形(プロパティ、既定値、例外の種類)は JS 側、木の整合性(循環の禁止など)は Rust 側が守る。
+- ラッパーは id ごとに 1 つを `Map` で保持する。ドキュメントが生きている間は解放されない(レルムはナビゲーションごとに作り直す)。
+- 呼び出しごとに文字列の受け渡しがあるので速くはない。60fps を狙わない前提での選択。遅さが問題になったら、よく使う操作から専用の経路に置き換える。
+- エンジンからスクリプトへの通知(`DOMContentLoaded`、`load`、`readyState`)は、プレリュードが公開する `__kasumi` を評価して行う。
+
+パーサは `</script>` ごとに止まり、その時点までの木に対してスクリプトを実行する(`runtime.rs` の `load_document`)。外部スクリプトと `defer` に対応。`async` は `defer` と同じ扱い、`type="module"` は未対応。タイマーと Promise の待ち合わせはまだ無い。
+
 ## テストの種類
 
 | 場所 | 何を確かめるか |
@@ -92,6 +111,25 @@ BiDi:
 スタイルは `kasumi:accessibility.getTree` のたびに計算し直す(キャッシュは無い)。要素数 × ルール数の総当たりなので、大きなページで遅くなったら索引を入れる。
 
 Chromium の a11y ツリーについて実験で分かった規則は `docs/chromium-a11y.md` にまとめてある。
+
+## スクリプトと DOM
+
+スクリプトから見える Web API(Node、Element、イベント、URL など)は、**JavaScript で書いたプレリュード**(`crates/kasumi-engine/src/js/prelude.js`)が実装している。プレリュードはエンジンを 1 つのホスト関数だけで呼ぶ。引数は操作名とプリミティブ値で、ノードは数値の id として行き来する(`js/mod.rs` の `call`)。
+
+```
+ページのスクリプト ──▶ prelude.js (API の形、イベントの伝播、ラッパーの同一性)
+                          │ host("setAttribute", 12, "class", "x")
+                          ▼
+                     js/mod.rs (DOM の木の読み書き、セレクタ照合、HTML のパースと直列化)
+```
+
+- FFI が 1 関数で済むので、`unsafe` は `kasumi-js` の中の小さな範囲に収まる。インターフェースごとに JSC のクラスを定義しない。
+- API の形(プロパティ、既定値、例外の種類)は JS 側、木の整合性(循環の禁止など)は Rust 側が守る。
+- ラッパーは id ごとに 1 つを `Map` で保持する。ドキュメントが生きている間は解放されない(レルムはナビゲーションごとに作り直す)。
+- 呼び出しごとに文字列の受け渡しがあるので速くはない。60fps を狙わない前提での選択。遅さが問題になったら、よく使う操作から専用の経路に置き換える。
+- エンジンからスクリプトへの通知(`DOMContentLoaded`、`load`、`readyState`)は、プレリュードが公開する `__kasumi` を評価して行う。
+
+パーサは `</script>` ごとに止まり、その時点までの木に対してスクリプトを実行する(`runtime.rs` の `load_document`)。外部スクリプトと `defer` に対応。`async` は `defer` と同じ扱い、`type="module"` は未対応。タイマーと Promise の待ち合わせはまだ無い。
 
 ## テストの種類
 

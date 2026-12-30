@@ -1,0 +1,66 @@
+RootWebArea "Events" focused
+  heading "Events" level=1
+    StaticText "Events"
+  button "Target"
+    StaticText "Target"
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "bubbling event: window.capture@capture document.capture@capture outer.capture@capture middle.capture@capture inner.capture@target inner.bubble@target middle.bubble@bubble outer.bubble@bubble document.bubble@bubble window.bubble@bubble -> true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "non-bubbling event: window.capture@capture document.capture@capture outer.capture@capture middle.capture@capture inner.capture@target inner.bubble@target -> true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "dispatched on middle: window.capture@capture document.capture@capture outer.capture@capture middle.capture@target middle.bubble@target outer.bubble@bubble document.bubble@bubble window.bubble@bubble -> true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "stopPropagation while capturing: window.capture@capture document.capture@capture outer.capture@capture middle.capture@capture -> true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "after removeEventListener: window.capture@capture document.capture@capture outer.capture@capture middle.capture@capture inner.capture@target inner.bubble@target middle.bubble@bubble outer.bubble@bubble document.bubble@bubble window.bubble@bubble -> true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "once, first dispatch: once -> true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "once, second dispatch: -> true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "preventDefault on cancelable: -> false"
+    listitem level=1
+      ListMarker "• "
+      StaticText "preventDefault on non-cancelable: -> true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "stopImmediatePropagation: first -> true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "duplicate listeners: same same -> true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "event properties: target=inner currentTarget=inner type=props bubbles=true target=inner currentTarget=outer -> true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "CustomEvent: detail={\"answer\":42} isCustom=true -> true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "element.click(): click bubbles=true cancelable=true mouse=true document saw click"
+    listitem level=1
+      ListMarker "• "
+      StaticText "onclick property: click bubbles=true cancelable=true mouse=true | onclick handler | document saw click | click bubbles=true cancelable=true mouse=true | document saw click"
+    listitem level=1
+      ListMarker "• "
+      StaticText "detached tree does not reach document: detached.bubble@bubble -> true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "listener object: handleEvent this=true type=object -> true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "listener that throws: next listener still runs -> true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "listener added during dispatch, first: -> true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "listener added during dispatch, second: added during dispatch -> true"

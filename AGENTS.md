@@ -29,6 +29,7 @@ kasumi は AI エージェントが使うための超軽量ブラウザエンジ
   | 一連の操作(クリックして遷移、など)を通す | `tests/scenarios/` にシナリオテストを書く |
   | `kind:capability` の issue を実装する | `implement-capability` |
   | BiDi のコマンド・イベントを追加する | `bidi-command` |
+  | スクリプトから見える Web API を追加する | `web-api` |
 
 - 設計は `docs/architecture.md`、ゴールデンの形式は `docs/golden.md`、Chromium の a11y ツリーの癖は `docs/chromium-a11y.md`。コードと食い違ったらコードが正で、同じ PR でドキュメントを直す。
 - issue の範囲外で不足や不具合を見つけたら、その場で直さず issue を作る。

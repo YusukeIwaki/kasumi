@@ -8,9 +8,6 @@ mod named_references;
 mod tokenizer;
 mod tree_builder;
 
-use crate::dom::Document;
+pub(crate) mod serialize;
 
-/// Parses a document from the bytes of a response. The encoding is assumed to be UTF-8.
-pub(crate) fn parse(bytes: &[u8]) -> Document {
-    tree_builder::build(tokenizer::Tokenizer::new(&String::from_utf8_lossy(bytes)))
-}
+pub(crate) use tree_builder::{Parser, parse_body_fragment};

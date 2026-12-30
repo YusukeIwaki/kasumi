@@ -1,0 +1,47 @@
+RootWebArea "Script order" focused
+  heading "Script order" level=1
+    StaticText "Script order"
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "Static item one"
+    listitem level=1
+      ListMarker "• "
+      StaticText "Static item two"
+    listitem level=1
+      ListMarker "• "
+      StaticText "Static item three"
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "head script (loading, body missing, items 0)"
+    listitem level=1
+      ListMarker "• "
+      StaticText "inline script after one item (loading, body exists, items 1)"
+    listitem level=1
+      ListMarker "• "
+      StaticText "external script (loading, body exists, items 2)"
+    listitem level=1
+      ListMarker "• "
+      StaticText "last inline script (loading, body exists, items 3)"
+    listitem level=1
+      ListMarker "• "
+      StaticText "script after an error (loading, body exists, items 3)"
+    listitem level=1
+      ListMarker "• "
+      StaticText "readystatechange (interactive, body exists, items 3)"
+    listitem level=1
+      ListMarker "• "
+      StaticText "deferred script (interactive, body exists, items 3)"
+    listitem level=1
+      ListMarker "• "
+      StaticText "DOMContentLoaded listener (interactive, body exists, items 3)"
+    listitem level=1
+      ListMarker "• "
+      StaticText "DOMContentLoaded on window (interactive, body exists, items 3)"
+    listitem level=1
+      ListMarker "• "
+      StaticText "readystatechange (complete, body exists, items 3)"
+    listitem level=1
+      ListMarker "• "
+      StaticText "load listener (complete, body exists, items 3)"

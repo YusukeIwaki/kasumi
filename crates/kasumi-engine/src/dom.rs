@@ -11,14 +11,22 @@ impl NodeId {
     pub fn index(self) -> usize {
         self.0
     }
+
+    /// The inverse of [`NodeId::index`]. Check it with [`Document::contains`]
+    /// before use when it comes from outside the engine.
+    pub fn from_index(index: usize) -> NodeId {
+        NodeId(index)
+    }
 }
 
 pub(crate) enum NodeData {
     Document,
+    /// A DocumentFragment: a parentless container whose children move on insertion.
+    Fragment,
     Doctype,
     Element(Element),
     Text(String),
-    Comment(#[expect(dead_code, reason = "read by the DOM bindings once they exist")] String),
+    Comment(String),
 }
 
 #[derive(Clone)]
@@ -27,9 +35,28 @@ pub(crate) struct Element {
     pub name: String,
     /// In source order; names are lowercase and unique.
     pub attributes: Vec<(String, String)>,
+    /// The value of a form control once a script or the user has changed it
+    /// (HTML §4.10.5.4 "dirty value"). Until then the content defines it.
+    pub value: Option<String>,
+    /// The checkedness of a checkbox or radio button once changed, likewise.
+    pub checked: Option<bool>,
 }
 
 impl Element {
+    pub fn new(name: String, attributes: Vec<(String, String)>) -> Self {
+        Element { name, attributes, value: None, checked: None }
+    }
+
+    /// The current value of an input: the changed value, else the `value` attribute.
+    pub fn current_value(&self) -> Option<&str> {
+        self.value.as_deref().or_else(|| self.attribute("value"))
+    }
+
+    /// The current checkedness: the changed state, else the `checked` attribute.
+    pub fn is_checked(&self) -> bool {
+        self.checked.unwrap_or_else(|| self.attribute("checked").is_some())
+    }
+
     pub fn attribute(&self, name: &str) -> Option<&str> {
         self.attributes.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str())
     }
@@ -43,6 +70,12 @@ pub(crate) struct Node {
 
 pub(crate) struct Document {
     nodes: Vec<Node>,
+}
+
+impl Default for Document {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Document {
@@ -93,6 +126,96 @@ impl Document {
             return;
         }
         self.append(parent, NodeData::Text(text.to_owned()));
+    }
+
+    pub fn contains(&self, id: NodeId) -> bool {
+        id.0 < self.nodes.len()
+    }
+
+    /// Creates a node that is not in the tree yet.
+    pub fn create(&mut self, data: NodeData) -> NodeId {
+        self.nodes.push(Node { parent: None, children: Vec::new(), data });
+        NodeId(self.nodes.len() - 1)
+    }
+
+    /// Removes `node` from its parent. The node and its subtree stay alive.
+    pub fn detach(&mut self, node: NodeId) {
+        if let Some(parent) = self.nodes[node.0].parent.take() {
+            self.nodes[parent.0].children.retain(|child| *child != node);
+        }
+    }
+
+    /// Inserts `node` into `parent` before `reference`, or at the end. A
+    /// fragment contributes its children instead of itself (DOM §4.2.3).
+    pub fn insert_before(&mut self, parent: NodeId, node: NodeId, reference: Option<NodeId>) {
+        let moved = match self.nodes[node.0].data {
+            NodeData::Fragment => std::mem::take(&mut self.nodes[node.0].children),
+            _ => {
+                self.detach(node);
+                vec![node]
+            }
+        };
+        let siblings = &self.nodes[parent.0].children;
+        let index = reference
+            .and_then(|r| siblings.iter().position(|child| *child == r))
+            .unwrap_or(siblings.len());
+        for (offset, child) in moved.into_iter().enumerate() {
+            self.nodes[child.0].parent = Some(parent);
+            self.nodes[parent.0].children.insert(index + offset, child);
+        }
+    }
+
+    /// Whether `ancestor` is `node` or one of its ancestors.
+    pub fn is_inclusive_ancestor(&self, ancestor: NodeId, node: NodeId) -> bool {
+        let mut current = Some(node);
+        while let Some(id) = current {
+            if id == ancestor {
+                return true;
+            }
+            current = self.nodes[id.0].parent;
+        }
+        false
+    }
+
+    pub fn node_mut(&mut self, id: NodeId) -> &mut Node {
+        &mut self.nodes[id.0]
+    }
+
+    fn copy_data(data: &NodeData) -> NodeData {
+        match data {
+            NodeData::Document | NodeData::Fragment => NodeData::Fragment,
+            NodeData::Doctype => NodeData::Doctype,
+            NodeData::Element(element) => NodeData::Element(element.clone()),
+            NodeData::Text(text) => NodeData::Text(text.clone()),
+            NodeData::Comment(text) => NodeData::Comment(text.clone()),
+        }
+    }
+
+    /// Copies `node` of another document into this one, with its subtree if
+    /// `deep`. The copy is not in the tree.
+    pub fn import(&mut self, source: &Document, node: NodeId, deep: bool) -> NodeId {
+        let copy = self.create(Self::copy_data(&source.node(node).data));
+        if deep {
+            for child in &source.node(node).children {
+                let child = self.import(source, *child, true);
+                self.nodes[child.0].parent = Some(copy);
+                self.nodes[copy.0].children.push(child);
+            }
+        }
+        copy
+    }
+
+    /// DOM §4.4 Clone a node. The copy is not in the tree.
+    pub fn clone_subtree(&mut self, node: NodeId, deep: bool) -> NodeId {
+        let copy = self.create(Self::copy_data(&self.nodes[node.0].data));
+        if deep {
+            for child in self.nodes[node.0].children.clone() {
+                let child = self.clone_subtree(child, true);
+                self.nodes[child.0].parent = Some(copy);
+                self.nodes[copy.0].children.push(child);
+            }
+        }
+        copy
     }
 
     /// Moves `node` to the end of `parent`'s children.

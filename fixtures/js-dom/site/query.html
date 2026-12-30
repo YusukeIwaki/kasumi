@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Querying the DOM</title></head>
+<body>
+<h1>Querying the DOM</h1>
+<section id="area" class="box wide" data-user-id="42" data-kind="demo" title="Area">
+  <p class="lead">Lead <a href="/target?x=1#frag" id="link">link</a></p>
+  <p>Second</p>
+  <input id="field" type="text" value="initial" placeholder="hint">
+  <input id="check" type="checkbox" checked>
+  <img id="pic" src="pixel.png" alt="Picture" width="20" height="10">
+</section>
+<table id="grid"><thead><tr><th>Head</th></tr></thead><tbody id="rows"></tbody></table>
+<ul id="log"></ul>
+<script src="/log.js"></script>
+<script>
+const area = document.getElementById("area");
+const names = (nodes) => Array.from(nodes).map((node) => node.id || node.tagName);
+log("querySelector", document.querySelector("section > p.lead a").id);
+log("querySelector miss", document.querySelector("section > a"));
+log("querySelectorAll", names(document.querySelectorAll("#area p, #area input")));
+log("scoped querySelectorAll", names(area.querySelectorAll("[id]")));
+attempt("invalid selector", () => document.querySelector("p..x"));
+log("matches", [area.matches("section.box.wide"), area.matches("div"), area.matches("[data-kind=demo]")]);
+log("closest", [document.getElementById("link").closest("section").id, document.getElementById("link").closest("table")]);
+log("getElementsByTagName", document.getElementsByTagName("p").length);
+log("getElementsByClassName", document.getElementsByClassName("box wide").length);
+log("children", names(area.children));
+log("first and last element child", [area.firstElementChild.className, area.lastElementChild.id]);
+log("element siblings", [area.children[1].previousElementSibling.className, area.children[1].nextElementSibling.id]);
+log("tagName and localName", [area.tagName, area.localName, area.nodeName]);
+
+log("getAttribute", [area.getAttribute("title"), area.getAttribute("missing"), area.getAttribute("TITLE")]);
+area.setAttribute("Data-New", 7);
+log("attribute names", area.getAttributeNames());
+log("hasAttribute", [area.hasAttribute("data-new"), area.hasAttribute("nope")]);
+area.removeAttribute("data-new");
+log("toggleAttribute", [area.toggleAttribute("hidden"), area.hidden, area.toggleAttribute("hidden"), area.hidden]);
+log("id and className", [area.id, area.className]);
+
+area.classList.add("tall", "box");
+area.classList.remove("wide");
+log("classList", [area.className, area.classList.contains("tall"), area.classList.toggle("tall"), area.classList.length]);
+log("dataset", [area.dataset.userId, area.dataset.kind, area.dataset.missing === undefined]);
+area.dataset.addedLater = "yes";
+log("dataset write", area.getAttribute("data-added-later"));
+
+area.style.display = "block";
+area.style.backgroundColor = "red";
+log("style attribute", area.getAttribute("style"));
+log("style read", [area.style.display, area.style.backgroundColor, area.style.color]);
+area.style.display = "";
+log("style after clearing display", area.getAttribute("style"));
+
+const field = document.getElementById("field");
+log("input properties", [field.value, field.type, field.placeholder, field.disabled]);
+field.value = "changed";
+field.disabled = true;
+log("input after writes", [field.getAttribute("value"), field.hasAttribute("disabled")]);
+log("checkbox checked", document.getElementById("check").checked);
+const link = document.getElementById("link");
+log("link href is absolute", [link.href.endsWith("/target?x=1#frag"), link.href.startsWith("http://"), link.getAttribute("href")]);
+const pic = document.getElementById("pic");
+log("image properties", [pic.alt, pic.width, pic.height, pic.src.endsWith("/pixel.png")]);
+
+const rows = document.getElementById("rows");
+const row = rows.insertRow();
+row.insertCell().textContent = "cell one";
+row.insertCell().textContent = "cell two";
+row.insertCell(0).textContent = "cell zero";
+const grid = document.getElementById("grid");
+grid.insertRow().insertCell().textContent = "last row";
+grid.insertRow(0).insertCell().textContent = "new first row";
+log("table rows", Array.from(grid.rows).map((r) => Array.from(r.cells).map((c) => c.textContent).join(",")));
+log("row parents", Array.from(grid.rows).map((r) => r.parentNode.tagName));
+
+log("instanceof", [area instanceof HTMLElement, area instanceof Element, area instanceof Node, area instanceof EventTarget, field instanceof HTMLInputElement, document instanceof Document, area instanceof HTMLInputElement]);
+attempt("illegal constructor", () => new HTMLElement());
+log("location", [location.pathname, location.search, location.hash, location.protocol, typeof location.href]);
+const params = new URLSearchParams("?a=1&b=two%20words&a=3&c=x+y");
+log("URLSearchParams", [params.get("a"), params.getAll("a"), params.get("b"), params.get("c"), params.has("z"), params.get("z")]);
+params.set("a", "9");
+params.append("d", "e&f");
+log("URLSearchParams toString", params.toString());
+const url = new URL("../other/page.html?q=1#top", "http://example.test/dir/sub/index.html");
+log("URL", [url.href, url.origin, url.pathname, url.search, url.hash, url.searchParams.get("q")]);
+log("window", [window === globalThis, window.document === document, self === window, typeof window.addEventListener]);
+log("viewport", [innerWidth, innerHeight, devicePixelRatio]);
+log("matchMedia", [matchMedia("(min-width: 1000px)").matches, matchMedia("(max-width: 1000px)").matches, matchMedia("print").matches]);
+</script>
+</body>
+</html>

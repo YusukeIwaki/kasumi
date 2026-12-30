@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Script order</title>
+<script>
+const events = [];
+function record(label) {
+  events.push(`${label} (${document.readyState}, body ${document.body ? "exists" : "missing"}, items ${document.querySelectorAll("li.static").length})`);
+}
+record("head script");
+document.addEventListener("DOMContentLoaded", () => record("DOMContentLoaded listener"));
+window.addEventListener("DOMContentLoaded", () => record("DOMContentLoaded on window"));
+window.addEventListener("load", () => {
+  record("load listener");
+  const list = document.getElementById("log");
+  for (const event of events) {
+    const item = document.createElement("li");
+    item.textContent = event;
+    list.appendChild(item);
+  }
+});
+document.addEventListener("readystatechange", () => record("readystatechange"));
+</script>
+<script src="/deferred.js" defer></script>
+</head>
+<body>
+<h1>Script order</h1>
+<ul>
+  <li class="static">Static item one</li>
+  <script>record("inline script after one item");</script>
+  <li class="static">Static item two</li>
+  <script src="/external.js"></script>
+  <li class="static">Static item three</li>
+</ul>
+<script type="text/template">record("template must not run");</script>
+<script type="application/json">{"not": "script"}</script>
+<script>
+record("last inline script");
+throwing_reference_error;
+</script>
+<script>record("script after an error");</script>
+<ul id="log"></ul>
+</body>
+</html>

@@ -1,0 +1,138 @@
+RootWebArea "Title set by script" focused
+  heading "Built by script" level=1
+    StaticText "Built by script"
+  StaticText "a"
+  StaticText "b"
+  paragraph
+    StaticText "zero "
+    StaticText "bold"
+  paragraph
+    StaticText "second"
+  StaticText "text after second"
+  paragraph
+    StaticText "first"
+  list
+    listitem level=1
+      ListMarker "1. "
+      StaticText "one"
+    listitem level=1
+      ListMarker "2. "
+      StaticText "inserted"
+    listitem level=1
+      ListMarker "3. "
+      StaticText "two & "
+      emphasis
+        StaticText "three"
+  list
+    listitem level=1
+      ListMarker "1. "
+      StaticText "cloned one"
+    listitem level=1
+      ListMarker "2. "
+      StaticText "inserted"
+    listitem level=1
+      ListMarker "3. "
+      StaticText "two & "
+      emphasis
+        StaticText "three"
+  StaticText "text node changed"
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "appendChild returns child: true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "children: [\"zero bold\",\"first\",\"second\",\"third\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "after moving first to the end: [\"zero bold\",\"second\",\"third\",\"first\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "removeChild returns child: true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "removed parentNode: null"
+    listitem level=1
+      ListMarker "• "
+      StaticText "removed isConnected: false"
+    listitem level=1
+      ListMarker "• "
+      StaticText "childNodes: [\"P\",\"P\",\"#text\",\"P\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "fragment children before insert: 2"
+    listitem level=1
+      ListMarker "• "
+      StaticText "fragment children after insert: 0"
+    listitem level=1
+      ListMarker "• "
+      StaticText "root child count: 5"
+    listitem level=1
+      ListMarker "• "
+      StaticText "document.title: Title set by script"
+    listitem level=1
+      ListMarker "• "
+      StaticText "innerHTML: <li>one</li><li>two &amp; <em>three</em></li>"
+    listitem level=1
+      ListMarker "• "
+      StaticText "outerHTML: <li>two &amp; <em>three</em></li>"
+    listitem level=1
+      ListMarker "• "
+      StaticText "textContent: oneinsertedtwo & three"
+    listitem level=1
+      ListMarker "• "
+      StaticText "clone is detached: null"
+    listitem level=1
+      ListMarker "• "
+      StaticText "clone children: 3"
+    listitem level=1
+      ListMarker "• "
+      StaticText "original unchanged: one"
+    listitem level=1
+      ListMarker "• "
+      StaticText "shallow clone children: 0"
+    listitem level=1
+      ListMarker "• "
+      StaticText "text nodeType: 3"
+    listitem level=1
+      ListMarker "• "
+      StaticText "comment nodeType: 8"
+    listitem level=1
+      ListMarker "• "
+      StaticText "element nodeType: 1"
+    listitem level=1
+      ListMarker "• "
+      StaticText "document nodeType: 9"
+    listitem level=1
+      ListMarker "• "
+      StaticText "fragment nodeType: 11"
+    listitem level=1
+      ListMarker "• "
+      StaticText "append to itself: HierarchyRequestError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "append ancestor: HierarchyRequestError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "remove non-child: NotFoundError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "insert before non-child: NotFoundError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "invalid element name: InvalidCharacterError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "wrapper identity: true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "body parent: true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "documentElement parent: true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "contains: [true,false,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "siblings: [\"text after second\",null]"

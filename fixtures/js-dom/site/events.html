@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Events</title></head>
+<body>
+<h1>Events</h1>
+<div id="outer"><div id="middle"><button id="inner">Target</button></div></div>
+<ul id="log"></ul>
+<script src="/log.js"></script>
+<script>
+const outer = document.getElementById("outer");
+const middle = document.getElementById("middle");
+const inner = document.getElementById("inner");
+let trace = [];
+const phase = ["none", "capture", "target", "bubble"];
+const note = (name) => (event) => trace.push(`${name}@${phase[event.eventPhase]}`);
+for (const [name, target] of [["window", window], ["document", document], ["outer", outer], ["middle", middle], ["inner", inner]]) {
+  target.addEventListener("ping", note(`${name}.capture`), true);
+  target.addEventListener("ping", note(`${name}.bubble`));
+}
+const run = (label, event, target = inner) => {
+  trace = [];
+  const result = target.dispatchEvent(event);
+  log(label, `${trace.join(" ")} -> ${result}`);
+};
+run("bubbling event", new Event("ping", { bubbles: true }));
+run("non-bubbling event", new Event("ping"));
+run("dispatched on middle", new Event("ping", { bubbles: true }), middle);
+
+const stopper = (event) => event.stopPropagation();
+middle.addEventListener("ping", stopper, true);
+run("stopPropagation while capturing", new Event("ping", { bubbles: true }));
+middle.removeEventListener("ping", stopper, true);
+run("after removeEventListener", new Event("ping", { bubbles: true }));
+
+inner.addEventListener("once", () => trace.push("once"), { once: true });
+run("once, first dispatch", new Event("once"));
+run("once, second dispatch", new Event("once"));
+
+inner.addEventListener("cancel", (event) => event.preventDefault());
+run("preventDefault on cancelable", new Event("cancel", { cancelable: true }));
+run("preventDefault on non-cancelable", new Event("cancel"));
+
+inner.addEventListener("stop", (event) => { trace.push("first"); event.stopImmediatePropagation(); });
+inner.addEventListener("stop", () => trace.push("second"));
+run("stopImmediatePropagation", new Event("stop"));
+
+const same = () => trace.push("same");
+inner.addEventListener("dup", same);
+inner.addEventListener("dup", same);
+inner.addEventListener("dup", same, true);
+run("duplicate listeners", new Event("dup"));
+
+inner.addEventListener("props", (event) => {
+  trace.push(`target=${event.target.id} currentTarget=${event.currentTarget.id} type=${event.type} bubbles=${event.bubbles}`);
+});
+outer.addEventListener("props", (event) => trace.push(`target=${event.target.id} currentTarget=${event.currentTarget.id}`));
+run("event properties", new Event("props", { bubbles: true }));
+
+inner.addEventListener("custom", (event) => trace.push(`detail=${JSON.stringify(event.detail)} isCustom=${event instanceof CustomEvent}`));
+run("CustomEvent", new CustomEvent("custom", { detail: { answer: 42 } }));
+
+inner.addEventListener("click", (event) => trace.push(`click bubbles=${event.bubbles} cancelable=${event.cancelable} mouse=${event instanceof MouseEvent}`));
+document.addEventListener("click", () => trace.push("document saw click"));
+trace = [];
+inner.click();
+log("element.click()", trace.join(" "));
+
+trace = [];
+inner.onclick = () => trace.push("onclick handler");
+inner.click();
+inner.onclick = null;
+inner.click();
+log("onclick property", trace.join(" | "));
+
+const detached = document.createElement("div");
+const child = detached.appendChild(document.createElement("span"));
+detached.addEventListener("ping", note("detached.bubble"));
+run("detached tree does not reach document", new Event("ping", { bubbles: true }), child);
+
+const object = { handleEvent(event) { trace.push(`handleEvent this=${this === object} type=${event.type}`); } };
+inner.addEventListener("object", object);
+run("listener object", new Event("object"));
+
+inner.addEventListener("throws", () => { throw new Error("listener failed"); });
+inner.addEventListener("throws", () => trace.push("next listener still runs"));
+run("listener that throws", new Event("throws"));
+
+inner.addEventListener("adds", () => inner.addEventListener("adds", () => trace.push("added during dispatch")));
+run("listener added during dispatch, first", new Event("adds"));
+run("listener added during dispatch, second", new Event("adds"));
+</script>
+</body>
+</html>

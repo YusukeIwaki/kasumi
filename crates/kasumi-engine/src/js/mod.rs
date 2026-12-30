@@ -1,0 +1,284 @@
+//! The bridge between scripts and the engine.
+//!
+//! Scripts see the DOM through `prelude.js`, which implements the Web API
+//! surface (Node, Element, events, ...) in JavaScript. The prelude reaches the
+//! engine through a single host function taking an operation name and
+//! primitive arguments; nodes cross the boundary as numeric ids. This keeps
+//! the FFI surface to one function and the API shape out of Rust.
+
+use std::collections::HashMap;
+
+use crate::css::{self, Selector};
+use crate::dom::{Document, Element, NodeData, NodeId};
+use crate::html;
+use crate::net::url::HttpUrl;
+use crate::{JsException, JsValue};
+
+/// Evaluated in every new realm, before any page script.
+pub(crate) const PRELUDE: &str = include_str!("prelude.js");
+
+/// The name of the host function as the prelude finds it. The prelude removes
+/// it from the global object, so page scripts cannot call it.
+pub(crate) const HOST_FUNCTION: &str = "__kasumi_host";
+
+/// The state of one document that scripts can reach.
+#[derive(Default)]
+pub(crate) struct Page {
+    pub document: Document,
+    /// `None` for about:blank.
+    pub url: Option<HttpUrl>,
+    /// Style sheets already fetched, by URL. `None`: the fetch failed.
+    pub stylesheets: HashMap<String, Option<String>>,
+}
+
+impl Page {
+    pub fn href(&self) -> String {
+        self.url.as_ref().map_or("about:blank".to_owned(), |url| url.href.clone())
+    }
+}
+
+/// Reports an uncaught exception of a page script.
+pub(crate) fn report(exception: &JsException) {
+    eprintln!("kasumi: uncaught {}", exception.text);
+}
+
+type HostResult = Result<JsValue, String>;
+
+fn node_list(nodes: impl IntoIterator<Item = NodeId>) -> JsValue {
+    let ids: Vec<String> = nodes.into_iter().map(|node| node.index().to_string()).collect();
+    JsValue::String(ids.join(","))
+}
+
+fn optional_node(node: Option<NodeId>) -> JsValue {
+    node.map_or(JsValue::Null, |node| JsValue::Number(node.index() as f64))
+}
+
+/// Dispatches one call of the host function: `arguments[0]` names the operation.
+pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
+    let Some(JsValue::String(operation)) = arguments.first() else {
+        return Err("host: missing operation".into());
+    };
+    let arguments = &arguments[1..];
+    let string = |index: usize| match arguments.get(index) {
+        Some(JsValue::String(text)) => Ok(text.as_str()),
+        _ => Err(format!("host {operation}: argument {index} must be a string")),
+    };
+    let node = |index: usize| match arguments.get(index) {
+        Some(JsValue::Number(id))
+            if *id >= 0.0 && page.document.contains(NodeId::from_index(*id as usize)) =>
+        {
+            Ok(NodeId::from_index(*id as usize))
+        }
+        _ => Err(format!("host {operation}: argument {index} must be a node")),
+    };
+    let optional = |index: usize| match arguments.get(index) {
+        None | Some(JsValue::Null | JsValue::Undefined) => Ok(None),
+        Some(_) => node(index).map(Some),
+    };
+    let flag = |index: usize| matches!(arguments.get(index), Some(JsValue::Boolean(true)));
+    let element = |document: &Document, id: NodeId| -> Result<Element, String> {
+        document.element(id).cloned().ok_or_else(|| format!("host {operation}: not an element"))
+    };
+
+    Ok(match operation.as_str() {
+        "type" => {
+            // DOM §4.4 nodeType
+            let kind = match page.document.node(node(0)?).data {
+                NodeData::Element(_) => 1,
+                NodeData::Text(_) => 3,
+                NodeData::Comment(_) => 8,
+                NodeData::Document => 9,
+                NodeData::Doctype => 10,
+                NodeData::Fragment => 11,
+            };
+            JsValue::Number(f64::from(kind))
+        }
+        "name" => JsValue::String(element(&page.document, node(0)?)?.name),
+        "parent" => optional_node(page.document.node(node(0)?).parent),
+        "children" => node_list(page.document.node(node(0)?).children.iter().copied()),
+        "data" => match &page.document.node(node(0)?).data {
+            NodeData::Text(text) | NodeData::Comment(text) => JsValue::String(text.clone()),
+            _ => JsValue::Null,
+        },
+        "setData" => {
+            let (id, text) = (node(0)?, string(1)?.to_owned());
+            if let NodeData::Text(data) | NodeData::Comment(data) =
+                &mut page.document.node_mut(id).data
+            {
+                *data = text;
+            }
+            JsValue::Undefined
+        }
+        "createElement" => {
+            let name = string(0)?.to_ascii_lowercase();
+            if name.is_empty() || name.contains(|c: char| c.is_whitespace() || c == '>' || c == '<')
+            {
+                return Err("InvalidCharacterError: invalid element name".into());
+            }
+            optional_node(Some(
+                page.document.create(NodeData::Element(Element::new(name, Vec::new()))),
+            ))
+        }
+        "createText" => {
+            optional_node(Some(page.document.create(NodeData::Text(string(0)?.to_owned()))))
+        }
+        "createComment" => {
+            optional_node(Some(page.document.create(NodeData::Comment(string(0)?.to_owned()))))
+        }
+        "createFragment" => optional_node(Some(page.document.create(NodeData::Fragment))),
+        "insertBefore" => {
+            let (parent, child, reference) = (node(0)?, node(1)?, optional(2)?);
+            // DOM §4.2.3 Ensure pre-insertion validity
+            if page.document.is_inclusive_ancestor(child, parent) {
+                return Err("HierarchyRequestError: the new child contains the parent".into());
+            }
+            if reference
+                .is_some_and(|reference| page.document.node(reference).parent != Some(parent))
+            {
+                return Err("NotFoundError: the reference node is not a child of this node".into());
+            }
+            if matches!(
+                page.document.node(parent).data,
+                NodeData::Text(_) | NodeData::Comment(_) | NodeData::Doctype
+            ) {
+                return Err("HierarchyRequestError: this node type cannot have children".into());
+            }
+            // Inserting a node before itself leaves it in place.
+            let reference = if reference == Some(child) {
+                let siblings = &page.document.node(parent).children;
+                siblings
+                    .iter()
+                    .position(|sibling| *sibling == child)
+                    .and_then(|at| siblings.get(at + 1))
+                    .copied()
+            } else {
+                reference
+            };
+            page.document.insert_before(parent, child, reference);
+            JsValue::Undefined
+        }
+        "remove" => {
+            page.document.detach(node(0)?);
+            JsValue::Undefined
+        }
+        "clone" => {
+            let (id, deep) = (node(0)?, flag(1));
+            optional_node(Some(page.document.clone_subtree(id, deep)))
+        }
+        "getAttribute" => {
+            let name = string(1)?.to_ascii_lowercase();
+            element(&page.document, node(0)?)?
+                .attribute(&name)
+                .map_or(JsValue::Null, |value| JsValue::String(value.to_owned()))
+        }
+        "setAttribute" => {
+            let (id, name, value) =
+                (node(0)?, string(1)?.to_ascii_lowercase(), string(2)?.to_owned());
+            if name.is_empty() || name.contains(|c: char| c.is_whitespace() || "=/>\"'".contains(c))
+            {
+                return Err("InvalidCharacterError: invalid attribute name".into());
+            }
+            if let Some(element) = page.document.element_mut(id) {
+                match element.attributes.iter_mut().find(|(key, _)| *key == name) {
+                    Some(attribute) => attribute.1 = value,
+                    None => element.attributes.push((name, value)),
+                }
+            }
+            JsValue::Undefined
+        }
+        "removeAttribute" => {
+            let (id, name) = (node(0)?, string(1)?.to_ascii_lowercase());
+            if let Some(element) = page.document.element_mut(id) {
+                element.attributes.retain(|(key, _)| *key != name);
+            }
+            JsValue::Undefined
+        }
+        "value" => {
+            let (id, element) = (node(0)?, element(&page.document, node(0)?)?);
+            match element.name.as_str() {
+                // A textarea's default value is its text content (HTML §4.10.11).
+                "textarea" => JsValue::String(
+                    element.value.unwrap_or_else(|| text_content(&page.document, id)),
+                ),
+                _ => JsValue::String(element.current_value().unwrap_or("").to_owned()),
+            }
+        }
+        "setValue" => {
+            let (id, value) = (node(0)?, string(1)?.to_owned());
+            if let Some(element) = page.document.element_mut(id) {
+                element.value = Some(value);
+            }
+            JsValue::Undefined
+        }
+        "checked" => JsValue::Boolean(element(&page.document, node(0)?)?.is_checked()),
+        "setChecked" => {
+            let (id, checked) = (node(0)?, flag(1));
+            if let Some(element) = page.document.element_mut(id) {
+                element.checked = Some(checked);
+            }
+            JsValue::Undefined
+        }
+        "attributeNames" => {
+            let names: Vec<String> = element(&page.document, node(0)?)?
+                .attributes
+                .into_iter()
+                .map(|(name, _)| name)
+                .collect();
+            JsValue::String(names.join(" "))
+        }
+        "query" => {
+            let (root, all) = (node(0)?, flag(2));
+            let selectors = parse_selectors(string(1)?)?;
+            let matches = page.document.descendants(root).into_iter().skip(1).filter(|candidate| {
+                selectors.iter().any(|selector| selector.matches(&page.document, *candidate))
+            });
+            if all { node_list(matches) } else { node_list(matches.take(1)) }
+        }
+        "matches" => {
+            let selectors = parse_selectors(string(1)?)?;
+            let id = node(0)?;
+            JsValue::Boolean(selectors.iter().any(|selector| selector.matches(&page.document, id)))
+        }
+        "getElementById" => optional_node(page.document.element_by_id(string(0)?)),
+        "innerHTML" => JsValue::String(html::serialize::inner(&page.document, node(0)?)),
+        "outerHTML" => JsValue::String(html::serialize::outer(&page.document, node(0)?)),
+        "setInnerHTML" => {
+            let (id, markup) = (node(0)?, string(1)?);
+            let (fragment, body) = html::parse_body_fragment(markup);
+            for child in page.document.node(id).children.clone() {
+                page.document.detach(child);
+            }
+            for child in &fragment.node(body).children {
+                let copy = page.document.import(&fragment, *child, true);
+                page.document.insert_before(id, copy, None);
+            }
+            JsValue::Undefined
+        }
+        "location" => JsValue::String(page.href()),
+        "mediaMatches" => JsValue::Boolean(css::media_matches(string(0)?)),
+        "log" => {
+            eprintln!("kasumi: console.{}: {}", string(0)?, string(1)?);
+            JsValue::Undefined
+        }
+        _ => return Err(format!("host: unknown operation {operation}")),
+    })
+}
+
+fn parse_selectors(source: &str) -> Result<Vec<Selector>, String> {
+    let selectors: Option<Vec<Selector>> =
+        css::split_top_level(source, ',').into_iter().map(Selector::parse).collect();
+    selectors
+        .filter(|selectors| !selectors.is_empty())
+        .ok_or_else(|| format!("SyntaxError: '{source}' is not a valid selector"))
+}
+
+fn text_content(document: &Document, id: NodeId) -> String {
+    document
+        .descendants(id)
+        .into_iter()
+        .filter_map(|node| match &document.node(node).data {
+            NodeData::Text(text) => Some(text.as_str()),
+            _ => None,
+        })
+        .collect()
+}

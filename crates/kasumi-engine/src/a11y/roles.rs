@@ -179,7 +179,13 @@ pub(super) fn native(
         "main" => Native::role("main"),
         "aside" => Native::role("complementary"),
         "article" => Native::role("article"),
-        "section" if name::has_author_name(element) => Native::role("region"),
+        // A section is a landmark only when it has a name; a title counts.
+        "section"
+            if name::has_author_name(element)
+                || element.attribute("title").is_some_and(|title| !title.trim().is_empty()) =>
+        {
+            Native::role("region")
+        }
         "header" => {
             Native::role(if has_ancestor(&sectioning) { "sectionheader" } else { "banner" })
         }
@@ -236,7 +242,7 @@ pub(super) fn native(
         "th" => in_table(header_role(document, id, element), Some("LayoutTableCell")),
         "input" => input(element),
         "textarea" => {
-            let text = text_content(document, id);
+            let text = element.value.clone().unwrap_or_else(|| text_content(document, id));
             Native::with_value("textbox", &text)
         }
         "select" => select(builder, id, element),
@@ -273,7 +279,7 @@ fn header_role(document: &Document, id: NodeId, element: &Element) -> &'static s
 }
 
 fn input(element: &Element) -> Native {
-    let value = element.attribute("value").unwrap_or("");
+    let value = element.current_value().unwrap_or("");
     match element.attribute("type").map(str::to_ascii_lowercase).as_deref().unwrap_or("text") {
         "hidden" => Native { role: None, value: None, children: Some(Vec::new()) },
         "checkbox" => Native::leaf("checkbox"),
@@ -284,7 +290,7 @@ fn input(element: &Element) -> Native {
                 element.attribute(name).and_then(|v| v.parse().ok()).unwrap_or(default)
             };
             let default = (bound("min", 0.0) + bound("max", 100.0)) / 2.0;
-            let value = element.attribute("value").map_or(default.to_string(), str::to_owned);
+            let value = element.current_value().map_or(default.to_string(), str::to_owned);
             Native { value: format_number(&value), ..Native::leaf("slider") }
         }
         kind @ ("submit" | "reset" | "button" | "image") => {
@@ -410,9 +416,8 @@ pub(super) fn properties(
             Some("mixed") => Some(AxProperty::Text("mixed")),
             _ => None,
         };
-    let native_checked = tag == "input"
-        && matches!(role, "checkbox" | "radio")
-        && element.attribute("checked").is_some();
+    let native_checked =
+        tag == "input" && matches!(role, "checkbox" | "radio") && element.is_checked();
     if native_checked {
         node.set("checked");
     } else if matches!(role, "checkbox" | "radio" | "switch" | "menuitemcheckbox" | "menuitemradio")

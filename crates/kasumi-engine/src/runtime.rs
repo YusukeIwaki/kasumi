@@ -1,20 +1,22 @@
 //! The engine thread: owns every browsing context and processes requests in order.
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::mpsc::{self, Sender};
 use std::thread;
 use std::time::SystemTime;
 
 use kasumi_js::Context as JsContext;
 
-use crate::dom::Document;
+use crate::dom::{Document, NodeData, NodeId};
+use crate::js::{self, Page};
 use crate::net::url::HttpUrl;
 use crate::net::{http, url};
 use crate::style::AuthorStyles;
 use crate::{
     AxNode, ContextId, ContextInfo, EngineError, Event, JsException, JsValue, NavigationInfo,
-    Result,
+    Result, a11y, css, html, style,
 };
-use crate::{a11y, css, html, style};
 
 pub(crate) enum Request {
     Subscribe(Sender<Event>),
@@ -29,8 +31,32 @@ pub(crate) enum Request {
 struct BrowsingContext {
     info: ContextInfo,
     js: JsContext,
-    document: Document,
-    author_styles: AuthorStyles,
+    /// Shared with the host function of `js`. Never borrowed while script runs.
+    page: Rc<RefCell<Page>>,
+}
+
+impl BrowsingContext {
+    fn new(info: ContextInfo, page: Page) -> Self {
+        let page = Rc::new(RefCell::new(page));
+        BrowsingContext { info, js: realm(&page), page }
+    }
+}
+
+/// Creates a realm whose scripts see `page`.
+fn realm(page: &Rc<RefCell<Page>>) -> JsContext {
+    let mut js = JsContext::new();
+    let shared = Rc::clone(page);
+    js.set_host_function(
+        js::HOST_FUNCTION,
+        Box::new(move |arguments| match shared.try_borrow_mut() {
+            Ok(mut page) => js::call(&mut page, arguments),
+            Err(_) => Err("host: the page is busy".into()),
+        }),
+    );
+    if let Err(exception) = js.evaluate(js::PRELUDE) {
+        js::report(&exception);
+    }
+    js
 }
 
 #[derive(Default)]
@@ -74,8 +100,10 @@ impl Runtime {
                 let _ = reply.send(self.navigate(&id, &url));
             }
             Request::AccessibilityTree(id, reply) => {
-                let _ = reply.send(self.context(&id).map(|c| {
-                    a11y::build(&c.document, &style::compute(&c.document, &c.author_styles))
+                let _ = reply.send(self.context(&id).map(|context| {
+                    let page = &mut *context.page.borrow_mut();
+                    let author = load_author_styles(page);
+                    a11y::build(&page.document, &style::compute(&page.document, &author))
                 }));
             }
             Request::Evaluate(id, source, reply) => {
@@ -88,12 +116,8 @@ impl Runtime {
         self.next_context += 1;
         let info =
             ContextInfo { id: format!("context-{}", self.next_context), url: "about:blank".into() };
-        self.contexts.push(BrowsingContext {
-            info: info.clone(),
-            js: JsContext::new(),
-            document: html::parse(b""),
-            author_styles: AuthorStyles::default(),
-        });
+        let page = Page { document: parse_without_scripts(""), ..Page::default() };
+        self.contexts.push(BrowsingContext::new(info.clone(), page));
         self.emit(Event::ContextCreated(info.clone()));
         info
     }
@@ -107,6 +131,13 @@ impl Runtime {
         let closed = self.contexts.remove(index);
         self.emit(Event::ContextDestroyed(closed.info));
         Ok(())
+    }
+
+    fn context(&mut self, id: &str) -> Result<&mut BrowsingContext> {
+        self.contexts
+            .iter_mut()
+            .find(|c| c.info.id == id)
+            .ok_or_else(|| EngineError::NoSuchContext(id.to_owned()))
     }
 
     fn navigate(&mut self, id: &str, input: &str) -> Result<NavigationInfo> {
@@ -135,27 +166,33 @@ impl Runtime {
                 return Err(EngineError::NavigationFailed(reason));
             }
         };
+        let source = response
+            .map(|response| String::from_utf8_lossy(&response.body).into_owned())
+            .unwrap_or_default();
 
         // A new document gets a new realm.
-        let document = html::parse(response.as_ref().map_or(&[][..], |response| &response.body));
-        let author_styles = load_author_styles(&document, target.as_ref());
         let context = self.context(id)?;
         context.info.url = href.clone();
-        context.js = JsContext::new();
-        context.document = document;
-        context.author_styles = author_styles;
+        *context =
+            BrowsingContext::new(context.info.clone(), Page { url: target, ..Page::default() });
+        let deferred = load_document(context, &source);
 
+        fire(context, "setReadyState", "\"interactive\"");
+        // HTML §13.2.7 The end: deferred scripts run before DOMContentLoaded.
+        for code in deferred {
+            if let Err(exception) = context.js.evaluate(&code) {
+                js::report(&exception);
+            }
+        }
+        fire(context, "fire", "\"document\", \"DOMContentLoaded\", true");
         self.emit(Event::DomContentLoaded(info(SystemTime::now())));
+
+        let context = self.context(id)?;
+        fire(context, "setReadyState", "\"complete\"");
+        fire(context, "fire", "\"window\", \"load\", false");
         let loaded = info(SystemTime::now());
         self.emit(Event::Load(loaded.clone()));
         Ok(loaded)
-    }
-
-    fn context(&mut self, id: &str) -> Result<&mut BrowsingContext> {
-        self.contexts
-            .iter_mut()
-            .find(|c| c.info.id == id)
-            .ok_or_else(|| EngineError::NoSuchContext(id.to_owned()))
     }
 
     fn emit(&mut self, event: Event) {
@@ -163,38 +200,113 @@ impl Runtime {
     }
 }
 
-/// Collects the author style sheets of a document in cascade order: `style`
-/// elements and `<link rel="stylesheet">`, each preceded by what it imports.
-fn load_author_styles(document: &Document, base: Option<&HttpUrl>) -> AuthorStyles {
-    let mut styles = AuthorStyles::default();
-    for node in document.elements() {
-        let Some(element) = document.element(node) else {
+/// Calls a function of the prelude's engine interface.
+fn fire(context: &mut BrowsingContext, function: &str, arguments: &str) {
+    if let Err(exception) = context.js.evaluate(&format!("__kasumi.{function}({arguments})")) {
+        js::report(&exception);
+    }
+}
+
+fn parse_without_scripts(source: &str) -> Document {
+    let mut parser = html::Parser::new(source);
+    while parser.run().is_some() {}
+    parser.finish()
+}
+
+/// Parses `source` into the context's page, running scripts as the parser
+/// reaches them (HTML §4.12.1.1 Processing model). Returns the deferred
+/// scripts, to run once parsing is over.
+fn load_document(context: &mut BrowsingContext, source: &str) -> Vec<String> {
+    let mut parser = html::Parser::new(source);
+    let mut deferred = Vec::new();
+    while let Some(script) = parser.run() {
+        let Some((code, defer)) =
+            prepare_script(parser.document_mut(), script, &context.page.borrow())
+        else {
             continue;
         };
+        if defer {
+            deferred.push(code);
+            continue;
+        }
+        // The script sees the tree as parsed so far, and may change it.
+        std::mem::swap(parser.document_mut(), &mut context.page.borrow_mut().document);
+        if let Err(exception) = context.js.evaluate(&code) {
+            js::report(&exception);
+        }
+        std::mem::swap(parser.document_mut(), &mut context.page.borrow_mut().document);
+    }
+    context.page.borrow_mut().document = parser.finish();
+    deferred
+}
+
+/// The source of a script element and whether it runs after parsing, or
+/// `None` if it is not a classic script to execute (HTML §4.12.1.1 "prepare a script").
+fn prepare_script(document: &Document, script: NodeId, page: &Page) -> Option<(String, bool)> {
+    let element = document.element(script)?;
+    let kind = element.attribute("type").unwrap_or("").trim().to_ascii_lowercase();
+    let classic = [
+        "",
+        "text/javascript",
+        "application/javascript",
+        "text/ecmascript",
+        "application/ecmascript",
+    ];
+    if !classic.contains(&kind.as_str()) || element.attribute("nomodule").is_some() {
+        return None;
+    }
+    let Some(source) = element.attribute("src") else {
+        let code: String = document
+            .node(script)
+            .children
+            .iter()
+            .filter_map(|child| match &document.node(*child).data {
+                NodeData::Text(text) => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        // defer and async apply to external scripts only.
+        return Some((code, false));
+    };
+    let target = url::resolve(page.url.as_ref()?, source).ok()?;
+    let response =
+        http::get(&target).ok().filter(|response| (200..300).contains(&response.status))?;
+    // Async scripts run when fetched; with blocking fetches, running them after parsing is one valid order.
+    let defer = element.attribute("defer").is_some() || element.attribute("async").is_some();
+    Some((String::from_utf8_lossy(&response.body).into_owned(), defer))
+}
+
+/// Collects the author style sheets of a document in cascade order: `style`
+/// elements and `<link rel="stylesheet">`, each preceded by what it imports.
+fn load_author_styles(page: &mut Page) -> AuthorStyles {
+    let mut styles = AuthorStyles::default();
+    let base = page.url.as_ref().map(|url| url.href.clone());
+    for node in page.document.elements() {
+        let Some(element) = page.document.element(node) else { continue };
         if !css::media_matches(element.attribute("media").unwrap_or("")) {
             continue;
         }
         match element.name.as_str() {
             "style" => {
-                let text: String = document
+                let text: String = page
+                    .document
                     .node(node)
                     .children
                     .iter()
-                    .filter_map(|child| match &document.node(*child).data {
-                        crate::dom::NodeData::Text(text) => Some(text.as_str()),
+                    .filter_map(|child| match &page.document.node(*child).data {
+                        NodeData::Text(text) => Some(text.as_str()),
                         _ => None,
                     })
                     .collect();
-                add_stylesheet(&mut styles, &text, base, 0);
+                add_stylesheet(&mut styles, page, &text, base.as_deref(), 0);
             }
             "link" => {
                 let rel = element.attribute("rel").unwrap_or("").to_ascii_lowercase();
                 let is_stylesheet = rel.split_ascii_whitespace().any(|token| token == "stylesheet")
                     && !rel.split_ascii_whitespace().any(|token| token == "alternate");
-                if let (true, Some(href), Some(base)) =
-                    (is_stylesheet, element.attribute("href"), base)
-                {
-                    fetch_stylesheet(&mut styles, base, href, 0);
+                let href = element.attribute("href").map(str::to_owned);
+                if let (true, Some(href), Some(base)) = (is_stylesheet, href, base.as_deref()) {
+                    fetch_stylesheet(&mut styles, page, base, &href, 0);
                 }
             }
             _ => {}
@@ -203,25 +315,42 @@ fn load_author_styles(document: &Document, base: Option<&HttpUrl>) -> AuthorStyl
     styles
 }
 
-fn fetch_stylesheet(styles: &mut AuthorStyles, base: &HttpUrl, reference: &str, depth: u8) {
-    let Ok(target) = url::resolve(base, reference) else {
+fn fetch_stylesheet(
+    styles: &mut AuthorStyles,
+    page: &mut Page,
+    base: &str,
+    reference: &str,
+    depth: u8,
+) {
+    let Ok(target) = url::parse_http(base).and_then(|base| url::resolve(&base, reference)) else {
         return;
     };
+    let text =
+        page.stylesheets.entry(target.href.clone()).or_insert_with(|| fetch_text(&target)).clone();
     // A style sheet that cannot be loaded contributes nothing.
-    let Ok(response) = http::get(&target) else {
-        return;
-    };
-    if (200..300).contains(&response.status) {
-        add_stylesheet(styles, &String::from_utf8_lossy(&response.body), Some(&target), depth);
+    if let Some(text) = text {
+        add_stylesheet(styles, page, &text, Some(&target.href), depth);
     }
 }
 
-fn add_stylesheet(styles: &mut AuthorStyles, text: &str, base: Option<&HttpUrl>, depth: u8) {
+fn fetch_text(target: &HttpUrl) -> Option<String> {
+    let response =
+        http::get(target).ok().filter(|response| (200..300).contains(&response.status))?;
+    Some(String::from_utf8_lossy(&response.body).into_owned())
+}
+
+fn add_stylesheet(
+    styles: &mut AuthorStyles,
+    page: &mut Page,
+    text: &str,
+    base: Option<&str>,
+    depth: u8,
+) {
     let sheet = css::parse_stylesheet(text);
     // The depth limit guards against import cycles.
     if let (Some(base), true) = (base, depth < 8) {
         for import in &sheet.imports {
-            fetch_stylesheet(styles, base, import, depth + 1);
+            fetch_stylesheet(styles, page, base, import, depth + 1);
         }
     }
     styles.rules.extend(sheet.rules);

@@ -168,7 +168,7 @@ fn scan(text: &str, stop: impl Fn(char, usize) -> bool) -> Option<usize> {
 }
 
 /// Splits at `separator` outside of strings and brackets.
-pub(super) fn split_top_level(text: &str, separator: char) -> Vec<&str> {
+pub(crate) fn split_top_level(text: &str, separator: char) -> Vec<&str> {
     let mut parts = Vec::new();
     let mut rest = text;
     while let Some(index) = scan(rest, |c, depth| depth == 0 && c == separator) {

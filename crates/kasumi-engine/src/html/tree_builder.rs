@@ -3,7 +3,7 @@
 //! The insertion modes are folded into one set of rules: "in head" while no body
 //! content has been seen, then "in body" with the table modes handled inline.
 
-use super::tokenizer::Token;
+use super::tokenizer::{Token, Tokenizer};
 use crate::dom::{Document, Element, NodeData, NodeId};
 
 /// §13.1.2 Void elements: never have content or an end tag.
@@ -152,37 +152,84 @@ struct Builder {
     open_in_head: Option<NodeId>,
     /// Set after `<pre>` and `<textarea>`: a newline right after the start tag is dropped.
     skip_newline: bool,
+    /// A script element whose end tag was just seen: the parser pauses to run it.
+    script_ready: Option<NodeId>,
 }
 
-pub(crate) fn build(tokens: impl Iterator<Item = Token>) -> Document {
-    let mut document = Document::new();
-    let mut tokens = tokens.peekable();
-    if matches!(tokens.peek(), Some(Token::Doctype)) {
-        tokens.next();
-        document.append(Document::ROOT, NodeData::Doctype);
+/// An HTML parser that pauses at every `</script>`, so that the script can run
+/// against the tree as built so far (§13.2.6.4.4, "an end tag whose tag name is script").
+pub(crate) struct Parser {
+    tokens: std::iter::Peekable<Tokenizer>,
+    builder: Builder,
+}
+
+impl Parser {
+    pub fn new(source: &str) -> Self {
+        Self::with_body(source, false)
     }
-    // §13.2.6.4.2-3: the html and head elements exist even when their tags are omitted.
-    let html = document.append(Document::ROOT, element("html", Vec::new()));
-    let head = document.append(html, element("head", Vec::new()));
-    let mut builder = Builder {
-        document,
-        html,
-        head,
-        body: None,
-        open: Vec::new(),
-        formatting: Vec::new(),
-        open_in_head: None,
-        skip_newline: false,
-    };
-    for token in tokens {
-        builder.process(token);
+
+    /// `in_body`: start as if `<body>` had been seen, as fragment parsing does.
+    fn with_body(source: &str, in_body: bool) -> Self {
+        let mut document = Document::new();
+        let mut tokens = Tokenizer::new(source).peekable();
+        if matches!(tokens.peek(), Some(Token::Doctype)) {
+            tokens.next();
+            document.append(Document::ROOT, NodeData::Doctype);
+        }
+        // §13.2.6.4.2-3: the html and head elements exist even when their tags are omitted.
+        let html = document.append(Document::ROOT, element("html", Vec::new()));
+        let head = document.append(html, element("head", Vec::new()));
+        let mut builder = Builder {
+            document,
+            html,
+            head,
+            body: None,
+            open: Vec::new(),
+            formatting: Vec::new(),
+            open_in_head: None,
+            skip_newline: false,
+            script_ready: None,
+        };
+        if in_body {
+            builder.body();
+        }
+        Parser { tokens, builder }
     }
-    builder.body();
-    builder.document
+
+    /// Parses until a script element is complete and returns it, or until the
+    /// end of the input and returns `None`.
+    pub fn run(&mut self) -> Option<NodeId> {
+        for token in self.tokens.by_ref() {
+            self.builder.process(token);
+            if let Some(script) = self.builder.script_ready.take() {
+                return Some(script);
+            }
+        }
+        self.builder.body();
+        None
+    }
+
+    /// The document under construction. It may be swapped out while a script runs.
+    pub fn document_mut(&mut self) -> &mut Document {
+        &mut self.builder.document
+    }
+
+    pub fn finish(self) -> Document {
+        self.builder.document
+    }
+}
+
+/// Parses `source` as the children of a body element and returns the document
+/// holding them, with its body (a simplification of §13.4 fragment parsing).
+pub(crate) fn parse_body_fragment(source: &str) -> (Document, NodeId) {
+    let mut parser = Parser::with_body(source, true);
+    while parser.run().is_some() {}
+    let body = parser.builder.body();
+    (parser.finish(), body)
 }
 
 fn element(name: &str, attributes: Vec<(String, String)>) -> NodeData {
-    NodeData::Element(Element { name: name.to_owned(), attributes })
+    NodeData::Element(Element::new(name.to_owned(), attributes))
 }
 
 impl Builder {
@@ -358,6 +405,11 @@ impl Builder {
     }
 
     fn end_tag(&mut self, name: &str) {
+        if name == "script" {
+            let in_body = self.open.iter().rev().find(|node| self.name(**node) == "script");
+            self.script_ready =
+                self.open_in_head.or(in_body.copied()).filter(|node| self.name(*node) == "script");
+        }
         if self.open_in_head.take().is_some() || matches!(name, "head" | "body" | "html") {
             return;
         }

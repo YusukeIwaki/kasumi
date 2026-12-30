@@ -18,7 +18,37 @@ pub const kJSTypeBoolean: c_uint = 2;
 pub const kJSTypeNumber: c_uint = 3;
 pub const kJSTypeString: c_uint = 4;
 
+pub type JSObjectCallAsFunctionCallback = unsafe extern "C" fn(
+    ctx: JSContextRef,
+    function: JSObjectRef,
+    thisObject: JSObjectRef,
+    argumentCount: usize,
+    arguments: *const JSValueRef,
+    exception: *mut JSValueRef,
+) -> JSValueRef;
+
 unsafe extern "C" {
+    pub fn JSContextGetGlobalObject(ctx: JSContextRef) -> JSObjectRef;
+    pub fn JSContextGetGlobalContext(ctx: JSContextRef) -> JSGlobalContextRef;
+    pub fn JSObjectMakeFunctionWithCallback(
+        ctx: JSContextRef,
+        name: JSStringRef,
+        callAsFunction: JSObjectCallAsFunctionCallback,
+    ) -> JSObjectRef;
+    pub fn JSObjectSetProperty(
+        ctx: JSContextRef,
+        object: JSObjectRef,
+        propertyName: JSStringRef,
+        value: JSValueRef,
+        attributes: c_uint,
+        exception: *mut JSValueRef,
+    );
+    pub fn JSValueMakeUndefined(ctx: JSContextRef) -> JSValueRef;
+    pub fn JSValueMakeNull(ctx: JSContextRef) -> JSValueRef;
+    pub fn JSValueMakeBoolean(ctx: JSContextRef, boolean: bool) -> JSValueRef;
+    pub fn JSValueMakeNumber(ctx: JSContextRef, number: f64) -> JSValueRef;
+    pub fn JSValueMakeString(ctx: JSContextRef, string: JSStringRef) -> JSValueRef;
+
     pub fn JSGlobalContextCreate(globalObjectClass: JSClassRef) -> JSGlobalContextRef;
     pub fn JSGlobalContextRelease(ctx: JSGlobalContextRef);
 
