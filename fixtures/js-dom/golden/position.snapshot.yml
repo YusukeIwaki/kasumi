@@ -1,0 +1,11 @@
+- list [ref=e2]:
+  - listitem [ref=e3]: "same: 0"
+  - listitem [ref=e4]: "parent: [20,10]"
+  - listitem [ref=e5]: "document: [20,10]"
+  - listitem [ref=e6]: "siblings: [4,2]"
+  - listitem [ref=e7]: "branches: [4,2]"
+  - listitem [ref=e8]: "moved: [2,4]"
+  - listitem [ref=e9]: "detached siblings: [2,4]"
+  - listitem [ref=e10]: "disconnected: [1,32,6,true]"
+  - listitem [ref=e11]: "flags: [2,4,8,16]"
+  - listitem [ref=e12]: "invalid: TypeError"

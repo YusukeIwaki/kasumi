@@ -312,6 +312,9 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 - エンジンからスクリプトへの通知(`DOMContentLoaded`、`load`、`readyState`、入力、`fetch` の応答)は、プレリュードが公開する `__kasumi` を評価して行う。ホスト操作の中からスクリプトは評価できない。
 - プレリュードは全 realm が起動時に評価するので、そこで作るものと動かすものが realm あたりのメモリになる(「realm とメモリ」)。使わない Document が多いものは、最初に使われたときに作る関数(`interfaceOf`、`user`)の中に置く。
 - コレクション: プレリュードの中ではノードの列は配列(`childrenOf`、`elementsOf`、`queryAll`)。スクリプトには `NodeList` / `HTMLCollection` を渡す。添字と名前でのアクセスのために `Proxy` で、ライブなものは Document の改訂番号(`Document::revision`)が変わっていたら読み直す。`children` / `childNodes` などは、同じノードからは同じオブジェクトを返す。
+- `getElementsByName` は HTML 要素の `name` を大文字小文字も含めて比較し、ライブな `NodeList` を返す。引数はセレクタに埋め込まない。
+- `compareDocumentPosition` は両ノードから親をたどり、共通の祖先の子の順序を比べる。別々の木にあるノードの順序はそれぞれの根の id で決める。仕様上、この順序は実装に任されている。
+- `classList` と `relList` は同じ `DOMTokenList` の実装を使う。最初の参照時に作り、読み出すたびに属性の値から重複を除いたトークンを得る。変更は `setAttribute` を通す。`relList.supports()` は Chromium で確認したリンク種別を要素ごとに判定する。`prefetch` などに対して真を返しても、リソースの先読みは行わない。
 - 属性は修飾名(`xlink:href`)と値の組で持つ。名前空間を持つ属性(SVG の中にパーサが置いた `xlink:*` / `xml:*` / `xmlns`、スクリプトが `setAttributeNS` で置いたもの)だけ、`Element::attribute_namespaces` に修飾名ごとの名前空間を別に持つ。
 - DOM の変更は、プレリュードの `insert` / `detach` / `replaceAll` / `setData` と `setAttribute` / `removeAttribute` を必ず通す。`MutationObserver` への記録、スクリプトが挿入した `script` 要素の実行、`on*` 属性の反映がここに掛かっている。**パーサが読み込み中に足すノードはここを通らないので、`MutationObserver` には見えない。**
 - Rust 側で DOM を変える経路は `Document` の `&mut self` メソッドだけにする(改訂番号がスタイルのキャッシュの鍵になる)。

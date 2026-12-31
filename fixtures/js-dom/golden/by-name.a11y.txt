@@ -1,0 +1,29 @@
+RootWebArea "Elements by name" focused
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "NodeList: true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "initial: [\"a\",\"b\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "empty: 1"
+    listitem level=1
+      ListMarker "• "
+      StaticText "case: c"
+    listitem level=1
+      ListMarker "• "
+      StaticText "insert: [\"d\",\"a\",\"b\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "literal: d"
+    listitem level=1
+      ListMarker "• "
+      StaticText "rename: [\"b\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "remove: null"
+    listitem level=1
+      ListMarker "• "
+      StaticText "missing: TypeError"
