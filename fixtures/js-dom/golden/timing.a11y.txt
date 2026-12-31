@@ -1,0 +1,44 @@
+RootWebArea "User timing" focused
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "mark: [\"mark\",\"start\",3,0,{\"id\":1}]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "measure: [\"measure\",\"span\",5,7,null]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "navigation: [\"measure\",\"hydration\",0,12,null]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "reserved: SyntaxError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "options: [\"measure\",\"span\",9,3,\"ok\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "from zero: [\"measure\",\"start\",0,12,null]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "ordered: [0,3,5]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "filter: [3,5]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "identity: true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "clock: true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "unknown: SyntaxError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "negative: TypeError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "conflict: TypeError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "clear: [1,0]"

@@ -311,6 +311,9 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 - 呼び出しごとに文字列の受け渡しがあるので速くはない。60fps を狙わない前提での選択。遅さが問題になったら、よく使う操作から専用の経路に置き換える。
 - エンジンからスクリプトへの通知(`DOMContentLoaded`、`load`、`readyState`、入力、`fetch` の応答)は、プレリュードが公開する `__kasumi` を評価して行う。ホスト操作の中からスクリプトは評価できない。
 - プレリュードは全 realm が起動時に評価するので、そこで作るものと動かすものが realm あたりのメモリになる(「realm とメモリ」)。使わない Document が多いものは、最初に使われたときに作る関数(`interfaceOf`、`user`)の中に置く。
+- `btoa` と `atob` は 1 文字が 1 バイトを表す文字列を扱う。`atob` は ASCII の空白を取り除き、末尾の `=` が省略された入力も受け付ける。
+- `performance` は最初の参照時に作る。計測点と区間は realm ごとに保持し、同名の計測点が複数あれば `measure` は最後に記録したものを使う。`getEntriesByName` は開始時刻順に返す。時刻は `Date.now()` から realm の開始時刻を引いたミリ秒で、`navigationStart` を 0 とする。高精度の単調時計ではない。`detail` のコピーには履歴と同じ直列化を使うため、循環参照などに制限がある。
+- `getModifierState` はイベントを作ったときの修飾キーの状態を返す。キーボードの操作で押した修飾キーはマウスとポインタのイベントにも渡す。`Accel` は Linux の Chromium に合わせて `Control` として扱う。
 - コレクション: プレリュードの中ではノードの列は配列(`childrenOf`、`elementsOf`、`queryAll`)。スクリプトには `NodeList` / `HTMLCollection` を渡す。添字と名前でのアクセスのために `Proxy` で、ライブなものは Document の改訂番号(`Document::revision`)が変わっていたら読み直す。`children` / `childNodes` などは、同じノードからは同じオブジェクトを返す。
 - `getElementsByName` は HTML 要素の `name` を大文字小文字も含めて比較し、ライブな `NodeList` を返す。引数はセレクタに埋め込まない。
 - `compareDocumentPosition` は両ノードから親をたどり、共通の祖先の子の順序を比べる。別々の木にあるノードの順序はそれぞれの根の id で決める。仕様上、この順序は実装に任されている。

@@ -1,0 +1,29 @@
+RootWebArea "Base64" focused
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "padding: [\"\",\"YQ==\",\"YWI=\",\"YWJj\",\"AP/+\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "bytes: true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "forgiving: [\"abc\",\"a\",\"ab\",\"a\",\"\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "unicode: InvalidCharacterError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "bad character: InvalidCharacterError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "bad length: InvalidCharacterError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "bad padding: InvalidCharacterError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "non-ASCII space: InvalidCharacterError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "missing: TypeError"

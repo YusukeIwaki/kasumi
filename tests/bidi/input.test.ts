@@ -340,3 +340,17 @@ test("input sources that are not implemented say so", async () => {
     .catch((e) => e);
   expect(error.code).toBe("unsupported operation");
 });
+
+test("getModifierState tracks Shift through keyboard and pointer events", async () => {
+  await evaluate(`globalThis.states = [];
+    for (const type of ["keydown", "pointerdown", "click", "keyup"]) {
+      document.addEventListener(type, event => states.push(type + ":" + event.getModifierState("Shift")));
+    }`);
+  await kasumi.bidi.send("input.performActions", {
+    context,
+    actions: [{ type: "key", id: "keyboard", actions: [{ type: "keyDown", value: "\uE008" }] }],
+  });
+  // click releases all input sources, including the held Shift key.
+  await clickOn("#plain");
+  expect(await evaluate("states.join(' ')")).toBe("keydown:true pointerdown:true click:true keyup:false");
+});

@@ -1,0 +1,23 @@
+RootWebArea "Event modifiers" focused
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "keyboard: [\"Control\",\"Shift\",\"Accel\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "mouse: [\"Alt\",\"Meta\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "pointer: [\"Shift\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "locks: [\"AltGraph\",\"CapsLock\",\"NumLock\",\"ScrollLock\",\"Fn\",\"Symbol\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "mouse locks: [\"AltGraph\",\"CapsLock\",\"NumLock\",\"ScrollLock\",\"Fn\",\"Symbol\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "default: []"
+    listitem level=1
+      ListMarker "• "
+      StaticText "missing: TypeError"

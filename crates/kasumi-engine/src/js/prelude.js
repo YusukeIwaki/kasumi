@@ -100,11 +100,31 @@
       this.view = init.view ?? null;
     }
   }
+  // UI Events: keyboard and mouse events take the same EventModifierInit.
+  const EXTRA_KEYS = Symbol("extra modifiers");
+  const initModifiers = (event, init) => {
+    for (const key of ["ctrlKey", "shiftKey", "altKey", "metaKey"]) event[key] = Boolean(init[key]);
+    for (const key of ["AltGraph", "CapsLock", "NumLock", "ScrollLock", "Fn", "Symbol"]) {
+      if (init["modifier" + key]) (event[EXTRA_KEYS] ??= []).push(key);
+    }
+  };
+  function getModifierState(key) {
+    if (!arguments.length) throw new TypeError("Expected a modifier name");
+    key = String(key);
+    switch (key) {
+      case "Alt": return this.altKey;
+      case "Accel":
+      case "Control": return this.ctrlKey;
+      case "Meta": return this.metaKey;
+      case "Shift": return this.shiftKey;
+      default: return this[EXTRA_KEYS]?.includes(key) ?? false;
+    }
+  }
   class MouseEvent extends UIEvent {
     constructor(type, init = {}) {
       super(type, init);
       for (const key of ["clientX", "clientY", "screenX", "screenY", "button", "buttons"]) this[key] = init[key] ?? 0;
-      for (const key of ["ctrlKey", "shiftKey", "altKey", "metaKey"]) this[key] = Boolean(init[key]);
+      initModifiers(this, init);
       this.relatedTarget = init.relatedTarget ?? null;
     }
     // Where in the document, as it is scrolled now (CSSOM View §9).
@@ -123,9 +143,12 @@
       this.location = init.location ?? 0;
       this.keyCode = this.which = init.keyCode ?? 0;
       this.charCode = init.charCode ?? 0;
-      for (const key of ["ctrlKey", "shiftKey", "altKey", "metaKey", "repeat"]) this[key] = Boolean(init[key]);
+      initModifiers(this, init);
+      this.repeat = Boolean(init.repeat);
     }
   }
+  Object.assign(KeyboardEvent.prototype, { getModifierState });
+  Object.assign(MouseEvent.prototype, { getModifierState });
   class InputEvent extends UIEvent {
     constructor(type, init = {}) {
       super(type, init);
@@ -2921,6 +2944,46 @@
     URLSearchParams,
   });
 
+  // HTML §8.3 and Infra §7: binary strings have one code unit per byte.
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  function btoa(data) {
+    if (!arguments.length) throw new TypeError("Expected a binary string");
+    const input = String(data);
+    let result = "";
+    for (let i = 0; i < input.length; i += 3) {
+      const a = input.charCodeAt(i);
+      const b = input.charCodeAt(i + 1);
+      const c = input.charCodeAt(i + 2);
+      if ((a | b | c) > 255) throw new DOMException("Expected bytes", "InvalidCharacterError");
+      // Out-of-range charCodeAt gives NaN, which contributes zero bits.
+      result += alphabet[a >> 2] + alphabet[((a & 3) << 4) | (b >> 4)]
+        + (i + 1 < input.length ? alphabet[((b & 15) << 2) | (c >> 6)] : "=")
+        + (i + 2 < input.length ? alphabet[c & 63] : "=");
+    }
+    return result;
+  }
+  function atob(data) {
+    if (!arguments.length) throw new TypeError("Expected a base64 string");
+    let input = String(data).replace(/[\t\n\f\r ]/g, "");
+    if (input.length % 4 === 0) input = input.replace(/={1,2}$/, "");
+    if (input.length % 4 === 1 || /[^A-Za-z0-9+/]/.test(input)) {
+      throw new DOMException("Invalid base64", "InvalidCharacterError");
+    }
+    let result = "";
+    let bits = 0;
+    let buffer = 0;
+    for (const ch of input) {
+      buffer = (buffer << 6) | alphabet.indexOf(ch);
+      bits += 6;
+      if (bits >= 8) {
+        bits -= 8;
+        result += String.fromCharCode((buffer >> bits) & 255);
+      }
+    }
+    return result;
+  }
+  Object.assign(globalThis, { btoa, atob });
+
   // ---- Timers (HTML §8.6), on real time ----
 
   const timers = new Map();
@@ -2947,7 +3010,84 @@
       return id;
     },
     cancelAnimationFrame: (id) => void timers.delete(id),
-    performance: { now: () => Date.now() - started, timeOrigin: started },
+  });
+
+  // User Timing §3. Keep the timeline local to this realm. Reading now()
+  // alone does not allocate an entry list.
+  const makePerformance = () => {
+    const now = () => Date.now() - started;
+    let entries;
+    const timestamp = (value) => {
+      const time = Number(value);
+      if (!Number.isFinite(time) || time < 0) throw new TypeError("Expected a non-negative time");
+      return time;
+    };
+    const resolve = (value) => {
+      if (typeof value === "number") return timestamp(value);
+      const name = String(value);
+      if (name === "navigationStart") return 0;
+      const mark = entries?.findLast((entry) => entry.entryType === "mark" && entry.name === name);
+      if (!mark) throw new DOMException("Unknown performance mark", "SyntaxError");
+      return mark.startTime;
+    };
+    const record = (name, entryType, startTime, duration, detail) => {
+      const entry = Object.freeze({
+        name, entryType, startTime, duration,
+        detail: detail == null ? null : deserializeState(serializeState(detail)),
+      });
+      (entries ??= []).push(entry);
+      return entry;
+    };
+    const clear = (type, name) => {
+      if (name !== undefined) name = String(name);
+      entries = entries?.filter((e) => e.entryType !== type || (name !== undefined && e.name !== name));
+    };
+    return {
+      now,
+      timeOrigin: started,
+      mark(name, options) {
+        if (!arguments.length) throw new TypeError("Expected a mark name");
+        name = String(name);
+        if (name === "navigationStart") throw new DOMException("Reserved mark name", "SyntaxError");
+        const start = options?.startTime;
+        return record(name, "mark", start === undefined ? now() : timestamp(start), 0, options?.detail);
+      },
+      measure(name, from, to) {
+        if (!arguments.length) throw new TypeError("Expected a measure name");
+        name = String(name);
+        const options = from !== null && typeof from === "object";
+        const { start, end, duration, detail } = options ? from : { start: from, end: to };
+        const hasStart = start !== undefined;
+        const hasEnd = end !== undefined;
+        const hasDuration = duration !== undefined;
+        if (options && (hasStart || hasEnd || hasDuration || detail !== undefined) &&
+            (to !== undefined || (!hasStart && !hasEnd) || (hasStart && hasEnd && hasDuration))) {
+          throw new TypeError("Invalid measure options");
+        }
+        const length = hasDuration ? timestamp(duration) : 0;
+        const endMark = hasEnd ? end : to;
+        const finish = endMark === undefined ? now() : resolve(endMark);
+        const begin = hasStart ? resolve(start) : (hasDuration ? finish - length : 0);
+        return record(name, "measure", begin, hasDuration ? length : finish - begin, detail);
+      },
+      getEntriesByName(name, type) {
+        if (!arguments.length) throw new TypeError("Expected an entry name");
+        name = String(name);
+        if (type !== undefined) type = String(type);
+        return (entries ?? []).filter((e) => e.name === name && (type === undefined || e.entryType === type))
+          .sort((a, b) => a.startTime - b.startTime);
+      },
+      clearMarks(name) { clear("mark", name); },
+      clearMeasures(name) { clear("measure", name); },
+    };
+  };
+  Object.defineProperty(globalThis, "performance", {
+    configurable: true, enumerable: true,
+    get() {
+      const value = makePerformance();
+      Object.defineProperty(globalThis, "performance", { configurable: true, enumerable: true, value });
+      return value;
+    },
   });
 
   // ---- fetch (Fetch Standard) ----
@@ -4405,6 +4545,7 @@
     let pressed = null;
     let mirrored = true;
     const mouseInit = (x, y, button, down) => ({
+      ...modifiers,
       bubbles: true,
       cancelable: true,
       composed: true,
@@ -4512,7 +4653,7 @@
         if (!form) return;
         const controls = [...form.querySelectorAll("button, input")];
         const button = controls.find((other) => !isDisabled(other) && (other.localName === "button" ? !["reset", "button"].includes((other.getAttribute("type") ?? "").toLowerCase()) : ["submit", "image"].includes(other.getAttribute("type")?.toLowerCase())));
-        if (button) fire(button, new PointerEvent("click", { bubbles: true, cancelable: true, composed: true, view: globalThis, ...POINTER }));
+        if (button) fire(button, new PointerEvent("click", { bubbles: true, cancelable: true, composed: true, view: globalThis, ...modifiers, ...POINTER }));
         else if (controls.filter((other) => other.localName === "input" && isTextControl(other)).length === 1) submit(form, null);
       }
     };
@@ -4553,7 +4694,7 @@
       // event, the document scrolls by as much: nothing else scrolls (#67).
       wheel(id, x, y, deltaX, deltaY) {
         const target = id < 0 ? (document.documentElement ?? document) : wrap(id);
-        const init = { ...mouseInit(x, y, 0, false), ...modifiers, detail: 0, deltaX, deltaY };
+        const init = { ...mouseInit(x, y, 0, false), detail: 0, deltaX, deltaY };
         if (fire(target, new (interfaceOf("WheelEvent"))("wheel", init))) scrollDocument([deltaX, deltaY], true);
       },
       // A mouse button went down over the element with this id (HTML §6.6.4
@@ -4587,7 +4728,7 @@
         if ((typed || (key === "Enter" && !link)) && !fire(target, keyEvent("keypress", key, code))) return;
         if (isTextControl(target)) return edit(target, key, typed);
         if (key === " ") spaced = target;
-        else if (key === "Enter" && (link || isButton(target))) fire(target, new PointerEvent("click", { bubbles: true, cancelable: true, composed: true, view: globalThis, ...POINTER }));
+        else if (key === "Enter" && (link || isButton(target))) fire(target, new PointerEvent("click", { bubbles: true, cancelable: true, composed: true, view: globalThis, ...modifiers, ...POINTER }));
       },
       keyUp(key, code) {
         if (key in MODIFIERS) modifiers[MODIFIERS[key]] = false;
@@ -4595,7 +4736,7 @@
         fire(target, keyEvent("keyup", key, code));
         // The space bar clicks buttons and toggles when it is released.
         if (key === " " && spaced === target && (isButton(target) || isToggle(target))) {
-          fire(target, new PointerEvent("click", { bubbles: true, cancelable: true, composed: true, view: globalThis, ...POINTER }));
+          fire(target, new PointerEvent("click", { bubbles: true, cancelable: true, composed: true, view: globalThis, ...modifiers, ...POINTER }));
         }
         spaced = null;
       },

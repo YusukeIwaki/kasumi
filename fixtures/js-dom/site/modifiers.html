@@ -1,0 +1,17 @@
+<!doctype html>
+<title>Event modifiers</title>
+<ul id="log"></ul>
+<script src="/log.js"></script>
+<script>
+const keys = ["Alt", "Control", "Shift", "Meta", "AltGraph", "CapsLock", "NumLock",
+  "ScrollLock", "Fn", "FnLock", "Hyper", "Super", "Symbol", "SymbolLock", "Accel", "shift", "ctrlKey"];
+const active = event => keys.filter(key => event.getModifierState(key));
+const extra = Object.fromEntries(keys.slice(4, 14).map(key => ["modifier" + key, true]));
+log("keyboard", active(new KeyboardEvent("keydown", {ctrlKey: true, shiftKey: true})));
+log("mouse", active(new MouseEvent("click", {altKey: true, metaKey: true})));
+log("pointer", active(new PointerEvent("pointerdown", {shiftKey: true})));
+log("locks", active(new KeyboardEvent("keydown", extra)));
+log("mouse locks", active(new MouseEvent("click", extra)));
+log("default", active(new KeyboardEvent("keyup", {key: "Control"})));
+attempt("missing", () => new KeyboardEvent("keydown").getModifierState());
+</script>

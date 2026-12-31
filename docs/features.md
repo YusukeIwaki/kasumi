@@ -90,7 +90,7 @@ kasumi が本当に作りたい部分。どの行もエンジンの機能とし�
 | --- | --- | --- |
 | Chromium と同じアクセシビリティツリー(土台) | ✅ | 「6. アクセシビリティツリー」。`kasumi:accessibility.getTree` |
 | ツリーのロールと名前で要素を探す | ✅ | `browsingContext.locateNodes` の `accessibility` |
-| ref を振って削いだスナップショット | 🟡 | `kasumi:agent.snapshot`。Playwright の ARIA スナップショット(AI モード)と同じ形で、128 ページ中 110 ページが Playwright と一致。残り: 読み込んでいない画像の箱 #191、SVG と MathML の箱 #192、表の CSS などの箱 #193、iframe の中身 #194 |
+| ref を振って削いだスナップショット | 🟡 | `kasumi:agent.snapshot`。Playwright の ARIA スナップショット(AI モード)と同じ形で、137 ページ中 119 ページが Playwright と一致。残り: 読み込んでいない画像の箱 #191、SVG と MathML の箱 #192、表の CSS などの箱 #193、iframe の中身 #194 |
 | ref で操作する(クリック、入力、選択、ホバー) | ⬜ | #176 |
 | 操作のあと、落ち着くまで待って、変わったところを返す | ⬜ | #177。今は BiDi の `load` まで。`network.*` のイベントは #53 |
 | 本文をテキスト / Markdown で取り出す | ❓ | #180 |
@@ -245,7 +245,7 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | 検索(`querySelector(All)`、`getElementBy*`、`closest`、`matches`) | ✅ | |
 | ライブなコレクション(`NodeList` / `HTMLCollection`) | ✅ | |
 | `classList`、`dataset`、`style`、反映属性、要素ごとのインターフェース | ✅ | 使われたときに作る |
-| イベント(`addEventListener`、伝播、`CustomEvent`、`on*` 属性) | 🟡 | `passive` オプションあり(`window`・`document`・ルート要素・`body` の `wheel` / `touchstart` / `touchmove` は既定で passive)。パーサが置いた `link` の `load` / `error`(#105) |
+| イベント(`addEventListener`、伝播、`CustomEvent`、`on*` 属性) | 🟡 | キーボード・マウス・ポインタの `getModifierState` に対応。`passive` オプションあり(`window`・`document`・ルート要素・`body` の `wheel` / `touchstart` / `touchmove` は既定で passive)。パーサが置いた `link` の `load` / `error`(#105) |
 | `MutationObserver` | 🟡 | パーサが足したノードは見えない(#103) |
 | `IntersectionObserver`、`ResizeObserver` | 🟡 | `IntersectionObserver` はある。`ResizeObserver` は #119 |
 | レイアウトの参照(`getBoundingClientRect`、`offset*`、`getComputedStyle`) | 🟡 | 算出しているプロパティだけ。`innerText` は `textContent` と同じ(#59) |
@@ -254,7 +254,7 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | `XMLHttpRequest` | 🟡 | 同期と `responseXML` は無い |
 | Streams | 🟡 | 読む側だけ。書く側と変換は #96 |
 | `URL` / `URLSearchParams`、`TextEncoder` / `TextDecoder`、`Blob` / `File` | ✅ | `TextDecoder` は UTF-8 だけ |
-| `btoa` / `atob`、`performance.mark` など | ⬜ | #106。`performance.now()` はある |
+| `btoa` / `atob`、`performance.mark` など | ✅ | `now`、`mark`、`measure`、`getEntriesByName`、`clearMarks`、`clearMeasures` |
 | `location`、`history` | ✅ | 「10. ナビゲーションと履歴」 |
 | `navigator`、`screen`、`matchMedia`、`innerWidth` など | 🟡 | 固定値。`matchMedia` の変化の通知は無い(環境が変わらないため) |
 | `document.cookie` | ✅ | |
