@@ -1,0 +1,6 @@
+{
+  "description": "ResizeObserver: 最初の通知、大きさが変わったときの通知、contentRect と borderBoxSize / contentBoxSize、box の指定、大きさの無い要素。/ は通知を受けるたびに結果を書き足すページで、/after.html は書き終えた状態(Chromium で / を開いて書き出したもの)。ゴールデンは後者だけで、tests/bidi/resize.test.ts が / の終わった状態を after のゴールデンと比べる。",
+  "pages": [
+    { "name": "after", "path": "/after.html", "a11y": "pass", "image": "pass" }
+  ]
+}

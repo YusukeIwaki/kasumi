@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<title>ResizeObserver</title>
+<style>
+body { margin: 0; }
+.box { width: 100px; height: 50px; background: #1c4bb8; }
+#padded { padding: 10px 20px; border: 5px solid #e03a2f; }
+#sizing { box-sizing: border-box; padding: 10px; border: 2px solid #e03a2f; }
+#wide { width: auto; margin-right: 880px; }
+#log { position: absolute; left: 420px; top: 0; margin: 0; font-size: 10px; }
+</style>
+</head>
+<body>
+<h1 style="position: absolute; left: 420px; top: -40px">ResizeObserver</h1>
+<div id="plain" class="box" style="width: 150px; background: rgb(224, 58, 47); margin-left: 10px; display: none;"></div>
+<div id="padded" class="box" style="padding: 0px; width: 120px; height: 80px;"></div>
+<div id="sizing" class="box" style="height: 90px; padding: 20px; width: 120px;"></div>
+
+<div id="hidden" class="box" style="display: block; height: 80px;"></div>
+<div id="empty">text</div>
+<p><span id="inline">inline text</span></p>
+<ol id="log"><li>typeof: ["function","function"]</li><li>without a callback: TypeError</li><li>observing no element: TypeError</li><li>an unknown box: TypeError</li><li>first batch: 7</li><li>entry: plain rect [0 0 100 50] border 100x50 content 100x50</li><li>entry: padded rect [20 10 100 50] border 150x80 content 100x50</li><li>entry: sizing rect [10 10 76 26] border 100x50 content 76x26</li><li>entry: wide rect [0 0 400 50] border 400x50 content 400x50</li><li>entry: hidden rect [0 0 0 0] border 0x0 content 0x0</li><li>entry: empty rect [0 0 1280 0] border 1280x0 content 1280x0</li><li>entry: inline rect [0 0 0 0] border 0x0 content 0x0</li><li>entry type: [true,true,true,true]</li><li>content rect: ["[object DOMRectReadOnly]",100,50]</li><li>device pixels: 100x50</li><li>observing again adds nothing: 0</li><li>after widening: plain rect [0 0 150 50] border 150x50 content 150x50</li><li>a change that keeps the size tells nothing: 0</li><li>padding outside a content box tells nothing: 0</li><li>after widening the padded one: padded rect [0 0 120 50] border 130x60 content 120x50</li><li>after showing: hidden rect [0 0 100 50] border 100x50 content 100x50</li><li>after hiding: plain rect [0 0 0 0] border 0x0 content 0x0</li><li>after filling: ["empty",1280,true]</li><li>after removing: wide rect [0 0 0 0] border 0x0 content 0x0</li><li>after unobserving one: sizing rect [10 10 76 56] border 100x80 content 76x56</li><li>nothing after disconnecting: 0</li><li>border box: sizing rect [10 10 76 66] border 100x90 content 76x66</li><li>padding inside a border box tells nothing: 0</li><li>border box after widening: sizing rect [20 20 76 46] border 120x90 content 76x46</li><li>content box again: sizing rect [20 20 76 46] border 120x90 content 76x46</li><li>a callback that resizes its target: [50,70,80]</li></ol>
+
+
+
+</body></html>

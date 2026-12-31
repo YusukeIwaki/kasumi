@@ -1706,7 +1706,8 @@ impl Runtime {
         }
     }
 
-    /// Has the documents with targets of an `IntersectionObserver` look at
+    /// Has the documents with targets of an `IntersectionObserver` or a
+    /// `ResizeObserver` look at
     /// them again, if they have changed since they last did. This is the
     /// only place such a document is laid out without being asked.
     fn check_observers(&mut self) {
@@ -1735,7 +1736,7 @@ impl Runtime {
                     page.observed = Some(key);
                 }
                 checked = true;
-                context.evaluate("__kasumi.checkIntersections()");
+                context.evaluate("__kasumi.checkObservers()");
             }
             if !checked {
                 break;

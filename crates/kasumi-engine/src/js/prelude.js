@@ -1686,6 +1686,10 @@
         return intersections().IntersectionObserver;
       case "IntersectionObserverEntry":
         return intersections().IntersectionObserverEntry;
+      case "ResizeObserver":
+        return resizes().ResizeObserver;
+      case "ResizeObserverEntry":
+        return resizes().ResizeObserverEntry;
       case "WheelEvent":
         // UI Events §3.7
         return Object.assign(
@@ -1828,6 +1832,8 @@
     "Storage",
     "IntersectionObserver",
     "IntersectionObserverEntry",
+    "ResizeObserver",
+    "ResizeObserverEntry",
     "HashChangeEvent",
     "ProgressEvent",
   ]) {
@@ -2489,11 +2495,22 @@
       call("go", Math.trunc(Number(delta)) || 0);
     }
   }
+  // ---- Observers of the layout ----
+  //
+  // The engine asks for a check (`__kasumi.checkObservers`) when a document
+  // with observed targets has changed; a document without them is not laid
+  // out for this. `watching` tells it whether one kind of observer has
+  // targets; saying so again asks for a check, as there is a new target.
+  const watched = new Set();
+  const watching = (kind, on) => {
+    if (on) watched.add(kind);
+    else watched.delete(kind);
+    call("observing", watched.size > 0);
+  };
+
   // ---- IntersectionObserver ----
   //
-  // Made when a script first names it. The engine asks for a check
-  // (`__kasumi.checkIntersections`) when a document with observed targets has
-  // changed; a document without them is not laid out for this.
+  // Made when a script first names it.
   let intersectionApi = null;
   const intersections = () => (intersectionApi ??= makeIntersections());
   const makeIntersections = () => {
@@ -2551,7 +2568,7 @@
         this.#targets.set(target, null);
         if (!observing.includes(this)) observing.push(this);
         // A new target is reported whether the document changes or not.
-        call("observing", true);
+        watching("intersection", true);
       }
       unobserve(target) {
         if (!(target instanceof Element)) throw new TypeError("Failed to execute 'unobserve' on 'IntersectionObserver': parameter 1 is not of type 'Element'.");
@@ -2568,7 +2585,7 @@
       }
       #stop() {
         if (observing.includes(this)) observing.splice(observing.indexOf(this), 1);
-        if (observing.length === 0) call("observing", false);
+        if (observing.length === 0) watching("intersection", false);
       }
       // The root intersection rectangle: the viewport or the box of the
       // root, grown by the margins. Clipping by `overflow` is not looked at.
@@ -2633,6 +2650,115 @@
       }
     };
     return { IntersectionObserver, IntersectionObserverEntry, check };
+  };
+
+  // ---- ResizeObserver (Resize Observer §2 and §3) ----
+  //
+  // Made when a script first names it. Checked when the engine asks, like
+  // the intersections.
+  let resizeApi = null;
+  const resizes = () => (resizeApi ??= makeResizes());
+  const makeResizes = () => {
+    // The observers with targets, in the order they began to observe.
+    const observing = [];
+    const CHECK = Symbol("check");
+    const NOTIFY = Symbol("notify");
+    const BOXES = ["content-box", "border-box", "device-pixel-content-box"];
+    // Inline boxes have no size of their own, except these.
+    const REPLACED = ["img", "canvas", "video", "audio", "iframe", "object", "embed", "svg"];
+    class ResizeObserverEntry {
+      constructor(init) {
+        Object.assign(this, init);
+      }
+    }
+    const size = ([inlineSize, blockSize]) => Object.freeze([Object.freeze({ inlineSize, blockSize })]);
+    // §3.3 "calculate box size": the border box, the content box, and where
+    // the content box starts inside the padding box.
+    const measure = (target) => {
+      const box = target.isConnected ? boxOf(target) : null;
+      if (!box || (resolvedStyle(target, "display") === "inline" && !REPLACED.includes(target.localName))) {
+        return { border: [0, 0], content: [0, 0], start: [0, 0] };
+      }
+      const px = (property) => parseFloat(resolvedStyle(target, property)) || 0;
+      const [left, top] = [px("padding-left"), px("padding-top")];
+      const width = box[2] - left - px("padding-right") - px("border-left-width") - px("border-right-width");
+      const height = box[3] - top - px("padding-bottom") - px("border-top-width") - px("border-bottom-width");
+      return { border: [box[2], box[3]], content: [Math.max(0, width), Math.max(0, height)], start: [left, top] };
+    };
+    class ResizeObserver {
+      #callback;
+      // For each target: the box that is watched and its size when last told.
+      #targets = new Map();
+      #records = [];
+      constructor(callback) {
+        if (typeof callback !== "function") throw new TypeError("Failed to construct 'ResizeObserver': parameter 1 is not of type 'Function'.");
+        this.#callback = callback;
+      }
+      observe(target, options = {}) {
+        if (!(target instanceof Element)) throw new TypeError("Failed to execute 'observe' on 'ResizeObserver': parameter 1 is not of type 'Element'.");
+        const box = options?.box === undefined ? "content-box" : String(options.box);
+        if (!BOXES.includes(box)) {
+          throw new TypeError(`Failed to execute 'observe' on 'ResizeObserver': Failed to read the 'box' property from 'ResizeObserverOptions': The provided value '${box}' is not a valid enum value of type ResizeObserverBoxOptions.`);
+        }
+        // Like Chromium: observing the same box again changes nothing.
+        if (this.#targets.get(target)?.box === box) return;
+        // A new target is told its size whatever it is, even none.
+        this.#targets.set(target, { box, last: null });
+        if (!observing.includes(this)) observing.push(this);
+        watching("resize", true);
+      }
+      unobserve(target) {
+        if (!(target instanceof Element)) throw new TypeError("Failed to execute 'unobserve' on 'ResizeObserver': parameter 1 is not of type 'Element'.");
+        this.#targets.delete(target);
+        if (this.#targets.size === 0) this.#stop();
+      }
+      disconnect() {
+        this.#targets.clear();
+        this.#records = [];
+        this.#stop();
+      }
+      #stop() {
+        if (observing.includes(this)) observing.splice(observing.indexOf(this), 1);
+        if (observing.length === 0) watching("resize", false);
+      }
+      // §3.4.2: queues an entry for each target whose watched box has changed.
+      [CHECK]() {
+        for (const [target, observation] of this.#targets) {
+          const { border, content, start } = measure(target);
+          const watchedSize = observation.box === "border-box" ? border : content;
+          const last = observation.last;
+          if (last && last[0] === watchedSize[0] && last[1] === watchedSize[1]) continue;
+          observation.last = watchedSize;
+          const contentRect = domRect([start[0], start[1], content[0], content[1]]);
+          Object.defineProperty(contentRect, Symbol.toStringTag, { configurable: true, value: "DOMRectReadOnly" });
+          this.#records.push(
+            new ResizeObserverEntry({
+              target,
+              contentRect,
+              borderBoxSize: size(border),
+              contentBoxSize: size(content),
+              // One device pixel for each CSS pixel (docs/features.md, "@media").
+              devicePixelContentBoxSize: size(content.map(Math.round)),
+            }),
+          );
+        }
+      }
+      [NOTIFY]() {
+        const records = this.#records.splice(0);
+        if (records.length > 0) this.#callback.call(this, records, this);
+      }
+    }
+    const check = () => {
+      for (const observer of [...observing]) observer[CHECK]();
+      for (const observer of [...observing]) {
+        try {
+          observer[NOTIFY]();
+        } catch (error) {
+          console.error(error?.stack ? `${error}\n${error.stack}` : String(error));
+        }
+      }
+    };
+    return { ResizeObserver, ResizeObserverEntry, check };
   };
 
   // ---- Web storage (HTML §12.2) ----
@@ -4583,8 +4709,12 @@
     // The document has been scrolled since it was last told (CSSOM View §5
     // "run the scroll steps"): one event, at the document, however many moves.
     scrolled: () => document.dispatchEvent(new Event("scroll", { bubbles: true })),
-    // The document has changed, and it has targets of an IntersectionObserver.
-    checkIntersections: () => intersectionApi?.check(),
+    // The document has changed, and it has targets of an observer. As in a
+    // rendering update (HTML §8.1.7.3), the sizes come before the intersections.
+    checkObservers() {
+      resizeApi?.check();
+      intersectionApi?.check();
+    },
     // Another document has changed a storage area that this one shares.
     storageChanged(session, key, oldValue, newValue, url) {
       const storageArea = session ? globalThis.sessionStorage : globalThis.localStorage;

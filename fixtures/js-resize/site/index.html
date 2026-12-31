@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ResizeObserver</title>
+<style>
+body { margin: 0; }
+.box { width: 100px; height: 50px; background: #1c4bb8; }
+#padded { padding: 10px 20px; border: 5px solid #e03a2f; }
+#sizing { box-sizing: border-box; padding: 10px; border: 2px solid #e03a2f; }
+#wide { width: auto; margin-right: 880px; }
+#log { position: absolute; left: 420px; top: 0; margin: 0; font-size: 10px; }
+</style>
+</head>
+<body>
+<h1 style="position: absolute; left: 420px; top: -40px">ResizeObserver</h1>
+<div id="plain" class="box"></div>
+<div id="padded" class="box"></div>
+<div id="sizing" class="box"></div>
+<div id="wide" class="box"></div>
+<div id="hidden" class="box" style="display: none"></div>
+<div id="empty"></div>
+<p><span id="inline">inline text</span></p>
+<ol id="log"></ol>
+<script>
+const log = (label, value) => {
+  const item = document.createElement("li");
+  item.textContent = `${label}: ${typeof value === "string" ? value : JSON.stringify(value)}`;
+  document.getElementById("log").appendChild(item);
+};
+const attempt = (label, action) => {
+  try {
+    log(label, action());
+  } catch (error) {
+    log(label, error.name);
+  }
+};
+const $ = (id) => document.getElementById(id);
+const rect = (r) => [r.x, r.y, r.width, r.height].join(" ");
+const sizes = (list) => list.map((size) => `${size.inlineSize}x${size.blockSize}`).join(",");
+const describe = (entry) =>
+  `${entry.target.id} rect [${rect(entry.contentRect)}] border ${sizes(entry.borderBoxSize)} content ${sizes(entry.contentBoxSize)}`;
+
+// An observer whose batches of entries can be awaited one at a time.
+const watch = () => {
+  const batches = [];
+  let waiting = null;
+  const observer = new ResizeObserver(function (entries, self) {
+    batches.push({ entries, self, receiver: this });
+    waiting?.();
+  });
+  const next = async () => {
+    if (batches.length === 0) await new Promise((resolve) => (waiting = resolve));
+    waiting = null;
+    return batches.shift();
+  };
+  // Resolves with how many batches came in a while: for when none should.
+  const quiet = () => new Promise((resolve) => setTimeout(() => resolve(batches.splice(0).length), 300));
+  return { observer, next, quiet };
+};
+
+globalThis.done = (async () => {
+  log("typeof", [typeof ResizeObserver, typeof ResizeObserverEntry]);
+  attempt("without a callback", () => new ResizeObserver());
+  attempt("observing no element", () => new ResizeObserver(() => {}).observe(null));
+  attempt("an unknown box", () => new ResizeObserver(() => {}).observe($("plain"), { box: "margin-box" }));
+
+  const main = watch();
+  for (const id of ["plain", "padded", "sizing", "wide", "hidden", "empty", "inline"]) main.observer.observe($(id));
+  let batch = await main.next();
+  log("first batch", batch.entries.length);
+  for (const entry of batch.entries) log("entry", describe(entry));
+  const [first] = batch.entries;
+  log("entry type", [first instanceof ResizeObserverEntry, first.target === $("plain"), batch.self === main.observer, batch.receiver === main.observer]);
+  log("content rect", [Object.prototype.toString.call(first.contentRect), first.contentRect.right, first.contentRect.bottom]);
+  log("device pixels", sizes(first.devicePixelContentBoxSize));
+  log("observing again adds nothing", (main.observer.observe($("plain")), await main.quiet()));
+
+  $("plain").style.width = "150px";
+  batch = await main.next();
+  for (const entry of batch.entries) log("after widening", describe(entry));
+  $("plain").style.background = "#e03a2f";
+  $("plain").style.marginLeft = "10px";
+  log("a change that keeps the size tells nothing", await main.quiet());
+  $("padded").style.padding = "0";
+  log("padding outside a content box tells nothing", await main.quiet());
+  $("padded").style.width = "120px";
+  batch = await main.next();
+  for (const entry of batch.entries) log("after widening the padded one", describe(entry));
+  $("hidden").style.display = "block";
+  batch = await main.next();
+  for (const entry of batch.entries) log("after showing", describe(entry));
+  $("plain").style.display = "none";
+  batch = await main.next();
+  for (const entry of batch.entries) log("after hiding", describe(entry));
+  $("empty").textContent = "text";
+  batch = await main.next();
+  for (const entry of batch.entries) log("after filling", [entry.target.id, entry.contentRect.width, entry.contentRect.height > 0]);
+  $("wide").remove();
+  batch = await main.next();
+  for (const entry of batch.entries) log("after removing", describe(entry));
+
+  main.observer.unobserve($("padded"));
+  $("padded").style.height = "80px";
+  $("sizing").style.height = "80px";
+  batch = await main.next();
+  for (const entry of batch.entries) log("after unobserving one", describe(entry));
+  main.observer.disconnect();
+  $("sizing").style.height = "90px";
+  log("nothing after disconnecting", await main.quiet());
+
+  // The border box is watched apart from the content box.
+  const border = watch();
+  border.observer.observe($("sizing"), { box: "border-box" });
+  batch = await border.next();
+  for (const entry of batch.entries) log("border box", describe(entry));
+  $("sizing").style.padding = "20px";
+  log("padding inside a border box tells nothing", await border.quiet());
+  $("sizing").style.width = "120px";
+  batch = await border.next();
+  for (const entry of batch.entries) log("border box after widening", describe(entry));
+  // Observing again with another box starts over.
+  border.observer.observe($("sizing"), { box: "content-box" });
+  batch = await border.next();
+  for (const entry of batch.entries) log("content box again", describe(entry));
+  border.observer.disconnect();
+
+  // A callback that changes a size is told again, and one that throws does
+  // not stop the others.
+  const seen = [];
+  const growing = new ResizeObserver((entries) => {
+    seen.push(entries[0].contentRect.height);
+    if (seen.length < 3) $("hidden").style.height = `${60 + seen.length * 10}px`;
+    else settle();
+  });
+  let settle;
+  const settled = new Promise((resolve) => (settle = resolve));
+  growing.observe($("hidden"));
+  await settled;
+  growing.disconnect();
+  log("a callback that resizes its target", seen);
+  return document.getElementById("log").children.length;
+})();
+</script>
+</body>
+</html>

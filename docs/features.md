@@ -67,7 +67,7 @@ kasumi は、AI エージェントが大量のページを同時に読んで操�
 
 | 段 | ねらい | issue |
 | --- | --- | --- |
-| 1. 開ける | 普通のサイトが、壊れずに最後まで読み込まれる。ここが無いと何も始まらない | #20(ES modules)、#22、#28、#129(Shadow DOM)、#134(CSS-in-JS)、#106、#119、#103、#105、#107、#143、#146、#148、#128、#124、#56、#50、#96、#62、#101 ❓、#102 ❓、#123 ❓、#140 ❓、#141 ❓、#147 ❓、#184 ❓(canvas に描くアプリの起動) |
+| 1. 開ける | 普通のサイトが、壊れずに最後まで読み込まれる。ここが無いと何も始まらない | #20(ES modules)、#22、#28、#129(Shadow DOM)、#134(CSS-in-JS)、#106、#103、#105、#107、#143、#146、#148、#128、#124、#56、#50、#96、#62、#101 ❓、#102 ❓、#123 ❓、#140 ❓、#141 ❓、#147 ❓、#184 ❓(canvas に描くアプリの起動) |
 | 2. 読める | エージェントが、少ないトークンで正しくページを読める | #175 ❓(スナップショットの形式)、#177(落ち着くまで待つ)、#53、#180 ❓(本文の取り出し)、#185 ❓(canvas に描かれた中身)、#85 ❓、#86、#139、#59、#54、#109 |
 | 3. 操作できる | エージェントが、利用者と同じことを ref でできる | #176(ref で操作)、#149(`select`)、#60(ホバー)、#144(`dialog` など)、#132 ❓(トランジションの完了)、#145、#142、#150、#154、#155、#156、#159、#160、#151、#174、#67、#136、#152 ❓、#186(iframe の中へのキー入力)、#153 ❓、#170、#171、#172、#189、#188、#40、#41 |
 | 4. 多数を、状態を持って | 300 コンテキストを別々のログインで、止まらずに動かす | #157(ユーザーコンテキスト)、#158、#169、#125(HTTP キャッシュ)、#52、#69、#35、#126、#127、#31、#32 |
@@ -247,7 +247,7 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | `classList`、`dataset`、`style`、反映属性、要素ごとのインターフェース | ✅ | 使われたときに作る |
 | イベント(`addEventListener`、伝播、`CustomEvent`、`on*` 属性) | 🟡 | `passive` オプションあり(`window`・`document`・ルート要素・`body` の `wheel` / `touchstart` / `touchmove` は既定で passive)。パーサが置いた `link` の `load` / `error`(#105) |
 | `MutationObserver` | 🟡 | パーサが足したノードは見えない(#103) |
-| `IntersectionObserver`、`ResizeObserver` | 🟡 | `IntersectionObserver` はある。`ResizeObserver` は #119 |
+| `IntersectionObserver`、`ResizeObserver` | ✅ | 監視している対象がある文書だけ、変わったときにレイアウトして調べる |
 | レイアウトの参照(`getBoundingClientRect`、`offset*`、`getComputedStyle`) | 🟡 | 算出しているプロパティだけ。`innerText` は `textContent` と同じ(#59) |
 | フォームの API(`value`、`checked`、`select` の状態、`FormData`、`requestSubmit`) | 🟡 | 検証(`checkValidity`、`required` による送信の中止。#142) |
 | `fetch`(CORS、ストリーミング)、`Headers` / `Request` / `Response`、`AbortController` | ✅ | |

@@ -103,7 +103,7 @@ pub(crate) struct Page {
     pub scroll: (f32, f32),
     /// The document has been scrolled, and has not been told (`scroll`).
     pub scrolled: bool,
-    /// The document has targets of an `IntersectionObserver`.
+    /// The document has targets of an `IntersectionObserver` or a `ResizeObserver`.
     pub observing: bool,
     /// What the document was like, and where it was scrolled to, when those
     /// targets were last checked.
@@ -1098,7 +1098,7 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
             page.scroll_into_view(node(0)?, alignment(1)?, alignment(2)?);
             JsValue::Undefined
         }
-        // Whether the document has targets of an IntersectionObserver. Saying
+        // Whether the document has targets of an observer of the layout. Saying
         // so again asks for a check: there is a new target.
         "observing" => {
             page.observing = flag(0);

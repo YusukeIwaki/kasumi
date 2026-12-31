@@ -1,0 +1,100 @@
+RootWebArea "ResizeObserver" focused
+  heading "ResizeObserver" level=1
+    StaticText "ResizeObserver"
+  StaticText "text"
+  paragraph
+    StaticText "inline text"
+  list
+    listitem level=1
+      ListMarker "1. "
+      StaticText "typeof: [\"function\",\"function\"]"
+    listitem level=1
+      ListMarker "2. "
+      StaticText "without a callback: TypeError"
+    listitem level=1
+      ListMarker "3. "
+      StaticText "observing no element: TypeError"
+    listitem level=1
+      ListMarker "4. "
+      StaticText "an unknown box: TypeError"
+    listitem level=1
+      ListMarker "5. "
+      StaticText "first batch: 7"
+    listitem level=1
+      ListMarker "6. "
+      StaticText "entry: plain rect [0 0 100 50] border 100x50 content 100x50"
+    listitem level=1
+      ListMarker "7. "
+      StaticText "entry: padded rect [20 10 100 50] border 150x80 content 100x50"
+    listitem level=1
+      ListMarker "8. "
+      StaticText "entry: sizing rect [10 10 76 26] border 100x50 content 76x26"
+    listitem level=1
+      ListMarker "9. "
+      StaticText "entry: wide rect [0 0 400 50] border 400x50 content 400x50"
+    listitem level=1
+      ListMarker "10. "
+      StaticText "entry: hidden rect [0 0 0 0] border 0x0 content 0x0"
+    listitem level=1
+      ListMarker "11. "
+      StaticText "entry: empty rect [0 0 1280 0] border 1280x0 content 1280x0"
+    listitem level=1
+      ListMarker "12. "
+      StaticText "entry: inline rect [0 0 0 0] border 0x0 content 0x0"
+    listitem level=1
+      ListMarker "13. "
+      StaticText "entry type: [true,true,true,true]"
+    listitem level=1
+      ListMarker "14. "
+      StaticText "content rect: [\"[object DOMRectReadOnly]\",100,50]"
+    listitem level=1
+      ListMarker "15. "
+      StaticText "device pixels: 100x50"
+    listitem level=1
+      ListMarker "16. "
+      StaticText "observing again adds nothing: 0"
+    listitem level=1
+      ListMarker "17. "
+      StaticText "after widening: plain rect [0 0 150 50] border 150x50 content 150x50"
+    listitem level=1
+      ListMarker "18. "
+      StaticText "a change that keeps the size tells nothing: 0"
+    listitem level=1
+      ListMarker "19. "
+      StaticText "padding outside a content box tells nothing: 0"
+    listitem level=1
+      ListMarker "20. "
+      StaticText "after widening the padded one: padded rect [0 0 120 50] border 130x60 content 120x50"
+    listitem level=1
+      ListMarker "21. "
+      StaticText "after showing: hidden rect [0 0 100 50] border 100x50 content 100x50"
+    listitem level=1
+      ListMarker "22. "
+      StaticText "after hiding: plain rect [0 0 0 0] border 0x0 content 0x0"
+    listitem level=1
+      ListMarker "23. "
+      StaticText "after filling: [\"empty\",1280,true]"
+    listitem level=1
+      ListMarker "24. "
+      StaticText "after removing: wide rect [0 0 0 0] border 0x0 content 0x0"
+    listitem level=1
+      ListMarker "25. "
+      StaticText "after unobserving one: sizing rect [10 10 76 56] border 100x80 content 76x56"
+    listitem level=1
+      ListMarker "26. "
+      StaticText "nothing after disconnecting: 0"
+    listitem level=1
+      ListMarker "27. "
+      StaticText "border box: sizing rect [10 10 76 66] border 100x90 content 76x66"
+    listitem level=1
+      ListMarker "28. "
+      StaticText "padding inside a border box tells nothing: 0"
+    listitem level=1
+      ListMarker "29. "
+      StaticText "border box after widening: sizing rect [20 20 76 46] border 120x90 content 76x46"
+    listitem level=1
+      ListMarker "30. "
+      StaticText "content box again: sizing rect [20 20 76 46] border 120x90 content 76x46"
+    listitem level=1
+      ListMarker "31. "
+      StaticText "a callback that resizes its target: [50,70,80]"
