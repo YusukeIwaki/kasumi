@@ -6,7 +6,7 @@ import { BidiError } from "../support/bidi";
 import { type Kasumi, launchWithSession } from "../support/kasumi";
 import { type UrlExpectations, UrlProbe } from "../support/url_probe";
 import chromium from "./url.chromium.json";
-import { NAVIGATE, REFERENCES } from "./url.cases";
+import { NAVIGATE, REFERENCES, SCRIPT } from "./url.cases";
 
 const expected = chromium as UrlExpectations;
 
@@ -33,6 +33,7 @@ afterAll(async () => {
 test("the recorded expectations cover every case", () => {
   expect(expected.navigate.map((outcome) => outcome.input)).toEqual(NAVIGATE);
   expect(expected.references.map((outcome) => outcome.reference)).toEqual(REFERENCES);
+  expect(expected.script.map((outcome) => outcome.expression)).toEqual(SCRIPT);
 });
 
 test.each(NAVIGATE.map((input, index) => [JSON.stringify(input), index] as const))(
@@ -46,5 +47,12 @@ test.each(REFERENCES.map((reference, index) => [JSON.stringify(reference), index
   "script src=%s requests what Chromium requests",
   (_, index) => {
     expect(actual.references[index]).toEqual(expected.references[index]!);
+  },
+);
+
+test.each(SCRIPT.map((expression, index) => [expression, index] as const))(
+  "%s gives what Chromium gives",
+  (_, index) => {
+    expect(actual.script[index]).toEqual(expected.script[index]!);
   },
 );

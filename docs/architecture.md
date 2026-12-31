@@ -136,6 +136,7 @@ BiDi:
 コンテキストごとのセッション履歴は `runtime.rs` の `History` が持つ: エントリーの列(URL、`pushState` の状態、どの文書のものか)と現在位置。最初のエントリーは、コンテキストを作ったときの `about:blank`。文書は覚えておかない(bfcache は無い)。**戻る・進む・再読み込みは、そのエントリーの URL を GET で取り直す**(#27 の決定。軽さを優先)。
 
 - 文書を替える遷移(BiDi の `navigate`、リンク、form、`location` への代入)は、文書が届いたとき(`commit`)にエントリーを足す。`location.replace`、今と同じ URL への遷移、文書の `load` より前にスクリプトが始めた遷移は、足さずに今のエントリーを置き換える(Chromium と同じ)。
+- スクリプトから見える `URL` クラスは、パースと直列化をエンジンの URL パーサ(`net/url.rs`、ホスト操作 `url`)に任せる。JS 側が持つのは直列化した文字列だけで、各部分は読まれたときにそこから切り出し、設定されたときは組み立て直してもう一度パーサに通す(通らなければ何も変えない)。`searchParams` は初めて読まれたときに作り、URL と互いに更新し合う。期待値は `tests/bidi/url.cases.ts` の `SCRIPT` を Chromium で採ったもの(`bun tools/url-capture.ts`)。Chromium に合わせて標準と違えてある点: `search = "?"` は `?` を残さない、special でないスキームから special なスキームへは変えられる。パーサが受けないもの(IPv6、非 ASCII のホスト、`file:`)は `new URL` でも `TypeError` になる。
 - 文書を替えない変化は、スクリプトから見てその場で起きる: フラグメントだけの遷移と `history.pushState` / `replaceState` は、ホスト操作の中でページの URL と履歴の見え方(`js/history.rs` の `HistoryView`)を書き換え、何をしたか(`Move`)を残す。イベントループがそれを拾って `History` に反映し、イベントを出す(`follow_links`)。
 - `history.back()` / `forward()` / `go()` と `browsingContext.traverseHistory` は、行き先が同じ文書のエントリーなら文書をそのままにして `popstate`(フラグメントだけが違えば続けて `hashchange`)を起こし、別の文書なら取り直す。取り直した文書には、そのエントリーの状態が `history.state` として戻る。
 - BiDi のイベント: 文書を替える遷移は `navigationStarted` → `navigationCommitted` → `domContentLoaded` → `load`。フラグメントだけの遷移と、同じ文書の中の戻る・進むは `fragmentNavigated`。`pushState` / `replaceState` は `historyUpdated`。

@@ -1825,6 +1825,9 @@
 
   // ---- URL (a subset of the URL Standard, for http URLs) ----
 
+  // What URLSearchParams objects belong to: the function that tells the URL.
+  const paramsOwners = new WeakMap();
+  let adoptParams;
   class URLSearchParams {
     #pairs = [];
     constructor(init = "") {
@@ -1839,11 +1842,31 @@
         for (const [name, value] of Symbol.iterator in init ? init : Object.entries(init)) this.append(name, value);
       }
     }
+    // Tells the URL this belongs to, if any, that the list changed.
+    #update() {
+      paramsOwners.get(this)?.(this.toString());
+    }
+    static {
+      // The query of the URL changed: the list is parsed from it again.
+      adoptParams = (params, query) => {
+        params.#pairs = new URLSearchParams(query).#pairs;
+      };
+    }
     append(name, value) {
       this.#pairs.push([String(name), String(value)]);
+      this.#update();
     }
     delete(name) {
       this.#pairs = this.#pairs.filter(([key]) => key !== name);
+      this.#update();
+    }
+    sort() {
+      // Stable, by code units (URL Standard §5.2).
+      this.#pairs.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+      this.#update();
+    }
+    get size() {
+      return this.#pairs.length;
     }
     get(name) {
       return this.#pairs.find(([key]) => key === name)?.[1] ?? null;
@@ -1856,8 +1879,9 @@
     }
     set(name, value) {
       const index = this.#pairs.findIndex(([key]) => key === name);
-      this.delete(name);
+      this.#pairs = this.#pairs.filter(([key]) => key !== name);
       this.#pairs.splice(index < 0 ? this.#pairs.length : index, 0, [String(name), String(value)]);
+      this.#update();
     }
     forEach(callback) {
       for (const [name, value] of this.#pairs) callback(value, name, this);
@@ -1885,45 +1909,200 @@
     }
   }
 
-  class URL {
-    constructor(input, base) {
-      let href = String(input);
-      if (!/^[a-z][a-z0-9+.-]*:/i.test(href)) {
-        if (base === undefined) throw new TypeError(`Invalid URL: ${href}`);
-        const b = new URL(base);
-        if (href.startsWith("//")) href = b.protocol + href;
-        else if (href.startsWith("/")) href = b.origin + href;
-        else if (href.startsWith("?")) href = b.origin + b.pathname + href;
-        else if (href.startsWith("#") || href === "") href = b.origin + b.pathname + b.search + href;
-        else href = b.origin + b.pathname.replace(/[^/]*$/, "") + href;
-      }
-      const match = /^([a-z][a-z0-9+.-]*:)(?:\/\/([^/?#]*))?([^?#]*)(\?[^#]*)?(#.*)?$/i.exec(href);
-      if (!match) throw new TypeError(`Invalid URL: ${href}`);
-      const [, protocol, host = "", path, search = "", hash = ""] = match;
-      const segments = [];
-      for (const segment of path.split("/").slice(1)) {
-        if (segment === "..") segments.pop();
-        else if (segment !== ".") segments.push(segment);
-      }
-      this.protocol = protocol.toLowerCase();
-      this.host = host.toLowerCase();
-      [this.hostname, this.port = ""] = this.host.split(":");
-      this.pathname = host === "" && !path.startsWith("/") ? path : `/${segments.join("/")}`;
-      this.search = search === "?" ? "" : search;
-      this.hash = hash === "#" ? "" : hash;
-      this.searchParams = new URLSearchParams(this.search);
+  // The URL class (URL Standard §6.1). Parsing and serializing are the
+  // engine's: a URL here is its serialization, taken apart again when a
+  // part is asked for, and put together and parsed again when one is set.
+  const SPECIAL_SCHEMES = new Set(["http:", "https:", "ws:", "wss:", "ftp:", "file:"]);
+  // The parts of a serialized URL.
+  const splitUrl = (href) => {
+    const [, protocol, authority, pathname, query, fragment] =
+      /^([a-z][a-z0-9+.-]*:)(?:\/\/([^/?#]*))?([^?#]*)(?:\?([^#]*))?(?:#(.*))?$/is.exec(href);
+    const parts = { protocol, username: "", password: "", hostname: null, port: "", pathname, query: query ?? null, fragment: fragment ?? null };
+    if (authority !== undefined) {
+      const at = authority.lastIndexOf("@");
+      if (at >= 0) [parts.username, parts.password = ""] = authority.slice(0, at).split(":");
+      const host = authority.slice(at + 1);
+      const colon = /:(\d*)$/.exec(host);
+      parts.hostname = colon ? host.slice(0, colon.index) : host;
+      parts.port = colon ? colon[1] : "";
     }
-    get origin() {
-      return this.host === "" ? "null" : `${this.protocol}//${this.host}`;
+    return parts;
+  };
+  const joinUrl = (parts) => {
+    let href = parts.protocol;
+    if (parts.hostname !== null) {
+      href += "//";
+      if (parts.username !== "" || parts.password !== "") {
+        href += parts.username + (parts.password === "" ? "" : `:${parts.password}`) + "@";
+      }
+      href += parts.hostname + (parts.port === "" ? "" : `:${parts.port}`);
+    }
+    href += parts.pathname;
+    if (parts.query !== null) href += `?${parts.query}`;
+    if (parts.fragment !== null) href += `#${parts.fragment}`;
+    return href;
+  };
+  // The userinfo percent-encode set (URL Standard §1.3).
+  const encodeUserinfo = (text) =>
+    text.replace(/[\0-\x20"#<>?`{}/:;=@[\\\]^|\x7f-\u{10ffff}]/gu, (c) =>
+      c.isWellFormed() ? encodeURIComponent(c) : "%EF%BF%BD",
+    );
+  class URL {
+    #href;
+    #parts = null;
+    #params = null;
+    constructor(input, base) {
+      if (arguments.length === 0) throw new TypeError("Failed to construct 'URL': 1 argument required, but only 0 present.");
+      const href = call("url", String(input), base === undefined ? null : String(base));
+      if (href === null) throw new TypeError(`Failed to construct 'URL': Invalid URL`);
+      this.#href = href;
+    }
+    static canParse(input, base) {
+      return call("url", String(input), base === undefined ? null : String(base)) !== null;
+    }
+    static parse(input, base) {
+      return URL.canParse(input, base) ? new URL(input, base) : null;
+    }
+    get #split() {
+      return (this.#parts ??= splitUrl(this.#href));
+    }
+    // Takes a new serialization, if the changed parts make a URL.
+    #change(changes, allowed = () => true) {
+      const href = call("url", joinUrl({ ...this.#split, ...changes }), null);
+      if (href === null || !allowed(splitUrl(href))) return;
+      this.#href = href;
+      this.#parts = null;
+    }
+    #changed() {
+      if (this.#params) adoptParams(this.#params, this.#split.query ?? "");
     }
     get href() {
-      return `${this.protocol}${this.host === "" ? "" : `//${this.host}`}${this.pathname}${this.search}${this.hash}`;
+      return this.#href;
+    }
+    set href(value) {
+      const href = call("url", String(value), null);
+      if (href === null) throw new TypeError("Failed to set the 'href' property on 'URL': Invalid URL");
+      this.#href = href;
+      this.#parts = null;
+      this.#changed();
+    }
+    get origin() {
+      const { protocol, hostname, port, pathname } = this.#split;
+      if (protocol === "blob:") {
+        const inner = call("url", pathname, null);
+        return inner !== null && /^https?:/.test(inner) ? new URL(inner).origin : "null";
+      }
+      if (!SPECIAL_SCHEMES.has(protocol) || protocol === "file:") return "null";
+      return `${protocol}//${hostname}${port === "" ? "" : `:${port}`}`;
+    }
+    get protocol() {
+      return this.#split.protocol;
+    }
+    set protocol(value) {
+      const scheme = `${String(value).replace(/:.*$/s, "")}:`.toLowerCase();
+      if (!/^[a-z][a-z0-9+.-]*:$/.test(scheme)) return;
+      // A special scheme stays special. (Chromium lets another scheme become
+      // special, which the standard does not.)
+      if (SPECIAL_SCHEMES.has(this.#split.protocol) && !SPECIAL_SCHEMES.has(scheme)) return;
+      this.#change({ protocol: scheme }, (parts) => parts.protocol === scheme);
+    }
+    get #hasHost() {
+      const { hostname, protocol } = this.#split;
+      return hostname !== null && hostname !== "" && protocol !== "file:";
+    }
+    get username() {
+      return this.#split.username;
+    }
+    set username(value) {
+      if (this.#hasHost) this.#change({ username: encodeUserinfo(String(value)) });
+    }
+    get password() {
+      return this.#split.password;
+    }
+    set password(value) {
+      if (this.#hasHost) this.#change({ password: encodeUserinfo(String(value)) });
+    }
+    get host() {
+      const { hostname, port } = this.#split;
+      return hostname === null ? "" : hostname + (port === "" ? "" : `:${port}`);
+    }
+    set host(value) {
+      if (this.#split.hostname === null) return;
+      // The host ends where the path, the query or the fragment would start.
+      const special = SPECIAL_SCHEMES.has(this.#split.protocol);
+      const host = String(value).split(special ? /[/?#\\]/ : /[/?#]/)[0];
+      const colon = /:(\d*)$/.exec(host);
+      const hostname = colon ? host.slice(0, colon.index) : host;
+      if (hostname === "" && special) return;
+      this.#change(colon && colon[1] !== "" ? { hostname, port: colon[1] } : { hostname });
+    }
+    get hostname() {
+      return this.#split.hostname ?? "";
+    }
+    set hostname(value) {
+      if (this.#split.hostname === null) return;
+      const special = SPECIAL_SCHEMES.has(this.#split.protocol);
+      const hostname = String(value).split(special ? /[/?#\\]/ : /[/?#]/)[0];
+      // A port is not part of it.
+      if ((hostname === "" && special) || /:/.test(hostname.replace(/\[.*\]/, ""))) return;
+      this.#change({ hostname });
+    }
+    get port() {
+      return this.#split.port;
+    }
+    set port(value) {
+      if (!this.#hasHost) return;
+      const text = String(value);
+      if (text === "") return this.#change({ port: "" });
+      // The digits it starts with are the port.
+      const digits = /^\d+/.exec(text)?.[0];
+      if (digits !== undefined) this.#change({ port: digits });
+    }
+    get pathname() {
+      return this.#split.pathname;
+    }
+    set pathname(value) {
+      // An opaque path, as in mailto:, cannot be set.
+      const { hostname, pathname, protocol } = this.#split;
+      if (hostname === null && !pathname.startsWith("/")) return;
+      let path = String(value).replace(/[?#]/g, encodeURIComponent);
+      const special = SPECIAL_SCHEMES.has(protocol);
+      if (!/^[/\\]/.test(path) && (special || hostname !== null) && !(path === "" && !special)) path = `/${path}`;
+      this.#change({ pathname: path });
+    }
+    get search() {
+      const { query } = this.#split;
+      return query === null || query === "" ? "" : `?${query}`;
+    }
+    set search(value) {
+      // Chromium leaves no "?" behind when what is set is only that.
+      const query = String(value).replace(/^\?/, "").replace(/#/g, "%23");
+      this.#change({ query: query === "" ? null : query });
+      this.#changed();
+    }
+    get searchParams() {
+      if (!this.#params) {
+        this.#params = new URLSearchParams(this.#split.query ?? "");
+        // URL Standard §5.2 "update": the query is what the list serializes to.
+        paramsOwners.set(this.#params, (serialized) => {
+          this.#change({ query: serialized === "" ? null : serialized });
+        });
+      }
+      return this.#params;
+    }
+    get hash() {
+      const { fragment } = this.#split;
+      return fragment === null || fragment === "" ? "" : `#${fragment}`;
+    }
+    set hash(value) {
+      const text = String(value);
+      this.#change({ fragment: text === "" ? null : text.replace(/^#/, "") });
     }
     toString() {
-      return this.href;
+      return this.#href;
     }
     toJSON() {
-      return this.href;
+      return this.#href;
     }
   }
 

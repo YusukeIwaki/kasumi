@@ -670,6 +670,20 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
             JsValue::Undefined
         }
         // The URL a script gave, made absolute against the document's.
+        // `new URL(input, base)`: the serialized URL, or null if it is not one.
+        "url" => {
+            let base = match arguments.get(1) {
+                Some(JsValue::String(base)) => match url::parse(base, None) {
+                    Ok(base) => Some(base),
+                    Err(_) => return Ok(JsValue::Null),
+                },
+                _ => None,
+            };
+            match url::parse(string(0)?, base.as_ref()) {
+                Ok(url) => JsValue::String(url.href),
+                Err(_) => JsValue::Null,
+            }
+        }
         "resolve" => match url::parse(string(0)?, page.url.as_ref()) {
             Ok(url) => JsValue::String(url.href),
             Err(_) => return Err(format!("TypeError: Failed to parse URL from {}", string(0)?)),

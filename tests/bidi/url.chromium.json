@@ -275,5 +275,375 @@
       "reference": "{origin}/absolute?x#y",
       "target": "/absolute?x"
     }
+  ],
+  "script": [
+    {
+      "expression": "parts(new URL(\"http://a/b#\"))",
+      "result": "[\"http://a/b#\",\"http://a\",\"http:\",\"\",\"\",\"a\",\"a\",\"\",\"/b\",\"\",\"\"]"
+    },
+    {
+      "expression": "parts(new URL(\"http://a/b?\"))",
+      "result": "[\"http://a/b?\",\"http://a\",\"http:\",\"\",\"\",\"a\",\"a\",\"\",\"/b\",\"\",\"\"]"
+    },
+    {
+      "expression": "parts(new URL(\"http://a/b?#\"))",
+      "result": "[\"http://a/b?#\",\"http://a\",\"http:\",\"\",\"\",\"a\",\"a\",\"\",\"/b\",\"\",\"\"]"
+    },
+    {
+      "expression": "parts(new URL(\"HTTP://EXAMPLE.com:80/a b/%7e?q=1 2#x y\"))",
+      "result": "[\"http://example.com/a%20b/%7e?q=1%202#x%20y\",\"http://example.com\",\"http:\",\"\",\"\",\"example.com\",\"example.com\",\"\",\"/a%20b/%7e\",\"?q=1%202\",\"#x%20y\"]"
+    },
+    {
+      "expression": "parts(new URL(\"https://example.com:443/\"))",
+      "result": "[\"https://example.com/\",\"https://example.com\",\"https:\",\"\",\"\",\"example.com\",\"example.com\",\"\",\"/\",\"\",\"\"]"
+    },
+    {
+      "expression": "parts(new URL(\"https://example.com:8443\"))",
+      "result": "[\"https://example.com:8443/\",\"https://example.com:8443\",\"https:\",\"\",\"\",\"example.com:8443\",\"example.com\",\"8443\",\"/\",\"\",\"\"]"
+    },
+    {
+      "expression": "parts(new URL(\"http://user:pa ss@example.com/\"))",
+      "result": "[\"http://user:pa%20ss@example.com/\",\"http://example.com\",\"http:\",\"user\",\"pa%20ss\",\"example.com\",\"example.com\",\"\",\"/\",\"\",\"\"]"
+    },
+    {
+      "expression": "parts(new URL(\"http://user@example.com/\"))",
+      "result": "[\"http://user@example.com/\",\"http://example.com\",\"http:\",\"user\",\"\",\"example.com\",\"example.com\",\"\",\"/\",\"\",\"\"]"
+    },
+    {
+      "expression": "parts(new URL(\"http://example.com/a/./b/../c?x=1&y=%20#top\"))",
+      "result": "[\"http://example.com/a/c?x=1&y=%20#top\",\"http://example.com\",\"http:\",\"\",\"\",\"example.com\",\"example.com\",\"\",\"/a/c\",\"?x=1&y=%20\",\"#top\"]"
+    },
+    {
+      "expression": "parts(new URL(\"ws://example.com:80/socket\"))",
+      "result": "[\"ws://example.com/socket\",\"ws://example.com\",\"ws:\",\"\",\"\",\"example.com\",\"example.com\",\"\",\"/socket\",\"\",\"\"]"
+    },
+    {
+      "expression": "parts(new URL(\"ftp://example.com:21/file\"))",
+      "result": "[\"ftp://example.com/file\",\"ftp://example.com\",\"ftp:\",\"\",\"\",\"example.com\",\"example.com\",\"\",\"/file\",\"\",\"\"]"
+    },
+    {
+      "expression": "parts(new URL(\"about:blank\"))",
+      "result": "[\"about:blank\",\"null\",\"about:\",\"\",\"\",\"\",\"\",\"\",\"blank\",\"\",\"\"]"
+    },
+    {
+      "expression": "parts(new URL(\"mailto:someone@example.com?subject=a b\"))",
+      "result": "[\"mailto:someone@example.com?subject=a%20b\",\"null\",\"mailto:\",\"\",\"\",\"\",\"\",\"\",\"someone@example.com\",\"?subject=a%20b\",\"\"]"
+    },
+    {
+      "expression": "parts(new URL(\"data:text/plain,a b#c d\"))",
+      "result": "[\"data:text/plain,a b#c%20d\",\"null\",\"data:\",\"\",\"\",\"\",\"\",\"\",\"text/plain,a b\",\"\",\"#c%20d\"]"
+    },
+    {
+      "expression": "parts(new URL(\"javascript:alert(1)\"))",
+      "result": "[\"javascript:alert(1)\",\"null\",\"javascript:\",\"\",\"\",\"\",\"\",\"\",\"alert(1)\",\"\",\"\"]"
+    },
+    {
+      "expression": "parts(new URL(\"custom://Host:99/Path?Q#F\"))",
+      "result": "[\"custom://Host:99/Path?Q#F\",\"null\",\"custom:\",\"\",\"\",\"Host:99\",\"Host\",\"99\",\"/Path\",\"?Q\",\"#F\"]"
+    },
+    {
+      "expression": "parts(new URL(\"custom:/only/path\"))",
+      "result": "[\"custom:/only/path\",\"null\",\"custom:\",\"\",\"\",\"\",\"\",\"\",\"/only/path\",\"\",\"\"]"
+    },
+    {
+      "expression": "parts(new URL(\"blob:http://example.com/1234-5678\"))",
+      "result": "[\"blob:http://example.com/1234-5678\",\"http://example.com\",\"blob:\",\"\",\"\",\"\",\"\",\"\",\"http://example.com/1234-5678\",\"\",\"\"]"
+    },
+    {
+      "expression": "parts(new URL(\"  http://example.com/trim  \"))",
+      "result": "[\"http://example.com/trim\",\"http://example.com\",\"http:\",\"\",\"\",\"example.com\",\"example.com\",\"\",\"/trim\",\"\",\"\"]"
+    },
+    {
+      "expression": "parts(new URL(\"c/d?e#f\", \"http://a/b/x?y#z\"))",
+      "result": "[\"http://a/b/c/d?e#f\",\"http://a\",\"http:\",\"\",\"\",\"a\",\"a\",\"\",\"/b/c/d\",\"?e\",\"#f\"]"
+    },
+    {
+      "expression": "parts(new URL(\"../up\", \"http://a/b/c/d\"))",
+      "result": "[\"http://a/b/up\",\"http://a\",\"http:\",\"\",\"\",\"a\",\"a\",\"\",\"/b/up\",\"\",\"\"]"
+    },
+    {
+      "expression": "parts(new URL(\"//other/p\", \"https://a/b\"))",
+      "result": "[\"https://other/p\",\"https://other\",\"https:\",\"\",\"\",\"other\",\"other\",\"\",\"/p\",\"\",\"\"]"
+    },
+    {
+      "expression": "parts(new URL(\"?q\", \"http://a/b?old#h\"))",
+      "result": "[\"http://a/b?q\",\"http://a\",\"http:\",\"\",\"\",\"a\",\"a\",\"\",\"/b\",\"?q\",\"\"]"
+    },
+    {
+      "expression": "parts(new URL(\"#h\", \"http://a/b?q\"))",
+      "result": "[\"http://a/b?q#h\",\"http://a\",\"http:\",\"\",\"\",\"a\",\"a\",\"\",\"/b\",\"?q\",\"#h\"]"
+    },
+    {
+      "expression": "parts(new URL(\"\", \"http://a/b?q#h\"))",
+      "result": "[\"http://a/b?q\",\"http://a\",\"http:\",\"\",\"\",\"a\",\"a\",\"\",\"/b\",\"?q\",\"\"]"
+    },
+    {
+      "expression": "parts(new URL(\"/abs\", new URL(\"http://a/b/c\")))",
+      "result": "[\"http://a/abs\",\"http://a\",\"http:\",\"\",\"\",\"a\",\"a\",\"\",\"/abs\",\"\",\"\"]"
+    },
+    {
+      "expression": "parts(new URL(\"http://full/\", \"http://a/b\"))",
+      "result": "[\"http://full/\",\"http://full\",\"http:\",\"\",\"\",\"full\",\"full\",\"\",\"/\",\"\",\"\"]"
+    },
+    {
+      "expression": "parts(new URL(\"x\", \"about:blank\"))",
+      "result": "throws TypeError"
+    },
+    {
+      "expression": "parts(new URL(\"x\", \"mailto:a@b\"))",
+      "result": "throws TypeError"
+    },
+    {
+      "expression": "parts(new URL(\"#f\", \"mailto:a@b\"))",
+      "result": "[\"mailto:a@b#f\",\"null\",\"mailto:\",\"\",\"\",\"\",\"\",\"\",\"a@b\",\"\",\"#f\"]"
+    },
+    {
+      "expression": "parts(new URL(\"rel\", location.href))",
+      "result": "[\"{origin}/base/dir/rel\",\"{origin}\",\"http:\",\"\",\"\",\"127.0.0.1:{port}\",\"127.0.0.1\",\"{port}\",\"/base/dir/rel\",\"\",\"\"]"
+    },
+    {
+      "expression": "new URL(\"http://[\").href",
+      "result": "throws TypeError"
+    },
+    {
+      "expression": "new URL(\"relative\").href",
+      "result": "throws TypeError"
+    },
+    {
+      "expression": "new URL(\"/abs\").href",
+      "result": "throws TypeError"
+    },
+    {
+      "expression": "new URL(\"x\", \"relative-base\").href",
+      "result": "throws TypeError"
+    },
+    {
+      "expression": "new URL(\"http://a:99999/\").href",
+      "result": "throws TypeError"
+    },
+    {
+      "expression": "new URL(\"\").href",
+      "result": "throws TypeError"
+    },
+    {
+      "expression": "new URL().href",
+      "result": "throws TypeError"
+    },
+    {
+      "expression": "URL(\"http://a/\")",
+      "result": "throws TypeError"
+    },
+    {
+      "expression": "[String(new URL(\"http://a/b\")), JSON.stringify({ u: new URL(\"http://a/b\") }), new URL(\"http://a/b\") + \"\"]",
+      "result": "[\"http://a/b\",\"{\\\"u\\\":\\\"http://a/b\\\"}\",\"http://a/b\"]"
+    },
+    {
+      "expression": "[URL.canParse(\"http://a/\"), URL.canParse(\"x\"), URL.canParse(\"x\", \"http://a/\"), URL.parse(\"x\"), URL.parse(\"x\", \"http://a/\").href]",
+      "result": "[true,false,true,null,\"http://a/x\"]"
+    },
+    {
+      "expression": "Object.keys(new URL(\"http://a/\"))",
+      "result": "[]"
+    },
+    {
+      "expression": "set(\"http://a/b\", \"hash\", \"z\")",
+      "result": "[\"http://a/b#z\",\"http://a\",\"http:\",\"\",\"\",\"a\",\"a\",\"\",\"/b\",\"\",\"#z\"]"
+    },
+    {
+      "expression": "set(\"http://a/b#old\", \"hash\", \"#new one\")",
+      "result": "[\"http://a/b#new%20one\",\"http://a\",\"http:\",\"\",\"\",\"a\",\"a\",\"\",\"/b\",\"\",\"#new%20one\"]"
+    },
+    {
+      "expression": "set(\"http://a/b#old\", \"hash\", \"\")",
+      "result": "[\"http://a/b\",\"http://a\",\"http:\",\"\",\"\",\"a\",\"a\",\"\",\"/b\",\"\",\"\"]"
+    },
+    {
+      "expression": "set(\"http://a/b#old\", \"hash\", \"#\")",
+      "result": "[\"http://a/b#\",\"http://a\",\"http:\",\"\",\"\",\"a\",\"a\",\"\",\"/b\",\"\",\"\"]"
+    },
+    {
+      "expression": "set(\"http://a/b?q#h\", \"search\", \"x=1 2&y=#\")",
+      "result": "[\"http://a/b?x=1%202&y=%23#h\",\"http://a\",\"http:\",\"\",\"\",\"a\",\"a\",\"\",\"/b\",\"?x=1%202&y=%23\",\"#h\"]"
+    },
+    {
+      "expression": "set(\"http://a/b?q#h\", \"search\", \"?z\")",
+      "result": "[\"http://a/b?z#h\",\"http://a\",\"http:\",\"\",\"\",\"a\",\"a\",\"\",\"/b\",\"?z\",\"#h\"]"
+    },
+    {
+      "expression": "set(\"http://a/b?q#h\", \"search\", \"\")",
+      "result": "[\"http://a/b#h\",\"http://a\",\"http:\",\"\",\"\",\"a\",\"a\",\"\",\"/b\",\"\",\"#h\"]"
+    },
+    {
+      "expression": "set(\"http://a/b?q#h\", \"search\", \"?\")",
+      "result": "[\"http://a/b#h\",\"http://a\",\"http:\",\"\",\"\",\"a\",\"a\",\"\",\"/b\",\"\",\"#h\"]"
+    },
+    {
+      "expression": "set(\"http://a/b?q#h\", \"pathname\", \"c d/e?f#g\")",
+      "result": "[\"http://a/c%20d/e%3Ff%23g?q#h\",\"http://a\",\"http:\",\"\",\"\",\"a\",\"a\",\"\",\"/c%20d/e%3Ff%23g\",\"?q\",\"#h\"]"
+    },
+    {
+      "expression": "set(\"http://a/b?q#h\", \"pathname\", \"\")",
+      "result": "[\"http://a/?q#h\",\"http://a\",\"http:\",\"\",\"\",\"a\",\"a\",\"\",\"/\",\"?q\",\"#h\"]"
+    },
+    {
+      "expression": "set(\"http://a/b\", \"pathname\", \"/x/../y\")",
+      "result": "[\"http://a/y\",\"http://a\",\"http:\",\"\",\"\",\"a\",\"a\",\"\",\"/y\",\"\",\"\"]"
+    },
+    {
+      "expression": "set(\"mailto:a@b\", \"pathname\", \"c\")",
+      "result": "[\"mailto:a@b\",\"null\",\"mailto:\",\"\",\"\",\"\",\"\",\"\",\"a@b\",\"\",\"\"]"
+    },
+    {
+      "expression": "set(\"http://a:81/b\", \"port\", \"8080\")",
+      "result": "[\"http://a:8080/b\",\"http://a:8080\",\"http:\",\"\",\"\",\"a:8080\",\"a\",\"8080\",\"/b\",\"\",\"\"]"
+    },
+    {
+      "expression": "set(\"http://a:81/b\", \"port\", \"80\")",
+      "result": "[\"http://a/b\",\"http://a\",\"http:\",\"\",\"\",\"a\",\"a\",\"\",\"/b\",\"\",\"\"]"
+    },
+    {
+      "expression": "set(\"http://a:81/b\", \"port\", \"\")",
+      "result": "[\"http://a/b\",\"http://a\",\"http:\",\"\",\"\",\"a\",\"a\",\"\",\"/b\",\"\",\"\"]"
+    },
+    {
+      "expression": "set(\"http://a:81/b\", \"port\", \"90x\")",
+      "result": "[\"http://a:90/b\",\"http://a:90\",\"http:\",\"\",\"\",\"a:90\",\"a\",\"90\",\"/b\",\"\",\"\"]"
+    },
+    {
+      "expression": "set(\"http://a:81/b\", \"port\", \"x\")",
+      "result": "[\"http://a:81/b\",\"http://a:81\",\"http:\",\"\",\"\",\"a:81\",\"a\",\"81\",\"/b\",\"\",\"\"]"
+    },
+    {
+      "expression": "set(\"http://a:81/b\", \"port\", \"99999\")",
+      "result": "[\"http://a:81/b\",\"http://a:81\",\"http:\",\"\",\"\",\"a:81\",\"a\",\"81\",\"/b\",\"\",\"\"]"
+    },
+    {
+      "expression": "set(\"http://a:81/b\", \"hostname\", \"EXAMPLE.org\")",
+      "result": "[\"http://example.org:81/b\",\"http://example.org:81\",\"http:\",\"\",\"\",\"example.org:81\",\"example.org\",\"81\",\"/b\",\"\",\"\"]"
+    },
+    {
+      "expression": "set(\"http://a:81/b\", \"hostname\", \"c:82\")",
+      "result": "[\"http://a:81/b\",\"http://a:81\",\"http:\",\"\",\"\",\"a:81\",\"a\",\"81\",\"/b\",\"\",\"\"]"
+    },
+    {
+      "expression": "set(\"http://a:81/b\", \"hostname\", \"\")",
+      "result": "[\"http://a:81/b\",\"http://a:81\",\"http:\",\"\",\"\",\"a:81\",\"a\",\"81\",\"/b\",\"\",\"\"]"
+    },
+    {
+      "expression": "set(\"http://a:81/b\", \"hostname\", \"x/y\")",
+      "result": "[\"http://x:81/b\",\"http://x:81\",\"http:\",\"\",\"\",\"x:81\",\"x\",\"81\",\"/b\",\"\",\"\"]"
+    },
+    {
+      "expression": "set(\"http://a:81/b\", \"host\", \"EXAMPLE.org:82\")",
+      "result": "[\"http://example.org:82/b\",\"http://example.org:82\",\"http:\",\"\",\"\",\"example.org:82\",\"example.org\",\"82\",\"/b\",\"\",\"\"]"
+    },
+    {
+      "expression": "set(\"http://a:81/b\", \"host\", \"example.org\")",
+      "result": "[\"http://example.org:81/b\",\"http://example.org:81\",\"http:\",\"\",\"\",\"example.org:81\",\"example.org\",\"81\",\"/b\",\"\",\"\"]"
+    },
+    {
+      "expression": "set(\"http://a:81/b\", \"host\", \"example.org:80\")",
+      "result": "[\"http://example.org/b\",\"http://example.org\",\"http:\",\"\",\"\",\"example.org\",\"example.org\",\"\",\"/b\",\"\",\"\"]"
+    },
+    {
+      "expression": "set(\"http://a:81/b\", \"host\", \"\")",
+      "result": "[\"http://a:81/b\",\"http://a:81\",\"http:\",\"\",\"\",\"a:81\",\"a\",\"81\",\"/b\",\"\",\"\"]"
+    },
+    {
+      "expression": "set(\"http://a:81/b\", \"host\", \"x/y?z\")",
+      "result": "[\"http://x:81/b\",\"http://x:81\",\"http:\",\"\",\"\",\"x:81\",\"x\",\"81\",\"/b\",\"\",\"\"]"
+    },
+    {
+      "expression": "set(\"mailto:a@b\", \"host\", \"c\")",
+      "result": "[\"mailto:a@b\",\"null\",\"mailto:\",\"\",\"\",\"\",\"\",\"\",\"a@b\",\"\",\"\"]"
+    },
+    {
+      "expression": "set(\"http://a/b\", \"protocol\", \"https\")",
+      "result": "[\"https://a/b\",\"https://a\",\"https:\",\"\",\"\",\"a\",\"a\",\"\",\"/b\",\"\",\"\"]"
+    },
+    {
+      "expression": "set(\"http://a/b\", \"protocol\", \"HTTPS:rest\")",
+      "result": "[\"https://a/b\",\"https://a\",\"https:\",\"\",\"\",\"a\",\"a\",\"\",\"/b\",\"\",\"\"]"
+    },
+    {
+      "expression": "set(\"https://a:80/b\", \"protocol\", \"http\")",
+      "result": "[\"http://a/b\",\"http://a\",\"http:\",\"\",\"\",\"a\",\"a\",\"\",\"/b\",\"\",\"\"]"
+    },
+    {
+      "expression": "set(\"http://a/b\", \"protocol\", \"custom\")",
+      "result": "[\"http://a/b\",\"http://a\",\"http:\",\"\",\"\",\"a\",\"a\",\"\",\"/b\",\"\",\"\"]"
+    },
+    {
+      "expression": "set(\"custom://a/b\", \"protocol\", \"http\")",
+      "result": "[\"http://a/b\",\"http://a\",\"http:\",\"\",\"\",\"a\",\"a\",\"\",\"/b\",\"\",\"\"]"
+    },
+    {
+      "expression": "set(\"custom://a/b\", \"protocol\", \"other\")",
+      "result": "[\"other://a/b\",\"null\",\"other:\",\"\",\"\",\"a\",\"a\",\"\",\"/b\",\"\",\"\"]"
+    },
+    {
+      "expression": "set(\"http://a/b\", \"protocol\", \"1bad\")",
+      "result": "[\"http://a/b\",\"http://a\",\"http:\",\"\",\"\",\"a\",\"a\",\"\",\"/b\",\"\",\"\"]"
+    },
+    {
+      "expression": "set(\"http://a/b\", \"username\", \"me @:/\")",
+      "result": "[\"http://me%20%40%3A%2F@a/b\",\"http://a\",\"http:\",\"me%20%40%3A%2F\",\"\",\"a\",\"a\",\"\",\"/b\",\"\",\"\"]"
+    },
+    {
+      "expression": "set(\"http://a/b\", \"password\", \"p w@:/\")",
+      "result": "[\"http://:p%20w%40%3A%2F@a/b\",\"http://a\",\"http:\",\"\",\"p%20w%40%3A%2F\",\"a\",\"a\",\"\",\"/b\",\"\",\"\"]"
+    },
+    {
+      "expression": "set(\"http://u:p@a/b\", \"username\", \"\")",
+      "result": "[\"http://:p@a/b\",\"http://a\",\"http:\",\"\",\"p\",\"a\",\"a\",\"\",\"/b\",\"\",\"\"]"
+    },
+    {
+      "expression": "set(\"http://u:p@a/b\", \"password\", \"\")",
+      "result": "[\"http://u@a/b\",\"http://a\",\"http:\",\"u\",\"\",\"a\",\"a\",\"\",\"/b\",\"\",\"\"]"
+    },
+    {
+      "expression": "set(\"mailto:a@b\", \"username\", \"x\")",
+      "result": "[\"mailto:a@b\",\"null\",\"mailto:\",\"\",\"\",\"\",\"\",\"\",\"a@b\",\"\",\"\"]"
+    },
+    {
+      "expression": "set(\"http://a/b?q#h\", \"href\", \"https://other/x\")",
+      "result": "[\"https://other/x\",\"https://other\",\"https:\",\"\",\"\",\"other\",\"other\",\"\",\"/x\",\"\",\"\"]"
+    },
+    {
+      "expression": "set(\"http://a/b\", \"href\", \"not a url\")",
+      "result": "throws TypeError"
+    },
+    {
+      "expression": "set(\"http://a/b\", \"origin\", \"http://x\")",
+      "result": "[\"http://a/b\",\"http://a\",\"http:\",\"\",\"\",\"a\",\"a\",\"\",\"/b\",\"\",\"\"]"
+    },
+    {
+      "expression": "(() => { const u = new URL(\"http://a/b?x=1&y=2#h\"); u.searchParams.append(\"z\", \"a b&c\"); return [u.href, u.search]; })()",
+      "result": "[\"http://a/b?x=1&y=2&z=a+b%26c#h\",\"?x=1&y=2&z=a+b%26c\"]"
+    },
+    {
+      "expression": "(() => { const u = new URL(\"http://a/b?x=1&y=2#h\"); u.searchParams.delete(\"x\"); u.searchParams.delete(\"y\"); return [u.href, u.search]; })()",
+      "result": "[\"http://a/b#h\",\"\"]"
+    },
+    {
+      "expression": "(() => { const u = new URL(\"http://a/b?x=1\"); const p = u.searchParams; u.search = \"?k=v&k=w\"; return [p.getAll(\"k\"), p === u.searchParams, p.toString()]; })()",
+      "result": "[[\"v\",\"w\"],true,\"k=v&k=w\"]"
+    },
+    {
+      "expression": "(() => { const u = new URL(\"http://a/b?x=1\"); const p = u.searchParams; u.href = \"http://c/d?n=1\"; return [p.get(\"n\"), p.get(\"x\")]; })()",
+      "result": "[\"1\",null]"
+    },
+    {
+      "expression": "(() => { const u = new URL(\"http://a/b?b=2&a=1&b=1\"); u.searchParams.sort(); u.searchParams.set(\"a\", \"9\"); return u.href; })()",
+      "result": "\"http://a/b?a=9&b=2&b=1\""
+    },
+    {
+      "expression": "(() => { const u = new URL(\"http://a/b?x=%41+b&y\"); return [...u.searchParams].concat([[u.search]]); })()",
+      "result": "[[\"x\",\"A b\"],[\"y\",\"\"],[\"?x=%41+b&y\"]]"
+    },
+    {
+      "expression": "(() => { const u = new URL(\"mailto:a@b?x=1\"); u.searchParams.set(\"x\", \"2\"); return u.href; })()",
+      "result": "\"mailto:a@b?x=2\""
+    }
   ]
 }

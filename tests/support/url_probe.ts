@@ -1,7 +1,7 @@
 // Runs the URL cases against a browser over BiDi and reports what it did.
 // Used by the test (against kasumi) and by tools/url-capture.ts (against Chromium).
 
-import { BASE, NAVIGATE, REFERENCES } from "../bidi/url.cases";
+import { BASE, NAVIGATE, REFERENCES, SCRIPT } from "../bidi/url.cases";
 import { type RawServer, serveRaw } from "./raw_server";
 
 export interface NavigateOutcome {
@@ -20,11 +20,24 @@ export interface ReferenceOutcome {
   target?: string;
 }
 
+export interface ScriptOutcome {
+  expression: string;
+  /** The value as JSON, or "throws " and the name of the error. */
+  result: string;
+}
+
 export interface UrlExpectations {
   chromium: string;
   navigate: NavigateOutcome[];
   references: ReferenceOutcome[];
+  script: ScriptOutcome[];
 }
+
+/** What the expressions in SCRIPT can use. */
+const HELPERS = `
+  const parts = (u) => [u.href, u.origin, u.protocol, u.username, u.password, u.host, u.hostname, u.port, u.pathname, u.search, u.hash];
+  const set = (href, name, value) => { const u = new URL(href); u[name] = value; return parts(u); };
+`;
 
 type Send = (method: string, params: Record<string, unknown>) => Promise<any>;
 
@@ -104,6 +117,20 @@ export class UrlProbe {
       const [, target] = this.takeTargets();
       referenceOutcomes.push(target === undefined ? { reference } : { reference, target });
     }
-    return { navigate: navigateOutcomes, references: referenceOutcomes };
+    // The URL class, in a document whose address the cases can count on.
+    this.reference = "";
+    await navigate(this.server.origin + BASE);
+    this.takeTargets();
+    const scriptOutcomes: ScriptOutcome[] = [];
+    for (const expression of SCRIPT) {
+      const wrapped = `(() => { ${HELPERS} try { return JSON.stringify(${expression}) ?? "undefined"; } catch (error) { return "throws " + error.name; } })()`;
+      const { result } = await this.send("script.evaluate", {
+        expression: wrapped,
+        target: { context },
+        awaitPromise: false,
+      });
+      scriptOutcomes.push({ expression, result: this.collapse(String(result?.value)) });
+    }
+    return { navigate: navigateOutcomes, references: referenceOutcomes, script: scriptOutcomes };
   }
 }
