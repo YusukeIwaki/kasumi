@@ -373,13 +373,13 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 - エンジンからスクリプトへの通知(`DOMContentLoaded`、`load`、`readyState`)は、プレリュードが公開する `__kasumi` を評価して行う。
 - プレリュードは全コンテキストが起動時に評価するので、そこで作るものと動かすものがコンテキストあたりのメモリになる。要素ごとのインターフェースやユーザーの操作のように、使わない文書が多いものは、最初に使われたときに作る関数(`interfaceOf`、`user`)の中に置く。内訳は「並列と I/O」。
 - コレクション: プレリュードの中ではノードの列は配列(`childrenOf`、`elementsOf`、`queryAll`)。スクリプトには `NodeList` / `HTMLCollection` を渡す。添字と名前でのアクセスのために `Proxy` で、ライブなものは文書の改訂番号(`Document::revision`)が変わっていたら読み直す。`children` / `childNodes` などは、同じノードからは同じオブジェクトを返す。
-- 木の変更は、プレリュードの `insert` / `detach` / `replaceAll` / `setData` と `setAttribute` / `removeAttribute` を必ず通す。`MutationObserver` への記録、スクリプトが挿入した `script` 要素の実行(インラインのものだけ)、`on*` 属性の反映がここに掛かっている。**パーサが読み込み中に足すノードはここを通らないので、`MutationObserver` には見えない。**
+- 木の変更は、プレリュードの `insert` / `detach` / `replaceAll` / `setData` と `setAttribute` / `removeAttribute` を必ず通す。`MutationObserver` への記録、スクリプトが挿入した `script` 要素の実行、`on*` 属性の反映がここに掛かっている。**パーサが読み込み中に足すノードはここを通らないので、`MutationObserver` には見えない。**
 - イベントハンドラ: `onclick="..."` などの属性は、最初に必要になったとき(そのイベントが届いたとき、プロパティが読まれたとき)にコンパイルする。スコープは要素 → フォーム → 文書。`window.onload = fn` は、グローバルオブジェクトに定義しておかず、スクリプトが作った普通のプロパティをイベントの配送時に読む(グローバルオブジェクトのプロパティはコンテキストごとのメモリが大きいため)。そのため `"onload" in window` は、設定するまで false(Chromium は true)。要素の `on*` プロパティは、よく使われる 20 種類だけを持つ。
 - `select` の選択状態は、`option` ごとに `Element::checked` に持つ(チェックボックスと同じ欄)。どれが選ばれているかは `Document::selected_options` が決め、a11y・フォームの送信・`:checked`・スクリプトが同じものを見る。
 - レイアウトの結果は、`getBoundingClientRect`、`offset*`、`client*`、`getComputedStyle` から見える。呼ばれたときにレイアウトし、結果は文書が変わるまで `Page::layout` が保持する。インライン要素は自分の箱を持たないので、矩形は 0。`getComputedStyle` が返すのは、エンジンが算出しているプロパティだけ(それ以外は空文字列)。`scrollIntoView` は何もしない。
 - `IntersectionObserver` と `ResizeObserver` は無い(描画の機会とスクロールが無いエンジンで、いつ・何を知らせるかが未定)。
 
-パーサは `</script>` ごとに止まり、その時点までの木に対してスクリプトを実行する(`runtime.rs` の `advance`)。外部スクリプトと `defer` に対応。`async` は `defer` と同じ扱い、`type="module"` は未対応。タイマーは実時間で動く。`script.evaluate` / `script.callFunction` の `awaitPromise` は必須の引数として受け取るが、Promise は待たない(#18)。
+パーサは `</script>` ごとに止まり、その時点までの木に対してスクリプトを実行する(`runtime.rs` の `advance`)。外部スクリプトと `defer` に対応。`type="module"` は未対応。`async` の付いたスクリプトと、スクリプトが文書に挿入した外部スクリプト(`src` 付きの `script` 要素)は、パーサを止めずに取得し、**届いた順に**実行する(`Page::inserted_scripts` → `Runtime::start_scripts`)。実行のあとその要素に `load`、取得できなければ `error` を送る。アドレスは準備した時点(挿入したとき、または挿入済みの要素に `src` を付けたとき)のものを使う。`DOMContentLoaded` はこれらを待たず、ウィンドウの `load` と `wait: "complete"` は待つ。文書が置き換わったあとに届いたものは捨てる(レルムの番号で見分ける)。タイマーは実時間で動く。`script.evaluate` / `script.callFunction` の `awaitPromise` は必須の引数として受け取るが、Promise は待たない(#18)。
 
 ## テストの種類
 

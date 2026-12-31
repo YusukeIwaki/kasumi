@@ -70,6 +70,12 @@ pub(crate) struct Page {
     /// What scripts have written with `document.write` and the parser has
     /// not been given yet.
     pub written: String,
+    /// The external scripts to fetch and run as soon as they arrive: the
+    /// ones scripts have inserted, and the `async` ones of the parser.
+    /// With the address each had when it was prepared.
+    pub inserted_scripts: Vec<(NodeId, String)>,
+    /// How many of those are on their way. The load event waits for them.
+    pub loading_scripts: usize,
     /// The styles computed last, and what they were computed from.
     pub computed: RefCell<Option<(StylesKey, Rc<Styles>)>>,
     /// The layout made last, and what it was made from.
@@ -106,6 +112,11 @@ impl Page {
     /// Whether a style sheet the document asked for has not arrived yet.
     pub fn awaits_stylesheets(&self) -> bool {
         self.stylesheets.values().any(|sheet| matches!(sheet, Stylesheet::Loading))
+    }
+
+    /// Whether a script that runs when it arrives has not arrived yet.
+    pub fn awaits_scripts(&self) -> bool {
+        self.loading_scripts > 0 || !self.inserted_scripts.is_empty()
     }
 
     /// The site of the top-level document this one is shown in, serialized.
@@ -524,6 +535,13 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
             let property = string(1)?;
             let value = styles.get(id).and_then(|style| style::resolved(style, property, size));
             JsValue::String(value.unwrap_or_default())
+        }
+        // HTML §4.12.1.1: an external script that a script has inserted.
+        "loadScript" => {
+            let script = node(0)?;
+            let source = element(&page.document, script)?.attribute("src").unwrap_or("").to_owned();
+            page.inserted_scripts.push((script, source));
+            JsValue::Undefined
         }
         "write" => {
             page.written.push_str(string(0)?);

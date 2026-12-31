@@ -574,6 +574,9 @@ enum Purpose {
     BlockingScript(NodeId),
     /// The deferred script at this position in the document's list.
     DeferredScript(usize),
+    /// A script that runs when it arrives: the element, and the realm of
+    /// the document it is in.
+    InsertedScript(NodeId, Option<u64>),
     /// The style sheet at this URL.
     Stylesheet(String),
     /// A request of a script, which knows it by this number, asking the
@@ -898,6 +901,39 @@ impl Runtime {
         }
     }
 
+    /// Requests the external scripts that have been inserted since the last look.
+    fn start_scripts(&mut self) {
+        let mut failed = Vec::new();
+        for context in &mut self.contexts {
+            let scripts = std::mem::take(&mut context.page.borrow_mut().inserted_scripts);
+            for (script, source) in scripts {
+                let target = {
+                    let page = context.page.borrow();
+                    let base = page.url.as_ref();
+                    base.and_then(|base| url::parse_fetchable(&source, Some(base)).ok())
+                };
+                let Some(target) = target else {
+                    failed.push((context.info.id.clone(), script));
+                    continue;
+                };
+                let mut asker = Asker::resource(&context.page.borrow(), Dest::Script, "no-cors");
+                let (client, jar) = (&mut self.client, &self.jar);
+                let request = dispatch(client, jar, &mut asker, "GET", &target, plain(), &[]);
+                let purpose = Purpose::InsertedScript(script, context.info.realm);
+                let id = context.info.id.clone();
+                self.fetches.insert(request, Load::new(id, purpose, target, "GET", asker));
+                context.page.borrow_mut().loading_scripts += 1;
+            }
+        }
+        // A script whose address is not a URL fails without a request.
+        for (id, script) in failed {
+            if let Some(context) = self.contexts.iter_mut().find(|c| c.info.id == id) {
+                context.fire("scriptLoaded", &format!("{}, false", script.index()));
+            }
+            self.advance(&id);
+        }
+    }
+
     /// Sends the requests that scripts have made since the last look, and
     /// drops the ones they have given up on.
     fn start_requests(&mut self) {
@@ -928,6 +964,7 @@ impl Runtime {
             }
             aborted.extend(page.aborted.drain(..).map(|script| (context.info.id.clone(), script)));
         }
+        self.start_scripts();
         for (id, script, fetch) in started {
             let Ok(context) = self.context(&id) else { continue };
             let asker = Asker::resource(&context.page.borrow(), Dest::Empty, "cors");
@@ -1765,6 +1802,23 @@ impl Runtime {
                 }
                 self.advance(&id);
             }
+            Purpose::InsertedScript(script, realm) => {
+                // The document may have been replaced meanwhile.
+                if context.info.realm != realm {
+                    return;
+                }
+                {
+                    let mut page = context.page.borrow_mut();
+                    page.loading_scripts = page.loading_scripts.saturating_sub(1);
+                }
+                let code = text(response);
+                if let Some(code) = &code {
+                    context.run_script(script, code);
+                }
+                // HTML §4.12.1.1 execute the script element: load, or error.
+                context.fire("scriptLoaded", &format!("{}, {}", script.index(), code.is_some()));
+                self.advance(&id);
+            }
             Purpose::DeferredScript(index) => {
                 if let Some(slot) = self.deferred.get_mut(&id).and_then(|list| list.get_mut(index))
                     && let Deferred::Loading(script) = *slot
@@ -1916,6 +1970,10 @@ impl Runtime {
                         return;
                     }
                 }
+                // It runs when it arrives, and the parser does not wait.
+                Some(Script::Async(source)) => {
+                    context.page.borrow_mut().inserted_scripts.push((script, source));
+                }
                 Some(Script::External { url, defer: false }) => {
                     let mut asker =
                         Asker::resource(&context.page.borrow(), Dest::Script, "no-cors");
@@ -1966,6 +2024,7 @@ impl Runtime {
         }
         if matches!(navigation.stage, Stage::Interactive)
             && !context.page.borrow().awaits_stylesheets()
+            && !context.page.borrow().awaits_scripts()
         {
             context.fire("setReadyState", "\"complete\"");
             context.fire("fire", "\"window\", \"load\", false");
@@ -2281,6 +2340,8 @@ enum Script {
         url: Url,
         defer: bool,
     },
+    /// `async`: the script is fetched beside the parser and runs when it arrives.
+    Async(String),
 }
 
 /// What to run for a script element, or `None` if it is not a classic script
@@ -2313,8 +2374,11 @@ fn prepare_script(page: &Page, script: NodeId) -> Option<Script> {
         return Some(Script::Inline(code));
     };
     let url = url::parse_fetchable(source, Some(page.url.as_ref()?)).ok()?;
-    // Async scripts run when fetched; running them after parsing is one valid order.
-    let defer = element.attribute("defer").is_some() || element.attribute("async").is_some();
+    // HTML §4.12.1.1: async wins over defer.
+    if element.attribute("async").is_some() {
+        return Some(Script::Async(source.to_owned()));
+    }
+    let defer = element.attribute("defer").is_some();
     Some(Script::External { url, defer })
 }
 

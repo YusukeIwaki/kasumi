@@ -1,0 +1,5 @@
+RootWebArea "Scripts that arrive later" focused
+  heading "Scripts that arrive later" level=1
+    StaticText "Scripts that arrive later"
+  paragraph
+    StaticText "The pages beside this one are driven by tests."

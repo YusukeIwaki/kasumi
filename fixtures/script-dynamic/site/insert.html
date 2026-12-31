@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Inserted scripts</title></head>
+<body>
+<h1>Inserted scripts</h1>
+<script>
+window.order = [];
+window.events = [];
+const add = (src, where = document.head) => {
+  const script = document.createElement("script");
+  script.addEventListener("load", () => events.push("load " + src.split("?")[0]));
+  script.addEventListener("error", () => events.push("error " + src.split("?")[0]));
+  script.src = src;
+  where.appendChild(script);
+  return script;
+};
+add("/chunk.js?name=slow&delay=150");
+add("/chunk.js?name=fast&delay=0");
+add("/broken.js?delay=70");
+order.push("after the insertions");
+window.addEventListener("load", () => events.push("window load:" + order.length));
+</script>
+</body>
+</html>

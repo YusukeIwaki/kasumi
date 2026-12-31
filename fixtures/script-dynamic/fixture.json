@@ -1,0 +1,4 @@
+{
+  "description": "あとから届いて実行されるスクリプト: スクリプトが挿入した外部スクリプトと、async の付いたスクリプト。server.ts が、指定した時間だけ遅れて届くスクリプトを返す。届く順に依存するので、確かめるのは tests/bidi/dynamic_script.test.ts(ゴールデンは静的な index だけ)。",
+  "pages": [{ "name": "index", "path": "/", "a11y": "pass", "image": "pass" }]
+}

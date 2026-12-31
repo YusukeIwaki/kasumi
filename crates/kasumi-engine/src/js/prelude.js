@@ -671,6 +671,8 @@
 
   const attributeChanged = (element, name, oldValue) => {
     if (name.startsWith("on")) handlerAttributeChanged(element, name.slice(2));
+    // A script in the document that gets its address is prepared then.
+    if (name === "src" && oldValue === null && element.localName === "script") runInserted([element]);
     if (observing()) queueRecord(element, { type: "attributes", attributeName: name, oldValue });
   };
   const setData = (node, data) => {
@@ -2931,7 +2933,7 @@
 
   // What the engine calls into.
   // HTML §4.12.1.1: a script element a script puts into the document runs
-  // then, once. (Only inline ones: external ones are not fetched yet.)
+  // then, once: an inline one at once, an external one when it has arrived.
   const STARTED = Symbol("already started");
   const runInserted = (nodes) => {
     for (const node of nodes) {
@@ -2939,7 +2941,13 @@
       for (const script of ids(call("scripts", node[ID])).map(wrap)) {
         const type = (script.getAttribute("type") ?? "").trim().toLowerCase();
         const classic = ["", "text/javascript", "application/javascript", "module"].includes(type) && type !== "module";
-        if (script[STARTED] || !classic || script.hasAttribute("src") || script.textContent === "") continue;
+        if (script[STARTED] || !classic) continue;
+        if (script.hasAttribute("src")) {
+            script[STARTED] = true;
+            call("loadScript", script[ID]);
+            continue;
+        }
+        if (script.textContent === "") continue;
         script[STARTED] = true;
         const outer = internals.currentScript;
         internals.currentScript = script;
@@ -2954,6 +2962,10 @@
   };
 
   const engine = {
+    // An external script has run (`ok`), or could not be fetched.
+    scriptLoaded(id, ok) {
+      wrap(id).dispatchEvent(new Event(ok ? "load" : "error"));
+    },
     setCurrentScript(id) {
       internals.currentScript = id === null ? null : wrap(id);
       if (id !== null) internals.currentScript[STARTED] = true;

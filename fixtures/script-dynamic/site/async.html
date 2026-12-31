@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>async scripts</title>
+<script>window.order = []; window.events = [];
+document.addEventListener("DOMContentLoaded", () => events.push("DOMContentLoaded:" + order.join(",")));
+window.addEventListener("load", () => events.push("load:" + order.join(",")));</script>
+<script async src="/chunk.js?name=slow&delay=200"></script>
+<script async src="/chunk.js?name=fast&delay=0"></script>
+<script defer src="/chunk.js?name=deferred&delay=50"></script>
+</head>
+<body>
+<h1>async scripts</h1>
+<script>order.push("inline");</script>
+</body>
+</html>
