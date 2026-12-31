@@ -1,24 +1,21 @@
-name: Canary
-# Builds release binaries from main and publishes them as the assets of the
-# "canary" prerelease, replacing the previous ones. See README, "canary ビルド".
+name: Nightly
+# Once a day, builds release binaries from main and publishes them as the
+# "nightly" prerelease, in place of the previous one. Nothing is built on a
+# day main has not changed. See README, "nightly ビルド".
 on:
-  push:
-    branches: [main]
-    paths:
-      - crates/**
-      - Cargo.toml
-      - Cargo.lock
-      - .github/workflows/canary.yml
-      - .github/scripts/**
+  schedule:
+    # 04:17 in Japan.
+    - cron: "17 19 * * *"
   # Builds and tests without publishing, to check changes to the build itself.
   pull_request:
     paths:
-      - .github/workflows/canary.yml
+      - .github/workflows/nightly.yml
       - .github/scripts/**
+  # Builds and publishes now, also when main has not changed.
   workflow_dispatch:
 
 concurrency:
-  group: canary-${{ github.ref }}
+  group: nightly-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -29,7 +26,26 @@ env:
   KASUMI_COMMIT: ${{ github.sha }}
 
 jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    outputs:
+      build: ${{ steps.check.outputs.build }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          released=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/nightly" --jq .object.sha || true)
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && [ "$released" = "$GITHUB_SHA" ]; then
+            echo "The nightly build is already of $GITHUB_SHA."
+            echo build=false >> "$GITHUB_OUTPUT"
+          else
+            echo build=true >> "$GITHUB_OUTPUT"
+          fi
+
   linux:
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
     name: linux-${{ matrix.arch }}-${{ matrix.libc }}
     strategy:
       fail-fast: false
@@ -67,6 +83,8 @@ jobs:
     # GitHub has not been assigning its arm64 macOS runners (macos-15) to this
     # repository: the jobs stay queued. Until it does, the arm64 binary is
     # cross-compiled on the Intel runner and only the amd64 one is run.
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
     runs-on: macos-15-intel
     timeout-minutes: 30
     steps:
@@ -95,7 +113,7 @@ jobs:
 
   publish:
     # The Linux binaries are published also when the macOS job fails: the
-    # macOS assets then stay as they were, and the release notes say so.
+    # release then has no macOS assets, and its notes say so.
     if: >-
       !cancelled() && needs.linux.result == 'success' &&
       github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
@@ -111,26 +129,41 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      - name: Publish the canary prerelease
+      # Uploading can fail halfway. So the assets go to a new draft, and the
+      # previous release is replaced only once the draft is complete.
+      - name: Publish the nightly prerelease
         working-directory: dist
         run: |
           sha256sum kasumi-*.tar.gz > SHA256SUMS
           cat SHA256SUMS
 
-          # The tag follows main.
-          gh api -X PATCH "repos/$GH_REPO/git/refs/tags/canary" -f sha="$GITHUB_SHA" -F force=true --silent ||
-            gh api "repos/$GH_REPO/git/refs" -f ref=refs/tags/canary -f sha="$GITHUB_SHA" --silent
+          releases="repos/$GH_REPO/releases"
+          # Drafts an earlier run left behind.
+          for id in $(gh api "$releases?per_page=100" --jq '.[] | select(.draft and .tag_name == "nightly") | .id'); do
+            gh api -X DELETE "$releases/$id"
+          done
 
-          title="canary ($(date -u +%Y-%m-%d) ${GITHUB_SHA::7})"
-          notes="Built from $GITHUB_SHA by $GITHUB_SERVER_URL/$GH_REPO/actions/runs/$GITHUB_RUN_ID. Replaced on every change to main. How to install: see the README."
+          notes="Built from $GITHUB_SHA by $GITHUB_SERVER_URL/$GH_REPO/actions/runs/$GITHUB_RUN_ID. Replaced once a day, when main has changed. How to install: see the README."
           if [ "${{ needs.macos.result }}" != success ]; then
             notes="$notes
 
-          The macOS build failed this time: the macOS assets, if any, are from an earlier commit (see \`kasumi --version\`)."
+          The macOS build failed this time: there are no macOS binaries."
           fi
-          if gh release view canary > /dev/null 2>&1; then
-            gh release edit canary --prerelease --title "$title" --notes "$notes"
-          else
-            gh release create canary --prerelease --verify-tag --title "$title" --notes "$notes"
-          fi
-          gh release upload canary kasumi-*.tar.gz SHA256SUMS --clobber
+          draft=$(gh api "$releases" -f tag_name=nightly -f target_commitish="$GITHUB_SHA" \
+            -f name="nightly ($(date -u +%Y-%m-%d) ${GITHUB_SHA::7})" -f body="$notes" \
+            -F draft=true -F prerelease=true --jq .id)
+          for file in kasumi-*.tar.gz SHA256SUMS; do
+            curl -fsS --retry 3 -o /dev/null -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Content-Type: application/octet-stream" --data-binary "@$file" \
+              "https://uploads.github.com/$releases/$draft/assets?name=$file"
+          done
+
+          previous=$(gh api "$releases/tags/nightly" --jq .id 2> /dev/null || true)
+          case "$previous" in
+            "" | *[!0-9]*) ;;
+            *) gh api -X DELETE "$releases/$previous" ;;
+          esac
+          # The tag follows main.
+          gh api -X PATCH "repos/$GH_REPO/git/refs/tags/nightly" -f sha="$GITHUB_SHA" -F force=true --silent ||
+            gh api "repos/$GH_REPO/git/refs" -f ref=refs/tags/nightly -f sha="$GITHUB_SHA" --silent
+          gh api -X PATCH "$releases/$draft" -F draft=false --jq .html_url
