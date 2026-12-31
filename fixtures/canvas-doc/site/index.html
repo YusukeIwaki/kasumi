@@ -95,11 +95,12 @@
     }
     draw();
   });
-  // Text is taken from the event; the box itself stays empty.
-  box.addEventListener("beforeinput", (event) => {
+  // Text is taken from keypress, which is cancelled: the box itself stays
+  // empty and no beforeinput follows.
+  box.addEventListener("keypress", (event) => {
     event.preventDefault();
-    if (event.inputType !== "insertText") return;
-    insert(event.data);
+    if (event.key.length !== 1) return;
+    insert(event.key);
     announce(lines[line]);
     draw();
   });

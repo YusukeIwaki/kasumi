@@ -1,5 +1,5 @@
 {
-  "description": "文書エディタ風のページ。本文は canvas に描かれてツリーに現れず、カーソルのある行は読み上げ用の aria-live の文として DOM に出る。キー入力は、親のスクリプトが組み立てた iframe の中の contenteditable が受け、親が beforeinput を横取りして自分のモデルに入れる。カーソルの移動と入力は tests/scenarios/canvas-doc.test.ts で確かめ、その結果を、同じ状態を最初から持つページ(?line= と ?insert=)のゴールデンと比べる。",
+  "description": "文書エディタ風のページ。本文は canvas に描かれてツリーに現れず、カーソルのある行は読み上げ用の aria-live の文として DOM に出る。キー入力は、親のスクリプトが組み立てた iframe の中の contenteditable が受け、親が keypress を取り消して自分のモデルに入れる(ブラウザは何も挿入せず、beforeinput も起きない)。カーソルの移動と入力は tests/scenarios/canvas-doc.test.ts で確かめ、その結果を、同じ状態を最初から持つページ(?line= と ?insert=)のゴールデンと比べる。",
   "pages": [
     { "name": "index", "path": "/", "a11y": "failing", "image": "pass" },
     { "name": "at-line-2", "path": "/?line=2", "a11y": "failing", "image": "pass" },

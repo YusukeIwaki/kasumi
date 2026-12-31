@@ -75,7 +75,7 @@ test.failing(
 // Fails until a script can reach the document of its iframe, and keys sent
 // to the tab reach the focused element inside it.
 test.failing(
-  "keys reach the focused contenteditable inside an iframe, and a cancelled beforeinput inserts nothing",
+  "keys reach the focused contenteditable inside an iframe, and a cancelled keypress inserts nothing",
   async () => {
     const server = await serveFixture("iframe-key-target");
     try {
@@ -84,8 +84,8 @@ test.failing(
       await type(kasumi.bidi, context, "hi");
       expect(await evaluate(context, "log.join(' ')")).toBe(
         [
-          "keydown:div(h) keypress:div(h) beforeinput:div(insertText,h)! keyup:div(h)",
-          "keydown:div(i) keypress:div(i) beforeinput:div(insertText,i)! keyup:div(i)",
+          "keydown:div(h) keypress:div(h)! keyup:div(h)",
+          "keydown:div(i) keypress:div(i)! keyup:div(i)",
         ].join(" "),
       );
       await expectA11yToMatchGolden(kasumi.bidi, context, "iframe-key-target", "typed");

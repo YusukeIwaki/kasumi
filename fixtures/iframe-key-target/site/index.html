@@ -28,10 +28,11 @@
   const show = () => {
     document.getElementById("status").textContent = typed === "" ? "Nothing typed" : "Typed: " + typed;
   };
-  // The parent takes the text itself and leaves the box empty.
-  box.addEventListener("beforeinput", (event) => {
+  // The parent takes the text itself from keypress and cancels it, so the
+  // browser inserts nothing and no beforeinput follows.
+  box.addEventListener("keypress", (event) => {
     event.preventDefault();
-    if (event.inputType === "insertText") typed += event.data;
+    if (event.key.length === 1) typed += event.key;
     show();
   });
 
