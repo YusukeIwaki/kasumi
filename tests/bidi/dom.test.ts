@@ -107,7 +107,7 @@ test("interface names are not enumerable and can be overwritten", async () => {
   expect(await evaluate("HTMLSpanElement")).toBe(1);
 });
 
-test("a canvas has a size and no context", async () => {
+test("a canvas has a size and a context that draws nothing", async () => {
   await evaluate(
     "document.body.innerHTML = '<canvas id=plain></canvas><canvas id=sized width=640 height=\"24px\"></canvas>'; globalThis.plain = document.getElementById('plain'); globalThis.sized = document.getElementById('sized')",
   );
@@ -116,9 +116,12 @@ test("a canvas has a size and no context", async () => {
     "300,150,640,24",
   );
   expect(await evaluate("sized.width = 10; sized.getAttribute('width')")).toBe("10");
-  // Nothing is drawn, and the page is told so the way a browser tells it
-  // that a kind of context is not supported.
-  expect(await evaluate("String(plain.getContext('2d'))")).toBe("null");
+  // Nothing is drawn, but a page that paints gets a context to paint on.
+  // Any other kind of context is not supported.
+  expect(await evaluate("String(plain.getContext('2d'))")).toBe(
+    "[object CanvasRenderingContext2D]",
+  );
+  expect(await evaluate("plain.getContext('2d').measureText('abc').width > 0")).toBe(true);
   expect(await evaluate("String(plain.getContext('webgl'))")).toBe("null");
 });
 

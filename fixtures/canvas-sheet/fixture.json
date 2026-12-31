@@ -1,8 +1,8 @@
 {
   "description": "表計算のアプリ風のページ。セルは 1 枚の canvas に描かれてツリーに現れず、選んでいるセルの番地(名前ボックス)と中身(数式バー)、読み上げ用の aria-live の文だけが DOM にある。キー入力は画面の外の contenteditable が受ける。起動には Canvas 2D のコンテキスト、ResizeObserver、MessageChannel、Range / Selection が要る。セルの移動と編集は tests/scenarios/canvas-sheet.test.ts で確かめ、その結果を、同じ状態を最初から持つページ(?cell= と ?set=)のゴールデンと比べる。",
   "pages": [
-    { "name": "index", "path": "/", "a11y": "failing", "image": "failing" },
-    { "name": "at-b3", "path": "/?cell=B3", "a11y": "failing", "image": "failing" },
-    { "name": "edited", "path": "/?set=B3:42&cell=B4", "a11y": "failing", "image": "failing" }
+    { "name": "index", "path": "/", "a11y": "pass", "image": "failing" },
+    { "name": "at-b3", "path": "/?cell=B3", "a11y": "pass", "image": "failing" },
+    { "name": "edited", "path": "/?set=B3:42&cell=B4", "a11y": "pass", "image": "failing" }
   ]
 }

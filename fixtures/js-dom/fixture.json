@@ -190,6 +190,13 @@
       "a11y": "pass",
       "image": "pass",
       "snapshot": "pass"
+    },
+    {
+      "name": "canvas-2d",
+      "path": "/canvas-2d.html",
+      "a11y": "pass",
+      "image": "pass",
+      "snapshot": "pass"
     }
   ]
 }

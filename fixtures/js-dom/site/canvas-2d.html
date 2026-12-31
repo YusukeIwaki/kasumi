@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Canvas 2D</title></head>
+<body>
+<h1>Canvas 2D</h1>
+<canvas id="surface" width="200" height="100"></canvas>
+<ul id="log"></ul>
+<script src="/log.js"></script>
+<script>
+const canvas = document.getElementById("surface");
+const context = canvas.getContext("2d");
+const other = document.createElement("canvas");
+log("typeof", [typeof CanvasRenderingContext2D, typeof Path2D, typeof TextMetrics, typeof CanvasGradient, typeof CanvasPattern, typeof ImageData]);
+log("the context", [context instanceof CanvasRenderingContext2D, context.canvas === canvas, canvas.getContext("2d") === context, String(context)]);
+log("another kind after 2d", [canvas.getContext("webgl"), canvas.getContext("bitmaprenderer"), canvas.getContext("nothing")]);
+attempt("constructing a context", () => new CanvasRenderingContext2D());
+log("attributes", context.getContextAttributes().alpha);
+
+const state = ["fillStyle", "strokeStyle", "lineWidth", "lineCap", "lineJoin", "miterLimit", "lineDashOffset", "font", "textAlign", "textBaseline", "direction", "globalAlpha", "globalCompositeOperation", "shadowBlur", "shadowColor", "shadowOffsetX", "shadowOffsetY", "imageSmoothingEnabled", "imageSmoothingQuality", "filter"];
+for (const name of state) log("default " + name, context[name]);
+
+context.fillStyle = "#f1f3f4";
+context.strokeStyle = "#C0C0C0";
+context.lineWidth = 3;
+context.font = "bold 13px sans-serif";
+context.textBaseline = "middle";
+context.globalAlpha = 0.5;
+context.setLineDash([4, 2]);
+log("set", [context.fillStyle, context.strokeStyle, context.lineWidth, context.font, context.textBaseline, context.globalAlpha, context.getLineDash()]);
+context.save();
+context.fillStyle = "#202124";
+context.lineWidth = 1;
+context.font = "20px serif";
+context.setLineDash([]);
+log("after save and changes", [context.fillStyle, context.lineWidth, context.font, context.getLineDash()]);
+context.restore();
+log("after restore", [context.fillStyle, context.lineWidth, context.font, context.getLineDash()]);
+context.restore();
+log("a restore too many changes nothing", [context.fillStyle, context.lineWidth]);
+
+context.lineWidth = -1;
+context.lineWidth = "wide";
+context.globalAlpha = 2;
+context.textAlign = "middle";
+context.lineCap = "pointed";
+context.font = "nonsense";
+context.setLineDash([1, -1]);
+log("values that are not allowed are ignored", [context.lineWidth, context.globalAlpha, context.textAlign, context.lineCap, context.font, context.getLineDash()]);
+context.setLineDash([1, 2, 3]);
+log("an odd dash list is doubled", context.getLineDash());
+
+// Everything that draws, in one go: none of it throws.
+attempt("drawing", () => {
+  context.clearRect(0, 0, 200, 100);
+  context.fillRect(0, 0, 10, 10);
+  context.strokeRect(0, 0, 10, 10);
+  context.beginPath();
+  context.moveTo(0, 0);
+  context.lineTo(10, 10);
+  context.quadraticCurveTo(1, 2, 3, 4);
+  context.bezierCurveTo(1, 2, 3, 4, 5, 6);
+  context.arc(5, 5, 5, 0, Math.PI);
+  context.arcTo(1, 2, 3, 4, 5);
+  context.ellipse(5, 5, 4, 3, 0, 0, Math.PI);
+  context.rect(0, 0, 5, 5);
+  context.roundRect(0, 0, 5, 5, 1);
+  context.closePath();
+  context.fill();
+  context.stroke();
+  context.clip();
+  context.fillText("Item", 8, 12);
+  context.strokeText("Item", 8, 12, 50);
+  context.drawImage(other, 0, 0);
+  context.translate(1, 2);
+  context.scale(2, 2);
+  context.rotate(0);
+  context.transform(1, 0, 0, 1, 0, 0);
+  context.setTransform(1, 0, 0, 1, 0, 0);
+  context.resetTransform();
+  context.reset();
+  return "done";
+});
+log("reset puts the state back", [context.fillStyle, context.font, context.getLineDash()]);
+
+context.translate(10, 20);
+context.scale(2, 3);
+const matrix = context.getTransform();
+log("transform", [matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f]);
+context.setTransform(1, 0, 0, 1, 5, 6);
+log("setTransform", [context.getTransform().e, context.getTransform().f]);
+context.resetTransform();
+
+context.font = "16px sans-serif";
+const short = context.measureText("Item");
+const long = context.measureText("Item and more");
+log("text metrics", [short instanceof TextMetrics, typeof short.width, short.width > 0, long.width > short.width, context.measureText("").width]);
+log("metrics have their parts", ["actualBoundingBoxLeft", "actualBoundingBoxRight", "actualBoundingBoxAscent", "actualBoundingBoxDescent", "fontBoundingBoxAscent", "fontBoundingBoxDescent"].map((name) => typeof short[name]));
+context.font = "32px sans-serif";
+log("a larger font is wider", context.measureText("Item").width > short.width);
+
+const gradient = context.createLinearGradient(0, 0, 10, 0);
+attempt("gradient", () => { gradient.addColorStop(0, "#000000"); gradient.addColorStop(1, "#ffffff"); return [gradient instanceof CanvasGradient, context.createRadialGradient(0, 0, 1, 0, 0, 5) instanceof CanvasGradient]; });
+attempt("a stop outside", () => gradient.addColorStop(2, "#000000"));
+context.fillStyle = gradient;
+log("a gradient as the fill", context.fillStyle === gradient);
+log("pattern", context.createPattern(other, "repeat") instanceof CanvasPattern);
+
+const untouched = other.getContext("2d");
+const data = untouched.getImageData(0, 0, 2, 3);
+log("image data", [data instanceof ImageData, data.width, data.height, data.data.length, Array.from(data.data.slice(0, 4))]);
+const made = context.createImageData(4, 5);
+log("created image data", [made.width, made.height, made.data.length]);
+attempt("putting it back", () => context.putImageData(made, 0, 0));
+attempt("image data of no size", () => context.getImageData(0, 0, 0, 0));
+log("constructed image data", [new ImageData(2, 2).data.length]);
+
+const path = new Path2D();
+attempt("a path", () => {
+  path.moveTo(0, 0);
+  path.lineTo(10, 0);
+  path.rect(0, 0, 5, 5);
+  path.arc(5, 5, 5, 0, 1);
+  path.closePath();
+  path.addPath(new Path2D());
+  context.fill(path);
+  context.stroke(path);
+  context.clip(new Path2D(path));
+  return [path instanceof Path2D, typeof new Path2D("M0 0 L10 10")];
+});
+
+log("no context for an unknown kind", document.createElement("canvas").getContext("3d"));
+</script>
+</body>
+</html>

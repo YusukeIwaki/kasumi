@@ -32,18 +32,14 @@ afterAll(async () => {
   await server.stop();
 });
 
-// Fails until the page starts: it needs a 2D canvas context, ResizeObserver,
-// MessageChannel and Range / Selection.
-test.failing(
-  "the arrow keys move the selection, and the cell shows in the name box and the formula bar",
-  async () => {
-    await type(kasumi.bidi, context, ARROW_RIGHT + ARROW_DOWN + ARROW_DOWN);
-    await expectA11yToMatchGolden(kasumi.bidi, context, "canvas-sheet", "at-b3");
-  },
-);
+// The page needs a 2D canvas context, ResizeObserver, MessageChannel and
+// Range / Selection to start.
+test("the arrow keys move the selection, and the cell shows in the name box and the formula bar", async () => {
+  await type(kasumi.bidi, context, ARROW_RIGHT + ARROW_DOWN + ARROW_DOWN);
+  await expectA11yToMatchGolden(kasumi.bidi, context, "canvas-sheet", "at-b3");
+});
 
-// Fails until typing into a contenteditable inserts the text.
-test.failing("typing over a cell and pressing Enter stores the value and moves down", async () => {
+test("typing over a cell and pressing Enter stores the value and moves down", async () => {
   await type(kasumi.bidi, context, `42${KEYS.Enter}`);
   await expectA11yToMatchGolden(kasumi.bidi, context, "canvas-sheet", "edited");
 });

@@ -798,6 +798,21 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
                 .collect();
             JsValue::String(texts.join(";"))
         }
+        // The advance width of a text that a canvas measures, by the same
+        // approximation as the layout: text, font size, bold, serif, monospace.
+        "textWidth" => {
+            let size = match arguments.get(1) {
+                Some(JsValue::Number(size)) => *size as f32,
+                _ => 0.0,
+            };
+            JsValue::Number(f64::from(layout::text_advance(
+                string(0)?,
+                size,
+                flag(2),
+                flag(3),
+                flag(4),
+            )))
+        }
         // The resolved value of a property of an element, or "".
         "computed" => {
             let id = node(0)?;

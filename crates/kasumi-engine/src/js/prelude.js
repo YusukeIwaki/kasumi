@@ -2022,7 +2022,8 @@
         return htmlElement(name, [["src", "url"], ["srcdoc"], ["name"], ["width"], ["height"], ["allow"], ["loading"]]);
       case "HTMLCanvasElement": {
         // HTML §4.12.5. Nothing is drawn (docs/features.md, "Canvas 2D"):
-        // there is no context of any kind, which a page finds out by asking.
+        // the 2D context takes what it is told and paints nothing, and
+        // there is no other kind of context.
         const type = htmlElement(name);
         const size = (attribute, fallback) => ({
           configurable: true,
@@ -2038,7 +2039,13 @@
         Object.defineProperties(type.prototype, {
           width: size("width", 300),
           height: size("height", 150),
-          getContext: { configurable: true, writable: true, value: () => null },
+          getContext: {
+            configurable: true,
+            writable: true,
+            value(kind) {
+              return canvases().contextOf(this, String(kind));
+            },
+          },
         });
         return type;
       }
@@ -2121,6 +2128,13 @@
         return intersections().IntersectionObserverEntry;
       case "ResizeObserver":
         return resizes().ResizeObserver;
+      case "CanvasRenderingContext2D":
+      case "Path2D":
+      case "CanvasGradient":
+      case "CanvasPattern":
+      case "TextMetrics":
+      case "ImageData":
+        return canvases()[name];
       case "AbstractRange":
       case "Range":
       case "StaticRange":
@@ -2303,6 +2317,12 @@
     "IntersectionObserverEntry",
     "ResizeObserver",
     "ResizeObserverEntry",
+    "CanvasRenderingContext2D",
+    "Path2D",
+    "CanvasGradient",
+    "CanvasPattern",
+    "TextMetrics",
+    "ImageData",
     "AbstractRange",
     "Range",
     "StaticRange",
@@ -3246,6 +3266,271 @@
       }
     };
     return { IntersectionObserver, IntersectionObserverEntry, check };
+  };
+
+  // ---- Canvas 2D (HTML §4.12.5.1) ----
+  //
+  // A context that draws nothing (docs/features.md, "Canvas 2D"): an app
+  // that paints its content gives up when there is no context, and what it
+  // paints is not in the accessibility tree anyway. The context keeps its
+  // state, so that what a script sets reads back, and measures text with
+  // the widths the layout uses. Pixels read back are transparent black.
+  // Made when a script first asks for a context or names an interface.
+  let canvasApi = null;
+  const canvases = () => (canvasApi ??= makeCanvas());
+  const makeCanvas = () => {
+    const KEY = Symbol("made by the engine");
+    const illegal = (key) => {
+      if (key !== KEY) throw new TypeError("Illegal constructor");
+    };
+    const named = (type, name) => Object.defineProperty(type.prototype, Symbol.toStringTag, { configurable: true, value: name });
+    // What a path takes: accepted and dropped, as nothing is drawn.
+    const PATH = ["closePath", "moveTo", "lineTo", "bezierCurveTo", "quadraticCurveTo", "arc", "arcTo", "ellipse", "rect", "roundRect"];
+    const DRAWING = [
+      "clearRect", "fillRect", "strokeRect", "beginPath", "fill", "stroke", "clip", "fillText", "strokeText",
+      "drawImage", "putImageData", "drawFocusIfNeeded",
+    ];
+    const nothing = (type, names) => {
+      for (const name of names) Object.defineProperty(type.prototype, name, { configurable: true, writable: true, value() {} });
+    };
+
+    class Path2D {
+      constructor() {}
+      addPath() {}
+    }
+    nothing(Path2D, PATH);
+    class CanvasGradient {
+      constructor(key) {
+        illegal(key);
+      }
+      addColorStop(offset) {
+        offset = Number(offset);
+        if (!(offset >= 0 && offset <= 1)) throw new DOMException(`Failed to execute 'addColorStop' on 'CanvasGradient': The provided value (${offset}) is outside the range (0.0, 1.0).`, "IndexSizeError");
+      }
+    }
+    class CanvasPattern {
+      constructor(key) {
+        illegal(key);
+      }
+      setTransform() {}
+    }
+    class TextMetrics {
+      constructor(key, metrics) {
+        illegal(key);
+        Object.assign(this, metrics);
+      }
+    }
+    class ImageData {
+      constructor(first, second, third) {
+        const given = first instanceof Uint8ClampedArray;
+        const [width, height] = given ? [second >>> 0, third === undefined ? first.length / 4 / (second >>> 0) : third >>> 0] : [first >>> 0, second >>> 0];
+        if (!width || !height) throw new DOMException("Failed to construct 'ImageData': The source width or height is zero or not a number.", "IndexSizeError");
+        const data = given ? first : new Uint8ClampedArray(width * height * 4);
+        Object.defineProperties(this, {
+          width: { enumerable: true, value: width },
+          height: { enumerable: true, value: height },
+          data: { enumerable: true, value: data },
+          colorSpace: { enumerable: true, value: "srgb" },
+        });
+      }
+    }
+
+    const DEFAULTS = {
+      fillStyle: "#000000", strokeStyle: "#000000", lineWidth: 1, lineCap: "butt", lineJoin: "miter", miterLimit: 10,
+      lineDashOffset: 0, font: "10px sans-serif", textAlign: "start", textBaseline: "alphabetic", direction: "inherit",
+      globalAlpha: 1, globalCompositeOperation: "source-over", shadowBlur: 0, shadowColor: "rgba(0, 0, 0, 0)",
+      shadowOffsetX: 0, shadowOffsetY: 0, imageSmoothingEnabled: true, imageSmoothingQuality: "low", filter: "none",
+      letterSpacing: "0px", wordSpacing: "0px", fontKerning: "auto", fontStretch: "normal", fontVariantCaps: "normal",
+      textRendering: "auto",
+    };
+    const fresh = () => ({ ...DEFAULTS, dash: [], matrix: [1, 0, 0, 1, 0, 0] });
+    // HTML §4.12.5.1.3 and the following: a value that is not allowed is
+    // ignored. Colors are kept as written (only hexadecimal ones are put in
+    // lower case), not parsed and serialized as Chromium does.
+    const number = (allowed) => (value) => (typeof value !== "symbol" && Number.isFinite(Number(value)) && allowed(Number(value)) ? Number(value) : undefined);
+    const keyword = (...words) => (value) => (words.includes(value) ? value : undefined);
+    const text = (value) => (typeof value === "string" ? value : undefined);
+    const color = (value) => (typeof value !== "string" ? undefined : /^#[0-9a-f]+$/i.test(value) ? value.toLowerCase() : value);
+    const style = (value) => (value instanceof CanvasGradient || value instanceof CanvasPattern ? value : color(value));
+    // The size, weight and kind of family of a font, or null if there is no size.
+    const fontOf = (value) => {
+      const parts = /^(.*?)(\d*\.?\d+)(px|pt)(?:\/\S+)?\s+(.+)$/.exec(String(value).trim());
+      if (!parts) return null;
+      const family = parts[4].toLowerCase();
+      return {
+        size: Number(parts[2]) * (parts[3] === "pt" ? 4 / 3 : 1),
+        bold: /\b(bold|bolder|[6-9]00)\b/.test(parts[1]),
+        monospace: /mono|courier|consolas/.test(family),
+        serif: /(^|[^-])serif|times|georgia/.test(family),
+      };
+    };
+    const ACCEPTS = {
+      fillStyle: style, strokeStyle: style,
+      lineWidth: number((value) => value > 0), miterLimit: number((value) => value > 0),
+      lineCap: keyword("butt", "round", "square"), lineJoin: keyword("round", "bevel", "miter"),
+      lineDashOffset: number(() => true), shadowOffsetX: number(() => true), shadowOffsetY: number(() => true),
+      shadowBlur: number((value) => value >= 0), globalAlpha: number((value) => value >= 0 && value <= 1),
+      font: (value) => (typeof value === "string" && fontOf(value) ? value : undefined),
+      textAlign: keyword("start", "end", "left", "right", "center"),
+      textBaseline: keyword("top", "hanging", "middle", "alphabetic", "ideographic", "bottom"),
+      direction: keyword("ltr", "rtl", "inherit"),
+      globalCompositeOperation: text, shadowColor: color, filter: text,
+      imageSmoothingEnabled: (value) => Boolean(value), imageSmoothingQuality: keyword("low", "medium", "high"),
+      letterSpacing: text, wordSpacing: text, fontKerning: keyword("auto", "normal", "none"), fontStretch: text,
+      fontVariantCaps: text, textRendering: keyword("auto", "optimizeSpeed", "optimizeLegibility", "geometricPrecision"),
+    };
+
+    // For each context: its canvas, the drawing state and the saved states.
+    const contexts = new WeakMap();
+    const of = (context) => {
+      const made = contexts.get(context);
+      if (!made) throw new TypeError("Illegal invocation");
+      return made;
+    };
+    // HTML §4.12.5.1.5: the matrix [a, b, c, d, e, f] times another.
+    const multiply = ([a, b, c, d, e, f], [a2, b2, c2, d2, e2, f2]) => [
+      a * a2 + c * b2, b * a2 + d * b2, a * c2 + c * d2, b * c2 + d * d2, a * e2 + c * f2 + e, b * e2 + d * f2 + f,
+    ];
+    const numbers = (values) => values.map(Number);
+    const sized = (width, height, method) => {
+      [width, height] = [Math.abs(Math.trunc(Number(width))), Math.abs(Math.trunc(Number(height)))];
+      if (!width || !height) throw new DOMException(`Failed to execute '${method}' on 'CanvasRenderingContext2D': The source ${width ? "height" : "width"} is 0.`, "IndexSizeError");
+      return new ImageData(width, height);
+    };
+    class CanvasRenderingContext2D {
+      constructor(key, canvas) {
+        illegal(key);
+        contexts.set(this, { canvas, state: fresh(), saved: [] });
+      }
+      get canvas() {
+        return of(this).canvas;
+      }
+      getContextAttributes() {
+        return { alpha: true, colorSpace: "srgb", desynchronized: false, willReadFrequently: false };
+      }
+      save() {
+        const made = of(this);
+        made.saved.push({ ...made.state, dash: [...made.state.dash], matrix: [...made.state.matrix] });
+      }
+      restore() {
+        const made = of(this);
+        if (made.saved.length > 0) made.state = made.saved.pop();
+      }
+      reset() {
+        const made = of(this);
+        [made.state, made.saved] = [fresh(), []];
+      }
+      isContextLost() {
+        return false;
+      }
+      getLineDash() {
+        return [...of(this).state.dash];
+      }
+      setLineDash(segments) {
+        const dash = numbers([...segments]);
+        if (dash.some((value) => !Number.isFinite(value) || value < 0)) return;
+        of(this).state.dash = dash.length % 2 ? [...dash, ...dash] : dash;
+      }
+      // Chromium gives a DOMMatrix; here it is an object with its six numbers.
+      getTransform() {
+        const [a, b, c, d, e, f] = of(this).state.matrix;
+        return { a, b, c, d, e, f, is2D: true, isIdentity: a === 1 && b === 0 && c === 0 && d === 1 && e === 0 && f === 0 };
+      }
+      setTransform(a, b, c, d, e, f) {
+        const state = of(this).state;
+        if (a === undefined) state.matrix = [1, 0, 0, 1, 0, 0];
+        else if (typeof a === "object" && a !== null) state.matrix = numbers([a.a ?? 1, a.b ?? 0, a.c ?? 0, a.d ?? 1, a.e ?? 0, a.f ?? 0]);
+        else if (numbers([a, b, c, d, e, f]).every(Number.isFinite)) state.matrix = numbers([a, b, c, d, e, f]);
+      }
+      resetTransform() {
+        of(this).state.matrix = [1, 0, 0, 1, 0, 0];
+      }
+      transform(...values) {
+        const state = of(this).state;
+        if (values.length >= 6 && numbers(values).every(Number.isFinite)) state.matrix = multiply(state.matrix, numbers(values.slice(0, 6)));
+      }
+      translate(x, y) {
+        this.transform(1, 0, 0, 1, x, y);
+      }
+      scale(x, y) {
+        this.transform(x, 0, 0, y, 0, 0);
+      }
+      rotate(angle) {
+        this.transform(Math.cos(angle), Math.sin(angle), -Math.sin(angle), Math.cos(angle), 0, 0);
+      }
+      // The width is what the layout would give the text in this font; the
+      // other metrics follow from the font size.
+      measureText(text) {
+        const font = fontOf(of(this).state.font);
+        const width = call("textWidth", String(text), font.size, font.bold, font.serif, font.monospace);
+        return new TextMetrics(KEY, {
+          width,
+          actualBoundingBoxLeft: 0,
+          actualBoundingBoxRight: width,
+          actualBoundingBoxAscent: font.size * 0.72,
+          actualBoundingBoxDescent: font.size * 0.2,
+          fontBoundingBoxAscent: font.size * 0.9,
+          fontBoundingBoxDescent: font.size * 0.22,
+          emHeightAscent: font.size * 0.8,
+          emHeightDescent: font.size * 0.2,
+          hangingBaseline: font.size * 0.72,
+          alphabeticBaseline: 0,
+          ideographicBaseline: -font.size * 0.22,
+        });
+      }
+      createLinearGradient() {
+        return new CanvasGradient(KEY);
+      }
+      createRadialGradient() {
+        return new CanvasGradient(KEY);
+      }
+      createConicGradient() {
+        return new CanvasGradient(KEY);
+      }
+      createPattern() {
+        return new CanvasPattern(KEY);
+      }
+      createImageData(width, height) {
+        if (width instanceof ImageData) return new ImageData(width.width, width.height);
+        return sized(width, height, "createImageData");
+      }
+      // Nothing was drawn: every pixel is transparent black.
+      getImageData(x, y, width, height) {
+        return sized(width, height, "getImageData");
+      }
+      // No path is kept, so no point is in one.
+      isPointInPath() {
+        return false;
+      }
+      isPointInStroke() {
+        return false;
+      }
+    }
+    nothing(CanvasRenderingContext2D, [...PATH, ...DRAWING]);
+    for (const name of Object.keys(DEFAULTS)) {
+      Object.defineProperty(CanvasRenderingContext2D.prototype, name, {
+        configurable: true,
+        enumerable: true,
+        get() {
+          return of(this).state[name];
+        },
+        set(value) {
+          const accepted = ACCEPTS[name](value);
+          if (accepted !== undefined) of(this).state[name] = accepted;
+        },
+      });
+    }
+    for (const [type, name] of [[CanvasRenderingContext2D, "CanvasRenderingContext2D"], [Path2D, "Path2D"], [CanvasGradient, "CanvasGradient"], [CanvasPattern, "CanvasPattern"], [TextMetrics, "TextMetrics"], [ImageData, "ImageData"]]) named(type, name);
+
+    // HTML §4.12.5 "getContext": the context of a canvas, made once. Only
+    // "2d" exists.
+    const made = new WeakMap();
+    const contextOf = (canvas, kind) => {
+      if (kind !== "2d") return null;
+      if (!made.has(canvas)) made.set(canvas, new CanvasRenderingContext2D(KEY, canvas));
+      return made.get(canvas);
+    };
+    return { CanvasRenderingContext2D, Path2D, CanvasGradient, CanvasPattern, TextMetrics, ImageData, contextOf };
   };
 
   // ---- ResizeObserver (Resize Observer §2 and §3) ----

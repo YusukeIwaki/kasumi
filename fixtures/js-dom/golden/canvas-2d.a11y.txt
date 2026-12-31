@@ -1,0 +1,152 @@
+RootWebArea "Canvas 2D" focused
+  heading "Canvas 2D" level=1
+    StaticText "Canvas 2D"
+  Canvas
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "typeof: [\"function\",\"function\",\"function\",\"function\",\"function\",\"function\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "the context: [true,true,true,\"[object CanvasRenderingContext2D]\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "another kind after 2d: [null,null,null]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "constructing a context: TypeError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "attributes: true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "default fillStyle: #000000"
+    listitem level=1
+      ListMarker "• "
+      StaticText "default strokeStyle: #000000"
+    listitem level=1
+      ListMarker "• "
+      StaticText "default lineWidth: 1"
+    listitem level=1
+      ListMarker "• "
+      StaticText "default lineCap: butt"
+    listitem level=1
+      ListMarker "• "
+      StaticText "default lineJoin: miter"
+    listitem level=1
+      ListMarker "• "
+      StaticText "default miterLimit: 10"
+    listitem level=1
+      ListMarker "• "
+      StaticText "default lineDashOffset: 0"
+    listitem level=1
+      ListMarker "• "
+      StaticText "default font: 10px sans-serif"
+    listitem level=1
+      ListMarker "• "
+      StaticText "default textAlign: start"
+    listitem level=1
+      ListMarker "• "
+      StaticText "default textBaseline: alphabetic"
+    listitem level=1
+      ListMarker "• "
+      StaticText "default direction: inherit"
+    listitem level=1
+      ListMarker "• "
+      StaticText "default globalAlpha: 1"
+    listitem level=1
+      ListMarker "• "
+      StaticText "default globalCompositeOperation: source-over"
+    listitem level=1
+      ListMarker "• "
+      StaticText "default shadowBlur: 0"
+    listitem level=1
+      ListMarker "• "
+      StaticText "default shadowColor: rgba(0, 0, 0, 0)"
+    listitem level=1
+      ListMarker "• "
+      StaticText "default shadowOffsetX: 0"
+    listitem level=1
+      ListMarker "• "
+      StaticText "default shadowOffsetY: 0"
+    listitem level=1
+      ListMarker "• "
+      StaticText "default imageSmoothingEnabled: true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "default imageSmoothingQuality: low"
+    listitem level=1
+      ListMarker "• "
+      StaticText "default filter: none"
+    listitem level=1
+      ListMarker "• "
+      StaticText "set: [\"#f1f3f4\",\"#c0c0c0\",3,\"bold 13px sans-serif\",\"middle\",0.5,[4,2]]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "after save and changes: [\"#202124\",1,\"20px serif\",[]]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "after restore: [\"#f1f3f4\",3,\"bold 13px sans-serif\",[4,2]]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "a restore too many changes nothing: [\"#f1f3f4\",3]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "values that are not allowed are ignored: [3,0.5,\"start\",\"butt\",\"bold 13px sans-serif\",[4,2]]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "an odd dash list is doubled: [1,2,3,1,2,3]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "drawing: done"
+    listitem level=1
+      ListMarker "• "
+      StaticText "reset puts the state back: [\"#000000\",\"10px sans-serif\",[]]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "transform: [2,0,0,3,10,20]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "setTransform: [5,6]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "text metrics: [true,\"number\",true,true,0]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "metrics have their parts: [\"number\",\"number\",\"number\",\"number\",\"number\",\"number\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "a larger font is wider: true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "gradient: [true,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "a stop outside: IndexSizeError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "a gradient as the fill: true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "pattern: true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "image data: [true,2,3,24,[0,0,0,0]]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "created image data: [4,5,80]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "putting it back: undefined"
+    listitem level=1
+      ListMarker "• "
+      StaticText "image data of no size: IndexSizeError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "constructed image data: [16]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "a path: [true,\"object\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "no context for an unknown kind: null"

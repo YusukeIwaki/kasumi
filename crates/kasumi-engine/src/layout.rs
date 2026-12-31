@@ -386,11 +386,22 @@ pub(crate) fn layout(
 /// An approximation of the advance width of `text`, in pixels. The per-class
 /// averages were measured in Chromium with its default fonts.
 fn text_width(text: &str, style: &Style) -> f32 {
+    text_advance(text, style.font_size, style.bold, style.serif, style.monospace)
+}
+
+/// The same, for text that no element holds: what a canvas measures.
+pub(crate) fn text_advance(
+    text: &str,
+    font_size: f32,
+    bold: bool,
+    serif: bool,
+    monospace: bool,
+) -> f32 {
     let em: f32 = text
         .chars()
         .map(|c| match c {
             _ if c as u32 >= 0x2e80 => 0.914,
-            _ if style.monospace => 0.6,
+            _ if monospace => 0.6,
             ' ' | '\u{a0}' => 0.27,
             'i' | 'j' | 'l' | 't' | 'f' | 'r' | 'I' | '.' | ',' | ':' | ';' | '\'' | '!' | '|'
             | '(' | ')' => 0.3,
@@ -400,8 +411,8 @@ fn text_width(text: &str, style: &Style) -> f32 {
             _ => 0.55,
         })
         .sum();
-    let face = if style.serif && !style.monospace { 0.86 } else { 1.0 };
-    em * style.font_size * face * if style.bold { 1.06 } else { 1.0 }
+    let face = if serif && !monospace { 0.86 } else { 1.0 };
+    em * font_size * face * if bold { 1.06 } else { 1.0 }
 }
 
 fn is_wide(c: char) -> bool {
