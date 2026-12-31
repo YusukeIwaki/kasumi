@@ -1,0 +1,20 @@
+<!doctype html>
+<title>Report error</title>
+<ul id="log"></ul>
+<script src="/log.js"></script>
+<script>
+let expected = new TypeError("example");
+window.onerror = (message, file, line, column, error) => {
+  log("handler", [message, error === expected, file.endsWith("/report-error.html"), line, column > 0]);
+  return true;
+};
+window.addEventListener("error", event => {
+  log("event", [event instanceof ErrorEvent, event.target === window, event.isTrusted,
+    event.cancelable, event.bubbles, event.defaultPrevented, event.error === expected]);
+});
+log("return", typeof reportError(expected));
+expected = "example";
+reportError(expected);
+attempt("missing", () => reportError());
+log("continued", true);
+</script>

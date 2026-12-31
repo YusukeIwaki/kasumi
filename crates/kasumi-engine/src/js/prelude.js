@@ -187,7 +187,10 @@
       const outer = currentEvent;
       currentEvent = event;
       try {
-        if (direct.call(globalThis, event) === false) event.preventDefault();
+        // HTML §8.1.8.1: window.onerror uses five arguments and true cancels.
+        if (event.type === "error" && event instanceof interfaceOf("ErrorEvent")) {
+          if (direct.call(globalThis, event.message, event.filename, event.lineno, event.colno, event.error) === true) event.preventDefault();
+        } else if (direct.call(globalThis, event) === false) event.preventDefault();
       } catch (error) {
         console.error(error?.stack ? `${error}\n${error.stack}` : String(error));
       }
@@ -1818,6 +1821,29 @@
             this.newURL = String(init.newURL ?? "");
           }
         };
+      case "ErrorEvent":
+        return class ErrorEvent extends Event {
+          constructor(type, init = {}) {
+            super(type, init);
+            this.message = String(init.message ?? "");
+            this.filename = String(init.filename ?? "");
+            this.lineno = Number(init.lineno) >>> 0;
+            this.colno = Number(init.colno) >>> 0;
+            this.error = init.error ?? null;
+          }
+        };
+      case "IdleDeadline":
+        return class IdleDeadline {
+          #end;
+          constructor(key, late, end) {
+            if (key !== KEY) throw new TypeError("Illegal constructor");
+            this.didTimeout = late;
+            this.#end = end;
+          }
+          timeRemaining() {
+            return this.didTimeout ? 0 : Math.max(0, this.#end - Date.now());
+          }
+        };
       case "ProgressEvent":
         return class ProgressEvent extends Event {
           constructor(type, init = {}) {
@@ -1933,6 +1959,8 @@
     "IntersectionObserver",
     "IntersectionObserverEntry",
     "HashChangeEvent",
+    "IdleDeadline",
+    "ErrorEvent",
     "ProgressEvent",
   ]) {
     // Reading the name makes the interface. A script can also put something
@@ -2498,6 +2526,104 @@
   const location = () => locationObject;
   Object.defineProperty(globalThis, "location", { configurable: true, enumerable: true, get: location, set: go });
 
+  // HTML §2.7: preserve cycles and aliases within one structured clone.
+  // Unlike history state, the copy stays in the same realm.
+  function structuredClone(value, options) {
+    if (!arguments.length) throw new TypeError("Expected a value");
+    const fail = () => { throw new DOMException("Value cannot be cloned", "DataCloneError"); };
+    const transfers = new Set();
+    for (const buffer of options?.transfer ?? []) {
+      if (!(buffer instanceof ArrayBuffer) || buffer.detached || transfers.has(buffer) ||
+          typeof ArrayBuffer.prototype.transfer !== "function") fail();
+      transfers.add(buffer);
+    }
+    const seen = new Map();
+    const copy = (item) => {
+      if (typeof item === "function" || typeof item === "symbol") fail();
+      if (item === null || typeof item !== "object") return item;
+      if (seen.has(item)) return seen.get(item);
+      let result;
+      if (item instanceof ArrayBuffer) {
+        if (item.detached) fail();
+        result = item.slice(0);
+      } else if (ArrayBuffer.isView(item)) {
+        const buffer = copy(item.buffer);
+        if (item instanceof DataView) {
+          result = new DataView(buffer, item.byteOffset, item.byteLength);
+        } else {
+          const type = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), Symbol.toStringTag).get.call(item);
+          result = new globalThis[type](buffer, item.byteOffset, item.length);
+        }
+      } else if (item instanceof Date) {
+        result = new Date(item.getTime());
+      } else if (item instanceof RegExp) {
+        result = new RegExp(item.source, item.flags);
+      } else if (item instanceof Map) {
+        result = new Map();
+        seen.set(item, result);
+        for (const [key, entry] of item) result.set(copy(key), copy(entry));
+      } else if (item instanceof Set) {
+        result = new Set();
+        seen.set(item, result);
+        for (const entry of item) result.add(copy(entry));
+      } else if (item instanceof Error) {
+        const type = [TypeError, RangeError, ReferenceError, SyntaxError, URIError, EvalError].find((t) => t.name === item.name) ?? Error;
+        result = new type(item.message);
+        seen.set(item, result);
+        if (Object.hasOwn(item, "cause")) Object.defineProperty(result, "cause", {
+          value: copy(item.cause), writable: true, configurable: true,
+        });
+        result.stack = item.stack;
+      } else {
+        if (item instanceof EventTarget || item instanceof Event || item === globalThis) fail();
+        if (Array.isArray(item)) result = new Array(item.length);
+        else if (Object.prototype.toString.call(item) === "[object Object]") result = {};
+        else fail();
+        seen.set(item, result);
+        for (const key of Object.keys(item)) {
+          Object.defineProperty(result, key, {
+            value: copy(item[key]), writable: true, enumerable: true, configurable: true,
+          });
+        }
+      }
+      seen.set(item, result);
+      return result;
+    };
+    // A getter or a nested uncloneable value may throw. Only detach on success.
+    const result = copy(value);
+    for (const buffer of transfers) if (buffer.detached) fail();
+    for (const buffer of transfers) ArrayBuffer.prototype.transfer.call(buffer, 0);
+    return result;
+  }
+
+  // HTML §8.1.4: reporting an exception fires a cancelable error event.
+  let reporting = false;
+  function reportError(error) {
+    if (!arguments.length) throw new TypeError("Expected an error");
+    let message = "Uncaught";
+    try { message += " " + String(error); } catch {}
+    if (!reporting) {
+      reporting = true;
+      try {
+        // JSC gives errors their creation site. For a thrown primitive use
+        // the first located frame of the caller (the prelude has no URL).
+        const init = { message, error, cancelable: true };
+        try {
+          const stack = error instanceof Error ? error.stack : new Error().stack;
+          const site = /@(.+):(\d+):(\d+)$/m.exec(stack);
+          if (site) [init.filename, init.lineno, init.colno] = site.slice(1);
+        } catch {}
+        const event = new (interfaceOf("ErrorEvent"))("error", init);
+        event.isTrusted = true;
+        if (!windowTarget.dispatchEvent(event)) return;
+      } finally {
+        reporting = false;
+      }
+    }
+    call("log", "error", message);
+  }
+  Object.assign(globalThis, { structuredClone, reportError });
+
   // What pushState stores has to outlive the document, so it is kept as
   // text: JSON, with ["tag", ...] for what JSON cannot say. Functions, symbols
   // and nodes cannot be stored, as the structured clone algorithm has it; a
@@ -2996,8 +3122,48 @@
     call("setTimer", wait);
     return id;
   };
+  // Cooperative Scheduling of Background Tasks: one idle callback per turn
+  // after due timers, with a budget bounded by the next timer and 50 ms.
+  let idleCallbacks;
+  let nextIdle = 1;
+  function requestIdleCallback(callback, options) {
+    if (typeof callback !== "function") throw new TypeError("Expected a callback");
+    const timeout = Number(options?.timeout) >>> 0;
+    const id = nextIdle++;
+    (idleCallbacks ??= new Map()).set(id, { callback, expires: timeout ? Date.now() + timeout : Infinity });
+    call("setTimer", 0);
+    return id;
+  }
+  function cancelIdleCallback(id) {
+    if (!arguments.length) throw new TypeError("Expected an idle callback handle");
+    idleCallbacks?.delete(Number(id) >>> 0);
+  }
+  function runIdle(next) {
+    const now = Date.now();
+    let first;
+    for (const [id, task] of idleCallbacks) {
+      first ??= id;
+      if (task.expires <= now) {
+        first = id;
+        break;
+      }
+    }
+    const { callback, expires } = idleCallbacks.get(first);
+    const late = expires <= now;
+    if (!late && next <= now) return;
+    idleCallbacks.delete(first);
+    const deadline = new (interfaceOf("IdleDeadline"))(KEY, late, Math.min(next, now + 50));
+    try {
+      callback(deadline);
+    } catch (error) {
+      reportError(error);
+    }
+  }
+
   const started = Date.now();
   Object.assign(globalThis, {
+    requestIdleCallback,
+    cancelIdleCallback,
     setTimeout: (callback, delay, ...args) => schedule(callback, delay, false, args),
     setInterval: (callback, delay, ...args) => schedule(callback, delay, true, args),
     clearTimeout: (id) => void timers.delete(id),
@@ -4830,6 +4996,10 @@
       }
       let next = Infinity;
       for (const timer of timers.values()) if (runs(timer)) next = Math.min(next, timer.time);
+      if (idleCallbacks?.size) {
+        runIdle(next);
+        if (idleCallbacks.size) return 0;
+      }
       return next === Infinity ? -1 : Math.max(0, next - Date.now());
     },
     fire(target, type, bubbles) {

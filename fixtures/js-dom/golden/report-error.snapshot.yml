@@ -1,0 +1,8 @@
+- list [ref=e2]:
+  - listitem [ref=e3]: "handler: [\"Uncaught TypeError: example\",true,true,6,true]"
+  - listitem [ref=e4]: "event: [true,true,true,true,false,true,true]"
+  - listitem [ref=e5]: "return: undefined"
+  - listitem [ref=e6]: "handler: [\"Uncaught example\",true,true,17,true]"
+  - listitem [ref=e7]: "event: [true,true,true,true,false,true,true]"
+  - listitem [ref=e8]: "missing: TypeError"
+  - listitem [ref=e9]: "continued: true"

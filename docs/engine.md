@@ -311,6 +311,9 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 - 呼び出しごとに文字列の受け渡しがあるので速くはない。60fps を狙わない前提での選択。遅さが問題になったら、よく使う操作から専用の経路に置き換える。
 - エンジンからスクリプトへの通知(`DOMContentLoaded`、`load`、`readyState`、入力、`fetch` の応答)は、プレリュードが公開する `__kasumi` を評価して行う。ホスト操作の中からスクリプトは評価できない。
 - プレリュードは全 realm が起動時に評価するので、そこで作るものと動かすものが realm あたりのメモリになる(「realm とメモリ」)。使わない Document が多いものは、最初に使われたときに作る関数(`interfaceOf`、`user`)の中に置く。
+- `requestIdleCallback` は最初の予約で Window ごとの待ち行列を作る。`runTimers` が期限の来たタイマーを処理した後、1 回に 1 件を呼び出す。空き時間の目安は次のタイマーまで、最長 50 ms。予約の期限を過ぎたものを優先し、その場合は `didTimeout` が真で残り時間は 0 になる。Chromium の描画スケジュールは再現しない。
+- `reportError` は Window に `ErrorEvent` を同期的に送り、キャンセルされなければ標準エラーに出す。`window.onerror` にはメッセージ、URL、行、桁、元の値を渡す。このハンドラは真を返すと通知をキャンセルする。位置は JavaScriptCore のスタックから取るため、取得できない場合は空の URL と 0 を返す。
+- `structuredClone` は同じ realm 内で複製元と複製先を対応付け、循環参照や複数のビューが共有するバッファを保つ。対象は通常のオブジェクト、配列、Map、Set、Date、RegExp、Error、ArrayBuffer とそのビューなど。転送は ArrayBuffer に限り、複製が成功してから元のバッファを切り離す。JavaScriptCore に `ArrayBuffer.prototype.transfer` がない場合は転送を `DataCloneError` とする。
 - `btoa` と `atob` は 1 文字が 1 バイトを表す文字列を扱う。`atob` は ASCII の空白を取り除き、末尾の `=` が省略された入力も受け付ける。
 - `performance` は最初の参照時に作る。計測点と区間は realm ごとに保持し、同名の計測点が複数あれば `measure` は最後に記録したものを使う。`getEntriesByName` は開始時刻順に返す。時刻は `Date.now()` から realm の開始時刻を引いたミリ秒で、`navigationStart` を 0 とする。高精度の単調時計ではない。`detail` のコピーには履歴と同じ直列化を使うため、循環参照などに制限がある。
 - `getModifierState` はイベントを作ったときの修飾キーの状態を返す。キーボードの操作で押した修飾キーはマウスとポインタのイベントにも渡す。`Accel` は Linux の Chromium に合わせて `Control` として扱う。

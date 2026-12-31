@@ -1,0 +1,41 @@
+RootWebArea "Structured clone" focused
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "graph: [true,true,true,\"original\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "map and set: true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "values: [true,true,true,true,false,42,\"/ok/gi\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "views: [true,true,2,3,3]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "error: [true,\"bad\",\"original\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "node: DataCloneError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "function: DataCloneError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "symbol: DataCloneError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "duplicate: DataCloneError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "failed: DataCloneError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "not detached: 8"
+    listitem level=1
+      ListMarker "• "
+      StaticText "transfer: [0,2,3,2,1]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "missing: TypeError"

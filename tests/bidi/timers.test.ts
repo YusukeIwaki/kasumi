@@ -102,3 +102,45 @@ test("a page that timers, microtasks and animation frames write to ends up like 
     await server.stop();
   }
 });
+
+test("idle work runs asynchronously, can be cancelled, and reports an expired timeout", async () => {
+  const finished = await kasumi.bidi.send("script.evaluate", {
+    target: { context },
+    awaitPromise: true,
+    expression: `new Promise(resolve => {
+      const log = [];
+      const cancelled = requestIdleCallback(() => log.push("cancelled"));
+      cancelIdleCallback(cancelled);
+      requestIdleCallback(deadline => {
+        const time = deadline.timeRemaining();
+        log.push(deadline instanceof IdleDeadline, deadline.didTimeout, time >= 0 && time <= 50);
+        requestIdleCallback(late => {
+          log.push(late.didTimeout, late.timeRemaining());
+          resolve(log.join(","));
+        }, {timeout: 1});
+        const until = Date.now() + 10;
+        while (Date.now() < until) {}
+      });
+      queueMicrotask(() => log.push("microtask"));
+      log.push("sync");
+    })`,
+  });
+  expect(finished.result.value).toBe("sync,microtask,true,false,true,true,0");
+});
+
+test("an already due timer can cancel pending idle work", async () => {
+  const finished = await kasumi.bidi.send("script.evaluate", {
+    target: { context },
+    awaitPromise: true,
+    expression: `new Promise(resolve => {
+      const log = [];
+      const id = requestIdleCallback(() => log.push("cancelled"));
+      setTimeout(() => {
+        cancelIdleCallback(id);
+        log.push("timer");
+      }, 0);
+      requestIdleCallback(() => resolve([...log, "idle"].join(",")));
+    })`,
+  });
+  expect(finished.result.value).toBe("timer,idle");
+});

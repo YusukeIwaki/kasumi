@@ -1,0 +1,13 @@
+<!doctype html>
+<title>Idle callbacks</title>
+<ul id="log"></ul>
+<script src="/log.js"></script>
+<script>
+const handle = requestIdleCallback(() => log("unexpected", true));
+log("handle", [typeof handle, handle > 0]);
+log("cancel", typeof cancelIdleCallback(handle));
+log("repeat", typeof cancelIdleCallback(handle));
+attempt("invalid", () => requestIdleCallback(null));
+attempt("missing", () => cancelIdleCallback());
+attempt("constructor", () => new IdleDeadline());
+</script>

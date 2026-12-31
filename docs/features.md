@@ -90,7 +90,7 @@ kasumi が本当に作りたい部分。どの行もエンジンの機能とし�
 | --- | --- | --- |
 | Chromium と同じアクセシビリティツリー(土台) | ✅ | 「6. アクセシビリティツリー」。`kasumi:accessibility.getTree` |
 | ツリーのロールと名前で要素を探す | ✅ | `browsingContext.locateNodes` の `accessibility` |
-| ref を振って削いだスナップショット | 🟡 | `kasumi:agent.snapshot`。Playwright の ARIA スナップショット(AI モード)と同じ形で、137 ページ中 119 ページが Playwright と一致。残り: 読み込んでいない画像の箱 #191、SVG と MathML の箱 #192、表の CSS などの箱 #193、iframe の中身 #194 |
+| ref を振って削いだスナップショット | 🟡 | `kasumi:agent.snapshot`。Playwright の ARIA スナップショット(AI モード)と同じ形で、140 ページ中 122 ページが Playwright と一致。残り: 読み込んでいない画像の箱 #191、SVG と MathML の箱 #192、表の CSS などの箱 #193、iframe の中身 #194 |
 | ref で操作する(クリック、入力、選択、ホバー) | ⬜ | #176 |
 | 操作のあと、落ち着くまで待って、変わったところを返す | ⬜ | #177。今は BiDi の `load` まで。`network.*` のイベントは #53 |
 | 本文をテキスト / Markdown で取り出す | ❓ | #180 |
@@ -229,8 +229,8 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | ES modules(`type="module"`、`import`、動的 `import()`、`modulepreload`) | ⬜ | #20。Vite の SPA(#22)と Next.js の App Router(#28)の前提 |
 | イベントループ(タスク、マイクロタスク、Promise) | ✅ | |
 | タイマー(`setTimeout` / `setInterval` / `requestAnimationFrame`) | ✅ | 実時間。注目していない文書は 1 秒に 1 回に間引く(#69) |
-| `requestIdleCallback`、`MessageChannel`、`queueMicrotask`、`structuredClone`、`reportError` | 🟡 | `queueMicrotask` だけある。残りは #106 |
-| 例外の報告(`error` イベント、`unhandledrejection`、スタックトレース) | 🟡 | 外部・インラインの `Error.stack` に URL・行・桁が出る。`error` と `unhandledrejection` の通知は未対応。関連する `reportError` は #106、BiDi への通知は #166 |
+| `requestIdleCallback`、`MessageChannel`、`queueMicrotask`、`structuredClone`、`reportError` | 🟡 | `requestIdleCallback` とそのキャンセル、`queueMicrotask`、`structuredClone`（一般的な JS の値と ArrayBuffer の転送）、`reportError` に対応。`MessageChannel` は #106 |
+| 例外の報告(`error` イベント、`unhandledrejection`、スタックトレース) | 🟡 | 外部・インラインの `Error.stack` に URL・行・桁が出る。`reportError` は Window に `error` を送る。未捕捉の例外全般と `unhandledrejection` の自動通知には未対応。BiDi への通知は #166 |
 | `console` | 🟡 | 標準エラーに出す。BiDi の `log.entryAdded` は「13. BiDi」 |
 | Web Workers(`Worker`、`SharedWorker`) | ❓ | #140。同じスレッドの別レルムで動かす案。対象外にする案もある |
 | WebAssembly | ❓ | #141。JavaScriptCore が持っていればそのまま使える。OS ごとの差を確かめる |
