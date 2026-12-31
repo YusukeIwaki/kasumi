@@ -37,7 +37,12 @@ kasumi は AI エージェントが使うための超軽量ブラウザエンジ
   | BiDi のコマンド・イベントを追加する | `bidi-command` |
   | スクリプトから見える Web API を追加する | `web-api` |
 
-- 機能の範囲と状態は `docs/features.md`、設計は `docs/architecture.md`、ゴールデンの形式は `docs/golden.md`、Chromium の a11y ツリーの癖は `docs/chromium-a11y.md`。開発の手順は `docs/development.md`。コードと食い違ったらコードが正で、同じ PR でドキュメントを直す。
+- 機能の範囲と状態は `docs/features.md`、ゴールデンの形式は `docs/golden.md`、Chromium の a11y ツリーの癖は `docs/chromium-a11y.md`。開発の手順は `docs/development.md`。コードと食い違ったらコードが正で、同じ PR でドキュメントを直す。
+- **設計は 2 つの文書にある。実装の前に読み、実装と同じコミットで直す。**
+  - `docs/protocol.md`: エンジンの外(トランスポート、BiDi の翻訳、`Engine` との境界)。`kasumi` / `kasumi-bidi`、`Engine` の公開メソッドや `Event` に触るとき。
+  - `docs/engine.md`: エンジンの中(イベントループ、ナビゲーション、スクリプト、スタイル、レイアウトなど)。`kasumi-engine` / `kasumi-js` / `kasumi-tls` に触るとき。
+  - どちらも**あるべき形**を書く。コードがまだそうなっていないところは「未実装」とあり、末尾の「あるべき形と現状の差」に並ぶ。新しいコードはあるべき形に沿って書き、差を埋めたらその記述を消す。あるべき形そのものを変える(層やモジュールの分け方、持ち物の関係)のは設計の変更なので `needs-human`。
+  - 言葉は `docs/engine.md` の「言葉」の表に従う。BrowsingContext、user context、Document、Window、realm など、ブラウザと自動化ツールで通じる名前をそのままの意味で使い、同じものに別の名前を付けない(文書でも、型名でも)。
 - `README.md` に書くのは、他との違いと最初の一歩(Getting Started)だけ。機能の細部、制限、計測値、開発の手順は `docs/` に書く。
 - issue の範囲外で不足や不具合を見つけたら、その場で直さず issue を作る。
 - 人間の判断が要るとき(依存の追加、仕様で決まらない挙動、設計の変更、ゴールの解釈)は、issue に選択肢と推奨を書いて `needs-human` を付け、そこで止まる。
@@ -49,7 +54,7 @@ kasumi は AI エージェントが使うための超軽量ブラウザエンジ
 - `unsafe` は、外部のライブラリや OS を包む専用のクレート(`kasumi-js`、接続と TLS 用の `kasumi-tls`)の中だけに書く。JavaScriptCore や OS の型をその外に出さない。
 - エンジンスレッドでブロックしない。通信を待つ処理は、要求を出して `runtime.rs` のイベントループに戻り、応答が届いたときに続きを進める。
 - エンジン本体(HTML, DOM, CSS, レイアウト, a11y, 描画, BiDi)と、その土台(圧縮の展開、文字コード、画像のデコード、Unicode データ)は自作する。TLS は OS が提供する実装を使う(同梱しない)。
-- 外部クレートは `serde_json`(`kasumi-bidi` だけ)と `tungstenite`(`kasumi` だけ。#50 で自作に置き換えるまで)の 2 つ。`kasumi-engine` より下には入れない。追加は、release バイナリの増分を添えて `needs-human`。経緯と個別の方針は `docs/architecture.md` の「外部クレート」。
+- 外部クレートは `serde_json`(`kasumi-bidi` だけ)と `tungstenite`(`kasumi` だけ。#50 で自作に置き換えるまで)の 2 つ。`kasumi-engine` より下には入れない。追加は、release バイナリの増分を添えて `needs-human`。経緯と個別の方針は `docs/protocol.md` の「外部クレート」と `docs/engine.md` の「自作するものと借りるもの」。
 - テストは Bun から BiDi クライアント経由で書く(`tests/`)。Rust の `#[test]` は原則書かない。
 - テストは外部ネットワークに出ない。相手は `fixtures/` を配信するローカルの Bun サーバーだけ。
 - ゴールデンは `bun run golden` だけが書く。手で編集しない。

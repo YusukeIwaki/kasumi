@@ -7,6 +7,8 @@ description: WebDriver BiDi のコマンドやイベント、または kasumi: �
 
 BiDi は kasumi の第一プロトコルだが、唯一とは限らない。**BiDi 層は翻訳だけ**をし、ブラウザの振る舞いは `kasumi-engine` に置く。
 
+仕組みは `docs/protocol.md`。始める前に読み、終わるときに直す。
+
 ## 手順
 
 1. 仕様(https://w3c.github.io/webdriver-bidi/)の該当コマンドを読む。パラメータ、戻り値、エラーコード、発火するイベントを把握する。
@@ -19,7 +21,8 @@ BiDi は kasumi の第一プロトコルだが、唯一とは限らない。**Bi
 
 - サブセット実装でよいが、**実装した範囲は仕様どおり**にする。未対応のパラメータを黙って無視しない。意味が変わるものは `invalid argument` か `unsupported operation` を返す。
 - 未実装のコマンドは `unknown command`。
-- 標準に無い機能は `kasumi:` プレフィックスの拡張モジュールにする(例: `kasumi:accessibility.getTree`)。標準モジュールに独自コマンドやフィールドを足さない。拡張を足したら `docs/architecture.md` の一覧に追記する。
+- 標準に無い機能は `kasumi:` プレフィックスの拡張モジュールにする(例: `kasumi:accessibility.getTree`)。標準モジュールに独自コマンドやフィールドを足さない。拡張を足したら `docs/protocol.md` の一覧に追記する。
 - コマンドやイベントを足したら、`docs/features.md` の「WebDriver BiDi」の表を更新する。
+- 同じコミットで `docs/protocol.md` を直す: 「エンジンとの境界」の対応表(`Engine` のメソッドや `Event` を足したとき)、「コマンドごとの細部」(Chromium や仕様との違い、未対応のパラメータ)、解消した「未実装」。エンジンの中の仕組みを変えたなら `docs/engine.md` も。
 - 新しいトランスポートやプロトコルを足すときも、`Session` の形(`handle_message` はテキスト、`handle_notice` はエンジンからの通知を受けて、送るテキストを返す)を保つ。
 - 通信を待つコマンドは、セッションのスレッドで待たない。`browsingContext.navigate` のように、エンジンのコールバックから `Session::answer_later` で後から応答する。
