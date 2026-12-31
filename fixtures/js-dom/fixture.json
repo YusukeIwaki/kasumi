@@ -72,6 +72,24 @@
       "path": "/storage.html",
       "a11y": "pass",
       "image": "pass"
+    },
+    {
+      "name": "ranges",
+      "path": "/ranges.html",
+      "a11y": "pass",
+      "image": "pass"
+    },
+    {
+      "name": "selection",
+      "path": "/selection.html",
+      "a11y": "pass",
+      "image": "pass"
+    },
+    {
+      "name": "traversal",
+      "path": "/traversal.html",
+      "a11y": "pass",
+      "image": "pass"
     }
   ]
 }

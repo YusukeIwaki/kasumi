@@ -122,6 +122,24 @@ test("a canvas has a size and no context", async () => {
   expect(await evaluate("String(plain.getContext('webgl'))")).toBe("null");
 });
 
+test("a change of the selection is announced once, in a later task", async () => {
+  const result = await kasumi.bidi.send("script.evaluate", {
+    expression: `(async () => {
+      const seen = [];
+      document.addEventListener("selectionchange", (event) => seen.push(event.target === document));
+      const text = document.querySelector("h1").firstChild;
+      getSelection().collapse(text, 1);
+      getSelection().extend(text, 3);
+      seen.push("set");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      return seen.join() + " " + getSelection().toString().length;
+    })()`,
+    target: { context },
+    awaitPromise: true,
+  });
+  expect(result.result).toEqual({ type: "string", value: "set,true 2" });
+});
+
 test("DOM exceptions carry their name", async () => {
   expect(
     await evaluate(

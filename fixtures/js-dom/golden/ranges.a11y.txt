@@ -1,0 +1,169 @@
+RootWebArea "Ranges" focused
+  heading "Ranges" level=1
+    StaticText "Ranges"
+  paragraph
+    StaticText "Hello "
+    StaticText "brave"
+    StaticText " world"
+  paragraph
+    StaticText "Second paragraph"
+  paragraph
+    StaticText "Third"
+  StaticText "replaced"
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "typeof: [\"function\",\"function\",\"function\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "a new range: [\"#document:0 to #document:0\",true,\"#document\",true,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "constructed: #document:0 to #document:0"
+    listitem level=1
+      ListMarker "• "
+      StaticText "constants: [0,1,2,3]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "setStart moves a start that is after the end: \"Hello \":2 to \"Hello \":2"
+    listitem level=1
+      ListMarker "• "
+      StaticText "setStart and setEnd: [\"\\\"Hello \\\":2 to \\\" world\\\":3\",false,\"first\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "toString: llo brave wo"
+    listitem level=1
+      ListMarker "• "
+      StaticText "String(): llo brave wo"
+    listitem level=1
+      ListMarker "• "
+      StaticText "setEnd before the start collapses there: \"Hello \":1 to \"Hello \":1"
+    listitem level=1
+      ListMarker "• "
+      StaticText "an offset past the end: IndexSizeError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "a doctype: InvalidNodeTypeError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "not a node: TypeError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "selectNode: [\"first:1 to first:2\",\"brave\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "selectNodeContents: [\"first:0 to first:3\",\"Hello brave world\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "selectNode without a parent: InvalidNodeTypeError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "setStartBefore and setEndAfter: first:1 to first:2"
+    listitem level=1
+      ListMarker "• "
+      StaticText "setStartAfter and setEndBefore: first:1 to first:2"
+    listitem level=1
+      ListMarker "• "
+      StaticText "collapse to the start: [\"first:0 to first:0\",true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "collapse to the end: first:3 to first:3"
+    listitem level=1
+      ListMarker "• "
+      StaticText "across elements: [\"\\\"brave\\\":1 to \\\"Second paragraph\\\":6\",\"area\",\"rave worldSecond\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "cloneRange: [\"\\\"brave\\\":1 to \\\"Second paragraph\\\":6\",true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "a clone moves alone: [\"\\\"brave\\\":1 to \\\"brave\\\":1\",\"\\\"brave\\\":1 to \\\"Second paragraph\\\":6\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "compareBoundaryPoints: [1,1,1,-1,0]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "compareBoundaryPoints with an unknown way: NotSupportedError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "comparePoint: [-1,0,1]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "isPointInRange: [true,false]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "intersectsNode: [true,false,false,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "cloneContents: [\"e <i>two</i> th\",\"<p>One <i>two</i> three</p><p>Four</p>\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "cloneContents across paragraphs: <p><i>wo</i> three</p><p>Fo</p>"
+    listitem level=1
+      ListMarker "• "
+      StaticText "cloneContents inside one text: ne"
+    listitem level=1
+      ListMarker "• "
+      StaticText "extractContents: [\"e <i>two</i> th\",\"<p>Onree</p><p>Four</p>\",\"p:1 to p:1\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "deleteContents across paragraphs: [\"<p>One <i>t</i></p><p>ur</p>\",\"work:1 to work:1\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "deleteContents inside one text: [\"abef\",\"\\\"abef\\\":2 to \\\"abef\\\":2\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "insertNode splits the text: [\"ab<u>X</u>cdef\",3,\"\\\"ab\\\":2 to work:2\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "insertNode between nodes: [\"ab-<u>X</u>cdef\",\"work:1 to work:4\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "surroundContents: [\"wrap <em>this</em> text\",\"work:1 to work:2\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "surroundContents over part of an element: InvalidStateError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "createContextualFragment: <i>made</i> here"
+    listitem level=1
+      ListMarker "• "
+      StaticText "after inserting before the range: work:2 to work:4"
+    listitem level=1
+      ListMarker "• "
+      StaticText "after removing before the range: work:1 to work:3"
+    listitem level=1
+      ListMarker "• "
+      StaticText "after removing inside the range: work:1 to work:2"
+    listitem level=1
+      ListMarker "• "
+      StaticText "after appending: work:1 to work:2"
+    listitem level=1
+      ListMarker "• "
+      StaticText "after removing the node the range is in: work:1 to work:1"
+    listitem level=1
+      ListMarker "• "
+      StaticText "after replacing the data: \"new\":0 to \"new\":0"
+    listitem level=1
+      ListMarker "• "
+      StaticText "after replacing the children: work:0 to work:0"
+    listitem level=1
+      ListMarker "• "
+      StaticText "detach does nothing: work:0 to work:0"
+    listitem level=1
+      ListMarker "• "
+      StaticText "the box of a selected element: [true,true,true,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "the box of a text: [true,true,true,true,1]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "the box of part of a text: [true,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "the box of a collapsed range: [1,0]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "StaticRange: [\"\\\"Hello \\\":1 to \\\" world\\\":2\",false,true,false]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "StaticRange without bounds: TypeError"

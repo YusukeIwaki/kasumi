@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Selection</title></head>
+<body>
+<h1>Selection</h1>
+<div id="area"><p id="first">Hello <b id="bold">brave</b> world</p><p id="second">Second paragraph</p></div>
+<ul id="log"></ul>
+<script src="/log.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const name = (node) => (node === null ? null : node.nodeType === 3 ? `"${node.data}"` : node.id || node.localName);
+const first = $("first"), bold = $("bold"), second = $("second");
+const hello = first.firstChild, brave = bold.firstChild, world = first.lastChild;
+const selection = getSelection();
+const at = () => `${name(selection.anchorNode)}:${selection.anchorOffset} to ${name(selection.focusNode)}:${selection.focusOffset}`;
+
+log("typeof", typeof Selection);
+log("the same object", [selection === window.getSelection(), selection === document.getSelection(), selection instanceof Selection]);
+log("empty", [at(), selection.rangeCount, selection.isCollapsed, selection.type, selection.toString(), selection.direction]);
+attempt("getRangeAt on an empty selection", () => selection.getRangeAt(0));
+
+const range = document.createRange();
+range.setStart(hello, 2); range.setEnd(world, 3);
+selection.addRange(range);
+log("addRange", [at(), selection.rangeCount, selection.isCollapsed, selection.type, selection.toString()]);
+log("getRangeAt gives the range that was added", selection.getRangeAt(0) === range);
+range.setEnd(brave, 2);
+log("the selection follows its range", [at(), String(selection)]);
+const more = document.createRange();
+more.selectNode(second);
+selection.addRange(more);
+log("a second range is not added", [selection.rangeCount, at()]);
+selection.removeRange(range);
+log("removeRange", [selection.rangeCount, at(), selection.type]);
+attempt("removeRange of another range", () => selection.removeRange(more));
+
+selection.collapse(hello, 3);
+log("collapse", [at(), selection.isCollapsed, selection.type, selection.rangeCount]);
+log("collapse makes a new range", selection.getRangeAt(0) !== range);
+selection.extend(world, 2);
+log("extend forwards", [at(), selection.toString(), selection.direction]);
+selection.extend(hello, 1);
+log("extend backwards", [at(), selection.toString(), selection.direction]);
+log("the range of a backwards selection", [name(selection.getRangeAt(0).startContainer), selection.getRangeAt(0).startOffset, selection.getRangeAt(0).endOffset]);
+selection.collapseToStart();
+log("collapseToStart", at());
+selection.setBaseAndExtent(world, 4, hello, 2);
+log("setBaseAndExtent backwards", [at(), selection.toString()]);
+selection.collapseToEnd();
+log("collapseToEnd", at());
+selection.selectAllChildren(first);
+log("selectAllChildren", [at(), selection.toString()]);
+log("containsNode", [selection.containsNode(bold), selection.containsNode(brave), selection.containsNode(second), selection.containsNode(first), selection.containsNode(first, true)]);
+selection.setPosition(brave, 1);
+log("setPosition", at());
+selection.collapse(null);
+log("collapse to nothing", [selection.rangeCount, at()]);
+selection.setBaseAndExtent(brave, 1, brave, 4);
+selection.deleteFromDocument();
+log("deleteFromDocument", [bold.innerHTML, at()]);
+selection.selectAllChildren(second);
+second.remove();
+log("after its node is removed", at());
+selection.removeAllRanges();
+log("removeAllRanges", [selection.rangeCount, selection.type]);
+selection.selectAllChildren(first);
+selection.empty();
+log("empty()", selection.rangeCount);
+attempt("extend without a range", () => selection.extend(hello, 0));
+attempt("collapse past the end", () => selection.collapse(hello, 99));
+</script>
+</body>
+</html>

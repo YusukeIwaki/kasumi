@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Ranges</title></head>
+<body>
+<h1>Ranges</h1>
+<div id="area"><p id="first">Hello <b id="bold">brave</b> world</p><p id="second">Second paragraph</p><p id="third">Third</p></div>
+<div id="work"></div>
+<ul id="log"></ul>
+<script src="/log.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const name = (node) => (node === null ? null : node.nodeType === 3 ? `"${node.data}"` : node.nodeType === 11 ? "#fragment" : node.nodeType === 9 ? "#document" : node.id || node.localName);
+const at = (range) => `${name(range.startContainer)}:${range.startOffset} to ${name(range.endContainer)}:${range.endOffset}`;
+const html = (fragment) => { const holder = document.createElement("div"); holder.append(fragment); return holder.innerHTML; };
+const first = $("first"), bold = $("bold"), second = $("second"), area = $("area");
+const hello = first.firstChild, brave = bold.firstChild, world = first.lastChild;
+
+log("typeof", [typeof Range, typeof StaticRange, typeof AbstractRange]);
+const range = document.createRange();
+log("a new range", [at(range), range.collapsed, name(range.commonAncestorContainer), range instanceof Range, range instanceof AbstractRange]);
+log("constructed", at(new Range()));
+log("constants", [Range.START_TO_START, Range.START_TO_END, Range.END_TO_END, Range.END_TO_START]);
+
+range.setStart(hello, 2);
+log("setStart moves a start that is after the end", at(range));
+range.setEnd(world, 3);
+log("setStart and setEnd", [at(range), range.collapsed, name(range.commonAncestorContainer)]);
+log("toString", range.toString());
+log("String()", String(range));
+range.setEnd(hello, 1);
+log("setEnd before the start collapses there", at(range));
+attempt("an offset past the end", () => range.setStart(hello, 99));
+attempt("a doctype", () => range.setStart(document.doctype, 0));
+attempt("not a node", () => range.setStart(null, 0));
+
+range.selectNode(bold);
+log("selectNode", [at(range), range.toString()]);
+range.selectNodeContents(first);
+log("selectNodeContents", [at(range), range.toString()]);
+attempt("selectNode without a parent", () => range.selectNode(document));
+range.setStartBefore(bold); range.setEndAfter(bold);
+log("setStartBefore and setEndAfter", at(range));
+range.setStartAfter(hello); range.setEndBefore(world);
+log("setStartAfter and setEndBefore", at(range));
+range.selectNodeContents(first);
+range.collapse(true);
+log("collapse to the start", [at(range), range.collapsed]);
+range.selectNodeContents(first);
+range.collapse();
+log("collapse to the end", at(range));
+
+range.setStart(brave, 1); range.setEnd(second.firstChild, 6);
+log("across elements", [at(range), name(range.commonAncestorContainer), range.toString()]);
+const copy = range.cloneRange();
+log("cloneRange", [at(copy), copy !== range]);
+copy.collapse(true);
+log("a clone moves alone", [at(copy), at(range)]);
+
+const other = document.createRange();
+other.selectNode(bold);
+log("compareBoundaryPoints", [
+  range.compareBoundaryPoints(Range.START_TO_START, other),
+  range.compareBoundaryPoints(Range.START_TO_END, other),
+  range.compareBoundaryPoints(Range.END_TO_END, other),
+  range.compareBoundaryPoints(Range.END_TO_START, other),
+  other.compareBoundaryPoints(Range.START_TO_START, other),
+]);
+attempt("compareBoundaryPoints with an unknown way", () => range.compareBoundaryPoints(7, other));
+log("comparePoint", [range.comparePoint(hello, 0), range.comparePoint(brave, 3), range.comparePoint($("third"), 0)]);
+log("isPointInRange", [range.isPointInRange(brave, 3), range.isPointInRange(hello, 0)]);
+log("intersectsNode", [range.intersectsNode(world), range.intersectsNode(hello), range.intersectsNode($("third")), range.intersectsNode(second)]);
+
+// Copies, and taking content out.
+const work = $("work");
+work.innerHTML = "<p>One <i>two</i> three</p><p>Four</p>";
+const [one, two, three, four] = [work.firstChild.firstChild, work.querySelector("i").firstChild, work.firstChild.lastChild, work.lastChild.firstChild];
+range.setStart(one, 2); range.setEnd(three, 3);
+log("cloneContents", [html(range.cloneContents()), work.innerHTML]);
+range.setStart(two, 1); range.setEnd(four, 2);
+log("cloneContents across paragraphs", html(range.cloneContents()));
+range.setStart(one, 1); range.setEnd(one, 3);
+log("cloneContents inside one text", html(range.cloneContents()));
+range.setStart(one, 2); range.setEnd(three, 3);
+const taken = range.extractContents();
+log("extractContents", [html(taken), work.innerHTML, at(range)]);
+work.innerHTML = "<p>One <i>two</i> three</p><p>Four</p>";
+range.setStart(work.querySelector("i").firstChild, 1); range.setEnd(work.lastChild.firstChild, 2);
+range.deleteContents();
+log("deleteContents across paragraphs", [work.innerHTML, at(range)]);
+work.innerHTML = "abcdef";
+range.setStart(work.firstChild, 2); range.setEnd(work.firstChild, 4);
+range.deleteContents();
+log("deleteContents inside one text", [work.innerHTML, at(range)]);
+
+work.innerHTML = "abcdef";
+range.setStart(work.firstChild, 2); range.collapse(true);
+const mark = document.createElement("u");
+mark.textContent = "X";
+range.insertNode(mark);
+log("insertNode splits the text", [work.innerHTML, work.childNodes.length, at(range)]);
+range.selectNodeContents(work);
+range.setStart(work, 1);
+range.insertNode(document.createTextNode("-"));
+log("insertNode between nodes", [work.innerHTML, at(range)]);
+work.innerHTML = "wrap this text";
+range.setStart(work.firstChild, 5); range.setEnd(work.firstChild, 9);
+range.surroundContents(document.createElement("em"));
+log("surroundContents", [work.innerHTML, at(range)]);
+work.innerHTML = "<b>part</b>ly";
+range.setStart(work.firstChild.firstChild, 2); range.setEnd(work.lastChild, 1);
+attempt("surroundContents over part of an element", () => range.surroundContents(document.createElement("em")));
+log("createContextualFragment", html(range.createContextualFragment("<i>made</i> here")));
+
+// Ranges follow the changes of the tree.
+work.innerHTML = "<span>a</span><span>b</span><span>c</span><span>d</span>";
+const live = document.createRange();
+live.setStart(work, 1); live.setEnd(work, 3);
+work.insertBefore(document.createElement("hr"), work.firstChild);
+log("after inserting before the range", at(live));
+work.firstChild.remove();
+log("after removing before the range", at(live));
+work.children[1].remove();
+log("after removing inside the range", at(live));
+work.appendChild(document.createElement("hr"));
+log("after appending", at(live));
+live.setStart(work.children[1].firstChild, 1); live.setEnd(work.children[1].firstChild, 1);
+work.children[1].remove();
+log("after removing the node the range is in", at(live));
+work.innerHTML = "some text";
+live.setStart(work.firstChild, 2); live.setEnd(work.firstChild, 6);
+work.firstChild.data = "new";
+log("after replacing the data", at(live));
+live.setStart(work.firstChild, 1); live.setEnd(work.firstChild, 3);
+work.textContent = "replaced";
+log("after replacing the children", at(live));
+live.detach();
+log("detach does nothing", at(live));
+
+// Geometry.
+const box = (rect) => [rect.x, rect.y, rect.width > 0, rect.height > 0];
+range.selectNode(second);
+const whole = range.getBoundingClientRect(), same = second.getBoundingClientRect();
+log("the box of a selected element", [whole.x === same.x, whole.y === same.y, whole.width === same.width, whole.height === same.height]);
+range.selectNodeContents(second.firstChild);
+const text = range.getBoundingClientRect();
+log("the box of a text", [text.x === same.x, text.y === same.y, text.width > 0 && text.width < same.width, text.height > 0, range.getClientRects().length]);
+range.setStart(second.firstChild, 0); range.setEnd(second.firstChild, 6);
+const part = range.getBoundingClientRect();
+log("the box of part of a text", [part.x === text.x, part.width > 0 && part.width < text.width]);
+range.collapse(true);
+log("the box of a collapsed range", [range.getClientRects().length, range.getBoundingClientRect().width]);
+
+const fixed = new StaticRange({ startContainer: hello, startOffset: 1, endContainer: world, endOffset: 2 });
+log("StaticRange", [at(fixed), fixed.collapsed, fixed instanceof AbstractRange, fixed instanceof Range]);
+attempt("StaticRange without bounds", () => new StaticRange({}));
+</script>
+</body>
+</html>

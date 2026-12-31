@@ -1,0 +1,86 @@
+RootWebArea "Traversal" focused
+  heading "Traversal" level=1
+    StaticText "Traversal"
+  paragraph
+    StaticText "one"
+  paragraph
+    StaticText "five"
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "typeof: [\"function\",\"function\",\"function\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "NodeFilter: [4294967295,1,4,128,1,2,3]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "a walker: [\"root\",4294967295,null,\"root\",true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "nextNode over everything: [\"a\",\"\\\"one \\\"\",\"b\",\"\\\"two\\\"\",\"<!--note-->\",\"c\",\"d\",\"\\\"three\\\"\",\"e\",\"\\\"four\\\"\",\"f\",\"\\\"five\\\"\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "at the end: [\"\\\"five\\\"\",null]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "previousNode back: [\"f\",\"\\\"four\\\"\",\"e\",\"\\\"three\\\"\",\"d\",\"c\",\"<!--note-->\",\"\\\"two\\\"\",\"b\",\"\\\"one \\\"\",\"a\",\"root\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "elements: [\"a\",\"b\",\"c\",\"d\",\"e\",\"f\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "texts: [\"\\\"one \\\"\",\"\\\"two\\\"\",\"\\\"three\\\"\",\"\\\"four\\\"\",\"\\\"five\\\"\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "firstChild, nextSibling, lastChild: [\"a\",\"c\",\"e\",\"d\",\"c\",\"root\",null]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "from a node that was set: [\"e\",null,\"c\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "rejecting c: [\"a\",\"b\",\"f\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "skipping c: [\"a\",\"b\",\"d\",\"e\",\"f\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "a filter object: object"
+    listitem level=1
+      ListMarker "• "
+      StaticText "children under a skipped node: [\"a\",\"d\",\"e\",\"f\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "a filter that throws: RangeError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "a filter that walks: InvalidStateError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "an iterator: [\"root\",4294967295,null,\"root\",true,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "nextNode starts with the root: [\"root\",\"a\",\"\\\"one \\\"\",\"b\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "at the end: [\"\\\"five\\\"\",false]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "previousNode back: [\"\\\"five\\\"\",\"f\",\"\\\"four\\\"\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "an iterator treats rejecting as skipping: [\"root\",\"a\",\"b\",\"d\",\"e\",\"f\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "before removing: [\"b\",false]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "after removing the reference: [\"\\\"one \\\"\",false]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "and on: c"
+    listitem level=1
+      ListMarker "• "
+      StaticText "after removing the reference before the pointer: [\"f\",true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "detach does nothing: f"

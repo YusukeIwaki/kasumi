@@ -28,6 +28,9 @@ pub(crate) struct Rect {
     /// Set on the invisible rectangles that record where an element is: its
     /// box, or one of its words. They answer what is at a point.
     pub area: Option<NodeId>,
+    /// Of the area of a word: the text it is a word of. `area` is the
+    /// element that text is in.
+    pub text: Option<NodeId>,
     /// Corner radii in pixels: top left, top right, bottom right, bottom left.
     pub radius: [f32; 4],
     /// Not zero: only a line this wide along the edge is filled, as a border
@@ -49,6 +52,7 @@ impl Rect {
         height: 0.0,
         color: Color::TRANSPARENT,
         area: None,
+        text: None,
         radius: [0.0; 4],
         ring: 0.0,
         fixed: false,
@@ -99,22 +103,28 @@ pub(crate) fn is_fixed(rects: &[Rect], document: &Document, element: NodeId) -> 
 }
 
 /// The boxes of an element (CSSOM View §6 `getClientRects`): its box, or for
-/// an inline element one box for each line it has words or boxes on.
+/// an inline element, or a text, one box for each line it has words or boxes on.
 pub(crate) fn boxes(
     rects: &[Rect],
     document: &Document,
     styles: &Styles,
     element: NodeId,
 ) -> Vec<(f32, f32, f32, f32)> {
+    let text = matches!(document.node(element).data, NodeData::Text(_));
     let inline = styles.get(element).is_some_and(|style| style.display == Display::Inline);
-    if !inline {
+    if !inline && !text {
         let area = rects.iter().find(|rect| rect.area == Some(element));
         return area.map(|rect| (rect.x, rect.y, rect.width, rect.height)).into_iter().collect();
     }
     let mut lines: Vec<(f32, f32, f32, f32)> = Vec::new();
     let inside = |rect: &&Rect| {
         rect.width > 0.0
-            && rect.area.is_some_and(|node| document.is_inclusive_ancestor(element, node))
+            && match text {
+                true => rect.text == Some(element),
+                false => {
+                    rect.area.is_some_and(|node| document.is_inclusive_ancestor(element, node))
+                }
+            }
     };
     for rect in rects.iter().filter(inside) {
         // What overlaps a line vertically is on it.
@@ -353,9 +363,13 @@ pub(crate) fn layout(
     // boxes without a positioned ancestor (CSS 2 §10.1).
     layout.out_of_flow(html, true, width, height, 0.0, 0.0, &mut rects);
     layout.stack(&mut rects);
-    // What is at a point of generated content is its element.
+    // What is at a point of a text or of generated content is its element.
     for rect in &mut rects {
-        rect.area = rect.area.map(|node| layout.owner(node).unwrap_or(node));
+        let Some(owner) = rect.area.and_then(|node| layout.owner(node)) else { continue };
+        if matches!(layout.origin(rect.area.unwrap_or(owner)), Origin::Node) {
+            rect.text = rect.area;
+        }
+        rect.area = Some(owner);
     }
 
     // CSS Backgrounds §2.11.1: the root's background, or else the body's, covers the canvas.
@@ -1545,8 +1559,13 @@ impl Layout<'_> {
     /// Flattens an inline-level node into words, spaces and atomic boxes.
     fn inline_items(&self, id: NodeId, inherited: &Style, available: f32, items: &mut Vec<Inline>) {
         if let Some(text) = self.text(id) {
-            let owner = self.owner(id).filter(|_| inherited.visible);
-            return self.words(text, inherited, owner, items);
+            // The words of a text of the document are its own until the
+            // layout is done; those of generated content are the element's.
+            let owner = match self.origin(id) {
+                Origin::Node => Some(id),
+                _ => self.owner(id),
+            };
+            return self.words(text, inherited, owner.filter(|_| inherited.visible), items);
         }
         let Some(style) = self.style(id) else { return };
         let element = self.element(id);

@@ -1,0 +1,92 @@
+RootWebArea "Selection" focused
+  heading "Selection" level=1
+    StaticText "Selection"
+  paragraph
+    StaticText "Hello "
+    StaticText "be"
+    StaticText " world"
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "typeof: function"
+    listitem level=1
+      ListMarker "• "
+      StaticText "the same object: [true,true,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "empty: [\"null:0 to null:0\",0,true,\"None\",\"\",\"none\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "getRangeAt on an empty selection: IndexSizeError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "addRange: [\"\\\"Hello \\\":2 to \\\" world\\\":3\",1,false,\"Range\",\"llo brave wo\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "getRangeAt gives the range that was added: true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "the selection follows its range: [\"\\\"Hello \\\":2 to \\\"brave\\\":2\",\"llo br\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "a second range is not added: [1,\"\\\"Hello \\\":2 to \\\"brave\\\":2\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "removeRange: [0,\"null:0 to null:0\",\"None\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "removeRange of another range: NotFoundError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "collapse: [\"\\\"Hello \\\":3 to \\\"Hello \\\":3\",true,\"Caret\",1]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "collapse makes a new range: true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "extend forwards: [\"\\\"Hello \\\":3 to \\\" world\\\":2\",\"lo brave w\",\"forward\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "extend backwards: [\"\\\"Hello \\\":3 to \\\"Hello \\\":1\",\"el\",\"backward\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "the range of a backwards selection: [\"\\\"Hello \\\"\",1,3]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "collapseToStart: \"Hello \":1 to \"Hello \":1"
+    listitem level=1
+      ListMarker "• "
+      StaticText "setBaseAndExtent backwards: [\"\\\" world\\\":4 to \\\"Hello \\\":2\",\"llo brave wor\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "collapseToEnd: \" world\":4 to \" world\":4"
+    listitem level=1
+      ListMarker "• "
+      StaticText "selectAllChildren: [\"first:0 to first:3\",\"Hello brave world\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "containsNode: [true,true,false,false,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "setPosition: \"brave\":1 to \"brave\":1"
+    listitem level=1
+      ListMarker "• "
+      StaticText "collapse to nothing: [0,\"null:0 to null:0\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "deleteFromDocument: [\"be\",\"\\\"be\\\":1 to \\\"be\\\":1\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "after its node is removed: area:1 to area:1"
+    listitem level=1
+      ListMarker "• "
+      StaticText "removeAllRanges: [0,\"None\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "empty(): 0"
+    listitem level=1
+      ListMarker "• "
+      StaticText "extend without a range: InvalidStateError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "collapse past the end: IndexSizeError"

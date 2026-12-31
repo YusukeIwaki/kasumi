@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Traversal</title></head>
+<body>
+<h1>Traversal</h1>
+<div id="root"><p id="a">one <b id="b">two</b><!--note--></p><div id="c"><span id="d">three</span><span id="e">four</span></div><p id="f">five</p></div>
+<ul id="log"></ul>
+<script src="/log.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const name = (node) => (node === null ? null : node.nodeType === 3 ? `"${node.data}"` : node.nodeType === 8 ? `<!--${node.data}-->` : node.id || node.localName);
+const root = $("root");
+const all = (step) => { const seen = []; for (let node = step(); node; node = step()) seen.push(name(node)); return seen; };
+
+log("typeof", [typeof TreeWalker, typeof NodeIterator, typeof NodeFilter]);
+log("NodeFilter", [NodeFilter.SHOW_ALL, NodeFilter.SHOW_ELEMENT, NodeFilter.SHOW_TEXT, NodeFilter.SHOW_COMMENT, NodeFilter.FILTER_ACCEPT, NodeFilter.FILTER_REJECT, NodeFilter.FILTER_SKIP]);
+
+let walker = document.createTreeWalker(root);
+log("a walker", [name(walker.root), walker.whatToShow, walker.filter, name(walker.currentNode), walker instanceof TreeWalker]);
+log("nextNode over everything", all(() => walker.nextNode()));
+log("at the end", [name(walker.currentNode), walker.nextNode()]);
+log("previousNode back", all(() => walker.previousNode()));
+
+walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+log("elements", all(() => walker.nextNode()));
+walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+log("texts", all(() => walker.nextNode()));
+walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+log("firstChild, nextSibling, lastChild", [name(walker.firstChild()), name(walker.nextSibling()), name(walker.lastChild()), name(walker.previousSibling()), name(walker.parentNode()), name(walker.parentNode()), walker.parentNode()]);
+walker.currentNode = $("d");
+log("from a node that was set", [name(walker.nextNode()), name(walker.nextSibling()), name(walker.parentNode())]);
+
+// Rejecting leaves out the subtree, skipping only the node.
+const rejecting = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT, (node) => (node.id === "c" ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT));
+log("rejecting c", all(() => rejecting.nextNode()));
+const skipping = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT, { acceptNode: (node) => (node.id === "c" ? NodeFilter.FILTER_SKIP : NodeFilter.FILTER_ACCEPT) });
+log("skipping c", all(() => skipping.nextNode()));
+log("a filter object", typeof skipping.filter);
+log("children under a skipped node", [name((skipping.currentNode = root, skipping.firstChild())), name(skipping.nextSibling()), name(skipping.nextSibling()), name(skipping.nextSibling())]);
+const failing = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT, () => { throw new RangeError("no"); });
+attempt("a filter that throws", () => failing.nextNode());
+const nested = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT, () => (nested.nextNode(), NodeFilter.FILTER_ACCEPT));
+attempt("a filter that walks", () => nested.nextNode());
+
+let iterator = document.createNodeIterator(root);
+log("an iterator", [name(iterator.root), iterator.whatToShow, iterator.filter, name(iterator.referenceNode), iterator.pointerBeforeReferenceNode, iterator instanceof NodeIterator]);
+log("nextNode starts with the root", all(() => iterator.nextNode()).slice(0, 4));
+log("at the end", [name(iterator.referenceNode), iterator.pointerBeforeReferenceNode]);
+log("previousNode back", all(() => iterator.previousNode()).slice(0, 3));
+iterator = document.createNodeIterator(root, NodeFilter.SHOW_ELEMENT, (node) => (node.id === "c" ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT));
+log("an iterator treats rejecting as skipping", all(() => iterator.nextNode()));
+
+// An iterator moves off a node that is removed.
+iterator = document.createNodeIterator(root, NodeFilter.SHOW_ELEMENT);
+iterator.nextNode(); iterator.nextNode(); iterator.nextNode();
+log("before removing", [name(iterator.referenceNode), iterator.pointerBeforeReferenceNode]);
+$("b").remove();
+log("after removing the reference", [name(iterator.referenceNode), iterator.pointerBeforeReferenceNode]);
+log("and on", name(iterator.nextNode()));
+iterator.previousNode();
+$("c").remove();
+log("after removing the reference before the pointer", [name(iterator.referenceNode), iterator.pointerBeforeReferenceNode]);
+iterator.detach();
+log("detach does nothing", name(iterator.nextNode()));
+</script>
+</body>
+</html>
