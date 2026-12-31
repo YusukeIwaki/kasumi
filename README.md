@@ -14,12 +14,26 @@ AI エージェントが使うための超軽量ブラウザエンジン。
 
 ## 状態
 
-開発の初期。静的なページと、スクリプトが DOM を組み立てるページなら、開いて a11y ツリーと画面イメージを取れる。
+開発の初期。サーバーが HTML を返し、クラシックスクリプト(ES modules ではないもの)で動くページなら、開いて a11y ツリーと画面イメージを取り、クリックやキー入力で操作できる。
 
-- できること: `http:` / `https:`(TLS は今のところ Linux だけ)のページを開く。HTML のパース、CSS のカスケード、外部スクリプトとタイマーの実行、DOM API の基本。a11y ツリー(`kasumi:accessibility.getTree`)とスクリーンショット。`script.evaluate` / `script.callFunction`。クリックとキー入力(`input.performActions`)、リンク・フォーム・履歴による遷移とリダイレクト、cookie(`storage` モジュール)、`fetch`。
-- まだできないこと: XMLHttpRequest、ES modules、WebSocket、画像のデコード(灰色の箱になる)、UTF-8 以外の文字コード。
+できること:
 
-そのため、React / Next.js のサイトはまだ操作できない。対応している BiDi のコマンドと細かい制限は [docs/architecture.md](docs/architecture.md) の「現在の実装範囲」。
+- **読み込み**: `http:` / `https:`(TLS は Linux と macOS)、リダイレクト、gzip / deflate、cookie。iframe は子コンテキストになり、中身は必要になるまで読み込まない
+- **HTML と CSS**: HTML のパース(`document.write` を含む)、カスケード、`@media` / `@supports` / `@layer` / `@container`、入れ子、`:has()`、`::before` / `::after` の生成内容
+- **レイアウトと描画**: ブロック、インライン、float、flex、grid(簡易版)、表、位置指定と `z-index`。文字はグリフではなく帯として描く
+- **スクリプト**: インライン、外部、`defer`、`async`、スクリプトが挿入したスクリプト。タイマー、Promise、`fetch`(CORS、ストリーミング)、XMLHttpRequest、履歴(`pushState`)
+- **DOM**: ノードの操作、イベント(`onclick="..."` を含む)、フォームと `select` の状態、`MutationObserver`、`getBoundingClientRect` / `getComputedStyle`
+- **BiDi**: `kasumi:accessibility.getTree`、`browsingContext.captureScreenshot`(範囲指定つき)、`script.evaluate` / `script.callFunction`、`browsingContext.locateNodes`、`input.performActions`(クリックとキー入力)、`navigate` / `reload` / `traverseHistory`、`storage`
+
+まだできないこと:
+
+- ES modules(`<script type="module">`、`import`)、WebSocket
+- 画像のデコード(大きさだけ確保して灰色の箱になる)、Canvas / WebGL
+- UTF-8 以外の文字コード
+- `IntersectionObserver` / `ResizeObserver`
+- スクロール(当面持たない方針。文書は動かず、ビューポートの外もそのままクリックできる)
+
+Vite でビルドした React の SPA は、ES modules で読み込まれるのでまだ動かない(#22)。Next.js のサイト(#28)は、まだ通しで確かめていない。対応している BiDi のコマンドと細かい制限は [docs/architecture.md](docs/architecture.md) の「現在の実装範囲」。
 
 ## nightly ビルド
 
@@ -54,15 +68,18 @@ curl -fsSL https://github.com/YusukeIwaki/kasumi/releases/download/nightly/kasum
 
 ## 300 コンテキスト並列
 
-1 プロセスの中で 300 のページを同時に開いて操作できる軽さを、製品としての価値に据えている。現状の実測(Linux aarch64、release ビルド、`bun tools/many-contexts.ts`):
+1 プロセスの中で 300 のページを同時に開いて操作できる軽さを、製品としての価値に据えている。現状の実測(Linux x86_64、release ビルド、`bun tools/many-contexts.ts 300`、2026-12-31):
 
 | | メモリ (RSS) |
 | --- | --- |
-| 起動直後 | 約 11 MB |
-| 空のコンテキスト 300 個 | 約 117 MB |
-| 300 個すべてでポータル風のページを開いた状態 | 約 219 MB |
+| 起動直後 | 約 13 MB |
+| 空のコンテキスト 300 個 | 約 142 MB |
+| 300 個すべてでポータル風のページを開いた状態 | 約 255〜285 MB |
+| その 300 個の a11y ツリーを取ったあと | 約 311 MB |
 
-ナビゲーションを繰り返しても増え続けない。通信はノンブロッキングなので、応答の遅いサーバーを待っているコンテキストが他を止めることはない。まだ足りないのは、エンジンスレッドの複数化(今は全コンテキストのスクリプトとレイアウトが 1 スレッドで順に動く)。設計は [docs/architecture.md](docs/architecture.md) の「並列と I/O」。
+1 コンテキストあたり、空で約 0.43 MB、ページを開いて約 0.9 MB。機能を足すたびに少しずつ増えている(2026-12-30 の時点では、空の 300 個で約 117 MB だった)。
+
+同じコンテキストでナビゲーションを繰り返しても、2 巡目以降は増えない。通信はノンブロッキングなので、応答の遅いサーバーを待っているコンテキストが他を止めることはない。まだ足りないのは、エンジンスレッドの複数化(今は全コンテキストのスクリプトとレイアウトが 1 スレッドで順に動く)。設計は [docs/architecture.md](docs/architecture.md) の「並列と I/O」。
 
 ## 開発の進め方
 
@@ -78,13 +95,14 @@ bun install
 bun run test
 ```
 
-Linux では `libjavascriptcoregtk-4.1-dev`、`libssl-dev`、`pkg-config` が必要。テストは `openssl` コマンドで証明書を作る。
+Linux では `libjavascriptcoregtk-4.1-dev`、`libssl-dev`、`pkg-config` が必要。テストは `openssl` コマンドで証明書を作る。ゴールデンの採取(`bun run golden <fixture>`)にだけ Chromium が要る(`KASUMI_CHROME` でパスを指定)。
 
 ## ドキュメント
 
 - [AGENTS.md](AGENTS.md) — エージェント向けのルール
 - [docs/architecture.md](docs/architecture.md) — 層と設計
 - [docs/golden.md](docs/golden.md) — ゴールデンの形式
+- [docs/chromium-a11y.md](docs/chromium-a11y.md) — Chromium の a11y ツリーについて、ゴールデンから分かった規則
 - `.claude/skills/` — 作業の型
 
 ## ライセンス

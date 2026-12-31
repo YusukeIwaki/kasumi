@@ -100,6 +100,8 @@
 | 300 個を同時にナビゲーション | 274 MB(#76 のあとは 219 MB) | 2.5 ms |
 | a11y ツリーを順に取得 | 269 MB | 1.7 ms |
 
+2026-12-31 に Linux x86_64 で測り直した値(CSS・レイアウト・DOM API・fetch・履歴・cookie を足したあと): 起動直後 13 MB、空の 300 個 142 MB(1.0 ms)、順にナビゲーション 254〜279 MB(2.8 ms)、同時にナビゲーション 283 MB、a11y ツリーを順に取得 311 MB(1.2 ms)。機械が違うので上の表とそのままは比べられないが、空のコンテキストあたり約 0.39 MB から約 0.43 MB に増えている。
+
 ブロッキングだったときは順のナビゲーションが 2.3 ms だった。スレッドをまたぐ往復が増えた分だけ遅い。ローカルのサーバーは即答するので、同時に開いても 1 スレッドでの処理時間がそのまま出る。差が出るのは応答が遅いサーバーで、待ち時間が重なる。バイナリは 857 KB から 922 KB になった。
 
 ## 現在の実装範囲
@@ -109,7 +111,7 @@ BiDi:
 - `session.status` / `session.new`(capability は `acceptInsecureCerts` だけを解釈する) / `session.end` / `session.subscribe` / `session.unsubscribe`
 - `browser.close`
 - `browsingContext.create` / `browsingContext.getTree` / `browsingContext.close`
-- `browsingContext.captureScreenshot`(ビューポート全体の PNG。`clip` や `origin` などの引数は未対応)
+- `browsingContext.captureScreenshot`(PNG。`origin` は `viewport` / `document`、`clip` は `box` / `element`。`format` は受け取るだけで常に PNG。撮る範囲が空なら `unable to capture screen`)
 - `input.performActions` / `input.releaseActions`(マウスとキーボード。ホイールは `unsupported operation`。下の「マウスの入力」「キーボードの入力」)
 - `browsingContext.locateNodes`(`css`、`accessibility`、`innerText`。`xpath` と `context` は `unsupported operation`)
 - `browsingContext.navigate`(`http:`、`https:`(Linux と macOS / iOS)、`about:blank`。URL は WHATWG URL のパーサで読む。Chromium と同じく現在の文書を基準にはせず、相対 URL は `invalid argument`。IDNA、IPv6、`file:`、認証情報つきの URL は未対応で `unknown error`。期待値は `bun tools/url-capture.ts` で Chromium から採取する。リダイレクトは追う(下の「リダイレクト」)。gzip と deflate の応答は展開する。本文は UTF-8 の HTML として解釈する(「外部クレート」の文字コードの項)。`wait` は仕様どおりで、省略時は `none`)
