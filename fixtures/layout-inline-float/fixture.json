@@ -1,0 +1,8 @@
+{
+  "description": "行の中の縦位置(vertical-align)、表の rowspan、後続のブロックの中の行がフロートを避けること。",
+  "pages": [
+    { "name": "vertical-align", "path": "/vertical-align.html", "a11y": "pass", "image": "pass" },
+    { "name": "rowspan", "path": "/rowspan.html", "a11y": "pass", "image": "pass" },
+    { "name": "floats", "path": "/floats.html", "a11y": "pass", "image": "pass" }
+  ]
+}

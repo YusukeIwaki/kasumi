@@ -32,6 +32,7 @@
 - `details` は `group`、`summary` は `DisclosureTriangle`(開いていれば `expanded`)。`address` も `group`。
 - `dl` / `dt` / `dd` は `DescriptionList` / `term` / `definition`。`figcaption` は `Figcaption`、`abbr` は `Abbr`、`legend` は `Legend`。
 - `b` `i` `small` `span` `pre` は `generic`。
+- `s` は `deletion`。
 
 ## MathML
 

@@ -1,0 +1,18 @@
+RootWebArea "Decorations" focused
+  paragraph
+    StaticText "underlined text here"
+    StaticText " plain "
+    link "a link"
+      StaticText "a link"
+    StaticText " "
+    deletion
+      StaticText "struck through"
+    StaticText " "
+    StaticText "thick"
+  paragraph
+    button "Enabled"
+      StaticText "Enabled"
+    button "Disabled" disabled
+      StaticText "Disabled"
+    textbox value="disabled" disabled
+      StaticText "disabled"

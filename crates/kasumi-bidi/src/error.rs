@@ -10,6 +10,7 @@ pub enum ErrorCode {
     NoSuchHandle,
     NoSuchNode,
     SessionNotCreated,
+    UnableToCaptureScreen,
     UnknownCommand,
     UnknownError,
     UnsupportedOperation,
@@ -26,6 +27,7 @@ impl ErrorCode {
             ErrorCode::NoSuchHandle => "no such handle",
             ErrorCode::NoSuchNode => "no such node",
             ErrorCode::SessionNotCreated => "session not created",
+            ErrorCode::UnableToCaptureScreen => "unable to capture screen",
             ErrorCode::UnknownCommand => "unknown command",
             ErrorCode::UnknownError => "unknown error",
             ErrorCode::UnsupportedOperation => "unsupported operation",
@@ -57,6 +59,7 @@ impl From<kasumi_engine::EngineError> for BidiError {
             kasumi_engine::EngineError::DocumentUnloaded => ErrorCode::UnknownError,
             kasumi_engine::EngineError::NoSuchNode(_) => ErrorCode::NoSuchNode,
             kasumi_engine::EngineError::OutOfBounds => ErrorCode::MoveTargetOutOfBounds,
+            kasumi_engine::EngineError::NothingToCapture => ErrorCode::UnableToCaptureScreen,
             kasumi_engine::EngineError::NavigationFailed(_)
             | kasumi_engine::EngineError::NavigationAborted
             | kasumi_engine::EngineError::Stopped => ErrorCode::UnknownError,

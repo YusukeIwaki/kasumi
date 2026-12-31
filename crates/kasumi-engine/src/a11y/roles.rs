@@ -244,6 +244,7 @@ pub(super) fn native(
         "td" => in_table("cell", Some("LayoutTableCell")),
         "th" => in_table(header_role(document, id, element), Some("LayoutTableCell")),
         "input" => input(builder, element, context),
+        "s" => Native::role("deletion"),
         // kasumi plays no media, which is how Chromium shows a video without a source.
         "video" => Native::leaf("Video"),
         "canvas" => Native::role("Canvas"),

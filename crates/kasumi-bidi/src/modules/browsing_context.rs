@@ -1,6 +1,6 @@
 use std::time::UNIX_EPOCH;
 
-use kasumi_engine::{ContextInfo, NavigationInfo, NavigationWait};
+use kasumi_engine::{Clip, ContextInfo, NavigationInfo, NavigationWait};
 use serde_json::{Value, json};
 
 use crate::error::{BidiError, CommandResult, ErrorCode};
@@ -31,7 +31,46 @@ pub fn dispatch(session: &mut Session, command: &str, params: &Value) -> Command
         }
         "locateNodes" => locate_nodes(session, params),
         "captureScreenshot" => {
-            let png = session.engine.screenshot(params::string(params, "context")?)?;
+            let id = params::string(params, "context")?;
+            let invalid = |message: &str| Err(BidiError::invalid_argument(message));
+            let document = match params.get("origin").map(Value::as_str) {
+                None | Some(Some("viewport")) => false,
+                Some(Some("document")) => true,
+                Some(_) => return invalid("\"origin\" must be \"viewport\" or \"document\""),
+            };
+            // The image is a PNG whatever "format" asks for: that is the only encoder.
+            let clip = match params.get("clip") {
+                None => None,
+                Some(clip) => Some(match clip.get("type").and_then(Value::as_str) {
+                    Some("box") => {
+                        let number = |key: &str| clip.get(key).and_then(Value::as_f64);
+                        let (Some(x), Some(y), Some(width), Some(height)) =
+                            (number("x"), number("y"), number("width"), number("height"))
+                        else {
+                            return invalid(
+                                "a box clip needs \"x\", \"y\", \"width\" and \"height\"",
+                            );
+                        };
+                        if width < 0.0 || height < 0.0 {
+                            return invalid("the size of a box clip cannot be negative");
+                        }
+                        Clip::Area { x, y, width, height }
+                    }
+                    Some("element") => {
+                        let shared_id = clip
+                            .get("element")
+                            .and_then(|element| element.get("sharedId"))
+                            .and_then(Value::as_str);
+                        let Some(shared_id) = shared_id else {
+                            return invalid("an element clip needs a node with a \"sharedId\"");
+                        };
+                        let context = session.engine.context(id)?;
+                        Clip::Node(super::input::node_number(&context, shared_id)?)
+                    }
+                    _ => return invalid("\"clip\" must be of type \"box\" or \"element\""),
+                }),
+            };
+            let png = session.engine.screenshot(id, document, clip)?;
             Ok(json!({ "data": base64(&png) }))
         }
         "close" => {

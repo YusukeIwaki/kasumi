@@ -1,0 +1,2 @@
+RootWebArea "Grid" focused
+  StaticText "auto column with text"

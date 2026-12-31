@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Decorations</title>
+<style>
+body { margin: 0 }
+.row { height: 250px; position: relative }
+.cell { position: absolute; top: 25px; width: 200px; height: 200px; background: #203060 }
+</style>
+</head>
+<body>
+<div class="row">
+  <div class="cell" style="left: 30px; border-radius: 50%"></div>
+  <div class="cell" style="left: 280px; border-radius: 100px 0 100px 0"></div>
+  <div class="cell" style="left: 530px; border-radius: 60px"></div>
+  <div class="cell" style="left: 780px; width: 440px; border-radius: 9999px"></div>
+</div>
+<div class="row">
+  <div class="cell" style="left: 30px; opacity: 0.5"></div>
+  <div class="cell" style="left: 280px; opacity: 0.15"></div>
+  <div class="cell" style="left: 530px; opacity: 0"></div>
+  <div class="cell" style="left: 530px; background: none; opacity: 0.5"><div style="height: 100px; background: #203060; opacity: 0.5"></div></div>
+  <div class="cell" style="left: 800px; top: 45px; width: 160px; height: 160px; background: #fff; box-shadow: 0 0 40px 20px #000"></div>
+  <div class="cell" style="left: 1050px; top: 45px; width: 140px; height: 140px; background: #fff; box-shadow: 30px 30px 0 0 #203060"></div>
+</div>
+<div class="row">
+  <div class="cell" style="left: 30px; background: none; border: 40px dashed #203060; width: 120px; height: 120px"></div>
+  <div class="cell" style="left: 280px; background: none; border: 40px dotted #203060; width: 120px; height: 120px"></div>
+  <div class="cell" style="left: 530px; background: none; border: 60px double #203060; width: 80px; height: 80px"></div>
+  <div class="cell" style="left: 780px; background: none; border: 40px solid #203060; border-radius: 50%; width: 120px; height: 120px"></div>
+  <div class="cell" style="left: 1030px; background: none; border: 40px solid; border-color: #203060 transparent; width: 120px; height: 120px"></div>
+</div>
+<div class="row" style="font-size: 40px; padding: 10px 30px; height: auto">
+  <p style="margin: 0"><u>underlined text here</u> plain <a href="#x">a link</a> <s>struck through</s> <span style="text-decoration: underline; text-decoration-thickness: 10px">thick</span></p>
+  <p style="margin: 20px 0 0"><button style="font-size: 40px; width: 300px; background: #203060; color: #fff">Enabled</button> <button disabled style="font-size: 40px; width: 300px; background: #203060; color: #fff">Disabled</button> <input disabled value="disabled" style="font-size: 40px; width: 300px"> </p>
+</div>
+</body>
+</html>

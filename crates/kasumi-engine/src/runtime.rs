@@ -40,7 +40,7 @@ pub(crate) enum Request {
     Context(Lookup, Sender<Result<ContextInfo>>),
     Navigate(ContextId, String, NavigationWait, NavigationReply),
     AccessibilityTree(ContextId, Sender<Result<AxNode>>),
-    Screenshot(ContextId, Sender<Result<Vec<u8>>>),
+    Screenshot(ContextId, bool, Option<crate::Clip>, Sender<Result<Vec<u8>>>),
     Pointer(ContextId, Vec<PointerAction>, Sender<Result<()>>),
     Keyboard(ContextId, Vec<KeyAction>, Sender<Result<()>>),
     ReleaseInput(ContextId, Sender<Result<()>>),
@@ -138,7 +138,7 @@ impl Request {
             Request::CloseContext(id, _)
             | Request::Navigate(id, ..)
             | Request::AccessibilityTree(id, _)
-            | Request::Screenshot(id, _)
+            | Request::Screenshot(id, ..)
             | Request::Pointer(id, ..)
             | Request::Keyboard(id, ..)
             | Request::ReleaseInput(id, _)
@@ -476,18 +476,53 @@ impl Runtime {
                     let _ = reply.send(Err(error));
                 }
             },
-            Request::Screenshot(id, reply) => match self.styles(&id) {
+            Request::Screenshot(id, whole, clip, reply) => match self.styles(&id) {
                 Ok(Some(author)) => {
-                    let _ = reply.send(self.context(&id).map(|context| {
+                    let _ = reply.send(self.context(&id).and_then(|context| {
                         let page = context.page.borrow();
                         let styles = page.styles(&author);
                         let (width, height) = crate::VIEWPORT;
-                        let (rects, background) =
+                        let (mut rects, background) =
                             layout::layout(&page.document, &styles, width as f32, height as f32);
-                        paint::paint(&rects, background, width, height).to_png()
+                        // The document is as wide as the viewport, and as tall as what is in it.
+                        let bottom = rects.iter().map(|r| r.y + r.height).fold(0.0, f32::max);
+                        let page_height =
+                            if whole { bottom.max(height as f32) } else { height as f32 };
+                        let (mut left, mut top) = (0.0f32, 0.0f32);
+                        let (mut right, mut below) = (width as f32, page_height);
+                        let area = match clip {
+                            Some(crate::Clip::Area { x, y, width, height }) => {
+                                Some((x as f32, y as f32, width as f32, height as f32))
+                            }
+                            Some(crate::Clip::Node(node)) => {
+                                let element = NodeId::from_index(node as usize);
+                                if !page.document.contains(element) {
+                                    return Err(EngineError::NoSuchNode(node));
+                                }
+                                let area = layout::first_area(&rects, &page.document, element);
+                                Some(area.ok_or(EngineError::NothingToCapture)?)
+                            }
+                            None => None,
+                        };
+                        if let Some((x, y, width, height)) = area {
+                            (left, top) = (left.max(x), top.max(y));
+                            (right, below) = (right.min(x + width), below.min(y + height));
+                        }
+                        let (left, top) = (left.round(), top.round());
+                        let (width, height) = ((right - left).round(), (below - top).round());
+                        if width < 1.0 || height < 1.0 {
+                            return Err(EngineError::NothingToCapture);
+                        }
+                        for rect in &mut rects {
+                            rect.x -= left;
+                            rect.y -= top;
+                        }
+                        let canvas =
+                            paint::paint(&rects, background, width as usize, height as usize);
+                        Ok(canvas.to_png())
                     }));
                 }
-                Ok(None) => self.parked.push(Request::Screenshot(id, reply)),
+                Ok(None) => self.parked.push(Request::Screenshot(id, whole, clip, reply)),
                 Err(error) => {
                     let _ = reply.send(Err(error));
                 }
