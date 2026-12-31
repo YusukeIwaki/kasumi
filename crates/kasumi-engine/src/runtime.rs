@@ -1864,7 +1864,10 @@ impl Runtime {
                         js_string(&response.status_text),
                         js_string(fetch.url.without_fragment()),
                         js_string(&headers),
-                        js_string(&String::from_utf8_lossy(&response.body)),
+                        // The body goes over as a binary string.
+                        js_string(
+                            &response.body.iter().map(|byte| char::from(*byte)).collect::<String>()
+                        ),
                         fetch.redirects > 0,
                     ),
                 };

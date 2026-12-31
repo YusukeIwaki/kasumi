@@ -98,7 +98,9 @@ export class FetchProbe {
       // An origin inside a query string is percent-encoded, perhaps several
       // times over: only its port still reads the same.
       .replaceAll(new URL(a).port, "{A's port}")
-      .replaceAll(new URL(b).port, "{B's port}");
+      .replaceAll(new URL(b).port, "{B's port}")
+      // The boundary of a multipart body is random.
+      .replaceAll(/----WebKitFormBoundary[A-Za-z0-9]{16}/g, "{boundary}");
     return JSON.parse(text);
   }
 
@@ -112,6 +114,9 @@ export class FetchProbe {
    *   aceh, maxage      Access-Control-Expose-Headers, Access-Control-Max-Age
    *   xheader           the value of an X-Custom response header
    *   ms                answer after that many milliseconds
+   *   bytes             the body of the response, in hex, instead of the usual JSON
+   *   echo              the body of the response is that of the request
+   *   type              the Content-Type of the response
    *
    * /redirect answers with a redirect to `to` ("itself": to the same URL)
    * with the status `rstatus` (302 unless given), and otherwise takes the
@@ -127,7 +132,14 @@ export class FetchProbe {
     if (url.pathname !== "/api" && url.pathname !== "/redirect") {
       return new Response("", { status: 404 });
     }
-    const body = await request.text();
+    // A body that is not text is noted in hex.
+    const sent = new Uint8Array(await request.arrayBuffer());
+    let body: string;
+    try {
+      body = new TextDecoder("utf-8", { fatal: true }).decode(sent);
+    } catch {
+      body = `hex:${sent.toHex()}`;
+    }
     const headers: Record<string, string> = {};
     for (const name of COMPARED) {
       const value = request.headers.get(name);
@@ -158,6 +170,9 @@ export class FetchProbe {
     set("Access-Control-Expose-Headers", option("aceh"));
     set("X-Custom", option("xheader"));
     const status = Number(option("status") ?? 200);
+    set("Content-Type", option("type"));
+    if (option("bytes") !== null) return new Response(Uint8Array.fromHex(option("bytes")!), { status, headers: out });
+    if (option("echo") !== null) return new Response(sent, { status, headers: out });
     const text = JSON.stringify({ method: request.method, body });
     return new Response([204, 304].includes(status) || request.method === "HEAD" ? null : text, {
       status,

@@ -25,6 +25,11 @@ use crate::{JsException, JsValue, a11y, html, layout};
 pub(crate) use form::{Post, Submission};
 pub(crate) use history::{HistoryView, Move};
 
+/// The bytes of a binary string: one character for each byte.
+fn binary(text: &str) -> Vec<u8> {
+    text.chars().map(|c| c as u32 as u8).collect()
+}
+
 /// Evaluated in every new realm, before any page script.
 pub(crate) const PRELUDE: &str = include_str!("prelude.js");
 
@@ -624,8 +629,9 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
                 .filter_map(|line| line.split_once(": "))
                 .map(|(name, value)| (name.to_ascii_lowercase(), value.to_owned()))
                 .collect();
+            // The body is a binary string: one character for each byte.
             let body = match arguments.get(4) {
-                Some(JsValue::String(body)) => Some(body.clone().into_bytes()),
+                Some(JsValue::String(body)) => Some(binary(body)),
                 _ => None,
             };
             let mode = match string(5)? {
@@ -775,6 +781,46 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
                 page.jar.borrow_mut().receive(url, string(0)?, false, context, cookie::now());
             }
             JsValue::Undefined
+        }
+        // Text to UTF-8, as a binary string, and back. Decoding is that of
+        // Encoding §10.1.1: what is not UTF-8 becomes U+FFFD or, when the
+        // second argument says so, an error. Unless the third says to keep
+        // it, a byte order mark at the start is dropped.
+        "utf8Encode" => JsValue::String(string(0)?.bytes().map(char::from).collect()),
+        "utf8Decode" => {
+            let bytes = binary(string(0)?);
+            let bytes = match flag(2) {
+                true => &bytes[..],
+                false => bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes),
+            };
+            match std::str::from_utf8(bytes) {
+                Ok(text) => JsValue::String(text.to_owned()),
+                Err(_) if flag(1) => {
+                    return Err("TypeError: The encoded data was not valid.".into());
+                }
+                Err(_) => JsValue::String(String::from_utf8_lossy(bytes).into_owned()),
+            }
+        }
+        // What the form would send, as a JSON array of names and values in turn.
+        "formEntries" => {
+            let entries = form::entry_list(&page.document, node(0)?, optional(1)?);
+            let mut json = String::from("[");
+            for text in entries.iter().flat_map(|(name, value)| [name, value]) {
+                if json.len() > 1 {
+                    json.push(',');
+                }
+                json.push('"');
+                for c in text.chars() {
+                    match c {
+                        '"' | '\\' => json.extend(['\\', c]),
+                        c if c < ' ' => json.push_str(&format!("\\u{:04x}", c as u32)),
+                        c => json.push(c),
+                    }
+                }
+                json.push('"');
+            }
+            json.push(']');
+            JsValue::String(json)
         }
         "historyLength" => JsValue::Number(page.history.length as f64),
         "historyState" => page.history.state.clone().map_or(JsValue::Null, JsValue::String),

@@ -187,7 +187,10 @@ HTTP のリダイレクト(301 / 302 / 303 / 307 / 308 で `Location` がある�
 - 仕様と違って Chromium に合わせた点: `Access-Control-Allow-Headers: *` は `Authorization` も許す。
 - リダイレクトは追う(301 / 302 / 303 / 307 / 308、20 回まで)。メソッドの書き換え、別オリジンをまたいだときの `Origin: null`、`Authorization` の除去、`redirect: "error"` / `"manual"` は Chromium と一致を確認済み。
 - cookie と `Sec-Fetch-*` ヘッダーは、`fetch` に限らずすべての要求にイベントループが付ける(下の「cookie」)。`credentials` は cookie を送るか・受け取るかを決める。
-- 未対応: テキスト以外の本文、`XMLHttpRequest`、ストリーミング(いずれも #21 の続き)。
+- 本文はバイト列として扱う。スクリプトとエンジンの間は「バイナリ文字列」(1 文字が 1 バイト)で受け渡し、プレリュードの中でも本文はその形で持つ(ホスト操作の引数と戻り値はプリミティブだけ、という決まりのまま)。UTF-8 との変換はホスト操作 `utf8Encode` / `utf8Decode`。
+- `arrayBuffer()` / `bytes()` / `blob()` / `formData()`、本文としての `ArrayBuffer`・型付き配列・`Blob`・`FormData`、`TextEncoder` / `TextDecoder`、`Blob` / `File`、`FormData`(form 要素からも作れる。ファイルは含まれない)がある。どれも最初に使われたときに作る(`makeFetch`)。
+- `TextDecoder` が受け付けるのは UTF-8 だけ(#42 の決定のとおり。Chromium は Shift_JIS なども受け付ける)。
+- 未対応: `XMLHttpRequest`、ストリーミング(いずれも #21 の続き)。
 
 ## スクリプトの値の受け渡し
 

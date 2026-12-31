@@ -56,7 +56,7 @@ pub(crate) fn submit(page: &Page, form: NodeId, submitter: Option<NodeId>) -> Op
         action => url::parse_fetchable(action, page.url.as_ref()).ok()?,
     };
 
-    let entries = entry_list(document, form, submitter);
+    let entries = normalized(entry_list(document, form, submitter));
     if method != "post" {
         // "Mutate action URL": the data replaces the query.
         return Some(Submission {
@@ -96,7 +96,7 @@ pub(crate) fn submit(page: &Page, form: NodeId, submitter: Option<NodeId>) -> Op
 
 /// HTML §4.10.21.4 "constructing the entry list": the names and values of
 /// the form's controls that take part, in tree order.
-fn entry_list(
+pub(crate) fn entry_list(
     document: &Document,
     form: NodeId,
     submitter: Option<NodeId>,
@@ -156,7 +156,11 @@ fn entry_list(
             _ => entries.push((name.to_owned(), element.current_value().unwrap_or("").to_owned())),
         }
     }
-    // Newlines in names and values are sent as CRLF.
+    entries
+}
+
+/// The entries as a form sends them: newlines in names and values go as CRLF.
+fn normalized(entries: Vec<(String, String)>) -> Vec<(String, String)> {
     let crlf = |text: String| text.replace("\r\n", "\n").replace('\r', "\n").replace('\n', "\r\n");
     entries.into_iter().map(|(name, value)| (crlf(name), crlf(value))).collect()
 }

@@ -2300,41 +2300,318 @@
       }
     }
 
-    // Fetch §5.3: what a script can give as a body, as the text to send and
-    // the Content-Type it implies.
-    const extractBody = (body) => {
-      if (body == null) return { text: null, type: null };
-      if (body instanceof URLSearchParams) return { text: String(body), type: "application/x-www-form-urlencoded;charset=UTF-8" };
-      return { text: String(body), type: "text/plain;charset=UTF-8" };
+    // ---- Bytes ----
+    //
+    // Between here and the engine, bytes travel as "binary strings": one
+    // character for each byte. Bodies are kept that way too.
+    const toBinary = (bytes) => {
+      let binary = "";
+      for (let at = 0; at < bytes.length; at += 8192) binary += String.fromCharCode.apply(null, bytes.subarray(at, at + 8192));
+      return binary;
+    };
+    const fromBinary = (binary) => {
+      const bytes = new Uint8Array(binary.length);
+      for (let at = 0; at < binary.length; at++) bytes[at] = binary.charCodeAt(at);
+      return bytes;
+    };
+    // The bytes of a BufferSource, as a binary string.
+    const binaryOf = (source) => {
+      if (source instanceof ArrayBuffer) return toBinary(new Uint8Array(source));
+      if (ArrayBuffer.isView(source)) return toBinary(new Uint8Array(source.buffer, source.byteOffset, source.byteLength));
+      return null;
+    };
+    // A surrogate without its other half is encoded as U+FFFD.
+    const encodeUtf8 = (text) => call("utf8Encode", String(text).replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, "\ufffd"));
+    // Encoding §6 "UTF-8 decode": a byte order mark at the start is dropped.
+    const decodeUtf8 = (binary) => call("utf8Decode", binary, false, false);
+
+    // Encoding §8. UTF-8 is the only encoding there is here (the decision of
+    // #42), so that is the only label a decoder can be made for.
+    class TextEncoder {
+      get encoding() {
+        return "utf-8";
+      }
+      encode(text = "") {
+        return fromBinary(encodeUtf8(text));
+      }
+      encodeInto(text, destination) {
+        let [read, written] = [0, 0];
+        for (const character of String(text)) {
+          const bytes = fromBinary(encodeUtf8(character));
+          if (written + bytes.length > destination.length) break;
+          destination.set(bytes, written);
+          written += bytes.length;
+          read += character.length;
+        }
+        return { read, written };
+      }
+    }
+    class TextDecoder {
+      #fatal;
+      #ignoreBOM;
+      // The bytes of a character that has not arrived whole (`stream`).
+      #held = "";
+      #started = false;
+      constructor(label = "utf-8", options = {}) {
+        if (!["utf-8", "utf8", "unicode-1-1-utf-8", "unicode11utf8", "unicode20utf8", "x-unicode20utf8"].includes(String(label).trim().toLowerCase())) {
+          throw new RangeError(`Failed to construct 'TextDecoder': The encoding label provided ('${label}') is invalid.`);
+        }
+        this.#fatal = Boolean(options.fatal);
+        this.#ignoreBOM = Boolean(options.ignoreBOM);
+      }
+      get encoding() {
+        return "utf-8";
+      }
+      get fatal() {
+        return this.#fatal;
+      }
+      get ignoreBOM() {
+        return this.#ignoreBOM;
+      }
+      decode(input = undefined, options = {}) {
+        let binary = this.#held + (input === undefined ? "" : (binaryOf(input) ?? ""));
+        this.#held = "";
+        if (options.stream) {
+          // Keep back the start of a character whose end is still to come.
+          let lead = binary.length - 1;
+          while (lead >= 0 && lead > binary.length - 4 && (binary.charCodeAt(lead) & 0xc0) === 0x80) lead--;
+          const first = lead >= 0 ? binary.charCodeAt(lead) : 0;
+          const needed = first >= 0xf0 ? 4 : first >= 0xe0 ? 3 : first >= 0xc0 ? 2 : 1;
+          if (lead >= 0 && binary.length - lead < needed) {
+            this.#held = binary.slice(lead);
+            binary = binary.slice(0, lead);
+          }
+        }
+        const text = call("utf8Decode", binary, this.#fatal, this.#ignoreBOM || this.#started);
+        this.#started = Boolean(options.stream) && (this.#started || binary.length > 0);
+        return text;
+      }
+    }
+
+    // File API §3 and §4.
+    class Blob {
+      #bytes = "";
+      #type = "";
+      constructor(parts = [], options = {}) {
+        for (const part of parts) {
+          if (part instanceof Blob) this.#bytes += part[INTERNAL]();
+          else this.#bytes += binaryOf(part) ?? encodeUtf8(part);
+        }
+        const type = String(options.type ?? "");
+        this.#type = /^[\x20-\x7e]*$/.test(type) ? type.toLowerCase() : "";
+      }
+      get size() {
+        return this.#bytes.length;
+      }
+      get type() {
+        return this.#type;
+      }
+      slice(start = 0, end = this.size, type = "") {
+        const copy = new Blob([], { type });
+        copy.#bytes = this.#bytes.slice(start, end);
+        return copy;
+      }
+      text() {
+        return Promise.resolve(decodeUtf8(this.#bytes));
+      }
+      arrayBuffer() {
+        return Promise.resolve(fromBinary(this.#bytes).buffer);
+      }
+      bytes() {
+        return Promise.resolve(fromBinary(this.#bytes));
+      }
+      [INTERNAL]() {
+        return this.#bytes;
+      }
+      get [Symbol.toStringTag]() {
+        return "Blob";
+      }
+    }
+    class File extends Blob {
+      #name;
+      #lastModified;
+      constructor(parts, name, options = {}) {
+        if (arguments.length < 2) throw new TypeError("Failed to construct 'File': 2 arguments required.");
+        super(parts, options);
+        this.#name = String(name);
+        this.#lastModified = options.lastModified === undefined ? Date.now() : Number(options.lastModified);
+      }
+      get name() {
+        return this.#name;
+      }
+      get lastModified() {
+        return this.#lastModified;
+      }
+      get webkitRelativePath() {
+        return "";
+      }
+      get [Symbol.toStringTag]() {
+        return "File";
+      }
+    }
+
+    // XMLHttpRequest §5 Interface FormData.
+    class FormData {
+      #entries = [];
+      constructor(form = undefined, submitter = null) {
+        if (form === undefined) return;
+        if (!(form instanceof Element) || form.localName !== "form") {
+          throw new TypeError("Failed to construct 'FormData': parameter 1 is not of type 'HTMLFormElement'.");
+        }
+        // The controls that would be sent with the form. Files are not among them yet.
+        const entries = JSON.parse(call("formEntries", form[ID], submitter?.[ID] ?? null));
+        for (let at = 0; at < entries.length; at += 2) this.#entries.push([entries[at], entries[at + 1]]);
+      }
+      static #entry(name, value, filename) {
+        if (value instanceof Blob && (!(value instanceof File) || filename !== undefined)) {
+          value = new File([value], filename ?? (value instanceof File ? value.name : "blob"), { type: value.type });
+        }
+        return [String(name), value instanceof Blob ? value : String(value)];
+      }
+      append(name, value, filename = undefined) {
+        this.#entries.push(FormData.#entry(name, value, filename));
+      }
+      set(name, value, filename = undefined) {
+        const entry = FormData.#entry(name, value, filename);
+        const first = this.#entries.findIndex(([key]) => key === entry[0]);
+        if (first < 0) return void this.#entries.push(entry);
+        this.#entries = this.#entries.filter(([key], index) => key !== entry[0] || index === first);
+        this.#entries[this.#entries.findIndex(([key]) => key === entry[0])] = entry;
+      }
+      delete(name) {
+        this.#entries = this.#entries.filter(([key]) => key !== String(name));
+      }
+      get(name) {
+        return this.#entries.find(([key]) => key === String(name))?.[1] ?? null;
+      }
+      getAll(name) {
+        return this.#entries.filter(([key]) => key === String(name)).map(([, value]) => value);
+      }
+      has(name) {
+        return this.#entries.some(([key]) => key === String(name));
+      }
+      forEach(callback, thisArg = undefined) {
+        for (const [name, value] of this.#entries.slice()) callback.call(thisArg, value, name, this);
+      }
+      *entries() {
+        for (const [name, value] of this.#entries) yield [name, value];
+      }
+      *keys() {
+        for (const [name] of this.#entries) yield name;
+      }
+      *values() {
+        for (const [, value] of this.#entries) yield value;
+      }
+      [Symbol.iterator]() {
+        return this.entries();
+      }
+      get [Symbol.toStringTag]() {
+        return "FormData";
+      }
+    }
+    // HTML §4.10.21.8 Multipart form data.
+    const multipart = (form) => {
+      let boundary = "----WebKitFormBoundary";
+      const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+      for (let count = 0; count < 16; count++) boundary += letters[Math.floor(Math.random() * letters.length)];
+      const escape = (name) => encodeUtf8(name.replace(/\r\n|\r|\n/g, "\r\n")).replace(/\n/g, "%0A").replace(/\r/g, "%0D").replace(/"/g, "%22");
+      let bytes = "";
+      for (const [name, value] of form) {
+        bytes += `--${boundary}\r\nContent-Disposition: form-data; name="${escape(name)}"`;
+        if (typeof value === "string") bytes += `\r\n\r\n${encodeUtf8(value.replace(/\r\n|\r|\n/g, "\r\n"))}\r\n`;
+        else bytes += `; filename="${escape(value.name)}"\r\nContent-Type: ${value.type || "application/octet-stream"}\r\n\r\n${value[INTERNAL]()}\r\n`;
+      }
+      return { bytes: `${bytes}--${boundary}--\r\n`, type: `multipart/form-data; boundary=${boundary}` };
+    };
+    // The entries in a body of that type (Fetch §5.3, formData()).
+    const parseForm = (bytes, contentType) => {
+      const form = new FormData();
+      const [essence, ...parameters] = String(contentType ?? "").split(";").map((part) => part.trim());
+      if (essence.toLowerCase() === "application/x-www-form-urlencoded") {
+        for (const [name, value] of new URLSearchParams(decodeUtf8(bytes))) form.append(name, value);
+        return form;
+      }
+      const boundary = parameters.map((parameter) => /^boundary=("?)(.*)\1$/i.exec(parameter)?.[2]).find(Boolean);
+      if (essence.toLowerCase() !== "multipart/form-data" || !boundary) throw new TypeError("Failed to fetch");
+      const parts = `\r\n${bytes}`.split(`\r\n--${boundary}`);
+      if (parts.length < 2 || !parts[parts.length - 1].startsWith("--")) throw new TypeError("Failed to fetch");
+      for (const part of parts.slice(1, -1)) {
+        const split = part.indexOf("\r\n\r\n");
+        if (split < 0) throw new TypeError("Failed to fetch");
+        const head = decodeUtf8(part.slice(0, split));
+        const content = part.slice(split + 4);
+        const unquote = (text) => text?.replace(/%0A/g, "\n").replace(/%0D/g, "\r").replace(/%22/g, '"');
+        const name = unquote(/content-disposition:[^\r\n]*?[; ]name="([^"]*)"/i.exec(head)?.[1]);
+        if (name === undefined) throw new TypeError("Failed to fetch");
+        const filename = unquote(/content-disposition:[^\r\n]*?[; ]filename="([^"]*)"/i.exec(head)?.[1]);
+        if (filename === undefined) {
+          form.append(name, decodeUtf8(content));
+        } else {
+          const type = /content-type:[ \t]*([^\r\n]*)/i.exec(head)?.[1].trim() ?? "text/plain";
+          form.append(name, new File([fromBinary(content)], filename, { type }));
+        }
+      }
+      return form;
     };
 
-    // Fetch §5.3 "Body mixin", for bodies that are text.
+    // Bytes that are a body already (of a response that arrived, of a copy).
+    class Raw {
+      constructor(bytes) {
+        this.bytes = bytes;
+      }
+    }
+    // Fetch §5.3: what a script can give as a body, as the bytes to send and
+    // the Content-Type it implies.
+    const extractBody = (body) => {
+      if (body == null) return { bytes: null, type: null };
+      if (body instanceof Raw) return { bytes: body.bytes, type: null };
+      if (body instanceof Blob) return { bytes: body[INTERNAL](), type: body.type || null };
+      if (body instanceof FormData) return multipart(body);
+      if (body instanceof URLSearchParams) return { bytes: encodeUtf8(String(body)), type: "application/x-www-form-urlencoded;charset=UTF-8" };
+      const binary = binaryOf(body);
+      if (binary !== null) return { bytes: binary, type: null };
+      return { bytes: encodeUtf8(body), type: "text/plain;charset=UTF-8" };
+    };
+
+    // Fetch §5.3 "Body mixin". The body is bytes, as a binary string.
     class Body {
-      #text;
+      #bytes;
       #used = false;
-      constructor(text) {
-        this.#text = text;
+      constructor(bytes) {
+        this.#bytes = bytes;
       }
       get bodyUsed() {
         return this.#used;
       }
-      // The text, once. Rejects like Chromium when it was read before.
+      // The bytes, once. Rejects like Chromium when they were read before.
       #consume() {
         if (this.#used) return Promise.reject(new TypeError("body stream already read"));
-        this.#used = this.#text !== null;
-        return Promise.resolve(this.#text ?? "");
+        this.#used = this.#bytes !== null;
+        return Promise.resolve(this.#bytes ?? "");
       }
       text() {
-        return this.#consume();
+        return this.#consume().then(decodeUtf8);
       }
       json() {
-        return this.#consume().then(JSON.parse);
+        return this.#consume().then(decodeUtf8).then(JSON.parse);
+      }
+      arrayBuffer() {
+        return this.#consume().then((bytes) => fromBinary(bytes).buffer);
+      }
+      bytes() {
+        return this.#consume().then(fromBinary);
+      }
+      blob() {
+        return this.#consume().then((bytes) => new Blob([fromBinary(bytes)], { type: this.headers.get("content-type") ?? "" }));
+      }
+      formData() {
+        return this.#consume().then((bytes) => parseForm(bytes, this.headers.get("content-type")));
       }
       // Hands the body over: to the engine to send it, or to a copy.
       [INTERNAL](keep = false) {
         if (this.#used) throw new TypeError("Cannot construct a Request with a Request object that has already been used.");
-        if (!keep) this.#used = this.#text !== null;
-        return this.#text;
+        if (!keep) this.#used = this.#bytes !== null;
+        return this.#bytes;
       }
     }
 
@@ -2381,7 +2658,7 @@
         if (mode === "no-cors") {
           for (const [name, value] of [...headers]) if (!isSimpleHeader(name, value)) headers.delete(name);
         }
-        const { text, type } = init.body != null ? extractBody(init.body) : { text: from ? from[INTERNAL]() : null, type: null };
+        const { bytes: text, type } = init.body != null ? extractBody(init.body) : { bytes: from ? from[INTERNAL]() : null, type: null };
         if (text !== null && (method === "GET" || method === "HEAD")) {
           throw new TypeError("Request with GET/HEAD method cannot have body.");
         }
@@ -2434,7 +2711,7 @@
       }
       clone() {
         const copy = new Request(this.#url, { method: this.#method, headers: this.#headers, mode: this.#mode, credentials: this.#credentials, redirect: this.#redirect, signal: this.#signal });
-        return this[INTERNAL](true) === null ? copy : new Request(copy, { body: this[INTERNAL](true) });
+        return this[INTERNAL](true) === null ? copy : new Request(copy, { body: new Raw(this[INTERNAL](true)) });
       }
     }
 
@@ -2454,7 +2731,7 @@
         }
         const statusText = init.statusText !== undefined ? String(init.statusText) : "";
         const headers = new Headers(init.headers);
-        const { text, type } = extractBody(body);
+        const { bytes: text, type } = extractBody(body);
         if (text !== null && [101, 103, 204, 205, 304].includes(status)) {
           throw new TypeError("Failed to construct 'Response': Response with null body status cannot have body");
         }
@@ -2494,7 +2771,8 @@
       clone() {
         const init = { status: this.#status, statusText: this.#statusText, headers: this.#headers };
         init[INTERNAL] = { type: this.#type, url: this.#url, redirected: this.#redirected };
-        return new Response(this[INTERNAL](true), init);
+        const bytes = this[INTERNAL](true);
+        return new Response(bytes === null ? null : new Raw(bytes), init);
       }
       static error() {
         const init = { status: 0 };
@@ -2547,10 +2825,10 @@
       const init = { status, statusText, headers };
       init[INTERNAL] = { type, url, redirected };
       const empty = [101, 103, 204, 205, 304].includes(status) || type === "opaque" || type === "opaqueredirect";
-      request.resolve(new Response(empty ? null : body, init));
+      request.resolve(new Response(empty ? null : new Raw(body), init));
     };
 
-    return { Headers, Request, Response, AbortController, AbortSignal, fetch, fetched };
+    return { Headers, Request, Response, AbortController, AbortSignal, TextEncoder, TextDecoder, Blob, File, FormData, fetch, fetched };
   };
 
   Object.defineProperty(globalThis, "fetch", {
@@ -2558,7 +2836,7 @@
     writable: true,
     value: (input, init = undefined) => fetching().fetch(input, init),
   });
-  for (const name of ["Headers", "Request", "Response", "AbortController", "AbortSignal"]) {
+  for (const name of ["Headers", "Request", "Response", "AbortController", "AbortSignal", "TextEncoder", "TextDecoder", "Blob", "File", "FormData"]) {
     Object.defineProperty(globalThis, name, {
       configurable: true,
       get() {

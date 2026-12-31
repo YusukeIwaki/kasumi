@@ -3055,6 +3055,1001 @@
         "function"
       ],
       "requests": []
+    },
+    {
+      "name": "bytes: a Uint8Array, an ArrayBuffer and a DataView as the body",
+      "result": [
+        {
+          "type": "basic",
+          "status": 200,
+          "ok": true,
+          "statusText": "OK",
+          "url": "{A}/api?case=bytes%3A+a+Uint8Array%2C+an+ArrayBuffer+and+a+DataView+as+the+body",
+          "redirected": false,
+          "headers": [
+            [
+              "content-type",
+              "application/json"
+            ]
+          ],
+          "body": "{\"method\":\"POST\",\"body\":\"hex:0001027f80ff\"}"
+        },
+        {
+          "type": "basic",
+          "status": 200,
+          "ok": true,
+          "statusText": "OK",
+          "url": "{A}/api?case=bytes%3A+a+Uint8Array%2C+an+ArrayBuffer+and+a+DataView+as+the+body",
+          "redirected": false,
+          "headers": [
+            [
+              "content-type",
+              "application/json"
+            ]
+          ],
+          "body": "{\"method\":\"POST\",\"body\":\"hex:0001027f80ff\"}"
+        },
+        {
+          "type": "basic",
+          "status": 200,
+          "ok": true,
+          "statusText": "OK",
+          "url": "{A}/api?case=bytes%3A+a+Uint8Array%2C+an+ArrayBuffer+and+a+DataView+as+the+body",
+          "redirected": false,
+          "headers": [
+            [
+              "content-type",
+              "application/json"
+            ]
+          ],
+          "body": "{\"method\":\"POST\",\"body\":\"\\u0001\\u0002\"}"
+        },
+        {
+          "type": "basic",
+          "status": 200,
+          "ok": true,
+          "statusText": "OK",
+          "url": "{A}/api?case=bytes%3A+a+Uint8Array%2C+an+ArrayBuffer+and+a+DataView+as+the+body",
+          "redirected": false,
+          "headers": [
+            [
+              "content-type",
+              "application/json"
+            ]
+          ],
+          "body": "{\"method\":\"POST\",\"body\":\"BADC\"}"
+        }
+      ],
+      "requests": [
+        {
+          "server": "A",
+          "method": "POST",
+          "target": "/api?case=bytes%3A+a+Uint8Array%2C+an+ArrayBuffer+and+a+DataView+as+the+body",
+          "headers": {
+            "accept": "*/*",
+            "content-length": "6",
+            "origin": "{A}",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": "hex:0001027f80ff"
+        },
+        {
+          "server": "A",
+          "method": "POST",
+          "target": "/api?case=bytes%3A+a+Uint8Array%2C+an+ArrayBuffer+and+a+DataView+as+the+body",
+          "headers": {
+            "accept": "*/*",
+            "content-length": "6",
+            "origin": "{A}",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": "hex:0001027f80ff"
+        },
+        {
+          "server": "A",
+          "method": "POST",
+          "target": "/api?case=bytes%3A+a+Uint8Array%2C+an+ArrayBuffer+and+a+DataView+as+the+body",
+          "headers": {
+            "accept": "*/*",
+            "content-length": "3",
+            "origin": "{A}",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": "\u0001\u0002"
+        },
+        {
+          "server": "A",
+          "method": "POST",
+          "target": "/api?case=bytes%3A+a+Uint8Array%2C+an+ArrayBuffer+and+a+DataView+as+the+body",
+          "headers": {
+            "accept": "*/*",
+            "content-length": "4",
+            "origin": "{A}",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": "BADC"
+        }
+      ]
+    },
+    {
+      "name": "bytes: a Blob as the body, with a type and without",
+      "result": [
+        {
+          "type": "basic",
+          "status": 200,
+          "ok": true,
+          "statusText": "OK",
+          "url": "{A}/api?case=bytes%3A+a+Blob+as+the+body%2C+with+a+type+and+without",
+          "redirected": false,
+          "headers": [
+            [
+              "content-type",
+              "application/json"
+            ]
+          ],
+          "body": "{\"method\":\"POST\",\"body\":\"a,b\\n1,2\\n\"}"
+        },
+        {
+          "type": "basic",
+          "status": 200,
+          "ok": true,
+          "statusText": "OK",
+          "url": "{A}/api?case=bytes%3A+a+Blob+as+the+body%2C+with+a+type+and+without",
+          "redirected": false,
+          "headers": [
+            [
+              "content-type",
+              "application/json"
+            ]
+          ],
+          "body": "{\"method\":\"POST\",\"body\":\"hex:ff0078\"}"
+        },
+        {
+          "type": "basic",
+          "status": 200,
+          "ok": true,
+          "statusText": "OK",
+          "url": "{A}/api?case=bytes%3A+a+Blob+as+the+body%2C+with+a+type+and+without",
+          "redirected": false,
+          "headers": [
+            [
+              "content-type",
+              "application/json"
+            ]
+          ],
+          "body": "{\"method\":\"POST\",\"body\":\"y\"}"
+        }
+      ],
+      "requests": [
+        {
+          "server": "A",
+          "method": "POST",
+          "target": "/api?case=bytes%3A+a+Blob+as+the+body%2C+with+a+type+and+without",
+          "headers": {
+            "accept": "*/*",
+            "content-length": "8",
+            "content-type": "text/csv",
+            "origin": "{A}",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": "a,b\n1,2\n"
+        },
+        {
+          "server": "A",
+          "method": "POST",
+          "target": "/api?case=bytes%3A+a+Blob+as+the+body%2C+with+a+type+and+without",
+          "headers": {
+            "accept": "*/*",
+            "content-length": "3",
+            "origin": "{A}",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": "hex:ff0078"
+        },
+        {
+          "server": "A",
+          "method": "POST",
+          "target": "/api?case=bytes%3A+a+Blob+as+the+body%2C+with+a+type+and+without",
+          "headers": {
+            "accept": "*/*",
+            "content-length": "1",
+            "content-type": "application/x-mine",
+            "origin": "{A}",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": "y"
+        }
+      ]
+    },
+    {
+      "name": "bytes: arrayBuffer(), bytes() and blob() of a response",
+      "result": [
+        [
+          0,
+          255,
+          128,
+          227,
+          129,
+          130
+        ],
+        [
+          0,
+          255,
+          128,
+          227,
+          129,
+          130
+        ],
+        [
+          6,
+          "application/octet-stream",
+          [
+            0,
+            255,
+            128,
+            227,
+            129,
+            130
+          ]
+        ],
+        "\u0000��あ"
+      ],
+      "requests": [
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=bytes%3A+arrayBuffer%28%29%2C+bytes%28%29+and+blob%28%29+of+a+response&bytes=00ff80e38182&type=application%2Foctet-stream",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": ""
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=bytes%3A+arrayBuffer%28%29%2C+bytes%28%29+and+blob%28%29+of+a+response&bytes=00ff80e38182&type=application%2Foctet-stream",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": ""
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=bytes%3A+arrayBuffer%28%29%2C+bytes%28%29+and+blob%28%29+of+a+response&bytes=00ff80e38182&type=application%2Foctet-stream",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": ""
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=bytes%3A+arrayBuffer%28%29%2C+bytes%28%29+and+blob%28%29+of+a+response&bytes=00ff80e38182&type=application%2Foctet-stream",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "bytes: text() decodes UTF-8, drops a byte order mark and replaces what is not UTF-8",
+      "result": [
+        [
+          "41"
+        ],
+        [
+          "41",
+          "feff",
+          "42"
+        ],
+        [
+          "3042",
+          "1f600"
+        ],
+        [
+          "41",
+          "fffd",
+          "42"
+        ],
+        [
+          "fffd"
+        ],
+        [
+          "fffd",
+          "fffd"
+        ],
+        [
+          "fffd",
+          "fffd",
+          "fffd"
+        ],
+        [
+          "fffd",
+          "fffd",
+          "fffd",
+          "fffd"
+        ]
+      ],
+      "requests": [
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=bytes%3A+text%28%29+decodes+UTF-8%2C+drops+a+byte+order+mark+and+replaces+what+is+not+UTF-8&bytes=efbbbf41",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": ""
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=bytes%3A+text%28%29+decodes+UTF-8%2C+drops+a+byte+order+mark+and+replaces+what+is+not+UTF-8&bytes=41efbbbf42",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": ""
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=bytes%3A+text%28%29+decodes+UTF-8%2C+drops+a+byte+order+mark+and+replaces+what+is+not+UTF-8&bytes=e38182f09f9880",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": ""
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=bytes%3A+text%28%29+decodes+UTF-8%2C+drops+a+byte+order+mark+and+replaces+what+is+not+UTF-8&bytes=41ff42",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": ""
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=bytes%3A+text%28%29+decodes+UTF-8%2C+drops+a+byte+order+mark+and+replaces+what+is+not+UTF-8&bytes=e381",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": ""
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=bytes%3A+text%28%29+decodes+UTF-8%2C+drops+a+byte+order+mark+and+replaces+what+is+not+UTF-8&bytes=c0af",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": ""
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=bytes%3A+text%28%29+decodes+UTF-8%2C+drops+a+byte+order+mark+and+replaces+what+is+not+UTF-8&bytes=eda080",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": ""
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=bytes%3A+text%28%29+decodes+UTF-8%2C+drops+a+byte+order+mark+and+replaces+what+is+not+UTF-8&bytes=f4908080",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "bytes: a body is read once, whatever way",
+      "result": [
+        2,
+        true,
+        "TypeError"
+      ],
+      "requests": [
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=bytes%3A+a+body+is+read+once%2C+whatever+way&bytes=4142",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "bytes: Request and Response made of bytes",
+      "result": [
+        null,
+        [
+          1,
+          2,
+          3
+        ],
+        [
+          1,
+          2,
+          3
+        ],
+        "text/x-greeting",
+        "héllo",
+        [
+          104,
+          195,
+          169,
+          108,
+          108,
+          111
+        ],
+        null,
+        "application/x-www-form-urlencoded;charset=UTF-8",
+        "text/plain;charset=UTF-8"
+      ],
+      "requests": []
+    },
+    {
+      "name": "TextEncoder",
+      "result": [
+        "utf-8",
+        [
+          97,
+          195,
+          169,
+          226,
+          130,
+          172,
+          240,
+          159,
+          152,
+          128
+        ],
+        [
+          239,
+          191,
+          189,
+          120
+        ],
+        [],
+        true,
+        {
+          "read": 2,
+          "written": 3
+        },
+        [
+          97,
+          195,
+          169,
+          0,
+          0
+        ],
+        {
+          "read": 2,
+          "written": 4
+        }
+      ],
+      "requests": []
+    },
+    {
+      "name": "TextDecoder",
+      "result": [
+        [
+          "utf-8",
+          false,
+          false,
+          "utf-8",
+          "utf-8"
+        ],
+        "aé😀",
+        1,
+        2,
+        [
+          97,
+          65533,
+          65533
+        ],
+        "abc",
+        "bc",
+        "",
+        [
+          "",
+          "あ",
+          "😀a",
+          ""
+        ],
+        [
+          65533
+        ],
+        "TypeError",
+        "a",
+        "RangeError"
+      ],
+      "requests": []
+    },
+    {
+      "name": "Blob",
+      "result": [
+        [
+          11,
+          "text/plain;charset=utf-8",
+          "abcdéefg7!",
+          [
+            97,
+            98,
+            99,
+            100,
+            195,
+            169,
+            101,
+            102,
+            103,
+            55,
+            33
+          ]
+        ],
+        [
+          4,
+          "x/y",
+          "bcd�"
+        ],
+        [
+          3,
+          "g7!",
+          0,
+          "",
+          "cdéefg7!"
+        ],
+        [
+          0,
+          "",
+          "",
+          "[object Blob]",
+          true
+        ]
+      ],
+      "requests": []
+    },
+    {
+      "name": "File",
+      "result": [
+        [
+          "greeting.txt",
+          5,
+          "text/plain",
+          1234,
+          "hello",
+          true,
+          "[object File]"
+        ],
+        "number",
+        [
+          false,
+          2
+        ],
+        "TypeError"
+      ],
+      "requests": []
+    },
+    {
+      "name": "FormData: the entries",
+      "result": [
+        [
+          [
+            "a",
+            "1"
+          ],
+          [
+            "b",
+            "2"
+          ],
+          [
+            "a",
+            "3"
+          ],
+          [
+            "file",
+            [
+              "File",
+              "blob",
+              "text/x",
+              1
+            ]
+          ],
+          [
+            "named",
+            [
+              "File",
+              "y.txt",
+              "",
+              1
+            ]
+          ],
+          [
+            "kept",
+            [
+              "File",
+              "z.bin",
+              "",
+              1
+            ]
+          ],
+          [
+            "renamed",
+            [
+              "File",
+              "other.bin",
+              "a/b",
+              1
+            ]
+          ]
+        ],
+        [
+          "only",
+          [
+            "only"
+          ],
+          null,
+          [],
+          false,
+          true
+        ],
+        [
+          "a",
+          "file",
+          "named",
+          "kept",
+          "renamed",
+          "new"
+        ],
+        [
+          "only",
+          [
+            "File",
+            "blob",
+            "text/x",
+            1
+          ],
+          [
+            "File",
+            "y.txt",
+            "",
+            1
+          ],
+          [
+            "File",
+            "z.bin",
+            "",
+            1
+          ],
+          [
+            "File",
+            "other.bin",
+            "a/b",
+            1
+          ],
+          "1"
+        ],
+        [
+          "a",
+          "file",
+          "named",
+          "kept",
+          "renamed",
+          "new"
+        ],
+        "[object FormData]"
+      ],
+      "requests": []
+    },
+    {
+      "name": "FormData: from a form element",
+      "result": [
+        [
+          [
+            "text",
+            "a b"
+          ],
+          [
+            "check",
+            "on"
+          ],
+          [
+            "radio",
+            "2"
+          ],
+          [
+            "select",
+            "two"
+          ],
+          [
+            "area",
+            "line 1\nline 2"
+          ],
+          [
+            "hidden",
+            "h"
+          ]
+        ],
+        [
+          [
+            "text",
+            "a b"
+          ],
+          [
+            "check",
+            "on"
+          ],
+          [
+            "radio",
+            "2"
+          ],
+          [
+            "select",
+            "two"
+          ],
+          [
+            "area",
+            "line 1\nline 2"
+          ],
+          [
+            "button",
+            "pressed"
+          ],
+          [
+            "hidden",
+            "h"
+          ]
+        ],
+        "TypeError"
+      ],
+      "requests": []
+    },
+    {
+      "name": "FormData: sent as multipart/form-data",
+      "result": [
+        {
+          "type": "basic",
+          "status": 200,
+          "ok": true,
+          "statusText": "OK",
+          "url": "{A}/api?case=FormData%3A+sent+as+multipart%2Fform-data",
+          "redirected": false,
+          "headers": [
+            [
+              "content-type",
+              "application/json"
+            ]
+          ],
+          "body": "{\"method\":\"POST\",\"body\":\"--{boundary}\\r\\nContent-Disposition: form-data; name=\\\"plain\\\"\\r\\n\\r\\na value\\r\\n--{boundary}\\r\\nContent-Disposition: form-data; name=\\\"multi%0D%0Aline %22quoted%22\\\"\\r\\n\\r\\none\\r\\ntwo\\r\\nthree\\r\\nfour\\r\\n--{boundary}\\r\\nContent-Disposition: form-data; name=\\\"unicode é\\\"\\r\\n\\r\\n日本語\\r\\n--{boundary}\\r\\nContent-Disposition: form-data; name=\\\"file\\\"; filename=\\\"note %221%22.txt\\\"\\r\\nContent-Type: text/plain\\r\\n\\r\\nfile content\\r\\n--{boundary}\\r\\nContent-Disposition: form-data; name=\\\"untyped\\\"; filename=\\\"blob\\\"\\r\\nContent-Type: application/octet-stream\\r\\n\\r\\nhi\\r\\n--{boundary}--\\r\\n\"}"
+        },
+        {
+          "type": "basic",
+          "status": 200,
+          "ok": true,
+          "statusText": "OK",
+          "url": "{A}/api?case=FormData%3A+sent+as+multipart%2Fform-data",
+          "redirected": false,
+          "headers": [
+            [
+              "content-type",
+              "application/json"
+            ]
+          ],
+          "body": "{\"method\":\"POST\",\"body\":\"--{boundary}--\\r\\n\"}"
+        },
+        "multipart/form-data; boundary=----WebKitFormBoundary"
+      ],
+      "requests": [
+        {
+          "server": "A",
+          "method": "POST",
+          "target": "/api?case=FormData%3A+sent+as+multipart%2Fform-data",
+          "headers": {
+            "accept": "*/*",
+            "content-length": "696",
+            "content-type": "multipart/form-data; boundary={boundary}",
+            "origin": "{A}",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": "--{boundary}\r\nContent-Disposition: form-data; name=\"plain\"\r\n\r\na value\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"multi%0D%0Aline %22quoted%22\"\r\n\r\none\r\ntwo\r\nthree\r\nfour\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"unicode é\"\r\n\r\n日本語\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"note %221%22.txt\"\r\nContent-Type: text/plain\r\n\r\nfile content\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"untyped\"; filename=\"blob\"\r\nContent-Type: application/octet-stream\r\n\r\nhi\r\n--{boundary}--\r\n"
+        },
+        {
+          "server": "A",
+          "method": "POST",
+          "target": "/api?case=FormData%3A+sent+as+multipart%2Fform-data",
+          "headers": {
+            "accept": "*/*",
+            "content-length": "44",
+            "content-type": "multipart/form-data; boundary={boundary}",
+            "origin": "{A}",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": "--{boundary}--\r\n"
+        }
+      ]
+    },
+    {
+      "name": "FormData: formData() of a response",
+      "result": [
+        "TypeError",
+        [
+          [
+            "a",
+            "1"
+          ],
+          [
+            "b",
+            "x y"
+          ],
+          [
+            "a",
+            "é"
+          ]
+        ],
+        "TypeError",
+        [
+          [
+            "a",
+            "1"
+          ],
+          [
+            "b",
+            "two\r\nlines"
+          ],
+          [
+            "f",
+            [
+              "File",
+              "n.txt",
+              "text/x-note",
+              "content"
+            ]
+          ]
+        ],
+        [
+          [
+            "q",
+            "1"
+          ]
+        ]
+      ],
+      "requests": [
+        {
+          "server": "A",
+          "method": "POST",
+          "target": "/api?case=FormData%3A+formData%28%29+of+a+response&echo=1&type=multipart%2Fform-data%3B+boundary%3D{boundary}",
+          "headers": {
+            "accept": "*/*",
+            "content-length": "371",
+            "content-type": "multipart/form-data; boundary={boundary}",
+            "origin": "{A}",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": "--{boundary}\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n1\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"b\"\r\n\r\ntwo\r\nlines\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"f\"; filename=\"n.txt\"\r\nContent-Type: text/x-note\r\n\r\ncontent\r\n--{boundary}--\r\n"
+        },
+        {
+          "server": "A",
+          "method": "POST",
+          "target": "/api?case=FormData%3A+formData%28%29+of+a+response&echo=1&type=application%2Fx-www-form-urlencoded",
+          "headers": {
+            "accept": "*/*",
+            "content-length": "18",
+            "content-type": "text/plain;charset=UTF-8",
+            "origin": "{A}",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": "a=1&b=x+y&a=%C3%A9"
+        },
+        {
+          "server": "A",
+          "method": "POST",
+          "target": "/api?case=FormData%3A+formData%28%29+of+a+response&echo=1&type=text%2Fplain",
+          "headers": {
+            "accept": "*/*",
+            "content-length": "3",
+            "content-type": "text/plain;charset=UTF-8",
+            "origin": "{A}",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": "a=1"
+        }
+      ]
     }
   ]
 }

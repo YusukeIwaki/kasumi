@@ -11,8 +11,7 @@
 // `redirect(origin, to, options)` is the URL of an endpoint that redirects to
 // `to`.
 //
-// Not covered, because kasumi does not support them yet: cookies, bodies that
-// are not text.
+// Cookies are compared in cookie.cases.ts.
 
 export const CASES: Record<string, string> = {
   // ---- The same origin ----
@@ -253,4 +252,181 @@ export const CASES: Record<string, string> = {
     try { new Response("", { status: 99 }); return "made"; } catch (error) { return error.name; }`,
   "fetch is a function and the classes are constructors": `
     return [typeof fetch, typeof Headers, typeof Request, typeof Response, typeof AbortController, typeof AbortSignal];`,
+
+  // ---- Bytes ----
+  "bytes: a Uint8Array, an ArrayBuffer and a DataView as the body": `
+    const bytes = new Uint8Array([0, 1, 2, 127, 128, 255]);
+    return [
+      await outcome(fetch(api(A, {}), { method: "POST", body: bytes })),
+      await outcome(fetch(api(A, {}), { method: "POST", body: bytes.buffer })),
+      await outcome(fetch(api(A, {}), { method: "POST", body: new DataView(bytes.buffer, 1, 3) })),
+      await outcome(fetch(api(A, {}), { method: "POST", body: new Uint16Array([0x4142, 0x4344]) })),
+    ];`,
+  "bytes: a Blob as the body, with a type and without": `
+    return [
+      await outcome(fetch(api(A, {}), { method: "POST", body: new Blob(["a,b\\n1,2\\n"], { type: "text/csv" }) })),
+      await outcome(fetch(api(A, {}), { method: "POST", body: new Blob([new Uint8Array([255, 0]), "x"]) })),
+      await outcome(fetch(api(A, {}), { method: "POST", headers: { "Content-Type": "application/x-mine" }, body: new Blob(["y"], { type: "text/csv" }) })),
+    ];`,
+  "bytes: arrayBuffer(), bytes() and blob() of a response": `
+    const url = api(A, { bytes: "00ff80e38182", type: "application/octet-stream" });
+    const blob = await (await fetch(url)).blob();
+    return [
+      Array.from(new Uint8Array(await (await fetch(url)).arrayBuffer())),
+      Array.from(await (await fetch(url)).bytes()),
+      [blob.size, blob.type, Array.from(new Uint8Array(await blob.arrayBuffer()))],
+      await (await fetch(url)).text(),
+    ];`,
+  "bytes: text() decodes UTF-8, drops a byte order mark and replaces what is not UTF-8": `
+    const text = async (bytes) => Array.from(await (await fetch(api(A, { bytes }))).text(), (c) => c.codePointAt(0).toString(16));
+    return [await text("efbbbf41"), await text("41efbbbf42"), await text("e38182f09f9880"), await text("41ff42"), await text("e381"), await text("c0af"), await text("eda080"), await text("f4908080")];`,
+  "bytes: a body is read once, whatever way": `
+    const response = await fetch(api(A, { bytes: "4142" }));
+    const first = await response.arrayBuffer();
+    return [first.byteLength, response.bodyUsed, await response.blob().then(() => "read", (error) => error.name)];`,
+  "bytes: Request and Response made of bytes": `
+    const request = new Request(api(A, {}), { method: "POST", body: new Uint8Array([1, 2, 3]) });
+    const copy = request.clone();
+    const response = new Response(new Blob(["héllo"], { type: "text/x-greeting" }), { status: 201 });
+    const twin = response.clone();
+    return [
+      request.headers.get("content-type"),
+      Array.from(new Uint8Array(await copy.arrayBuffer())),
+      Array.from(await request.bytes()),
+      response.headers.get("content-type"),
+      await response.text(),
+      Array.from(await twin.bytes()),
+      new Response(new ArrayBuffer(2)).headers.get("content-type"),
+      new Response(new URLSearchParams("a=1")).headers.get("content-type"),
+      new Response("x").headers.get("content-type"),
+    ];`,
+
+  // ---- TextEncoder and TextDecoder ----
+  "TextEncoder": `
+    const encoder = new TextEncoder();
+    const room = new Uint8Array(5);
+    return [
+      encoder.encoding,
+      Array.from(encoder.encode("aé€😀")),
+      Array.from(encoder.encode("\\ud800x")),
+      Array.from(encoder.encode()),
+      encoder.encode("x") instanceof Uint8Array,
+      encoder.encodeInto("aé😀", room),
+      Array.from(room),
+      encoder.encodeInto("😀😀", room),
+    ];`,
+  "TextDecoder": `
+    const bytes = (...values) => new Uint8Array(values);
+    const decoder = new TextDecoder();
+    const streaming = new TextDecoder();
+    const strict = new TextDecoder("utf-8", { fatal: true });
+    const attempt = (run) => { try { return run(); } catch (error) { return error.name; } };
+    return [
+      [decoder.encoding, decoder.fatal, decoder.ignoreBOM, new TextDecoder("UTF8").encoding, new TextDecoder(" utf-8 ").encoding],
+      decoder.decode(bytes(0x61, 0xc3, 0xa9, 0xf0, 0x9f, 0x98, 0x80)),
+      decoder.decode(bytes(0xef, 0xbb, 0xbf, 0x61)).length,
+      new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes(0xef, 0xbb, 0xbf, 0x61)).length,
+      Array.from(decoder.decode(bytes(0x61, 0xff, 0xe3, 0x81)), (c) => c.codePointAt(0)),
+      decoder.decode(bytes(0x61, 0x62, 0x63).buffer),
+      decoder.decode(new DataView(bytes(0x61, 0x62, 0x63).buffer, 1)),
+      decoder.decode(),
+      [streaming.decode(bytes(0xe3, 0x81), { stream: true }), streaming.decode(bytes(0x82, 0xf0, 0x9f), { stream: true }), streaming.decode(bytes(0x98, 0x80, 0x61), { stream: true }), streaming.decode()],
+      Array.from(streaming.decode(bytes(0xe3), { stream: true }) + streaming.decode(), (c) => c.codePointAt(0)),
+      attempt(() => strict.decode(bytes(0x61, 0xff))),
+      strict.decode(bytes(0x61)),
+      attempt(() => new TextDecoder("no-such-encoding")),
+    ];`,
+
+  // ---- Blob and File ----
+  "Blob": `
+    const blob = new Blob(["ab", new Uint8Array([99, 100]), new Blob(["é"]), new Uint8Array([101, 102, 103]).buffer, 7, { toString: () => "!" }], { type: "Text/Plain;Charset=UTF-8" });
+    const part = blob.slice(1, 5, "x/y");
+    return [
+      [blob.size, blob.type, await blob.text(), Array.from(new Uint8Array(await blob.arrayBuffer()))],
+      [part.size, part.type, await part.text()],
+      [blob.slice(-3).size, await blob.slice(-3).text(), blob.slice(4, 2).size, blob.slice().type, await blob.slice(2).text()],
+      [new Blob().size, new Blob().type, new Blob([], { type: "é" }).type, String(blob), blob instanceof Blob],
+    ];`,
+  "File": `
+    const file = new File(["hello"], "greeting.txt", { type: "text/plain", lastModified: 1234 });
+    const attempt = (run) => { try { return run(); } catch (error) { return error.name; } };
+    return [
+      [file.name, file.size, file.type, file.lastModified, await file.text(), file instanceof Blob, String(file)],
+      typeof new File([], "x").lastModified,
+      [file.slice(0, 2) instanceof File, file.slice(0, 2).size],
+      attempt(() => new File(["x"])),
+    ];`,
+
+  // ---- FormData ----
+  "FormData: the entries": `
+    const form = new FormData();
+    form.append("a", "1");
+    form.append("b", 2);
+    form.append("a", "3");
+    form.append("file", new Blob(["x"], { type: "text/x" }));
+    form.append("named", new Blob(["y"]), "y.txt");
+    form.append("kept", new File(["z"], "z.bin"));
+    form.append("renamed", new File(["z"], "z.bin", { type: "a/b" }), "other.bin");
+    const describe = (value) => (value instanceof File ? ["File", value.name, value.type, value.size] : value);
+    const all = [...form].map(([name, value]) => [name, describe(value)]);
+    form.set("a", "only");
+    form.set("new", "1");
+    form.delete("b");
+    const seen = [];
+    form.forEach((value, name) => seen.push(name));
+    return [
+      all,
+      [form.get("a"), form.getAll("a"), form.get("missing"), form.getAll("missing"), form.has("b"), form.has("new")],
+      [...form.keys()],
+      [...form.values()].map(describe),
+      seen,
+      String(form),
+    ];`,
+  "FormData: from a form element": `
+    const form = document.createElement("form");
+    form.innerHTML = '<input name="text" value="a b"><input name="off" disabled value="x"><input type="checkbox" name="check" checked><input type="checkbox" name="unchecked">' +
+      '<input type="radio" name="radio" value="1"><input type="radio" name="radio" value="2" checked><select name="select"><option>one<option selected>two</select>' +
+      '<textarea name="area">line 1\\nline 2</textarea><input value="unnamed"><button name="button" value="pressed">Go</button><input type="hidden" name="hidden" value="h">';
+    document.body.append(form);
+    const entries = [...new FormData(form)];
+    const withButton = [...new FormData(form, form.querySelector("button"))];
+    form.remove();
+    const attempt = (run) => { try { return run(); } catch (error) { return error.name; } };
+    return [entries, withButton, attempt(() => new FormData(document.body))];`,
+  "FormData: sent as multipart/form-data": `
+    const form = new FormData();
+    form.append("plain", "a value");
+    form.append("multi\\nline \\"quoted\\"", "one\\ntwo\\r\\nthree\\rfour");
+    form.append("unicode é", "日本語");
+    form.append("file", new Blob(["file content"], { type: "text/plain" }), "note \\"1\\".txt");
+    form.append("untyped", new Blob([new Uint8Array([104, 105])]));
+    return [
+      await outcome(fetch(api(A, {}), { method: "POST", body: form })),
+      await outcome(fetch(api(A, {}), { method: "POST", body: new FormData() })),
+      new Request(api(A, {}), { method: "POST", body: form }).headers.get("content-type").replace(/[A-Za-z0-9]{16}$/, ""),
+    ];`,
+  "FormData: formData() of a response": `
+    const describe = async (value) => (value instanceof File ? ["File", value.name, value.type, await value.text()] : value);
+    const read = async (response) => {
+      try {
+        const entries = [];
+        for (const [name, value] of await response.formData()) entries.push([name, await describe(value)]);
+        return entries;
+      } catch (error) {
+        return error.name;
+      }
+    };
+    const form = new FormData();
+    form.append("a", "1");
+    form.append("b", "two\\nlines");
+    form.append("f", new Blob(["content"], { type: "text/x-note" }), "n.txt");
+    const sent = new Request(api(A, { echo: 1 }), { method: "POST", body: form });
+    const type = sent.headers.get("content-type");
+    return [
+      await read(await fetch(api(A, { echo: 1, type }), { method: "POST", body: form })),
+      await read(await fetch(api(A, { echo: 1, type: "application/x-www-form-urlencoded" }), { method: "POST", body: "a=1&b=x+y&a=%C3%A9" })),
+      await read(await fetch(api(A, { echo: 1, type: "text/plain" }), { method: "POST", body: "a=1" })),
+      await read(new Response(form)),
+      await read(new Response(new URLSearchParams("q=1"))),
+    ];`,
 };
