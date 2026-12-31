@@ -1,0 +1,8 @@
+- generic [active] [ref=e1]:
+  - button "Shown in a hidden box" [ref=e3]
+  - button "Shown two levels down" [ref=e4]
+  - heading "Before the hidden part" [level=2] [ref=e6]
+  - generic [aria-hidden] [ref=e7]:
+    - heading [level=3] [ref=e8]: Hidden from assistive technology
+    - paragraph [ref=e9]: But there to see
+  - heading "After the hidden part" [level=2] [ref=e10]

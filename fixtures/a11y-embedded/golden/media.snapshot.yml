@@ -1,0 +1,25 @@
+- generic [active] [ref=e1]:
+  - heading "Media and canvas" [level=1] [ref=e2]
+  - paragraph [ref=e3]: "Video: after"
+  - paragraph [ref=e5]:
+    - text: "Video with a label:"
+    - generic "Labelled video" [ref=e6]
+  - paragraph [ref=e7]:
+    - text: "Video with fallback:"
+    - generic [ref=e8]: Fallback
+  - paragraph [ref=e9]: "Audio without controls: after"
+  - paragraph [ref=e10]: "Audio with fallback:"
+  - paragraph [ref=e11]: "Canvas: after"
+  - paragraph [ref=e13]:
+    - text: "Canvas with a label:"
+    - generic "Labelled canvas" [ref=e14]
+  - paragraph [ref=e15]:
+    - text: "Canvas with fallback:"
+    - generic [ref=e16]: Fallback
+  - paragraph [ref=e17]:
+    - text: "Canvas with a role:"
+    - img "Chart" [ref=e18]
+  - paragraph [ref=e19]: "Hidden canvas: after"
+  - paragraph [ref=e20]:
+    - text: "Video with a title:"
+    - generic "Titled video" [ref=e21]

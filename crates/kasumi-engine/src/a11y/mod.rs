@@ -4,6 +4,7 @@
 //! Core-AAM where they agree with Chromium, and Chromium where they differ.
 
 mod controls;
+pub(crate) use controls::{range_value, sanitized};
 mod mathml;
 mod name;
 mod roles;

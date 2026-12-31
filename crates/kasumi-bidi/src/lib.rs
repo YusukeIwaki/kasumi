@@ -161,6 +161,7 @@ impl Session {
             "input" => modules::input::dispatch(self, name, params),
             "storage" => modules::storage::dispatch(self, name, params),
             "kasumi:accessibility" => modules::kasumi_accessibility::dispatch(self, name, params),
+            "kasumi:agent" => modules::kasumi_agent::dispatch(self, name, params),
             _ => Err(unknown()),
         }
         .map(Some)

@@ -1,0 +1,71 @@
+- generic [active] [ref=e1]:
+  - heading "Validity" [level=1] [ref=e2]
+  - generic [ref=e3]:
+    - paragraph [ref=e4]:
+      - textbox "required, empty" [ref=e5]
+    - paragraph [ref=e6]:
+      - textbox "required, filled" [ref=e7]: x
+    - paragraph [ref=e8]:
+      - textbox "email, bad" [ref=e9]: not an address
+    - paragraph [ref=e10]:
+      - textbox "email, good" [ref=e11]: a@example.com
+    - paragraph [ref=e12]:
+      - textbox "email, empty" [ref=e13]
+    - paragraph [ref=e14]:
+      - textbox "url, bad" [ref=e15]: no scheme
+    - paragraph [ref=e16]:
+      - spinbutton "number, above max" [ref=e17]: "9"
+    - paragraph [ref=e18]:
+      - spinbutton "number, below min" [ref=e19]: "0"
+    - paragraph [ref=e20]:
+      - spinbutton "number, in range" [ref=e21]: "3"
+    - paragraph [ref=e22]:
+      - spinbutton "number, step mismatch" [ref=e23]: "3"
+    - paragraph [ref=e24]:
+      - textbox "minlength, short" [ref=e25]: abc
+    - paragraph [ref=e26]:
+      - textbox "maxlength, long" [ref=e27]: abc
+    - paragraph [ref=e28]:
+      - checkbox "checkbox, required" [ref=e29]
+    - paragraph [ref=e30]:
+      - checkbox "checkbox, required and checked" [checked] [ref=e31]
+    - paragraph [ref=e32]:
+      - radio "radio, required" [ref=e33]
+    - paragraph [ref=e34]:
+      - combobox "select, required" [ref=e35]:
+        - option "Choose" [selected]
+        - option "One"
+    - paragraph [ref=e36]:
+      - combobox "select, required and chosen" [ref=e37]:
+        - option "Choose"
+        - option "One" [selected]
+    - paragraph [ref=e38]:
+      - textbox "textarea, required" [ref=e39]
+    - paragraph [ref=e40]:
+      - textbox "required, disabled" [disabled] [ref=e41]
+    - paragraph [ref=e42]:
+      - textbox "required, readonly" [ref=e43]
+    - paragraph [ref=e44]:
+      - textbox "required, aria-invalid false" [ref=e45]
+    - paragraph [ref=e46]:
+      - textbox "aria-invalid true" [invalid] [ref=e47]: x
+    - paragraph [ref=e48]:
+      - textbox "aria-invalid spelling" [invalid=spelling] [ref=e49]: x
+    - paragraph [ref=e50]:
+      - textbox "date, below min" [ref=e51]: 2024-01-01
+    - paragraph [ref=e52]:
+      - slider "range, clamped" [ref=e53]: "10"
+    - paragraph [ref=e54]:
+      - textbox "date, required" [ref=e55]
+    - paragraph [ref=e56]:
+      - spinbutton "number, required" [ref=e57]
+    - paragraph
+    - paragraph [ref=e58]:
+      - button "Button" [ref=e59]
+      - textbox "role textbox" [invalid]
+  - paragraph [ref=e61]:
+    - textbox "required, in a novalidate form" [ref=e62]
+  - paragraph [ref=e63]:
+    - textbox "required, outside a form" [ref=e64]
+  - group [ref=e65]:
+    - textbox "required, in a disabled fieldset" [disabled] [ref=e66]

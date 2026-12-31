@@ -45,7 +45,7 @@ push の前に、テスト・clippy・fmt・typecheck をすべて通す。
 | 場所 | 何を確かめるか |
 | --- | --- |
 | `tests/bidi/` | BiDi コマンド・イベント単体の振る舞い |
-| `tests/golden/` | 各フィクスチャを開いた直後の a11y ツリーと画像が Chromium と一致するか |
+| `tests/golden/` | 各フィクスチャを開いた直後の a11y ツリー、スナップショット、画像が Chromium(スナップショットは Playwright)と一致するか |
 | `tests/scenarios/` | エージェントの一連の操作(開く → 探す → クリック → 遷移先を見る)が通るか |
 | `tests/support/*.test.ts` | 比較ロジック自体 |
 

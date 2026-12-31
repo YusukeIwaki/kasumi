@@ -1,0 +1,5 @@
+- generic [active] [ref=e1]:
+  - heading "Another page" [level=1] [ref=e2]
+  - paragraph [ref=e3]:
+    - link "Back to the first page" [ref=e4] [cursor=pointer]:
+      - /url: index.html

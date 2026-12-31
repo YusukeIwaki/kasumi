@@ -1,0 +1,25 @@
+- generic [active] [ref=e1]:
+  - generic [ref=e2]:
+    - generic [ref=e3]:
+      - generic [ref=e4]:
+        - radio "Small" [checked]
+      - text: Small
+    - generic [ref=e5]:
+      - generic [ref=e6]:
+        - radio "Large"
+      - text: Large
+  - button "Deep in wrappers" [ref=e10]
+  - list [ref=e11]:
+    - listitem [ref=e12]: 4 rooms
+    - listitem [ref=e13]: 2,400 sqft
+  - list [ref=e14]:
+    - listitem [ref=e15]:
+      - generic [ref=e16]: "4"
+    - listitem [ref=e17]:
+      - generic [ref=e18]: 2,400
+  - generic "A tooltip" [ref=e19]: Wrapper with a title
+  - generic [ref=e20]: One wrapper.
+  - generic [ref=e22]: Many wrappers.
+  - generic [ref=e26]:
+    - generic [ref=e27]: First of two.
+    - generic [ref=e28]: Second of two.

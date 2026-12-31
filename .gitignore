@@ -2,3 +2,4 @@
 /node_modules
 *.actual.png
 *.actual.a11y.txt
+*.actual.snapshot.yml

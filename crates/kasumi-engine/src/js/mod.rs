@@ -112,6 +112,8 @@ pub(crate) struct Page {
     pub computed: RefCell<Option<(StylesKey, Rc<Styles>)>>,
     /// The layout made last, and what it was made from.
     pub laid_out: RefCell<Option<(StylesKey, Rc<Vec<layout::Rect>>)>>,
+    /// The refs the snapshots of the document have given to its elements.
+    pub refs: RefCell<crate::snapshot::Refs>,
 }
 
 /// Where a box that is scrolled into view ends up in the viewport.

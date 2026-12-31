@@ -1,0 +1,37 @@
+- generic [active] [ref=e1]:
+  - generic [ref=e2]:
+    - link "Trending" [ref=e3] [cursor=pointer]:
+      - /url: /trending
+    - link "Alltime" [ref=e4] [cursor=pointer]:
+      - /url: /alltime
+    - link "Latest" [ref=e5] [cursor=pointer]:
+      - /url: /latest
+  - generic [ref=e6]:
+    - generic [ref=e7]:
+      - generic [ref=e8]: Row one, first
+      - generic [ref=e9]: Row one, second
+    - generic [ref=e10]:
+      - generic [ref=e11]: Row two, first
+      - generic [ref=e12]: Row two, second
+  - generic [ref=e13]:
+    - generic [ref=e14]: A caption box
+    - generic [ref=e15]: Grouped cell
+  - generic [ref=e18]: Text directly in a table box
+  - paragraph [ref=e20]: A paragraph in a table box
+  - generic [ref=e21]: Inline table cell
+  - generic [ref=e23]: Row without a table
+  - generic [ref=e25]:
+    - generic [ref=e26]: Cell without a row
+    - generic [ref=e27]: Second cell
+  - list [ref=e28]:
+    - listitem [ref=e29]: List item as a cell
+    - listitem [ref=e30]: Second item
+  - navigation [ref=e31]:
+    - link "Navigation as a table" [ref=e32] [cursor=pointer]:
+      - /url: /one
+  - group "Labelled group" [ref=e33]:
+    - link "Role wins" [ref=e34] [cursor=pointer]:
+      - /url: /two
+  - generic "Labelled table box" [ref=e35]:
+    - link "Labelled" [ref=e36] [cursor=pointer]:
+      - /url: /three

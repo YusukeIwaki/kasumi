@@ -1,0 +1,18 @@
+- generic [active] [ref=e1]:
+  - heading "Script order" [level=1] [ref=e2]
+  - list [ref=e3]:
+    - listitem [ref=e4]: Static item one
+    - listitem [ref=e5]: Static item two
+    - listitem [ref=e6]: Static item three
+  - list [ref=e7]:
+    - listitem [ref=e8]: head script (loading, body missing, items 0)
+    - listitem [ref=e9]: inline script after one item (loading, body exists, items 1)
+    - listitem [ref=e10]: external script (loading, body exists, items 2)
+    - listitem [ref=e11]: last inline script (loading, body exists, items 3)
+    - listitem [ref=e12]: script after an error (loading, body exists, items 3)
+    - listitem [ref=e13]: readystatechange (interactive, body exists, items 3)
+    - listitem [ref=e14]: deferred script (interactive, body exists, items 3)
+    - listitem [ref=e15]: DOMContentLoaded listener (interactive, body exists, items 3)
+    - listitem [ref=e16]: DOMContentLoaded on window (interactive, body exists, items 3)
+    - listitem [ref=e17]: readystatechange (complete, body exists, items 3)
+    - listitem [ref=e18]: load listener (complete, body exists, items 3)

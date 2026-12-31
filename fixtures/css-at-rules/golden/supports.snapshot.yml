@@ -1,0 +1,11 @@
+- generic [active] [ref=e1]:
+  - heading "@supports" [level=1] [ref=e2]
+  - list [ref=e3]:
+    - listitem [ref=e4]: "e: unsupported vendor property"
+    - listitem [ref=e5]: "f: not, supported"
+    - listitem [ref=e6]: "g: and, one unsupported"
+    - listitem [ref=e7]: "k: selector() with an unknown pseudo-class"
+    - listitem [ref=e8]: "m: and mixed with or"
+    - listitem [ref=e9]: "p: unsupported @supports in @media"
+    - listitem [ref=e10]: "s: not without a space"
+    - listitem [ref=e11]: "v: trailing semicolon"

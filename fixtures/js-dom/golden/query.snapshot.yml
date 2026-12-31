@@ -1,0 +1,65 @@
+- generic [active] [ref=e1]:
+  - heading "Querying the DOM" [level=1] [ref=e2]
+  - generic "Area" [ref=e3]:
+    - paragraph [ref=e4]:
+      - text: Lead
+      - link "link" [ref=e5] [cursor=pointer]:
+        - /url: /target?x=1#frag
+    - paragraph [ref=e6]: Second
+    - textbox "hint" [disabled] [ref=e7]: changed
+    - checkbox [checked] [ref=e8]
+    - img "Picture" [ref=e9]
+  - table [ref=e10]:
+    - rowgroup [ref=e11]:
+      - row [ref=e12]:
+        - cell "new first row" [ref=e13]
+      - row [ref=e14]:
+        - columnheader "Head" [ref=e15]
+    - rowgroup [ref=e16]:
+      - row [ref=e17]:
+        - cell "cell zero" [ref=e18]
+        - cell "cell one" [ref=e19]
+        - cell "cell two" [ref=e20]
+      - row [ref=e21]:
+        - cell "last row" [ref=e22]
+  - list [ref=e23]:
+    - listitem [ref=e24]: "querySelector: link"
+    - listitem [ref=e25]: "querySelector miss: null"
+    - listitem [ref=e26]: "querySelectorAll: [\"P\",\"P\",\"field\",\"check\"]"
+    - listitem [ref=e27]: "scoped querySelectorAll: [\"link\",\"field\",\"check\",\"pic\"]"
+    - listitem [ref=e28]: "invalid selector: SyntaxError"
+    - listitem [ref=e29]: "matches: [true,false,true]"
+    - listitem [ref=e30]: "closest: [\"area\",null]"
+    - listitem [ref=e31]: "getElementsByTagName: 2"
+    - listitem [ref=e32]: "getElementsByClassName: 1"
+    - listitem [ref=e33]: "children: [\"P\",\"P\",\"field\",\"check\",\"pic\"]"
+    - listitem [ref=e34]: "first and last element child: [\"lead\",\"pic\"]"
+    - listitem [ref=e35]: "element siblings: [\"lead\",\"field\"]"
+    - listitem [ref=e36]: "tagName and localName: [\"SECTION\",\"section\",\"SECTION\"]"
+    - listitem [ref=e37]: "getAttribute: [\"Area\",null,\"Area\"]"
+    - listitem [ref=e38]: "attribute names: [\"id\",\"class\",\"data-user-id\",\"data-kind\",\"title\",\"data-new\"]"
+    - listitem [ref=e39]: "hasAttribute: [true,false]"
+    - listitem [ref=e40]: "toggleAttribute: [true,true,false,false]"
+    - listitem [ref=e41]: "id and className: [\"area\",\"box wide\"]"
+    - listitem [ref=e42]: "classList: [\"box tall\",true,false,1]"
+    - listitem [ref=e43]: "dataset: [\"42\",\"demo\",true]"
+    - listitem [ref=e44]: "dataset write: yes"
+    - listitem [ref=e45]: "style attribute: display: block; background-color: red;"
+    - listitem [ref=e46]: "style read: [\"block\",\"red\",\"\"]"
+    - listitem [ref=e47]: "style after clearing display: background-color: red;"
+    - listitem [ref=e48]: "input properties: [\"initial\",\"text\",\"hint\",false]"
+    - listitem [ref=e49]: "input after writes: [\"initial\",true]"
+    - listitem [ref=e50]: "checkbox checked: true"
+    - listitem [ref=e51]: "link href is absolute: [true,true,\"/target?x=1#frag\"]"
+    - listitem [ref=e52]: "image properties: [\"Picture\",20,10,true]"
+    - listitem [ref=e53]: "table rows: [\"new first row\",\"Head\",\"cell zero,cell one,cell two\",\"last row\"]"
+    - listitem [ref=e54]: "row parents: [\"THEAD\",\"THEAD\",\"TBODY\",\"TBODY\"]"
+    - listitem [ref=e55]: "instanceof: [true,true,true,true,true,true,false]"
+    - listitem [ref=e56]: "illegal constructor: TypeError"
+    - listitem [ref=e57]: "location: [\"/query.html\",\"\",\"\",\"http:\",\"string\"]"
+    - listitem [ref=e58]: "URLSearchParams: [\"1\",[\"1\",\"3\"],\"two words\",\"x y\",false,null]"
+    - listitem [ref=e59]: "URLSearchParams toString: a=9&b=two+words&c=x+y&d=e%26f"
+    - listitem [ref=e60]: "URL: [\"http://example.test/dir/other/page.html?q=1#top\",\"http://example.test\",\"/dir/other/page.html\",\"?q=1\",\"#top\",\"1\"]"
+    - listitem [ref=e61]: "window: [true,true,true,\"function\"]"
+    - listitem [ref=e62]: "viewport: [1280,1024,1]"
+    - listitem [ref=e63]: "matchMedia: [true,false,false]"

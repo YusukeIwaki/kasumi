@@ -1,0 +1,75 @@
+- generic [active] [ref=e1]:
+  - generic [ref=e3]:
+    - banner [ref=e4]:
+      - link "Kiji | 技術メモの置き場" [ref=e5] [cursor=pointer]:
+        - /url: /
+        - text: Kiji
+      - search [ref=e6]:
+        - searchbox "記事をさがす" [ref=e7]
+    - main [ref=e8]:
+      - article [ref=e9]:
+        - generic [ref=e10]:
+          - generic [aria-hidden] [ref=e11]: 🧩
+          - heading "iOS の MDM で配る構成プロファイルの設計メモ" [level=1] [ref=e12]
+          - generic [ref=e13]:
+            - generic [ref=e14]: そら
+            - generic [ref=e15]:
+              - time [ref=e16]: 2026/04/18
+              - text: に公開
+        - generic [ref=e17]:
+          - generic [ref=e18]:
+            - list "トピック" [ref=e19]:
+              - listitem [ref=e20]:
+                - link "iOS" [ref=e21] [cursor=pointer]:
+                  - /url: /search?q=iOS
+              - listitem [ref=e22]:
+                - link "MDM" [ref=e23] [cursor=pointer]:
+                  - /url: /search?q=MDM
+              - listitem [ref=e24]:
+                - link "設計" [ref=e25] [cursor=pointer]:
+                  - /url: /search?q=%E8%A8%AD%E8%A8%88
+            - generic [ref=e26]:
+              - paragraph [ref=e27]: 構成プロファイルを 1 つにまとめると、少し変えるだけで全部を入れ直すことになります。
+              - heading "プロファイルは小さく分ける" [level=2] [ref=e28]
+              - paragraph [ref=e29]:
+                - text: Wi-Fi、証明書、制限は
+                - emphasis [ref=e30]: 別々の
+                - text: プロファイルにしておくと、変更の影響が小さくなります。
+              - heading "分け方の例" [level=2] [ref=e31]
+              - table [ref=e32]:
+                - rowgroup [ref=e33]:
+                  - row [ref=e34]:
+                    - columnheader "プロファイル" [ref=e35]
+                    - columnheader "変える頻度" [ref=e36]
+                - rowgroup [ref=e37]:
+                  - row [ref=e38]:
+                    - cell "Wi-Fi" [ref=e39]
+                    - cell "年に数回" [ref=e40]
+                  - row [ref=e41]:
+                    - cell "証明書" [ref=e42]
+                    - cell "毎年" [ref=e43]
+                  - row [ref=e44]:
+                    - cell "制限" [ref=e45]
+                    - cell "ほぼ変えない" [ref=e46]
+          - complementary [ref=e47]:
+            - heading "目次" [level=2] [ref=e48]
+            - list [ref=e49]:
+              - listitem [ref=e50]:
+                - link "プロファイルは小さく分ける" [ref=e51] [cursor=pointer]:
+                  - /url: "#split"
+              - listitem [ref=e52]:
+                - link "分け方の例" [ref=e53] [cursor=pointer]:
+                  - /url: "#table"
+            - button "いいね 34" [ref=e54]:
+              - text: いいね
+              - generic [ref=e55]: "34"
+    - contentinfo [ref=e56]:
+      - navigation "フッター" [ref=e57]:
+        - list [ref=e58]:
+          - listitem [ref=e59]:
+            - link "トップ" [ref=e60] [cursor=pointer]:
+              - /url: /
+          - listitem [ref=e61]:
+            - link "検索" [ref=e62] [cursor=pointer]:
+              - /url: /search
+  - alert [ref=e63]

@@ -1,0 +1,43 @@
+- generic [active] [ref=e1]:
+  - banner [ref=e2]:
+    - paragraph [ref=e3]: Site header
+    - navigation "Primary" [ref=e4]:
+      - link "Home" [ref=e5] [cursor=pointer]:
+        - /url: /
+      - link "About" [ref=e6] [cursor=pointer]:
+        - /url: /about
+  - main [ref=e7]:
+    - heading "Landmarks" [level=1] [ref=e8]
+    - generic [ref=e9]:
+      - heading "Unnamed section" [level=2] [ref=e10]
+      - paragraph [ref=e11]: No accessible name, so no region.
+    - region "Named section" [ref=e12]:
+      - paragraph [ref=e13]: Has a name, so it is a region.
+    - article [ref=e14]:
+      - heading "Article header" [level=2] [ref=e16]
+      - paragraph [ref=e17]: Article body.
+      - paragraph [ref=e19]: Article footer
+      - complementary [ref=e20]:
+        - paragraph [ref=e21]: "Aside of the article: no name, so no landmark."
+      - complementary "Named aside" [ref=e23]:
+        - paragraph [ref=e24]: Named aside of the article.
+      - complementary "Titled aside" [ref=e25]:
+        - paragraph [ref=e26]: Titled aside of the article.
+    - complementary [ref=e28]:
+      - paragraph [ref=e29]: Aside of a section.
+    - navigation "Secondary" [ref=e30]:
+      - complementary [ref=e31]:
+        - paragraph [ref=e32]: Aside of a navigation.
+    - complementary [ref=e33]:
+      - complementary [ref=e34]:
+        - paragraph [ref=e35]: Aside of an aside.
+    - complementary [ref=e36]:
+      - paragraph [ref=e37]: Related links
+    - paragraph [ref=e39]: Unnamed form
+    - form "Named form" [ref=e40]:
+      - paragraph [ref=e41]: Named form
+    - search [ref=e42]:
+      - paragraph [ref=e43]: Search landmark
+    - generic [ref=e44]: Contact address
+  - contentinfo [ref=e45]:
+    - paragraph [ref=e46]: Site footer

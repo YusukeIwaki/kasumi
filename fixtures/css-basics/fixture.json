@@ -5,43 +5,50 @@
       "name": "display",
       "path": "/display.html",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "failing"
     },
     {
       "name": "selectors",
       "path": "/selectors.html",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "pass"
     },
     {
       "name": "cascade",
       "path": "/cascade.html",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "pass"
     },
     {
       "name": "custom-properties",
       "path": "/custom-properties.html",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "pass"
     },
     {
       "name": "font",
       "path": "/font.html",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "pass"
     },
     {
       "name": "monospace-size",
       "path": "/monospace-size.html",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "pass"
     },
     {
       "name": "list-style",
       "path": "/list-style.html",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "pass"
     }
   ]
 }

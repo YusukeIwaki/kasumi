@@ -1,0 +1,21 @@
+- generic [active] [ref=e1]:
+  - heading "Frames" [level=1] [ref=e2]
+  - paragraph [ref=e3]:
+    - iframe [ref=e4]:
+      - generic [ref=f1e1]:
+        - paragraph [ref=f1e2]: Inside the frame
+        - button "Inner button" [ref=f1e3]
+  - paragraph [ref=e5]:
+    - iframe [ref=e6]:
+      - generic [ref=f2e1]:
+        - paragraph [ref=f2e2]: Inside the frame
+        - button "Inner button" [ref=f2e3]
+  - paragraph [ref=e7]:
+    - iframe [ref=e8]:
+      - paragraph [ref=f3e2]: Written inline
+  - paragraph [ref=e9]:
+    - iframe [ref=e10]:
+      - generic [ref=f4e1]:
+        - paragraph [ref=f4e2]: Inside the frame
+        - button "Inner button" [ref=f4e3]
+  - paragraph [ref=e11]: After the frames

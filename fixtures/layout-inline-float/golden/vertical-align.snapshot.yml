@@ -1,0 +1,11 @@
+- generic [active] [ref=e1]:
+  - paragraph [ref=e2]
+  - paragraph [ref=e9]: text beside a tall box
+  - paragraph [ref=e13]: baseline in a tall line
+  - table [ref=e17]:
+    - rowgroup [ref=e18]:
+      - row [ref=e19]:
+        - cell [ref=e20]
+        - cell [ref=e22]
+        - cell [ref=e24]
+        - cell [ref=e26]

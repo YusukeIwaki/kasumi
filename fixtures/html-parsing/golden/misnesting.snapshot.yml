@@ -1,0 +1,30 @@
+- generic [active] [ref=e1]:
+  - paragraph [ref=e2]:
+    - strong [ref=e3]:
+      - text: bold
+      - emphasis [ref=e4]: bold italic
+    - emphasis [ref=e5]: italic
+    - text: plain
+  - paragraph [ref=e6]:
+    - strong [ref=e7]: one
+  - paragraph [ref=e8]:
+    - strong [ref=e9]: two (still strong)
+    - text: three
+  - paragraph [ref=e10]:
+    - link [ref=e11] [cursor=pointer]:
+      - /url: /a
+      - text: link
+      - emphasis [ref=e12]: emphasis
+    - emphasis [ref=e13]: after link
+  - paragraph [ref=e14]: stray end tag ignored, also ignored.
+  - generic [ref=e16]:
+    - text: unclosed span
+    - strong [ref=e17]: and strong
+  - strong [ref=e18]:
+    - paragraph [ref=e19]: After the div
+    - link "first" [ref=e20] [cursor=pointer]:
+      - /url: /x
+    - link "second" [ref=e21] [cursor=pointer]:
+      - /url: /y
+    - button "one" [ref=e22]
+    - button "two" [ref=e23]

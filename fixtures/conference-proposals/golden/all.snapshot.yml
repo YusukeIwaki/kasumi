@@ -1,0 +1,136 @@
+- generic [active] [ref=e1]:
+  - navigation "メインメニュー" [ref=e2]:
+    - link "かすみカンファレンス 2027" [ref=e3] [cursor=pointer]:
+      - /url: /
+    - list [ref=e4]:
+      - listitem [ref=e5]:
+        - link "タイムテーブル" [ref=e6] [cursor=pointer]:
+          - /url: /timetable
+      - listitem [ref=e7]:
+        - link "プロポーザル" [ref=e8] [cursor=pointer]:
+          - /url: /proposal/all
+      - listitem [ref=e9]:
+        - link "ログイン" [ref=e10] [cursor=pointer]:
+          - /url: /login
+  - main [ref=e11]:
+    - heading "プロポーザル一覧" [level=1] [ref=e12]
+    - paragraph [ref=e13]: 6 件中 4 件を表示
+    - list "トラックで絞り込む" [ref=e14]:
+      - listitem [ref=e15]:
+        - link "すべて" [ref=e16] [cursor=pointer]:
+          - /url: /proposal/all
+      - listitem [ref=e17]:
+        - link "レギュラートーク" [ref=e18] [cursor=pointer]:
+          - /url: /proposal/all?track=%E3%83%AC%E3%82%AE%E3%83%A5%E3%83%A9%E3%83%BC%E3%83%88%E3%83%BC%E3%82%AF
+      - listitem [ref=e19]:
+        - link "LT" [ref=e20] [cursor=pointer]:
+          - /url: /proposal/all?track=LT
+      - listitem [ref=e21]:
+        - link "チョークトーク" [ref=e22] [cursor=pointer]:
+          - /url: /proposal/all?track=%E3%83%81%E3%83%A7%E3%83%BC%E3%82%AF%E3%83%88%E3%83%BC%E3%82%AF
+      - listitem [ref=e23]:
+        - link "スポンサーセッション" [ref=e24] [cursor=pointer]:
+          - /url: /proposal/all?track=%E3%82%B9%E3%83%9D%E3%83%B3%E3%82%B5%E3%83%BC%E3%82%BB%E3%83%83%E3%82%B7%E3%83%A7%E3%83%B3
+    - article [ref=e25]:
+      - paragraph [ref=e26]: レギュラートーク
+      - heading [level=2] [ref=e27]:
+        - link "小さなブラウザエンジンを一から作って分かったこと" [ref=e28] [cursor=pointer]:
+          - /url: /proposal/101
+      - paragraph [ref=e29]:
+        - generic [ref=e30]: 霞 みどり
+        - link "霞 みどり のプロフィール" [ref=e31] [cursor=pointer]:
+          - /url: https://social.example/kasumi_midori
+          - text: "@kasumi_midori"
+      - heading "扱うテーマ / 技術要素" [level=3] [ref=e32]
+      - paragraph [ref=e33]: ブラウザ、Rust、アクセシビリティ
+      - heading "背景 / 課題設定" [level=3] [ref=e34]
+      - paragraph [ref=e35]: 既存のブラウザは高機能だが重い。必要な部分だけを作ると何が残るのかを確かめた。
+      - heading "このセッションで得られること" [level=3] [ref=e36]
+      - list [ref=e37]:
+        - listitem [ref=e38]: HTML パーサの最小構成
+        - listitem [ref=e39]: アクセシビリティツリーの作り方
+      - generic [ref=e40]:
+        - term [ref=e41]: 対象者レベル
+        - definition [ref=e42]: 中級
+      - paragraph [ref=e43]:
+        - text: 採択
+        - time [ref=e44]: 2027/01/09 15:00〜
+        - text: ホール A
+      - paragraph [ref=e45]:
+        - button "お気に入り" [disabled] [ref=e46]
+    - article [ref=e47]:
+      - paragraph [ref=e48]: LT
+      - heading [level=2] [ref=e49]:
+        - link "テストを先に書くと設計がどう変わるか" [ref=e50] [cursor=pointer]:
+          - /url: /proposal/102
+      - paragraph [ref=e51]:
+        - generic [ref=e52]: 浜 太郎
+      - heading "扱うテーマ / 技術要素" [level=3] [ref=e53]
+      - paragraph [ref=e54]: テスト、設計
+      - heading "背景 / 課題設定" [level=3] [ref=e55]
+      - paragraph [ref=e56]: 後からテストを書こうとして書けなかった経験から。
+      - heading "このセッションで得られること" [level=3] [ref=e57]
+      - list [ref=e58]:
+        - listitem [ref=e59]: テストしやすい境界の見つけ方
+      - generic [ref=e60]:
+        - term [ref=e61]: 対象者レベル
+        - definition [ref=e62]: 初級
+      - paragraph [ref=e63]: 選考中
+      - paragraph [ref=e64]:
+        - button "お気に入り" [disabled] [ref=e65]
+    - article [ref=e66]:
+      - paragraph [ref=e67]: チョークトーク
+      - heading [level=2] [ref=e68]:
+        - link "運用で学んだログの残し方" [ref=e69] [cursor=pointer]:
+          - /url: /proposal/103
+      - paragraph [ref=e70]:
+        - generic [ref=e71]: 森 さくら
+        - link "森 さくら のプロフィール" [ref=e72] [cursor=pointer]:
+          - /url: https://social.example/mori_sakura
+          - text: "@mori_sakura"
+      - heading "扱うテーマ / 技術要素" [level=3] [ref=e73]
+      - paragraph [ref=e74]: 運用、可観測性
+      - heading "背景 / 課題設定" [level=3] [ref=e75]
+      - paragraph [ref=e76]: 障害のたびにログが足りなかった。
+      - heading "このセッションで得られること" [level=3] [ref=e77]
+      - list [ref=e78]:
+        - listitem [ref=e79]: 何を残すかの判断基準
+        - listitem [ref=e80]: 残しすぎないための工夫
+      - generic [ref=e81]:
+        - term [ref=e82]: 対象者レベル
+        - definition [ref=e83]: 中級
+      - paragraph [ref=e84]:
+        - text: 採択
+        - time [ref=e85]: 2027/01/10 11:00〜
+        - text: 交流スペース
+      - paragraph [ref=e86]:
+        - button "お気に入り" [disabled] [ref=e87]
+    - article [ref=e88]:
+      - paragraph [ref=e89]: レギュラートーク
+      - heading [level=2] [ref=e90]:
+        - link "型で守るフォーム入力" [ref=e91] [cursor=pointer]:
+          - /url: /proposal/104
+      - paragraph [ref=e92]:
+        - generic [ref=e93]: 岡 ひかり
+      - heading "扱うテーマ / 技術要素" [level=3] [ref=e94]
+      - paragraph [ref=e95]: TypeScript、フォーム
+      - heading "背景 / 課題設定" [level=3] [ref=e96]
+      - paragraph [ref=e97]: 入力検証のコードが画面ごとに違っていた。
+      - heading "このセッションで得られること" [level=3] [ref=e98]
+      - list [ref=e99]:
+        - listitem [ref=e100]: 検証ルールを型から導く方法
+      - generic [ref=e101]:
+        - term [ref=e102]: 対象者レベル
+        - definition [ref=e103]: 初級
+      - paragraph [ref=e104]: 選考中
+      - paragraph [ref=e105]:
+        - button "お気に入り" [disabled] [ref=e106]
+    - navigation "ページ" [ref=e107]:
+      - list [ref=e108]:
+        - listitem [ref=e109]:
+          - generic [ref=e110]: "1"
+        - listitem [ref=e111]:
+          - link "2" [ref=e112] [cursor=pointer]:
+            - /url: /proposal/all?page=2
+  - contentinfo [ref=e113]:
+    - paragraph [ref=e114]: © Kasumi Conference

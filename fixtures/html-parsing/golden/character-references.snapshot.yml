@@ -1,0 +1,10 @@
+- generic [active] [ref=e1]:
+  - paragraph [ref=e2]: "Named: & < > \" ' © ® … — → α ♥ € ¥"
+  - paragraph [ref=e3]: "Without semicolon: & < > © end ¬it; ∉"
+  - paragraph [ref=e4]: "Numeric: A A あ 😀 😀"
+  - paragraph [ref=e5]: "Replaced: � � � – €"
+  - paragraph [ref=e6]: "Not references: & &; &unknown; &#; &#x; AT&T a&b=c"
+  - paragraph [ref=e7]:
+    - link "Attribute & text" [ref=e8] [cursor=pointer]:
+      - /url: /search?a=1&b=2&copy=3&lt=4
+  - paragraph [ref=e9]: No break space and wide spaces here

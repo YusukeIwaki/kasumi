@@ -1,0 +1,64 @@
+- generic [active] [ref=e1]:
+  - banner [ref=e2]:
+    - paragraph [ref=e3]:
+      - link "かすみ天気" [ref=e4] [cursor=pointer]:
+        - /url: /
+  - main [ref=e5]:
+    - heading "福岡市の雨雲レーダー" [level=1] [ref=e6]
+    - status [ref=e7]: 15:00 (現在) の雨雲
+    - generic [ref=e8]:
+      - img "15:00 の雨雲レーダー画像" [ref=e9]
+      - group "時刻の操作" [ref=e10]:
+        - button "前の時刻" [disabled] [ref=e11]
+        - slider "時刻" [ref=e12]: "0"
+        - button "次の時刻" [ref=e13]
+        - button "再生" [ref=e14]
+    - region [ref=e15]:
+      - heading "福岡市中央区の雨" [level=2] [ref=e16]
+      - paragraph [ref=e17]: "15:00 ごろ: 降っていない (0mm/h)"
+      - table [ref=e18]:
+        - caption [ref=e19]: 10分ごとの雨の強さ
+        - rowgroup [ref=e20]:
+          - row [ref=e21]:
+            - columnheader "時刻" [ref=e22]
+            - columnheader "雨量(mm/h)" [ref=e23]
+            - columnheader "強さ" [ref=e24]
+        - rowgroup [ref=e25]:
+          - row [ref=e26]:
+            - rowheader "15:00" [ref=e27]
+            - cell "0" [ref=e28]
+            - cell "降っていない" [ref=e29]
+          - row [ref=e30]:
+            - rowheader "15:10" [ref=e31]
+            - cell "0" [ref=e32]
+            - cell "降っていない" [ref=e33]
+          - row [ref=e34]:
+            - rowheader "15:20" [ref=e35]
+            - cell "0.5" [ref=e36]
+            - cell "弱い雨" [ref=e37]
+          - row [ref=e38]:
+            - rowheader "15:30" [ref=e39]
+            - cell "4" [ref=e40]
+            - cell "雨" [ref=e41]
+          - row [ref=e42]:
+            - rowheader "15:40" [ref=e43]
+            - cell "12" [ref=e44]
+            - cell "やや強い雨" [ref=e45]
+          - row [ref=e46]:
+            - rowheader "15:50" [ref=e47]
+            - cell "32" [ref=e48]
+            - cell "激しい雨" [ref=e49]
+          - row [ref=e50]:
+            - rowheader "16:00" [ref=e51]
+            - cell "8" [ref=e52]
+            - cell "雨" [ref=e53]
+    - region [ref=e54]:
+      - heading "凡例" [level=2] [ref=e55]
+      - list [ref=e56]:
+        - listitem [ref=e57]: 弱い雨 (1mm/h 未満)
+        - listitem [ref=e59]: やや強い雨 (10mm/h 以上)
+        - listitem [ref=e61]: 激しい雨 (30mm/h 以上)
+    - paragraph [ref=e63]:
+      - link "福岡市の天気に戻る" [ref=e64] [cursor=pointer]:
+        - /url: /
+  - contentinfo [ref=e65]: © Kasumi Weather

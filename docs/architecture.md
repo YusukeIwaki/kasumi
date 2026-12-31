@@ -289,8 +289,19 @@ iframe の中身は、**必要になるまで読み込まない**(#68 の決定)
 | コマンド | 状態 | 内容 |
 | --- | --- | --- |
 | `kasumi:accessibility.getTree` | 実装済み | `{ context }` → `{ root: AXNode }` |
+| `kasumi:agent.snapshot` | 実装済み | `{ context }` → `{ snapshot: string }`。エージェント向けスナップショット(下) |
 
 `AXNode` は `{ role, name?, value?, properties?, children? }`。`role` は Chromium の内部ロール名(`RootWebArea`, `StaticText`, `heading` …)。無視されるノードは含めない。定義は `tests/support/a11y.ts`。
+
+## エージェント向けスナップショット
+
+エージェントに渡すのは Chromium のツリーそのものではなく、ref を振って削いだスナップショット。形は Playwright の ARIA スナップショット(AI モード)に合わせる(#175 の決定)。独自の形にすると正解が決められないが、Playwright の出力ならゴールデンにでき、Playwright MCP に慣れたモデルがそのまま読める。
+
+- 実装は `kasumi-engine` の `snapshot/`(`Engine::snapshot`)。BiDi の層は YAML を運ぶだけ。ほかのアダプタ(MCP など)も同じ関数を呼ぶ。
+- 規則(ロール、名前、どの generic を畳むか、どの名前を省くか、YAML の引用)は Playwright の `ariaSnapshot` の実装(Apache-2.0)を読んで同じ手順にしてある。Chromium のツリー(`a11y/`)とはロールの名前も削ぎ方も違うので、別の木として DOM から作る。
+- ref(`e1`, `e2`, …)は、箱が見えて `pointer-events` が `none` でない要素に振る。同じ要素は、ロールと名前が変わらないあいだ同じ ref を保つ。文書が変わると 1 から振り直す。対応は `Page::refs` が持つ。
+- 箱が見えるかどうかにレイアウトの結果を使うので、スナップショットを取るとレイアウトが走る(a11y ツリーは走らない)。
+- iframe の中身は入らない(#194)。読み込んでいない画像の箱(#191)など、Chromium と合わない点は `fixture.json` の `snapshot: failing` と各 issue。
 
 ## 決めてある前提
 
@@ -414,7 +425,7 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 | 場所 | 何を確かめるか |
 | --- | --- |
 | `tests/bidi/` | BiDi コマンド・イベント単体の振る舞い |
-| `tests/golden/` | 各フィクスチャを開いた直後の a11y ツリーと画像が Chromium と一致するか |
+| `tests/golden/` | 各フィクスチャを開いた直後の a11y ツリー、スナップショット、画像が Chromium(スナップショットは Playwright)と一致するか |
 | `tests/scenarios/` | エージェントの一連の操作(開く → 探す → クリック → 遷移先を見る)が通るか |
 | `tests/support/*.test.ts` | 比較ロジック自体 |
 

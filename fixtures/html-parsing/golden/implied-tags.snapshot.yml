@@ -1,0 +1,24 @@
+- generic [active] [ref=e1]:
+  - heading [level=1] [ref=e2]:
+    - text: No html, head or body tags
+    - paragraph [ref=e3]: First paragraph
+    - paragraph [ref=e4]: Second paragraph
+    - list [ref=e5]:
+      - listitem [ref=e6]: One
+      - listitem [ref=e7]:
+        - text: Two
+        - list [ref=e8]:
+          - listitem [ref=e9]: Nested one
+          - listitem [ref=e10]: Nested two
+      - listitem [ref=e11]: Three
+    - paragraph [ref=e12]: A paragraph is closed by a list
+    - list [ref=e13]:
+      - listitem [ref=e14]: Alpha
+      - listitem [ref=e15]: Beta
+    - generic [ref=e16]:
+      - text: A div
+      - paragraph [ref=e17]: with a paragraph
+    - text: Text after the div
+    - paragraph
+  - heading "Heading two" [level=2] [ref=e18]
+  - heading "Heading three" [level=3] [ref=e19]

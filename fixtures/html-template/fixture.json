@@ -1,4 +1,4 @@
 {
   "description": "template: 中身は描画されず content に入り、表やリストの途中にも置け、スクリプトから複製して使えること。",
-  "pages": [{ "name": "index", "path": "/", "a11y": "pass", "image": "pass" }]
+  "pages": [{ "name": "index", "path": "/", "a11y": "pass", "image": "pass", "snapshot": "pass" }]
 }

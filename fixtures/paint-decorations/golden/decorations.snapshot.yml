@@ -1,0 +1,10 @@
+- generic [ref=e21]:
+  - paragraph [ref=e22]:
+    - text: underlined text here plain
+    - link "a link" [ref=e23] [cursor=pointer]:
+      - /url: "#x"
+    - text: struck through thick
+  - paragraph [ref=e24]:
+    - button "Enabled" [ref=e25]
+    - button "Disabled" [disabled] [ref=e26]
+    - textbox [disabled] [ref=e27]: disabled

@@ -1,0 +1,9 @@
+RootWebArea "Hidden and visible" focused
+  button "Shown in a hidden box"
+    StaticText "Shown in a hidden box"
+  button "Shown two levels down"
+    StaticText "Shown two levels down"
+  heading "Before the hidden part" level=2
+    StaticText "Before the hidden part"
+  heading "After the hidden part" level=2
+    StaticText "After the hidden part"

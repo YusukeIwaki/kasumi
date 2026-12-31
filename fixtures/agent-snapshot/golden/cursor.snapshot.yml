@@ -1,0 +1,14 @@
+- generic [active] [ref=e1]:
+  - button "Clickable button" [ref=e2] [cursor=pointer]
+  - button "Plain button" [ref=e3]
+  - link [ref=e4] [cursor=pointer]:
+    - /url: about:blank
+    - text: A link around a button
+    - button "Inner button" [ref=e5]
+  - generic [ref=e6] [cursor=pointer]: Clickable text
+  - generic [ref=e7] [cursor=pointer]:
+    - generic [ref=e8]: Clickable wrapper
+    - generic [ref=e9]: with two parts
+  - generic [ref=e10] [cursor=pointer]
+  - link "Link without a style" [ref=e11] [cursor=pointer]:
+    - /url: /plain

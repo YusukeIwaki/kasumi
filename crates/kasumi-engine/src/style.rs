@@ -54,6 +54,8 @@ h6 { font-size: 0.67em; margin-top: 2.33em; margin-bottom: 2.33em; font-weight: 
 b, strong, th { font-weight: bold; }
 small, sub, sup { font-size: smaller; }
 a:any-link { color: #0000ee; text-decoration: underline; }
+a:any-link, area:any-link, input[type=image i] { cursor: pointer; }
+button, input, select, textarea, label { cursor: default; }
 u, ins { text-decoration: underline; }
 q::before { content: open-quote; }
 q::after { content: close-quote; }
@@ -226,6 +228,10 @@ pub(crate) struct Style {
     pub display: Display,
     /// `visibility: visible`
     pub visible: bool,
+    /// `cursor: pointer`: what a page shows over the things it makes clickable.
+    pub cursor_pointer: bool,
+    /// `pointer-events` is not `none`.
+    pub pointer_events: bool,
     pub list_style: ListStyle,
     /// `white-space` preserves spaces and line breaks.
     pub preserve_whitespace: bool,
@@ -407,6 +413,8 @@ impl Style {
     const INITIAL: Style = Style {
         display: Display::Inline,
         visible: true,
+        cursor_pointer: false,
+        pointer_events: true,
         list_style: ListStyle::Disc,
         preserve_whitespace: false,
         pre_line: false,
@@ -469,6 +477,8 @@ impl Style {
     fn inherit(parent: &Style) -> Style {
         Style {
             visible: parent.visible,
+            cursor_pointer: parent.cursor_pointer,
+            pointer_events: parent.pointer_events,
             list_style: parent.list_style,
             preserve_whitespace: parent.preserve_whitespace,
             pre_line: parent.pre_line,
@@ -532,6 +542,8 @@ pub(crate) type ContainerSizes = HashMap<usize, (f32, f32)>;
 pub(crate) struct Generated {
     pub style: Style,
     pub pieces: Vec<Piece>,
+    /// The content is strings and `attr()` only: no counter, quote or image.
+    pub plain: bool,
 }
 
 /// One part of generated content. Chromium makes a text of its own for each.
@@ -1124,6 +1136,8 @@ fn resolve_generated(
             let outer = self.scope.len();
             self.apply(&pending.counters, depth + 1);
             let mut pieces: Vec<Piece> = Vec::new();
+            let plain =
+                pending.content.iter().all(|item| matches!(item, Content::Piece(Piece::Text(_))));
             for item in pending.content {
                 match item {
                     Content::Piece(Piece::Text(text)) if text.is_empty() => {}
@@ -1164,7 +1178,7 @@ fn resolve_generated(
             }
             self.scope.truncate(outer);
             self.resolved
-                .insert((node.index(), pseudo), Generated { style: pending.style, pieces });
+                .insert((node.index(), pseudo), Generated { style: pending.style, pieces, plain });
         }
 
         fn element(&mut self, node: NodeId, depth: usize) {
@@ -1648,6 +1662,20 @@ fn apply(style: &mut Style, declaration: &Declaration, inherited: &Style) {
                 "list-item" => Display::ListItem,
                 "flex" | "grid" => Display::Flex,
                 _ => return,
+            };
+        }
+        "cursor" => {
+            // The keyword comes last, after the images to try first.
+            style.cursor_pointer = match value.rsplit(',').next().unwrap_or("").trim() {
+                "inherit" | "unset" => inherited.cursor_pointer,
+                keyword => keyword == "pointer",
+            };
+        }
+        "pointer-events" => {
+            style.pointer_events = match value {
+                "none" => false,
+                "inherit" | "unset" => inherited.pointer_events,
+                _ => true,
             };
         }
         "visibility" => {

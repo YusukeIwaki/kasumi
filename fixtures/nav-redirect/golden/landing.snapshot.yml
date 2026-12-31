@@ -1,0 +1,5 @@
+- generic [active] [ref=e1]:
+  - heading "Landing" [level=1] [ref=e2]
+  - paragraph [ref=e3]: This document was reached through two redirects.
+  - paragraph [ref=e4]: Written by a script that was reached through a redirect.
+  - paragraph [ref=e5]: The target of the fragment.

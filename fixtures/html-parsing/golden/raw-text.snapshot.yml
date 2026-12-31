@@ -1,0 +1,7 @@
+- generic [active] [ref=e1]:
+  - heading "Raw text elements" [level=1] [ref=e2]
+  - paragraph [ref=e3]: Beforeafter
+  - textbox [ref=e4]: <b>not bold</b> & decoded
+  - paragraph [ref=e5]: Text with a <tag> and a lone < sign and <3 hearts
+  - paragraph [ref=e6]: After the comments
+  - paragraph [ref=e7]: End

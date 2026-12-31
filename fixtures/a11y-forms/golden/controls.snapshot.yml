@@ -1,0 +1,51 @@
+- generic [ref=e2]:
+  - paragraph [ref=e3]:
+    - textbox "Text" [ref=e4]: hello
+  - paragraph [ref=e5]:
+    - textbox "Default type" [ref=e6]:
+      - /placeholder: Placeholder
+  - paragraph [ref=e7]:
+    - searchbox "Search" [ref=e8]
+  - paragraph [ref=e9]:
+    - textbox "Email" [ref=e10]
+  - paragraph [ref=e11]:
+    - textbox "Password" [ref=e12]: secret
+  - paragraph [ref=e13]:
+    - spinbutton "Number" [ref=e14]: "3"
+  - paragraph [ref=e15]:
+    - textbox "Read only" [ref=e16]: fixed
+  - paragraph [ref=e17]:
+    - textbox "Disabled" [disabled] [ref=e18]
+  - paragraph [ref=e19]:
+    - checkbox "Unchecked" [ref=e20]
+    - checkbox "Checked" [checked] [ref=e21]
+    - checkbox "Disabled box" [disabled] [ref=e22]
+  - paragraph [ref=e23]:
+    - radio "Radio one" [checked] [ref=e24]
+    - radio "Radio two" [ref=e25]
+  - paragraph [ref=e26]:
+    - slider "Range" [ref=e27]: "2"
+  - paragraph [ref=e28]:
+    - button "Send" [ref=e29]
+    - button "Reset" [ref=e30]
+    - button "Plain button" [ref=e31]
+  - paragraph [ref=e32]:
+    - button "Button" [ref=e33]
+    - button "Disabled button" [disabled] [ref=e34]
+    - button "Pressed" [pressed] [ref=e35]
+  - paragraph [ref=e36]:
+    - textbox "Comment" [ref=e37]: Some text
+  - paragraph [ref=e38]:
+    - combobox "Fruit" [ref=e39]:
+      - option "Apple"
+      - option "Banana" [selected]
+      - option "Cherry" [disabled]
+  - paragraph [ref=e40]:
+    - listbox "List box" [ref=e41]:
+      - option "One" [selected] [ref=e42]
+      - option "Two" [ref=e43]
+  - paragraph [ref=e44]:
+    - progressbar "Progress" [ref=e45]
+    - meter "Meter" [ref=e46]
+  - paragraph [ref=e47]:
+    - status [ref=e48]: "42"

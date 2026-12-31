@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Hidden and visible</title>
+
+</head>
+<body>
+<div style="visibility: hidden">
+  <div style="visibility: visible">
+    <button>Shown in a hidden box</button>
+  </div>
+  <div style="visibility: hidden">
+    <button style="visibility: visible">Shown two levels down</button>
+  </div>
+  <div>
+    <div style="visibility: visible">
+      <button style="visibility: hidden">Hidden again</button>
+    </div>
+    <button>Hidden with its box</button>
+  </div>
+</div>
+<h2>Before the hidden part</h2>
+<div aria-hidden="true">
+  <h3>Hidden from assistive technology</h3>
+  <p>But there to see</p>
+</div>
+<h2>After the hidden part</h2>
+<div style="display: none"><button>Not displayed</button></div>
+<p hidden>Hidden paragraph</p>
+</body>
+</html>

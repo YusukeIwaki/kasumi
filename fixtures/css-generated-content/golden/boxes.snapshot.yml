@@ -1,0 +1,4 @@
+- generic [active] [ref=e1]:
+  - generic [ref=e4]: text generated text after
+  - paragraph [ref=e5]: Generated words before the text. Text of the element.
+  - paragraph [ref=e6]: Inbox 12

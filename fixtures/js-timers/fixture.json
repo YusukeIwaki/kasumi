@@ -1,6 +1,6 @@
 {
   "description": "タイマー、マイクロタスク、Promise、requestAnimationFrame で少しずつ書き換わるページ(/)と、書き換わり終えた状態を最初から持つページ(/after.html)。ゴールデンは後者だけ: 時間で変わるページはゴールデンでは扱わず、tests/bidi/timers.test.ts が / の終わった状態を after のゴールデンと比べる。",
   "pages": [
-    { "name": "after", "path": "/after.html", "a11y": "pass", "image": "pass" }
+    { "name": "after", "path": "/after.html", "a11y": "pass", "image": "pass", "snapshot": "pass" }
   ]
 }

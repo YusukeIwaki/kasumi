@@ -1,0 +1,14 @@
+- generic [active] [ref=e1]:
+  - paragraph [ref=e2]: plain background text padded end
+  - paragraph [ref=e3]: before tall border margin after
+  - paragraph [ref=e4]:
+    - text: badge and underline border and
+    - mark [ref=e5]: mark
+  - paragraph [ref=e6]: one a box that wraps over several lines of text end
+  - paragraph [ref=e7]: two a border that wraps too end
+  - paragraph [ref=e8]:
+    - generic [ref=e9]: outer inner outer
+    - text: left edge last
+  - paragraph [ref=e10]:
+    - link "link" [ref=e11] [cursor=pointer]:
+      - /url: "#x"

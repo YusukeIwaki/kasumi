@@ -1,0 +1,20 @@
+- generic [active] [ref=e1]:
+  - generic [ref=e13]:
+    - generic [ref=e14]: Tag
+    - generic [ref=e15]: Plain text item
+    - generic [ref=e16]: A filling item with enough text that it needs to wrap onto a second line once the available width has been used up by the other items in the row.
+  - generic [ref=e17]:
+    - strong [ref=e18]: Site name
+    - list [ref=e19]:
+      - listitem [ref=e20]: Home
+      - listitem [ref=e21]: News
+      - listitem [ref=e22]: Weather
+  - generic [ref=e23]:
+    - complementary [ref=e24]: Sidebarsecond linethird line
+    - main [ref=e25]: Main content
+  - paragraph [ref=e26]:
+    - text: Before
+    - generic [ref=e27]:
+      - generic [ref=e28]: one
+      - generic [ref=e29]: two
+    - text: after the inline flex container.

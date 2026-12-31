@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Generic nodes</title>
+<style>
+.choices input { width: 0; height: 0; opacity: 0; }
+</style>
+</head>
+<body>
+<div class="choices">
+  <label>
+    <span>
+      <input type="radio" name="size" value="small" checked>
+    </span>
+    <span>Small</span>
+  </label>
+  <label>
+    <span>
+      <input type="radio" name="size" value="large">
+    </span>
+    <span>Large</span>
+  </label>
+</div>
+<div>
+  <div>
+    <div>
+      <button>Deep in wrappers</button>
+    </div>
+  </div>
+</div>
+<ul>
+  <li><b>4</b> <abbr>rooms</abbr></li>
+  <li><b>2,400</b> <abbr>sqft</abbr></li>
+</ul>
+<ul>
+  <li><div>4</div></li>
+  <li><div>2,400</div></li>
+</ul>
+<div title="A tooltip">Wrapper with a title</div>
+<div><div>One wrapper.</div></div>
+<div><div><div><div>Many wrappers.</div></div></div></div>
+<div><div>First of two.</div><div>Second of two.</div></div>
+</body>
+</html>

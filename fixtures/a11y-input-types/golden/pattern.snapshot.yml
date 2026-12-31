@@ -1,0 +1,12 @@
+- generic [active] [ref=e1]:
+  - heading "Pattern" [level=1] [ref=e2]
+  - paragraph [ref=e3]:
+    - textbox "pattern, mismatch" [ref=e4]: ABC
+  - paragraph [ref=e5]:
+    - textbox "pattern, match" [ref=e6]: abc
+  - paragraph [ref=e7]:
+    - textbox "pattern, empty" [ref=e8]
+  - paragraph [ref=e9]:
+    - textbox "pattern, whole value" [ref=e10]: ab
+  - paragraph [ref=e11]:
+    - textbox "pattern, not a regular expression" [ref=e12]: x

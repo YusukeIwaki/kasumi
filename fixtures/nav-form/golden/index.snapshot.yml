@@ -1,0 +1,73 @@
+- generic [active] [ref=e1]:
+  - heading "Forms" [level=1] [ref=e2]
+  - generic [ref=e3]:
+    - textbox [ref=e4]: a b&c=d
+    - textbox [ref=e5]
+    - textbox [ref=e6]: no name
+    - button "Search" [ref=e7]
+  - generic [ref=e8]:
+    - textbox [ref=e9]: 霞
+    - textbox [ref=e10]: p@ss word
+    - button "Log in" [ref=e11]
+    - button "Other" [ref=e12]
+  - generic [ref=e13]:
+    - checkbox [checked] [ref=e14]
+    - checkbox [checked] [ref=e15]
+    - checkbox [ref=e16]
+    - radio [ref=e17]
+    - radio [checked] [ref=e18]
+    - combobox [ref=e19]:
+      - option "Apple"
+      - option "Banana" [selected]
+      - option "Cherry"
+    - combobox [ref=e20]:
+      - option "The first" [selected]
+      - option "Second"
+    - listbox [ref=e21]:
+      - option "One" [selected] [ref=e22]
+      - option "Two" [ref=e23]
+      - option "Three" [selected] [ref=e24]
+    - listbox [ref=e25]:
+      - option "One" [ref=e26]
+    - textbox [ref=e27]: Line one Line two
+    - textbox [disabled] [ref=e28]: x
+    - group [ref=e29]:
+      - textbox [ref=e31]: sent
+      - textbox [disabled] [ref=e32]: x
+    - button "Choose File" [ref=e33]
+    - button "x" [ref=e34]
+    - button "x" [ref=e35]
+    - button "Send it" [ref=e36]
+  - generic [ref=e37]:
+    - textbox [ref=e38]: Report "Q1"
+    - textbox [ref=e39]: two lines
+    - button "Upload" [ref=e40]
+  - generic [ref=e41]:
+    - textbox [ref=e42]: 1 = 2
+    - textbox [ref=e43]: x&y
+    - button "Send" [ref=e44]
+  - generic [ref=e45]:
+    - textbox [ref=e46]: v w
+    - textbox [ref=e47]: 1&2
+    - button "Send" [ref=e48]
+  - generic [ref=e49]:
+    - textbox [ref=e50]: v w
+    - textbox [ref=e51]: 1&2
+    - button "As multipart" [ref=e52]
+    - button "As urlencoded" [ref=e53]
+  - generic [ref=e54]:
+    - textbox [ref=e55]: "1"
+    - button "Stay" [ref=e56]
+  - generic [ref=e57]:
+    - textbox [ref=e58]: v
+    - button "Save" [ref=e59]
+  - generic [ref=e60]:
+    - textbox [ref=e61]: v
+    - button "Save" [ref=e62]
+  - generic [ref=e63]:
+    - textbox [ref=e64]: v
+    - button "Never sent" [ref=e65]
+  - textbox [ref=e67]: by script
+  - generic [ref=e68]:
+    - textbox [ref=e69]: v
+    - button "Close" [ref=e70]

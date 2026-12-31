@@ -1,0 +1,107 @@
+- generic [active] [ref=e1]:
+  - banner [ref=e2]:
+    - paragraph [ref=e3]:
+      - link "かすみ天気" [ref=e4] [cursor=pointer]:
+        - /url: /
+    - search [ref=e5]:
+      - searchbox "地名・郵便番号を入力" [ref=e6]
+      - button "検索" [ref=e7]
+  - navigation "現在位置" [ref=e8]:
+    - list [ref=e9]:
+      - listitem [ref=e10]:
+        - link "天気トップ" [ref=e11] [cursor=pointer]:
+          - /url: /
+      - listitem [ref=e12]:
+        - link "九州" [ref=e13] [cursor=pointer]:
+          - /url: /kyushu
+      - listitem [ref=e14]:
+        - link "福岡県" [ref=e15] [cursor=pointer]:
+          - /url: /fukuoka
+      - listitem [ref=e16]: 福岡市
+  - main [ref=e17]:
+    - heading "福岡市の天気" [level=1] [ref=e18]
+    - region [ref=e19]:
+      - heading "今日明日の天気" [level=2] [ref=e20]
+      - paragraph [ref=e21]: 2026年12月30日 18時00分発表
+      - generic [ref=e22]:
+        - generic [ref=e23]:
+          - heading "12月30日(水)" [level=3] [ref=e24]
+          - paragraph [ref=e25]:
+            - img "曇り" [ref=e26]
+            - text: 曇り
+          - paragraph [ref=e27]: 最高 12℃ 最低 2℃
+          - table [ref=e28]:
+            - caption [ref=e29]: 時間ごとの降水確率
+            - rowgroup [ref=e30]:
+              - row [ref=e31]:
+                - rowheader "時間" [ref=e32]
+                - cell "0-6" [ref=e33]
+                - cell "6-12" [ref=e34]
+                - cell "12-18" [ref=e35]
+                - cell "18-24" [ref=e36]
+              - row [ref=e37]:
+                - rowheader "降水" [ref=e38]
+                - cell "---" [ref=e39]
+                - cell "---" [ref=e40]
+                - cell "---" [ref=e41]
+                - cell "30％" [ref=e42]
+        - generic [ref=e43]:
+          - heading "12月31日(木)" [level=3] [ref=e44]
+          - paragraph [ref=e45]:
+            - img "曇時々雨" [ref=e46]
+            - text: 曇時々雨
+          - paragraph [ref=e47]: 最高 11℃ 最低 6℃
+          - table [ref=e48]:
+            - caption [ref=e49]: 時間ごとの降水確率
+            - rowgroup [ref=e50]:
+              - row [ref=e51]:
+                - rowheader "時間" [ref=e52]
+                - cell "0-6" [ref=e53]
+                - cell "6-12" [ref=e54]
+                - cell "12-18" [ref=e55]
+                - cell "18-24" [ref=e56]
+              - row [ref=e57]:
+                - rowheader "降水" [ref=e58]
+                - cell "40％" [ref=e59]
+                - cell "90％" [ref=e60]
+                - cell "90％" [ref=e61]
+                - cell "70％" [ref=e62]
+    - region [ref=e63]:
+      - heading "週間天気" [level=2] [ref=e64]
+      - table [ref=e65]:
+        - rowgroup [ref=e66]:
+          - row [ref=e67]:
+            - columnheader "日付" [ref=e68]
+            - columnheader "1月1日(金)" [ref=e69]
+            - columnheader "1月2日(土)" [ref=e70]
+            - columnheader "1月3日(日)" [ref=e71]
+            - columnheader "1月4日(月)" [ref=e72]
+        - rowgroup [ref=e73]:
+          - row [ref=e74]:
+            - rowheader "天気" [ref=e75]
+            - cell "雨のち曇" [ref=e76]
+            - cell "曇り" [ref=e77]
+            - cell "曇り" [ref=e78]
+            - cell "曇一時雨" [ref=e79]
+          - row [ref=e80]:
+            - rowheader "気温(℃)" [ref=e81]
+            - cell "10 / 2" [ref=e82]
+            - cell "8 / 2" [ref=e83]
+            - cell "7 / 3" [ref=e84]
+            - cell "11 / 4" [ref=e85]
+          - row [ref=e86]:
+            - rowheader "降水確率(％)" [ref=e87]
+            - cell "60" [ref=e88]
+            - cell "30" [ref=e89]
+            - cell "30" [ref=e90]
+            - cell "50" [ref=e91]
+    - region [ref=e92]:
+      - heading "雨雲レーダー" [level=2] [ref=e93]
+      - paragraph [ref=e94]:
+        - link [ref=e95] [cursor=pointer]:
+          - /url: /radar.html
+          - img "福岡市周辺の雨雲レーダー" [ref=e96]
+      - paragraph [ref=e97]:
+        - link "雨雲の動きを見る" [ref=e98] [cursor=pointer]:
+          - /url: /radar.html
+  - contentinfo [ref=e99]: © Kasumi Weather

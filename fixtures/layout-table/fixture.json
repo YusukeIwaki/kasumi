@@ -5,13 +5,15 @@
       "name": "tables",
       "path": "/tables.html",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "pass"
     },
     {
       "name": "css-tables",
       "path": "/css-tables.html",
       "a11y": "pass",
-      "image": "failing"
+      "image": "failing",
+      "snapshot": "failing"
     }
   ]
 }

@@ -1,0 +1,48 @@
+- generic [active] [ref=e1]:
+  - heading "Form state" [level=1] [ref=e2]
+  - generic [ref=e3]:
+    - combobox [ref=e4]:
+      - option "First" [selected]
+      - option "Second"
+    - listbox [ref=e5]:
+      - option "One" [selected] [ref=e6]
+      - option "Two" [selected] [ref=e7]
+      - option "Three" [selected] [ref=e8]
+    - combobox [ref=e9]
+    - combobox [ref=e10]:
+      - option "X" [selected]
+      - option "Y" [disabled]
+      - option "Z"
+    - textbox [ref=e11]: kept
+    - checkbox [checked] [ref=e12]
+    - textbox [ref=e13]: start
+    - radio [ref=e14]
+    - radio [checked] [ref=e15]
+    - group [ref=e16]:
+      - textbox [ref=e17]
+    - button "Go" [ref=e18]
+    - button "img" [ref=e19] [cursor=pointer]
+  - textbox [ref=e20]
+  - list [ref=e21]:
+    - listitem [ref=e22]: "single: [\"b\",1,3,\"select-one\",3,[\"Beta\"]]"
+    - listitem [ref=e23]: "multi: [\"1\",0,\"select-multiple\",[\"One\",\"Three\"]]"
+    - listitem [ref=e24]: "empty: [\"\",-1,0]"
+    - listitem [ref=e25]: "option: [\"Gamma\",\"Gamma\",2,true,true,true,\"Alpha\"]"
+    - listitem [ref=e26]: "set value: [\"a\",0,false,true,true]"
+    - listitem [ref=e27]: "set selectedIndex: [\"Gamma\",[\"Gamma\"]]"
+    - listitem [ref=e28]: "set option.selected: [\"b\",false]"
+    - listitem [ref=e29]: "unknown value: [\"\",-1]"
+    - listitem [ref=e30]: "multi toggles: [\"Two\",\"Three\"]"
+    - listitem [ref=e31]: "multi set value: [\"One\"]"
+    - listitem [ref=e32]: "grouped: [3,\"x\",true,\"z\",null]"
+    - listitem [ref=e33]: "add: [4,\"d\",3,false]"
+    - listitem [ref=e34]: "remove: [3,\"a\",0]"
+    - listitem [ref=e35]: "options.length: [2,[\"Alpha\",\"Beta\"]]"
+    - listitem [ref=e36]: "emptied select: [\"\",-1]"
+    - listitem [ref=e37]: "reparsed: [\"Second\",1]"
+    - listitem [ref=e38]: "elements: [\"single\",\"multi\",\"empty\",\"select-one\",\"text\",\"check\",\"area\",\"r\",\"r\",\"set\",\"inside\",\"go\",\"outside\"]"
+    - listitem [ref=e39]: "elements by name: [\"text\",2,\"2\",\"[object RadioNodeList]\",\"check\",\"text\",13,\"outside\"]"
+    - listitem [ref=e40]: "form owner: [true,true,\"form\",\"main\",null]"
+    - listitem [ref=e41]: "reset: [\"initial\",true,\"start\",\"2\",\"Second\",[\"One\",\"Three\"],1]"
+    - listitem [ref=e42]: "reset prevented: kept"
+    - listitem [ref=e43]: "defaults: [\"initial\",true,\"start\"]"

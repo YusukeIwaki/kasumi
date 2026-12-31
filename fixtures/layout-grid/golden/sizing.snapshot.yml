@@ -1,0 +1,15 @@
+- generic [active] [ref=e1]:
+  - generic [ref=e9]:
+    - generic [ref=e10]: several short words here
+    - generic [ref=e11]: several short words here
+    - generic [ref=e12]: several short words that go past the limit of the column
+  - generic [ref=e14]:
+    - generic [ref=e15]: short
+    - generic [ref=e16]: several short words here
+    - generic [ref=e17]: several short words
+  - generic [ref=e24]:
+    - generic [ref=e25]: one
+    - generic [ref=e26]: two
+    - generic [ref=e27]: three
+    - generic [ref=e28]: four
+  - generic [ref=e29]: end

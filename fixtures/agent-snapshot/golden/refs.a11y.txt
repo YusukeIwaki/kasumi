@@ -1,0 +1,7 @@
+RootWebArea "Refs" focused
+  button "Save"
+    StaticText "Save"
+  button "Discard"
+    StaticText "Discard"
+  button "Help"
+    StaticText "Help"

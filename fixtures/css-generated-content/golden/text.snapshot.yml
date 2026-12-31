@@ -1,0 +1,25 @@
+- generic [active] [ref=e1]:
+  - heading "Text transforms" [level=1] [ref=e2]
+  - paragraph [ref=e3]: upper case straße ǆ i
+  - paragraph [ref=e4]: LOWER Case ΣΑΣ İ
+  - paragraph [ref=e5]: capitalize each word, it's "quoted" 3rd x-ray élan _under
+  - paragraph [ref=e6]: split across elements
+  - paragraph [ref=e7]: inherited by a child but reset
+  - paragraph [ref=e8]:
+    - button "button" [ref=e9]
+    - link "link" [ref=e10] [cursor=pointer]:
+      - /url: "#x"
+  - heading "heading name" [level=2] [ref=e11]
+  - paragraph [ref=e12]:
+    - textbox "input value" [ref=e13]: value
+    - textbox "placeholder" [ref=e14]
+  - paragraph [ref=e15]:
+    - img "alt text" [ref=e16]
+    - text: content
+  - paragraph [ref=e17]: before generated
+  - list [ref=e18]:
+    - listitem [ref=e19]: list item
+  - paragraph [ref=e20]: first line second line after an empty line
+  - paragraph [ref=e21]: kept spaces and line
+  - paragraph [ref=e22]: no wrap collapses
+  - generic [ref=e23]: in a div span on line two

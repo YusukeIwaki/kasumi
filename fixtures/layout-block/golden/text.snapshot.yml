@@ -1,0 +1,27 @@
+- generic [active] [ref=e1]:
+  - heading "Text flow and wrapping" [level=1] [ref=e2]
+  - paragraph [ref=e3]: This paragraph is narrow, so its text has to wrap onto several lines. Each line is about three hundred pixels wide before the next one starts.
+  - paragraph [ref=e4]: Centered text in a full-width block.
+  - paragraph [ref=e5]: Right-aligned text in a full-width block.
+  - paragraph [ref=e6]: Big red text
+  - paragraph [ref=e7]: Small gray text that sits below the big text.
+  - paragraph [ref=e8]:
+    - text: White text on a dark background, with
+    - strong [ref=e9]: bold words
+    - text: and
+    - link "a link" [ref=e10] [cursor=pointer]:
+      - /url: /x
+    - text: .
+  - paragraph [ref=e11]: A tall line.Second tall line after a break.
+  - heading "日本語のテキスト" [level=2] [ref=e12]
+  - paragraph [ref=e13]: 日本語の文章は単語の間に空白がないので、行の途中のどこででも折り返すことができます。この段落は幅が狭いので、何行かに分かれます。
+  - list [ref=e14]:
+    - listitem [ref=e15]: List item one
+    - listitem [ref=e16]:
+      - text: List item two, with
+      - emphasis [ref=e17]: emphasis
+  - list [ref=e18]:
+    - listitem [ref=e19]: Numbered item
+    - listitem [ref=e20]: Another numbered item
+  - blockquote [ref=e21]: A block quotation is indented on both sides.
+  - generic [ref=e22]: preformatted text keeps its line breaks

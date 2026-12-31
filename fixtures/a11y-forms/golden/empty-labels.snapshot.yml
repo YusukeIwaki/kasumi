@@ -1,0 +1,41 @@
+- generic [ref=e2]:
+  - paragraph [ref=e3]:
+    - searchbox [ref=e7]
+  - paragraph [ref=e8]:
+    - textbox [ref=e9]:
+      - /placeholder: Empty label
+  - paragraph [ref=e10]:
+    - textbox [ref=e11]:
+      - /placeholder: Label of spaces
+  - paragraph [ref=e12]:
+    - textbox [ref=e13]
+  - paragraph [ref=e14]:
+    - textbox [ref=e15]:
+      - /placeholder: Placeholder
+  - paragraph [ref=e16]:
+    - textbox [ref=e18]:
+      - /placeholder: Wrapped without text
+  - paragraph [ref=e19]:
+    - textbox [ref=e20]:
+      - /placeholder: With a value
+      - text: typed
+  - paragraph [ref=e21]:
+    - textbox [ref=e22]:
+      - /placeholder: Textarea with an empty label
+  - paragraph [ref=e23]:
+    - combobox [ref=e24]:
+      - option "One" [selected]
+  - paragraph [ref=e25]:
+    - checkbox [ref=e26]
+  - paragraph [ref=e27]:
+    - button [ref=e28]: Button text
+  - paragraph [ref=e29]:
+    - text: Second label
+    - textbox "Second label" [ref=e30]:
+      - /placeholder: Placeholder
+  - paragraph [ref=e31]:
+    - textbox [ref=e32]:
+      - /placeholder: Label with hidden text
+  - paragraph [ref=e33]:
+    - textbox [ref=e34]:
+      - /placeholder: Label with a decorative image

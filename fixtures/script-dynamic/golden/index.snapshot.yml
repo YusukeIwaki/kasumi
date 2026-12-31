@@ -1,0 +1,3 @@
+- generic [active] [ref=e1]:
+  - heading "Scripts that arrive later" [level=1] [ref=e2]
+  - paragraph [ref=e3]: The pages beside this one are driven by tests.
