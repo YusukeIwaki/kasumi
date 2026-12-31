@@ -34,7 +34,7 @@ push の前に、テスト・clippy・fmt・typecheck をすべて通す。
 2. エージェントが要素技術に分解し、ローカルで再現する**フィクスチャ**を作る。
 3. 同じフィクスチャを Chromium で開いて**ゴールデン**(a11y ツリーと縮小画像)を採る。
 4. kasumi の結果がゴールデンに一致するまで、機能を 1 issue ずつ実装する。
-5. issue を閉じるコミットで、[features.md](features.md) の該当する行を更新する。
+5. issue を閉じるコミットで、[features.md](features.md) からその番号を消し、行の記号を直す。
 
 作業の型は `.claude/skills/` にある(`site-goal`、`fixture`、`implement-capability`、`bidi-command`、`web-api`)。
 

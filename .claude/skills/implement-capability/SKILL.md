@@ -29,6 +29,6 @@ description: kind:capability の issue(HTML パース、CSS、レイアウト、
 
 1. 完了条件のページを `fixture.json` で `pass` にする。たまたま通った他のページ(テストが「失敗するはずが通った」と言う)も `pass` にする。
 2. `bun run test`、`cargo clippy --all-targets -- -D warnings`、`cargo fmt --check`、`bun run typecheck` が通る。
-3. `docs/features.md` の該当する行を更新する(記号、メモの issue 番号、冒頭の「最終更新」)。残した不足は issue にして、その番号をメモに書く。
+3. `docs/features.md` から、閉じる issue の番号を消し、その行の記号を直す(不足が残っていなければ ✅)。冒頭の「最終更新」も直す。残した不足は issue にして、その番号をメモに書く。
 4. 設計に影響したら `docs/architecture.md` を同じ PR で更新する。
 5. PR 本文に、通したフィクスチャと、見つけたが対応しなかったこと(issue 番号)を書く。
