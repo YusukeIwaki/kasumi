@@ -63,6 +63,32 @@ test("the host function is not reachable from page scripts", async () => {
   expect(await evaluate("typeof __kasumi_host")).toBe("undefined");
 });
 
+// Interfaces are made on first use (docs/architecture.md), which must not show.
+test("an interface is the same whether a script names it or a node needs it first", async () => {
+  // Named before any node of the kind exists.
+  expect(await evaluate("typeof HTMLTableRowElement")).toBe("function");
+  expect(await evaluate("Object.getPrototypeOf(HTMLTableRowElement) === HTMLElement")).toBe(true);
+  expect(await evaluate("document.createElement('tr') instanceof HTMLTableRowElement")).toBe(true);
+  // Needed by a node before any script names it.
+  expect(
+    await evaluate(
+      "const a = document.createElement('a'); a.constructor === HTMLAnchorElement && a.constructor.name",
+    ),
+  ).toBe("HTMLAnchorElement");
+  expect(await evaluate("new SubmitEvent('submit') instanceof Event")).toBe(true);
+  expect(await evaluate("document.location === location && location === window.location")).toBe(
+    true,
+  );
+});
+
+test("interface names are not enumerable and can be overwritten", async () => {
+  expect(await evaluate("'HTMLSpanElement' in window")).toBe(true);
+  expect(await evaluate("Object.keys(window).includes('HTMLSpanElement')")).toBe(false);
+  expect(await evaluate("window.HTMLSpanElement = 1; HTMLSpanElement")).toBe(1);
+  expect(await evaluate("document.createElement('span') instanceof HTMLElement")).toBe(true);
+  expect(await evaluate("HTMLSpanElement")).toBe(1);
+});
+
 test("DOM exceptions carry their name", async () => {
   expect(
     await evaluate(

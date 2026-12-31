@@ -194,7 +194,7 @@
       // (steps 5.4 to 5.9.6, and 11 and 12).
       let activated = null;
       if (event instanceof MouseEvent && event.type === "click") {
-        activated = [this, ...(event.bubbles ? path : [])].map((target) => activation(target)).find(Boolean) ?? null;
+        activated = [this, ...(event.bubbles ? path : [])].map((target) => user().activation(target)).find(Boolean) ?? null;
       }
       const undo = activated?.before?.();
       for (let i = path.length - 1; i >= 0 && !event[EVENT].stop; i--) invoke(path[i], event, 1);
@@ -639,10 +639,10 @@
       this.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, composed: true, view: globalThis }));
     }
     focus() {
-      if (isFocusable(this)) moveFocus(this);
+      if (user().isFocusable(this)) user().moveFocus(this);
     }
     blur() {
-      if (focused() === this) moveFocus(null);
+      if (focused() === this) user().moveFocus(null);
     }
   }
   Object.defineProperties(Element.prototype, ParentNode);
@@ -656,7 +656,7 @@
           const value = this.getAttribute(attribute);
           if (kind === "boolean") return value !== null;
           if (kind === "number") return value === null || Number.isNaN(Number(value)) ? 0 : Number(value);
-          if (kind === "url") return value === null ? "" : new URL(value, location.href).href;
+          if (kind === "url") return value === null ? "" : new URL(value, location().href).href;
           return value ?? "";
         },
         set(value) {
@@ -678,125 +678,297 @@
   }
   reflect(HTMLElement, [["title"], ["lang"], ["dir"], ["hidden", "boolean"], ["tabIndex", "number"], ["accessKey"]]);
 
-  const elementTypes = new Map();
-  const define = (name, tags, properties = [], base = HTMLElement) => {
-    const type = { [name]: class extends base {} }[name];
+  // ---- Interfaces made on first use ----
+  //
+  // An interface costs every realm that has it some memory, and a document
+  // uses few of them. These are made when a script first names one or when
+  // the first node of that kind gets its wrapper. The functions in here do not
+  // exist until then.
+
+  // The interface of the HTML elements with this local name, if they have
+  // one of their own.
+  const elementInterface = (tag) => {
+    switch (tag) {
+      case "a":
+        return "HTMLAnchorElement";
+      case "img":
+        return "HTMLImageElement";
+      case "link":
+        return "HTMLLinkElement";
+      case "script":
+        return "HTMLScriptElement";
+      case "style":
+        return "HTMLStyleElement";
+      case "form":
+        return "HTMLFormElement";
+      case "label":
+        return "HTMLLabelElement";
+      case "input":
+        return "HTMLInputElement";
+      case "button":
+        return "HTMLButtonElement";
+      case "select":
+        return "HTMLSelectElement";
+      case "option":
+        return "HTMLOptionElement";
+      case "textarea":
+        return "HTMLTextAreaElement";
+      case "div":
+        return "HTMLDivElement";
+      case "span":
+        return "HTMLSpanElement";
+      case "p":
+        return "HTMLParagraphElement";
+      case "h1":
+      case "h2":
+      case "h3":
+      case "h4":
+      case "h5":
+      case "h6":
+        return "HTMLHeadingElement";
+      case "ul":
+        return "HTMLUListElement";
+      case "ol":
+        return "HTMLOListElement";
+      case "li":
+        return "HTMLLIElement";
+      case "body":
+        return "HTMLBodyElement";
+      case "head":
+        return "HTMLHeadElement";
+      case "html":
+        return "HTMLHtmlElement";
+      case "title":
+        return "HTMLTitleElement";
+      case "template":
+        return "HTMLTemplateElement";
+      case "table":
+        return "HTMLTableElement";
+      case "thead":
+      case "tbody":
+      case "tfoot":
+        return "HTMLTableSectionElement";
+      case "tr":
+        return "HTMLTableRowElement";
+      case "td":
+      case "th":
+        return "HTMLTableCellElement";
+      default:
+        return null;
+    }
+  };
+
+  const htmlElement = (name, properties = []) => {
+    const type = { [name]: class extends HTMLElement {} }[name];
     reflect(type, properties);
-    for (const tag of tags) elementTypes.set(tag, type);
-    globalThis[name] = type;
     return type;
   };
-  define("HTMLAnchorElement", ["a"], [["href", "url"], ["target"], ["rel"], ["download"]]);
-  define("HTMLImageElement", ["img"], [["src", "url"], ["alt"], ["width", "number"], ["height", "number"]]);
-  define("HTMLLinkElement", ["link"], [["href", "url"], ["rel"], ["media"], ["type"]]);
-  define("HTMLScriptElement", ["script"], [["src", "url"], ["type"], ["async", "boolean"], ["defer", "boolean"]]);
-  define("HTMLStyleElement", ["style"], [["media"], ["type"]]);
-  define("HTMLFormElement", ["form"], [["action", "url"], ["method"], ["name"]]);
-  define("HTMLLabelElement", ["label"], [["htmlFor", "string", "for"]]);
-  const control = [["name"], ["disabled", "boolean"], ["required", "boolean"], ["value"]];
-  // HTML §4.10.5.4: once written, a control's value and checkedness live apart
-  // from the attributes, which keep the defaults.
-  const stateful = (type, property, read, write, convert) => {
-    Object.defineProperty(type.prototype, property, {
-      configurable: true,
-      get() {
-        return call(read, this[ID]);
-      },
-      set(value) {
-        call(write, this[ID], convert(value));
-      },
-    });
+
+  // Form controls (HTML §4.10).
+  const makeControl = (name) => {
+    const control = [["name"], ["disabled", "boolean"], ["required", "boolean"]];
+    // HTML §4.10.5.4: once written, a control's value and checkedness live apart
+    // from the attributes, which keep the defaults.
+    const stateful = (type, property, read, write, convert) => {
+      Object.defineProperty(type.prototype, property, {
+        configurable: true,
+        get() {
+          return call(read, this[ID]);
+        },
+        set(value) {
+          call(write, this[ID], convert(value));
+        },
+      });
+    };
+    // HTML §4.10.20 APIs for the text control selections
+    const selectable = (type) => {
+      Object.defineProperties(type.prototype, {
+        selectionStart: { configurable: true, get() { return user().selectionOf(this).start; }, set(start) { user().select(this, Number(start), Math.max(Number(start), user().selectionOf(this).end)); } },
+        selectionEnd: { configurable: true, get() { return user().selectionOf(this).end; }, set(end) { user().select(this, Math.min(user().selectionOf(this).start, Number(end)), Number(end)); } },
+        setSelectionRange: { configurable: true, writable: true, value(start, end) { user().select(this, Number(start), Number(end)); } },
+        select: { configurable: true, writable: true, value() { user().select(this, 0, call("value", this[ID]).length); } },
+      });
+    };
+    switch (name) {
+      case "HTMLInputElement": {
+        const type = htmlElement(name, [...control, ["value"], ["type"], ["defaultValue", "string", "value"], ["defaultChecked", "boolean", "checked"], ["placeholder"], ["readOnly", "boolean"], ["min"], ["max"], ["step"]]);
+        stateful(type, "value", "value", "setValue", (value) => String(value ?? ""));
+        stateful(type, "checked", "checked", "setChecked", Boolean);
+        selectable(type);
+        return type;
+      }
+      case "HTMLTextAreaElement": {
+        const type = htmlElement(name, [...control, ["placeholder"], ["readOnly", "boolean"]]);
+        stateful(type, "value", "value", "setValue", (value) => String(value ?? ""));
+        selectable(type);
+        return type;
+      }
+      case "HTMLButtonElement":
+        return htmlElement(name, [...control, ["value"], ["type"]]);
+      case "HTMLSelectElement":
+        return htmlElement(name, [...control, ["value"], ["multiple", "boolean"]]);
+      default:
+        return htmlElement(name, [["value"], ["selected", "boolean"], ["disabled", "boolean"], ["label"]]);
+    }
   };
-  const input = define("HTMLInputElement", ["input"], [...control, ["type"], ["defaultValue", "string", "value"], ["defaultChecked", "boolean", "checked"], ["placeholder"], ["readOnly", "boolean"], ["min"], ["max"], ["step"]]);
-  stateful(input, "value", "value", "setValue", (value) => String(value ?? ""));
-  stateful(input, "checked", "checked", "setChecked", Boolean);
-  define("HTMLButtonElement", ["button"], [...control, ["type"]]);
-  define("HTMLSelectElement", ["select"], [...control, ["multiple", "boolean"]]);
-  define("HTMLOptionElement", ["option"], [["value"], ["selected", "boolean"], ["disabled", "boolean"], ["label"]]);
-  const textarea = define("HTMLTextAreaElement", ["textarea"], [["name"], ["disabled", "boolean"], ["required", "boolean"], ["placeholder"], ["readOnly", "boolean"]]);
-  stateful(textarea, "value", "value", "setValue", (value) => String(value ?? ""));
-  // HTML §4.10.20 APIs for the text control selections
-  for (const type of [input, textarea]) {
-    Object.defineProperties(type.prototype, {
-      selectionStart: { configurable: true, get() { return selectionOf(this).start; }, set(start) { select(this, Number(start), Math.max(Number(start), selectionOf(this).end)); } },
-      selectionEnd: { configurable: true, get() { return selectionOf(this).end; }, set(end) { select(this, Math.min(selectionOf(this).start, Number(end)), Number(end)); } },
-      setSelectionRange: { configurable: true, writable: true, value(start, end) { select(this, Number(start), Number(end)); } },
-      select: { configurable: true, writable: true, value() { select(this, 0, call("value", this[ID]).length); } },
-    });
-  }
-  for (const [name, tags] of [
-    ["HTMLDivElement", ["div"]],
-    ["HTMLSpanElement", ["span"]],
-    ["HTMLParagraphElement", ["p"]],
-    ["HTMLHeadingElement", ["h1", "h2", "h3", "h4", "h5", "h6"]],
-    ["HTMLUListElement", ["ul"]],
-    ["HTMLOListElement", ["ol"]],
-    ["HTMLLIElement", ["li"]],
-    ["HTMLBodyElement", ["body"]],
-    ["HTMLHeadElement", ["head"]],
-    ["HTMLHtmlElement", ["html"]],
-    ["HTMLTitleElement", ["title"]],
-  ]) {
-    define(name, tags);
-  }
-
-  // HTML §4.12.3: what is written inside a template is in its `content`, not
-  // among its children.
-  Object.defineProperty(define("HTMLTemplateElement", ["template"]).prototype, "content", {
-    configurable: true,
-    get() {
-      return wrap(call("content", this[ID]));
-    },
-  });
-
-  // Elements of the other namespaces have no interfaces of their own yet.
-  class SVGElement extends Element {}
-  class MathMLElement extends Element {}
-  Object.assign(globalThis, { SVGElement, MathMLElement });
 
   // Tables (HTML §4.9): the row and cell helpers.
-  const insertAt = (parent, items, index, child) => {
-    if (index < -1 || index > items.length) throw new DOMException("The index is out of range.", "IndexSizeError");
-    return parent.insertBefore(child, index === -1 ? null : (items[index] ?? null));
+  const makeTablePart = (name) => {
+    const insertAt = (parent, items, index, child) => {
+      if (index < -1 || index > items.length) throw new DOMException("The index is out of range.", "IndexSizeError");
+      return parent.insertBefore(child, index === -1 ? null : (items[index] ?? null));
+    };
+    const type = htmlElement(name, name === "HTMLTableCellElement" ? [["colSpan", "number"], ["rowSpan", "number"], ["scope"], ["headers"]] : []);
+    if (name === "HTMLTableElement") {
+      Object.defineProperties(type.prototype, {
+        tHead: { get() { return this.children.find((e) => e.localName === "thead") ?? null; } },
+        tFoot: { get() { return this.children.find((e) => e.localName === "tfoot") ?? null; } },
+        caption: { get() { return this.children.find((e) => e.localName === "caption") ?? null; } },
+        tBodies: { get() { return nodeList(this.children.filter((e) => e.localName === "tbody")); } },
+        rows: {
+          get() {
+            const sections = this.children.filter((e) => ["thead", "tbody", "tfoot"].includes(e.localName));
+            const direct = this.children.filter((e) => e.localName === "tr");
+            return nodeList([...sections.flatMap((section) => section.children.filter((e) => e.localName === "tr")), ...direct]);
+          },
+        },
+        insertRow: {
+          value(index = -1) {
+            const rows = this.rows;
+            if (rows.length === 0) {
+              const body = this.tBodies.at(-1) ?? this.appendChild(document.createElement("tbody"));
+              return body.appendChild(document.createElement("tr"));
+            }
+            const parent = (index === -1 || index === rows.length ? rows.at(-1) : rows[index])?.parentNode ?? this;
+            return insertAt(parent, index === rows.length ? [] : rows, index === rows.length ? -1 : index, document.createElement("tr"));
+          },
+        },
+      });
+    } else if (name === "HTMLTableSectionElement") {
+      Object.defineProperties(type.prototype, {
+        rows: { get() { return nodeList(this.children.filter((e) => e.localName === "tr")); } },
+        insertRow: { value(index = -1) { return insertAt(this, this.rows, index, document.createElement("tr")); } },
+        deleteRow: { value(index) { this.rows.at(index)?.remove(); } },
+      });
+    } else if (name === "HTMLTableRowElement") {
+      Object.defineProperties(type.prototype, {
+        cells: { get() { return nodeList(this.children.filter((e) => e.localName === "td" || e.localName === "th")); } },
+        insertCell: { value(index = -1) { return insertAt(this, this.cells, index, document.createElement("td")); } },
+        rowIndex: { get() { return this.closest("table")?.rows.indexOf(this) ?? -1; } },
+      });
+    }
+    return type;
   };
-  const table = define("HTMLTableElement", ["table"]);
-  Object.defineProperties(table.prototype, {
-    tHead: { get() { return this.children.find((e) => e.localName === "thead") ?? null; } },
-    tFoot: { get() { return this.children.find((e) => e.localName === "tfoot") ?? null; } },
-    caption: { get() { return this.children.find((e) => e.localName === "caption") ?? null; } },
-    tBodies: { get() { return nodeList(this.children.filter((e) => e.localName === "tbody")); } },
-    rows: {
+
+  const makeInterface = (name) => {
+    switch (name) {
+      case "HTMLAnchorElement":
+        return htmlElement(name, [["href", "url"], ["target"], ["rel"], ["download"]]);
+      case "HTMLImageElement":
+        return htmlElement(name, [["src", "url"], ["alt"], ["width", "number"], ["height", "number"]]);
+      case "HTMLLinkElement":
+        return htmlElement(name, [["href", "url"], ["rel"], ["media"], ["type"]]);
+      case "HTMLScriptElement":
+        return htmlElement(name, [["src", "url"], ["type"], ["async", "boolean"], ["defer", "boolean"]]);
+      case "HTMLStyleElement":
+        return htmlElement(name, [["media"], ["type"]]);
+      case "HTMLFormElement":
+        return htmlElement(name, [["action", "url"], ["method"], ["name"]]);
+      case "HTMLLabelElement":
+        return htmlElement(name, [["htmlFor", "string", "for"]]);
+      case "HTMLInputElement":
+      case "HTMLButtonElement":
+      case "HTMLSelectElement":
+      case "HTMLOptionElement":
+      case "HTMLTextAreaElement":
+        return makeControl(name);
+      case "HTMLTableElement":
+      case "HTMLTableSectionElement":
+      case "HTMLTableRowElement":
+      case "HTMLTableCellElement":
+        return makeTablePart(name);
+      case "HTMLTemplateElement": {
+        // HTML §4.12.3: what is written inside a template is in its `content`,
+        // not among its children.
+        const type = htmlElement(name);
+        Object.defineProperty(type.prototype, "content", {
+          configurable: true,
+          get() {
+            return wrap(call("content", this[ID]));
+          },
+        });
+        return type;
+      }
+      // Elements of the other namespaces have no interfaces of their own yet.
+      case "SVGElement":
+        return class SVGElement extends Element {};
+      case "MathMLElement":
+        return class MathMLElement extends Element {};
+      case "SubmitEvent":
+        return class SubmitEvent extends Event {
+          constructor(type, init = {}) {
+            super(type, init);
+            this.submitter = init.submitter ?? null;
+          }
+        };
+      default:
+        return htmlElement(name);
+    }
+  };
+
+  const interfaces = new Map();
+  const interfaceOf = (name) => {
+    let type = interfaces.get(name);
+    if (!type) interfaces.set(name, (type = makeInterface(name)));
+    return type;
+  };
+  for (const name of [
+    "HTMLAnchorElement",
+    "HTMLImageElement",
+    "HTMLLinkElement",
+    "HTMLScriptElement",
+    "HTMLStyleElement",
+    "HTMLFormElement",
+    "HTMLLabelElement",
+    "HTMLInputElement",
+    "HTMLButtonElement",
+    "HTMLSelectElement",
+    "HTMLOptionElement",
+    "HTMLTextAreaElement",
+    "HTMLDivElement",
+    "HTMLSpanElement",
+    "HTMLParagraphElement",
+    "HTMLHeadingElement",
+    "HTMLUListElement",
+    "HTMLOListElement",
+    "HTMLLIElement",
+    "HTMLBodyElement",
+    "HTMLHeadElement",
+    "HTMLHtmlElement",
+    "HTMLTitleElement",
+    "HTMLTemplateElement",
+    "HTMLTableElement",
+    "HTMLTableSectionElement",
+    "HTMLTableRowElement",
+    "HTMLTableCellElement",
+    "SVGElement",
+    "MathMLElement",
+    "SubmitEvent",
+  ]) {
+    // Reading the name makes the interface. A script can also put something
+    // else under it.
+    Object.defineProperty(globalThis, name, {
+      configurable: true,
       get() {
-        const sections = this.children.filter((e) => ["thead", "tbody", "tfoot"].includes(e.localName));
-        const direct = this.children.filter((e) => e.localName === "tr");
-        return nodeList([...sections.flatMap((section) => section.children.filter((e) => e.localName === "tr")), ...direct]);
+        const value = interfaceOf(name);
+        Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
+        return value;
       },
-    },
-    insertRow: {
-      value(index = -1) {
-        const rows = this.rows;
-        if (rows.length === 0) {
-          const body = this.tBodies.at(-1) ?? this.appendChild(document.createElement("tbody"));
-          return body.appendChild(document.createElement("tr"));
-        }
-        const parent = (index === -1 || index === rows.length ? rows.at(-1) : rows[index])?.parentNode ?? this;
-        return insertAt(parent, index === rows.length ? [] : rows, index === rows.length ? -1 : index, document.createElement("tr"));
+      set(value) {
+        Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
       },
-    },
-  });
-  const section = define("HTMLTableSectionElement", ["thead", "tbody", "tfoot"]);
-  Object.defineProperties(section.prototype, {
-    rows: { get() { return nodeList(this.children.filter((e) => e.localName === "tr")); } },
-    insertRow: { value(index = -1) { return insertAt(this, this.rows, index, document.createElement("tr")); } },
-    deleteRow: { value(index) { this.rows.at(index)?.remove(); } },
-  });
-  const row = define("HTMLTableRowElement", ["tr"]);
-  Object.defineProperties(row.prototype, {
-    cells: { get() { return nodeList(this.children.filter((e) => e.localName === "td" || e.localName === "th")); } },
-    insertCell: { value(index = -1) { return insertAt(this, this.cells, index, document.createElement("td")); } },
-    rowIndex: { get() { return this.closest("table")?.rows.indexOf(this) ?? -1; } },
-  });
-  define("HTMLTableCellElement", ["td", "th"], [["colSpan", "number"], ["rowSpan", "number"], ["scope"], ["headers"]]);
+    });
+  }
 
   class Document extends Node {
     get documentElement() {
@@ -820,16 +992,16 @@
       return internals.readyState;
     }
     get location() {
-      return location;
+      return location();
     }
     get defaultView() {
       return globalThis;
     }
     get URL() {
-      return location.href;
+      return location().href;
     }
     get documentURI() {
-      return location.href;
+      return location().href;
     }
     get compatMode() {
       return "CSS1Compat";
@@ -892,11 +1064,13 @@
 
   const create = (id) => {
     switch (call("type", id)) {
-      case 1:
+      case 1: {
         if (call("namespace", id) !== HTML_NAMESPACE) {
-          return new (call("namespace", id).endsWith("svg") ? SVGElement : MathMLElement)(KEY, id);
+          return new (interfaceOf(call("namespace", id).endsWith("svg") ? "SVGElement" : "MathMLElement"))(KEY, id);
         }
-        return new (elementTypes.get(call("name", id)) ?? HTMLElement)(KEY, id);
+        const name = elementInterface(call("name", id));
+        return new (name ? interfaceOf(name) : HTMLElement)(KEY, id);
+      }
       case 3:
         return new Text(KEY, id);
       case 8:
@@ -916,145 +1090,7 @@
     return wrapper;
   }
 
-  // ---- Focus (HTML §6.6) ----
-
-  const isDisabled = (element) => ["button", "input", "select", "textarea"].includes(element.localName) && element.hasAttribute("disabled");
-  // HTML §6.6.2 focusable areas, for the elements that are focusable by default.
-  const isFocusable = (element) => {
-    if (!(element instanceof Element) || !element.isConnected || isDisabled(element)) return false;
-    if (element.hasAttribute("tabindex")) return true;
-    if (element.localName === "a") return element.hasAttribute("href");
-    if (element.localName === "input") return element.getAttribute("type")?.toLowerCase() !== "hidden";
-    return ["button", "select", "textarea"].includes(element.localName);
-  };
   const focused = () => wrap(call("focused"));
-  // HTML §6.6.4 focus update steps: blur on what loses the focus, then focus
-  // on what gains it.
-  const moveFocus = (element) => {
-    const old = focused();
-    if (element) tabStart = element;
-    if (old === element) return;
-    // A text control that was edited reports it when it loses the focus.
-    if (old) commit(old);
-    call("focus", element ? element[ID] : null);
-    if (old) {
-      old.dispatchEvent(new FocusEvent("blur", { relatedTarget: element }));
-      old.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: element }));
-    }
-    if (element && focused() === element) {
-      element.dispatchEvent(new FocusEvent("focus", { relatedTarget: old }));
-      element.dispatchEvent(new FocusEvent("focusin", { bubbles: true, relatedTarget: old }));
-    }
-  };
-
-  // ---- Activation behavior (DOM §2.7, HTML §6.4.4) ----
-
-  // What a click does to this element by default, if anything: `before` runs
-  // ahead of the listeners and returns how to take it back if they cancel the
-  // click; `after` runs when they have not.
-  const activation = (element) => {
-    if (!(element instanceof Element) || isDisabled(element)) return null;
-    const changed = () => {
-      if (!element.isConnected) return;
-      element.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
-      element.dispatchEvent(new Event("change", { bubbles: true }));
-    };
-    switch (element.localName) {
-      case "a":
-        if (!element.hasAttribute("href")) return null;
-        // HTML §4.6.2 Links created by a and area elements. Only navigations
-        // of this context are followed.
-        return {
-          after() {
-            const target = (element.getAttribute("target") ?? "").toLowerCase();
-            if ((target === "" || target === "_self") && !element.hasAttribute("download")) call("navigate", element.getAttribute("href"));
-          },
-        };
-      case "input":
-        switch (element.getAttribute("type")?.toLowerCase()) {
-          // HTML §4.10.5.1.15 Checkbox state
-          case "checkbox":
-            return {
-              before() {
-                const was = element.checked;
-                element.checked = !was;
-                return () => (element.checked = was);
-              },
-              after: changed,
-            };
-          // HTML §4.10.5.1.16 Radio Button state
-          case "radio":
-            return {
-              before() {
-                const group = radioGroup(element);
-                const was = group.find((radio) => radio.checked) ?? null;
-                for (const radio of group) radio.checked = radio === element;
-                return () => {
-                  for (const radio of group) radio.checked = radio === was;
-                };
-              },
-              after: changed,
-            };
-        }
-        if (["submit", "image"].includes(element.getAttribute("type")?.toLowerCase())) return { after: () => submit(formOf(element), element) };
-        return {};
-      case "button":
-        // HTML §4.10.6 The button element: a submit button unless it says otherwise.
-        if (["reset", "button"].includes((element.getAttribute("type") ?? "").toLowerCase())) return {};
-        return { after: () => submit(formOf(element), element) };
-      case "label":
-        // HTML §4.10.4 The label element: a click on the label is a click on
-        // its control, unless it was on interactive content inside the label.
-        return {
-          after(event) {
-            const control = labeledControl(element);
-            if (!control || isDisabled(control)) return;
-            for (let node = event.target; node && node !== element; node = node.parentNode) {
-              if (node === control || ["a", "button", "input", "select", "textarea"].includes(node.localName)) return;
-            }
-            // The user's click on a label also moves the focus to the control.
-            if (event.isTrusted && isFocusable(control)) moveFocus(control);
-            control.click();
-          },
-        };
-    }
-    return null;
-  };
-  const formOf = (node) => {
-    while (node && node.localName !== "form") node = node.parentNode;
-    return node ?? null;
-  };
-  class SubmitEvent extends Event {
-    constructor(type, init = {}) {
-      super(type, init);
-      this.submitter = init.submitter ?? null;
-    }
-  }
-  // HTML §4.10.21.3 Form submission algorithm, as far as the submit event.
-  // Sending the form and navigating are not implemented yet.
-  const submit = (form, submitter) => {
-    if (!form || !form.isConnected) return;
-    fire(form, new SubmitEvent("submit", { bubbles: true, cancelable: true, submitter }));
-  };
-
-  const radioGroup = (radio) => {
-    const name = radio.getAttribute("name");
-    if (!name) return [radio];
-    const form = (node) => {
-      while (node && node.localName !== "form") node = node.parentNode;
-      return node;
-    };
-    const owner = form(radio);
-    return [...(owner ?? document).querySelectorAll("input")].filter((other) => other.getAttribute("type")?.toLowerCase() === "radio" && other.getAttribute("name") === name && form(other) === owner);
-  };
-  const labeledControl = (label) => {
-    const labelable = "button, input, meter, output, progress, select, textarea";
-    if (label.hasAttribute("for")) {
-      const control = document.getElementById(label.getAttribute("for"));
-      return control?.matches(labelable) ? control : null;
-    }
-    return [...label.querySelectorAll(labelable)].find((control) => control.getAttribute("type")?.toLowerCase() !== "hidden") ?? null;
-  };
 
   // ---- URL (a subset of the URL Standard, for http URLs) ----
 
@@ -1160,8 +1196,10 @@
   const internals = { readyState: "loading" };
   const windowTarget = new EventTarget();
   const document = wrap(0);
-  const location = new URL(call("location"));
-  location.assign = location.replace = location.reload = () => {};
+  // Few documents read their own address, and parsing it is not free.
+  let address = null;
+  const location = () => (address ??= Object.assign(new URL(call("location")), { assign() {}, replace() {}, reload() {} }));
+  Object.defineProperty(globalThis, "location", { configurable: true, enumerable: true, get: location, set() {} });
 
   const print = (level) => (...values) => {
     const text = values.map((value) => (typeof value === "string" ? value : value instanceof Error ? String(value) : (JSON.stringify(value) ?? String(value))));
@@ -1175,7 +1213,6 @@
     parent: globalThis,
     frames: globalThis,
     document,
-    location,
     console: { log: print("log"), info: print("info"), warn: print("warn"), error: print("error"), debug: print("debug") },
     navigator: { userAgent: "kasumi", language: "en-US", languages: ["en-US"], onLine: true, cookieEnabled: false, platform: "" },
     innerWidth: 1280,
@@ -1200,7 +1237,6 @@
     UIEvent,
     MouseEvent,
     PointerEvent,
-    SubmitEvent,
     KeyboardEvent,
     InputEvent,
     FocusEvent,
@@ -1248,148 +1284,355 @@
     performance: { now: () => Date.now() - started, timeOrigin: started },
   });
 
-  // ---- Pointer input ----
+  // ---- What the user does: focus, clicks, keys ----
+  //
+  // A document nobody acts on needs none of this, so it is made when the
+  // first action arrives, or when a script first asks for something that
+  // shares its state (focus, the selection of a text control, a click).
 
-  const POINTER = { pointerId: 1, pointerType: "mouse", isPrimary: true };
-  // The element the primary button went down on, and whether that press was
-  // mirrored by mouse events.
-  let pressed = null;
-  let mirrored = true;
-  const mouseInit = (x, y, button, down) => ({
-    bubbles: true,
-    cancelable: true,
-    composed: true,
-    view: globalThis,
-    detail: 1,
-    clientX: x,
-    clientY: y,
-    screenX: x,
-    screenY: y,
-    button,
-    buttons: down ? [1, 4, 2][button] ?? 0 : 0,
-  });
-  // Dispatches an event that comes from the user. Returns false if it was cancelled.
-  const fire = (target, event) => {
-    event.isTrusted = true;
-    return target.dispatchEvent(event);
-  };
+  let userActions = null;
+  const user = () => (userActions ??= makeUserActions());
+  const makeUserActions = () => {
+    // ---- Focus (HTML §6.6) ----
 
-  // ---- Keyboard input ----
-
-  const MODIFIERS = { Shift: "shiftKey", Control: "ctrlKey", Alt: "altKey", Meta: "metaKey" };
-  const modifiers = { shiftKey: false, ctrlKey: false, altKey: false, metaKey: false };
-  // The element the space bar went down on.
-  let spaced = null;
-  // Where Tab continues from: what was last focused or clicked.
-  let tabStart = null;
-  // The legacy key codes of the keys that have one that is not their character's.
-  const KEY_CODES = { Backspace: 8, Tab: 9, Enter: 13, Shift: 16, Control: 17, Alt: 18, Pause: 19, Escape: 27, " ": 32, PageUp: 33, PageDown: 34, End: 35, Home: 36, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Insert: 45, Delete: 46, Meta: 91 };
-  const keyEvent = (type, key, code) => {
-    // keypress reports the character; the others the key, where letters count as capitals.
-    const character = [...key].length === 1 ? key.codePointAt(0) : 0;
-    const keyCode = type === "keypress" ? (key === "Enter" ? 13 : character) : (KEY_CODES[key] ?? (/^[a-z0-9]$/i.test(key) ? key.toUpperCase().charCodeAt(0) : 0));
-    return new KeyboardEvent(type, { bubbles: true, cancelable: true, composed: true, view: globalThis, key, code, keyCode, charCode: type === "keypress" ? keyCode : 0, ...modifiers });
-  };
-  const isButton = (element) => element.localName === "button" || (element.localName === "input" && ["button", "submit", "reset", "image"].includes(element.getAttribute("type")?.toLowerCase()));
-  const isToggle = (element) => element.localName === "input" && ["checkbox", "radio"].includes(element.getAttribute("type")?.toLowerCase());
-  // The controls that hold text the user can edit (HTML §4.10.5.1.2 onwards).
-  const TEXT_TYPES = ["text", "search", "tel", "url", "email", "password", "number"];
-  const isTextControl = (element) => {
-    if (isDisabled(element)) return false;
-    if (element.localName === "textarea") return true;
-    return element.localName === "input" && TEXT_TYPES.includes((element.getAttribute("type") ?? "text").toLowerCase() || "text");
-  };
-
-  // The selection of each text control, as offsets into its value. Without
-  // one, the caret is at the end.
-  const selections = new WeakMap();
-  const selectionOf = (control) => {
-    const length = call("value", control[ID]).length;
-    const { start, end } = selections.get(control) ?? { start: length, end: length };
-    return { start: Math.min(start, length), end: Math.min(end, length) };
-  };
-  const select = (control, start, end) => selections.set(control, { start: Math.min(start, end), end });
-  // The text controls the user has edited since they last reported a change.
-  const edited = new WeakSet();
-  const commit = (control) => {
-    if (!edited.delete(control) || !control.isConnected) return;
-    control.dispatchEvent(new Event("change", { bubbles: true }));
-  };
-
-  // What a key does in a text control (Input Events §5.1): beforeinput, the
-  // change to the value, input.
-  const edit = (control, key, typed) => {
-    const multiline = control.localName === "textarea";
-    const value = call("value", control[ID]);
-    const { start, end } = selectionOf(control);
-    let inputType;
-    let next = null;
-    let caret = start;
-    if (typed) {
-      inputType = "insertText";
-      next = value.slice(0, start) + key + value.slice(end);
-      caret = start + key.length;
-    } else if (key === "Enter") {
-      inputType = "insertLineBreak";
-      if (multiline) {
-        next = `${value.slice(0, start)}\n${value.slice(end)}`;
-        caret = start + 1;
+    const isDisabled = (element) => ["button", "input", "select", "textarea"].includes(element.localName) && element.hasAttribute("disabled");
+    // HTML §6.6.2 focusable areas, for the elements that are focusable by default.
+    const isFocusable = (element) => {
+      if (!(element instanceof Element) || !element.isConnected || isDisabled(element)) return false;
+      if (element.hasAttribute("tabindex")) return true;
+      if (element.localName === "a") return element.hasAttribute("href");
+      if (element.localName === "input") return element.getAttribute("type")?.toLowerCase() !== "hidden";
+      return ["button", "select", "textarea"].includes(element.localName);
+    };
+    // HTML §6.6.4 focus update steps: blur on what loses the focus, then focus
+    // on what gains it.
+    const moveFocus = (element) => {
+      const old = focused();
+      if (element) tabStart = element;
+      if (old === element) return;
+      // A text control that was edited reports it when it loses the focus.
+      if (old) commit(old);
+      call("focus", element ? element[ID] : null);
+      if (old) {
+        old.dispatchEvent(new FocusEvent("blur", { relatedTarget: element }));
+        old.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: element }));
       }
-    } else if (key === "Backspace" || key === "Delete") {
-      inputType = key === "Backspace" ? "deleteContentBackward" : "deleteContentForward";
-      const from = start !== end || key === "Delete" ? start : Math.max(0, start - 1);
-      const to = start !== end || key === "Backspace" ? end : Math.min(value.length, end + 1);
-      next = value.slice(0, from) + value.slice(to);
-      caret = from;
-    } else {
-      // Keys that only move the caret.
-      const moved = { ArrowLeft: start !== end ? start : start - 1, ArrowRight: start !== end ? end : end + 1, Home: 0, End: value.length }[key];
-      if (moved !== undefined) select(control, Math.max(0, Math.min(value.length, moved)), Math.max(0, Math.min(value.length, moved)));
-      return;
-    }
-    const data = typed ? key : null;
-    const allowed = fire(control, new InputEvent("beforeinput", { bubbles: true, cancelable: true, composed: true, inputType, data }));
-    const writable = !control.hasAttribute("readonly");
-    if (allowed && writable && next !== null && next !== value) {
-      call("setValue", control[ID], next);
-      select(control, caret, caret);
-      edited.add(control);
-      fire(control, new InputEvent("input", { bubbles: true, composed: true, inputType, data }));
-    }
-    // HTML §4.10.21.2 Implicit submission: Enter in a single-line field.
-    if (allowed && key === "Enter" && !multiline) {
-      commit(control);
-      const form = formOf(control);
-      if (!form) return;
-      const controls = [...form.querySelectorAll("button, input")];
-      const button = controls.find((other) => !isDisabled(other) && (other.localName === "button" ? !["reset", "button"].includes((other.getAttribute("type") ?? "").toLowerCase()) : ["submit", "image"].includes(other.getAttribute("type")?.toLowerCase())));
-      if (button) fire(button, new PointerEvent("click", { bubbles: true, cancelable: true, composed: true, view: globalThis, ...POINTER }));
-      else if (controls.filter((other) => other.localName === "input" && isTextControl(other)).length === 1) submit(form, null);
-    }
-  };
+      if (element && focused() === element) {
+        element.dispatchEvent(new FocusEvent("focus", { relatedTarget: old }));
+        element.dispatchEvent(new FocusEvent("focusin", { bubbles: true, relatedTarget: old }));
+      }
+    };
 
-  // HTML §6.6.3 Sequential focus navigation: positive tabindex values first,
-  // in their order, then everything else in tree order.
-  const moveFocusByTab = (backwards) => {
-    const index = (element) => (element.hasAttribute("tabindex") ? Number.parseInt(element.getAttribute("tabindex"), 10) || 0 : 0);
-    const all = [...document.querySelectorAll("*")];
-    const stops = all.filter((element) => isFocusable(element) && index(element) >= 0);
-    const rendered = new Set(ids(call("rendered", stops.map((element) => element[ID]).join(","))));
-    const order = stops.filter((element) => rendered.has(element[ID]));
-    order.sort((a, b) => (index(a) || Infinity) - (index(b) || Infinity));
-    if (backwards) order.reverse();
-    let next;
-    if (!tabStart || !tabStart.isConnected) next = order[0];
-    else if (order.includes(tabStart)) next = order[order.indexOf(tabStart) + 1];
-    else {
-      // From something that is not a stop itself: the next stop after it in the tree.
-      const position = all.indexOf(tabStart);
-      next = order.find((element) => index(element) === 0 && (backwards ? all.indexOf(element) < position : all.indexOf(element) > position));
-    }
-    // Past the last stop, the focus leaves the document; the next Tab starts over.
-    moveFocus(next ?? null);
-    if (!next) tabStart = null;
-    else if (isTextControl(next)) select(next, 0, call("value", next[ID]).length);
+    // ---- Activation behavior (DOM §2.7, HTML §6.4.4) ----
+
+    // What a click does to this element by default, if anything: `before` runs
+    // ahead of the listeners and returns how to take it back if they cancel the
+    // click; `after` runs when they have not.
+    const activation = (element) => {
+      if (!(element instanceof Element) || isDisabled(element)) return null;
+      const changed = () => {
+        if (!element.isConnected) return;
+        element.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+        element.dispatchEvent(new Event("change", { bubbles: true }));
+      };
+      switch (element.localName) {
+        case "a":
+          if (!element.hasAttribute("href")) return null;
+          // HTML §4.6.2 Links created by a and area elements. Only navigations
+          // of this context are followed.
+          return {
+            after() {
+              const target = (element.getAttribute("target") ?? "").toLowerCase();
+              if ((target === "" || target === "_self") && !element.hasAttribute("download")) call("navigate", element.getAttribute("href"));
+            },
+          };
+        case "input":
+          switch (element.getAttribute("type")?.toLowerCase()) {
+            // HTML §4.10.5.1.15 Checkbox state
+            case "checkbox":
+              return {
+                before() {
+                  const was = element.checked;
+                  element.checked = !was;
+                  return () => (element.checked = was);
+                },
+                after: changed,
+              };
+            // HTML §4.10.5.1.16 Radio Button state
+            case "radio":
+              return {
+                before() {
+                  const group = radioGroup(element);
+                  const was = group.find((radio) => radio.checked) ?? null;
+                  for (const radio of group) radio.checked = radio === element;
+                  return () => {
+                    for (const radio of group) radio.checked = radio === was;
+                  };
+                },
+                after: changed,
+              };
+          }
+          if (["submit", "image"].includes(element.getAttribute("type")?.toLowerCase())) return { after: () => submit(formOf(element), element) };
+          return {};
+        case "button":
+          // HTML §4.10.6 The button element: a submit button unless it says otherwise.
+          if (["reset", "button"].includes((element.getAttribute("type") ?? "").toLowerCase())) return {};
+          return { after: () => submit(formOf(element), element) };
+        case "label":
+          // HTML §4.10.4 The label element: a click on the label is a click on
+          // its control, unless it was on interactive content inside the label.
+          return {
+            after(event) {
+              const control = labeledControl(element);
+              if (!control || isDisabled(control)) return;
+              for (let node = event.target; node && node !== element; node = node.parentNode) {
+                if (node === control || ["a", "button", "input", "select", "textarea"].includes(node.localName)) return;
+              }
+              // The user's click on a label also moves the focus to the control.
+              if (event.isTrusted && isFocusable(control)) moveFocus(control);
+              control.click();
+            },
+          };
+      }
+      return null;
+    };
+    const formOf = (node) => {
+      while (node && node.localName !== "form") node = node.parentNode;
+      return node ?? null;
+    };
+    // HTML §4.10.21.3 Form submission algorithm, as far as the submit event.
+    // Sending the form and navigating are not implemented yet.
+    const submit = (form, submitter) => {
+      if (!form || !form.isConnected) return;
+      fire(form, new (interfaceOf("SubmitEvent"))("submit", { bubbles: true, cancelable: true, submitter }));
+    };
+
+    const radioGroup = (radio) => {
+      const name = radio.getAttribute("name");
+      if (!name) return [radio];
+      const form = (node) => {
+        while (node && node.localName !== "form") node = node.parentNode;
+        return node;
+      };
+      const owner = form(radio);
+      return [...(owner ?? document).querySelectorAll("input")].filter((other) => other.getAttribute("type")?.toLowerCase() === "radio" && other.getAttribute("name") === name && form(other) === owner);
+    };
+    const labeledControl = (label) => {
+      const labelable = "button, input, meter, output, progress, select, textarea";
+      if (label.hasAttribute("for")) {
+        const control = document.getElementById(label.getAttribute("for"));
+        return control?.matches(labelable) ? control : null;
+      }
+      return [...label.querySelectorAll(labelable)].find((control) => control.getAttribute("type")?.toLowerCase() !== "hidden") ?? null;
+    };
+    // ---- Pointer input ----
+
+    const POINTER = { pointerId: 1, pointerType: "mouse", isPrimary: true };
+    // The element the primary button went down on, and whether that press was
+    // mirrored by mouse events.
+    let pressed = null;
+    let mirrored = true;
+    const mouseInit = (x, y, button, down) => ({
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      view: globalThis,
+      detail: 1,
+      clientX: x,
+      clientY: y,
+      screenX: x,
+      screenY: y,
+      button,
+      buttons: down ? [1, 4, 2][button] ?? 0 : 0,
+    });
+    // Dispatches an event that comes from the user. Returns false if it was cancelled.
+    const fire = (target, event) => {
+      event.isTrusted = true;
+      return target.dispatchEvent(event);
+    };
+
+    // ---- Keyboard input ----
+
+    const MODIFIERS = { Shift: "shiftKey", Control: "ctrlKey", Alt: "altKey", Meta: "metaKey" };
+    const modifiers = { shiftKey: false, ctrlKey: false, altKey: false, metaKey: false };
+    // The element the space bar went down on.
+    let spaced = null;
+    // Where Tab continues from: what was last focused or clicked.
+    let tabStart = null;
+    // The legacy key codes of the keys that have one that is not their character's.
+    const KEY_CODES = { Backspace: 8, Tab: 9, Enter: 13, Shift: 16, Control: 17, Alt: 18, Pause: 19, Escape: 27, " ": 32, PageUp: 33, PageDown: 34, End: 35, Home: 36, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Insert: 45, Delete: 46, Meta: 91 };
+    const keyEvent = (type, key, code) => {
+      // keypress reports the character; the others the key, where letters count as capitals.
+      const character = [...key].length === 1 ? key.codePointAt(0) : 0;
+      const keyCode = type === "keypress" ? (key === "Enter" ? 13 : character) : (KEY_CODES[key] ?? (/^[a-z0-9]$/i.test(key) ? key.toUpperCase().charCodeAt(0) : 0));
+      return new KeyboardEvent(type, { bubbles: true, cancelable: true, composed: true, view: globalThis, key, code, keyCode, charCode: type === "keypress" ? keyCode : 0, ...modifiers });
+    };
+    const isButton = (element) => element.localName === "button" || (element.localName === "input" && ["button", "submit", "reset", "image"].includes(element.getAttribute("type")?.toLowerCase()));
+    const isToggle = (element) => element.localName === "input" && ["checkbox", "radio"].includes(element.getAttribute("type")?.toLowerCase());
+    // The controls that hold text the user can edit (HTML §4.10.5.1.2 onwards).
+    const TEXT_TYPES = ["text", "search", "tel", "url", "email", "password", "number"];
+    const isTextControl = (element) => {
+      if (isDisabled(element)) return false;
+      if (element.localName === "textarea") return true;
+      return element.localName === "input" && TEXT_TYPES.includes((element.getAttribute("type") ?? "text").toLowerCase() || "text");
+    };
+
+    // The selection of each text control, as offsets into its value. Without
+    // one, the caret is at the end.
+    const selections = new WeakMap();
+    const selectionOf = (control) => {
+      const length = call("value", control[ID]).length;
+      const { start, end } = selections.get(control) ?? { start: length, end: length };
+      return { start: Math.min(start, length), end: Math.min(end, length) };
+    };
+    const select = (control, start, end) => selections.set(control, { start: Math.min(start, end), end });
+    // The text controls the user has edited since they last reported a change.
+    const edited = new WeakSet();
+    const commit = (control) => {
+      if (!edited.delete(control) || !control.isConnected) return;
+      control.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+
+    // What a key does in a text control (Input Events §5.1): beforeinput, the
+    // change to the value, input.
+    const edit = (control, key, typed) => {
+      const multiline = control.localName === "textarea";
+      const value = call("value", control[ID]);
+      const { start, end } = selectionOf(control);
+      let inputType;
+      let next = null;
+      let caret = start;
+      if (typed) {
+        inputType = "insertText";
+        next = value.slice(0, start) + key + value.slice(end);
+        caret = start + key.length;
+      } else if (key === "Enter") {
+        inputType = "insertLineBreak";
+        if (multiline) {
+          next = `${value.slice(0, start)}\n${value.slice(end)}`;
+          caret = start + 1;
+        }
+      } else if (key === "Backspace" || key === "Delete") {
+        inputType = key === "Backspace" ? "deleteContentBackward" : "deleteContentForward";
+        const from = start !== end || key === "Delete" ? start : Math.max(0, start - 1);
+        const to = start !== end || key === "Backspace" ? end : Math.min(value.length, end + 1);
+        next = value.slice(0, from) + value.slice(to);
+        caret = from;
+      } else {
+        // Keys that only move the caret.
+        const moved = { ArrowLeft: start !== end ? start : start - 1, ArrowRight: start !== end ? end : end + 1, Home: 0, End: value.length }[key];
+        if (moved !== undefined) select(control, Math.max(0, Math.min(value.length, moved)), Math.max(0, Math.min(value.length, moved)));
+        return;
+      }
+      const data = typed ? key : null;
+      const allowed = fire(control, new InputEvent("beforeinput", { bubbles: true, cancelable: true, composed: true, inputType, data }));
+      const writable = !control.hasAttribute("readonly");
+      if (allowed && writable && next !== null && next !== value) {
+        call("setValue", control[ID], next);
+        select(control, caret, caret);
+        edited.add(control);
+        fire(control, new InputEvent("input", { bubbles: true, composed: true, inputType, data }));
+      }
+      // HTML §4.10.21.2 Implicit submission: Enter in a single-line field.
+      if (allowed && key === "Enter" && !multiline) {
+        commit(control);
+        const form = formOf(control);
+        if (!form) return;
+        const controls = [...form.querySelectorAll("button, input")];
+        const button = controls.find((other) => !isDisabled(other) && (other.localName === "button" ? !["reset", "button"].includes((other.getAttribute("type") ?? "").toLowerCase()) : ["submit", "image"].includes(other.getAttribute("type")?.toLowerCase())));
+        if (button) fire(button, new PointerEvent("click", { bubbles: true, cancelable: true, composed: true, view: globalThis, ...POINTER }));
+        else if (controls.filter((other) => other.localName === "input" && isTextControl(other)).length === 1) submit(form, null);
+      }
+    };
+
+    // HTML §6.6.3 Sequential focus navigation: positive tabindex values first,
+    // in their order, then everything else in tree order.
+    const moveFocusByTab = (backwards) => {
+      const index = (element) => (element.hasAttribute("tabindex") ? Number.parseInt(element.getAttribute("tabindex"), 10) || 0 : 0);
+      const all = [...document.querySelectorAll("*")];
+      const stops = all.filter((element) => isFocusable(element) && index(element) >= 0);
+      const rendered = new Set(ids(call("rendered", stops.map((element) => element[ID]).join(","))));
+      const order = stops.filter((element) => rendered.has(element[ID]));
+      order.sort((a, b) => (index(a) || Infinity) - (index(b) || Infinity));
+      if (backwards) order.reverse();
+      let next;
+      if (!tabStart || !tabStart.isConnected) next = order[0];
+      else if (order.includes(tabStart)) next = order[order.indexOf(tabStart) + 1];
+      else {
+        // From something that is not a stop itself: the next stop after it in the tree.
+        const position = all.indexOf(tabStart);
+        next = order.find((element) => index(element) === 0 && (backwards ? all.indexOf(element) < position : all.indexOf(element) > position));
+      }
+      // Past the last stop, the focus leaves the document; the next Tab starts over.
+      moveFocus(next ?? null);
+      if (!next) tabStart = null;
+      else if (isTextControl(next)) select(next, 0, call("value", next[ID]).length);
+    };
+
+    return {
+      isFocusable,
+      moveFocus,
+      activation,
+      selectionOf,
+      select,
+      // A mouse button went down over the element with this id (HTML §6.6.4
+      // Focus, UI Events §3.5 Mouse events, Pointer Events §4.2).
+      pointerDown(id, x, y, button) {
+        const target = wrap(id);
+        pressed = target;
+        const init = mouseInit(x, y, button, true);
+        // Cancelling pointerdown suppresses the mouse events that mirror the
+        // pointer. A disabled control gets the pointer events and nothing else.
+        mirrored = fire(target, new PointerEvent("pointerdown", { ...init, ...POINTER, pressure: 0.5 }));
+        if (!mirrored || isDisabled(target) || !fire(target, new MouseEvent("mousedown", init))) return;
+        // By default, the press moves the focus to what was pressed, or away.
+        let receiver = target;
+        while (receiver && !isFocusable(receiver)) receiver = receiver.parentNode;
+        moveFocus(receiver instanceof Element ? receiver : null);
+        tabStart = target;
+        // The caret goes where the click was; without text geometry, to the end.
+        if (receiver instanceof Element && isTextControl(receiver)) selections.delete(receiver);
+      },
+      // A key went down (UI Events §3.7 Keyboard events, Input Events).
+      keyDown(key, code) {
+        if (key in MODIFIERS) modifiers[MODIFIERS[key]] = true;
+        const target = focused() ?? document.body ?? document.documentElement;
+        spaced = null;
+        if (!fire(target, keyEvent("keydown", key, code))) return;
+        if (key === "Tab") return moveFocusByTab(modifiers.shiftKey);
+        const typed = [...key].length === 1 && !modifiers.ctrlKey && !modifiers.metaKey;
+        const link = target.localName === "a" && target.hasAttribute("href");
+        // keypress is only for keys that produce characters; Chromium leaves it out for Enter on a link.
+        if ((typed || (key === "Enter" && !link)) && !fire(target, keyEvent("keypress", key, code))) return;
+        if (isTextControl(target)) return edit(target, key, typed);
+        if (key === " ") spaced = target;
+        else if (key === "Enter" && (link || isButton(target))) fire(target, new PointerEvent("click", { bubbles: true, cancelable: true, composed: true, view: globalThis, ...POINTER }));
+      },
+      keyUp(key, code) {
+        if (key in MODIFIERS) modifiers[MODIFIERS[key]] = false;
+        const target = focused() ?? document.body ?? document.documentElement;
+        fire(target, keyEvent("keyup", key, code));
+        // The space bar clicks buttons and toggles when it is released.
+        if (key === " " && spaced === target && (isButton(target) || isToggle(target))) {
+          fire(target, new PointerEvent("click", { bubbles: true, cancelable: true, composed: true, view: globalThis, ...POINTER }));
+        }
+        spaced = null;
+      },
+      // A mouse button came up over the element with this id. A click follows
+      // on the element that saw both the press and the release.
+      pointerUp(id, x, y, button) {
+        const target = wrap(id);
+        const from = pressed;
+        pressed = null;
+        const init = mouseInit(x, y, button, false);
+        fire(target, new PointerEvent("pointerup", { ...init, ...POINTER }));
+        if (mirrored && !isDisabled(target)) fire(target, new MouseEvent("mouseup", init));
+        if (button !== 0 || !from) return;
+        let common = from;
+        while (common && !common.contains(target)) common = common.parentNode;
+        if (common instanceof Element && !isDisabled(common)) fire(common, new PointerEvent("click", { ...init, ...POINTER }));
+      },
+    };
   };
 
   // What the engine calls into.
@@ -1425,63 +1668,10 @@
     fire(target, type, bubbles) {
       (target === "window" ? windowTarget : document).dispatchEvent(new Event(type, { bubbles }));
     },
-    // A mouse button went down over the element with this id (HTML §6.6.4
-    // Focus, UI Events §3.5 Mouse events, Pointer Events §4.2).
-    pointerDown(id, x, y, button) {
-      const target = wrap(id);
-      pressed = target;
-      const init = mouseInit(x, y, button, true);
-      // Cancelling pointerdown suppresses the mouse events that mirror the
-      // pointer. A disabled control gets the pointer events and nothing else.
-      mirrored = fire(target, new PointerEvent("pointerdown", { ...init, ...POINTER, pressure: 0.5 }));
-      if (!mirrored || isDisabled(target) || !fire(target, new MouseEvent("mousedown", init))) return;
-      // By default, the press moves the focus to what was pressed, or away.
-      let receiver = target;
-      while (receiver && !isFocusable(receiver)) receiver = receiver.parentNode;
-      moveFocus(receiver instanceof Element ? receiver : null);
-      tabStart = target;
-      // The caret goes where the click was; without text geometry, to the end.
-      if (receiver instanceof Element && isTextControl(receiver)) selections.delete(receiver);
-    },
-    // A key went down (UI Events §3.7 Keyboard events, Input Events).
-    keyDown(key, code) {
-      if (key in MODIFIERS) modifiers[MODIFIERS[key]] = true;
-      const target = focused() ?? document.body ?? document.documentElement;
-      spaced = null;
-      if (!fire(target, keyEvent("keydown", key, code))) return;
-      if (key === "Tab") return moveFocusByTab(modifiers.shiftKey);
-      const typed = [...key].length === 1 && !modifiers.ctrlKey && !modifiers.metaKey;
-      const link = target.localName === "a" && target.hasAttribute("href");
-      // keypress is only for keys that produce characters; Chromium leaves it out for Enter on a link.
-      if ((typed || (key === "Enter" && !link)) && !fire(target, keyEvent("keypress", key, code))) return;
-      if (isTextControl(target)) return edit(target, key, typed);
-      if (key === " ") spaced = target;
-      else if (key === "Enter" && (link || isButton(target))) fire(target, new PointerEvent("click", { bubbles: true, cancelable: true, composed: true, view: globalThis, ...POINTER }));
-    },
-    keyUp(key, code) {
-      if (key in MODIFIERS) modifiers[MODIFIERS[key]] = false;
-      const target = focused() ?? document.body ?? document.documentElement;
-      fire(target, keyEvent("keyup", key, code));
-      // The space bar clicks buttons and toggles when it is released.
-      if (key === " " && spaced === target && (isButton(target) || isToggle(target))) {
-        fire(target, new PointerEvent("click", { bubbles: true, cancelable: true, composed: true, view: globalThis, ...POINTER }));
-      }
-      spaced = null;
-    },
-    // A mouse button came up over the element with this id. A click follows
-    // on the element that saw both the press and the release.
-    pointerUp(id, x, y, button) {
-      const target = wrap(id);
-      const from = pressed;
-      pressed = null;
-      const init = mouseInit(x, y, button, false);
-      fire(target, new PointerEvent("pointerup", { ...init, ...POINTER }));
-      if (mirrored && !isDisabled(target)) fire(target, new MouseEvent("mouseup", init));
-      if (button !== 0 || !from) return;
-      let common = from;
-      while (common && !common.contains(target)) common = common.parentNode;
-      if (common instanceof Element && !isDisabled(common)) fire(common, new PointerEvent("click", { ...init, ...POINTER }));
-    },
+    pointerDown: (...args) => user().pointerDown(...args),
+    pointerUp: (...args) => user().pointerUp(...args),
+    keyDown: (...args) => user().keyDown(...args),
+    keyUp: (...args) => user().keyUp(...args),
     // The engine's id of a node, or undefined for anything else. With `node`,
     // this lets helpers of the embedder refer to nodes from outside the realm.
     nodeId(value) {
