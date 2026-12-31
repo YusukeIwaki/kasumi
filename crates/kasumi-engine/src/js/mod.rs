@@ -1144,6 +1144,19 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
         // Encoding §10.1.1: what is not UTF-8 becomes U+FFFD or, when the
         // second argument says so, an error. Unless the third says to keep
         // it, a byte order mark at the start is dropped.
+        "trustworthy" => JsValue::Boolean(page.url.as_ref().is_some_and(site::is_trustworthy)),
+        "randomBytes" => {
+            let Some(JsValue::Number(size)) = arguments.first() else {
+                return Err("TypeError: expected a byte length".into());
+            };
+            if !(0.0..=65536.0).contains(size) {
+                return Err("QuotaExceededError: too many random bytes".into());
+            }
+            let mut bytes = vec![0; *size as usize];
+            kasumi_tls::random_bytes(&mut bytes)
+                .map_err(|_| "OperationError: OS randomness unavailable".to_owned())?;
+            JsValue::String(bytes.into_iter().map(char::from).collect())
+        }
         "utf8Encode" => JsValue::String(string(0)?.bytes().map(char::from).collect()),
         "utf8Decode" => {
             let bytes = binary(string(0)?);

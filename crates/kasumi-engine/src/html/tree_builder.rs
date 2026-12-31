@@ -220,14 +220,18 @@ impl Parser {
 
     /// Parses until a script element is complete and returns it, or until the
     /// end of the input and returns `None`.
-    pub fn run(&mut self) -> Option<NodeId> {
+    pub fn run(&mut self) -> Option<(NodeId, i32)> {
+        let mut line = 1;
         loop {
             // The tokenizer reads markup differently inside SVG and MathML.
             self.tokens.foreign = self.builder.current_is_foreign();
             let Some(token) = self.peeked.take().or_else(|| self.tokens.next()) else { break };
+            if matches!(&token, Token::StartTag { name, .. } if name == "script") {
+                line = self.tokens.line();
+            }
             self.builder.process(token);
             if let Some(script) = self.builder.script_ready.take() {
-                return Some(script);
+                return Some((script, line));
             }
         }
         self.builder.body();

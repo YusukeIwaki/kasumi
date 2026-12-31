@@ -2709,6 +2709,44 @@
   // They are not defined beforehand, because properties on the global object
   // cost every realm memory: `"onload" in window` is false until one is set.
 
+  // Web Cryptography §10. Keep the implementation lazy for unused realms.
+  Object.defineProperty(globalThis, "crypto", {
+    configurable: true, enumerable: true,
+    get() {
+      const typedArray = Object.getPrototypeOf(Uint8Array.prototype);
+      const kind = Object.getOwnPropertyDescriptor(typedArray, Symbol.toStringTag).get;
+      const crypto = {
+        getRandomValues(array) {
+          if (!ArrayBuffer.isView(array)) throw new TypeError("Expected an ArrayBufferView");
+          if (!/^(?:Uint8Clamped|(?:Uint|Int)(?:8|16|32)|Big(?:Uint|Int)64)Array$/.test(kind.call(array))) {
+            throw new DOMException("Expected an integer typed array", "TypeMismatchError");
+          }
+          const bytes = new Uint8Array(array.buffer, array.byteOffset, array.byteLength);
+          if (bytes.length > 65536) throw new DOMException("Requested more than 65536 bytes", "QuotaExceededError");
+          const random = call("randomBytes", bytes.length);
+          for (let i = 0; i < bytes.length; i++) bytes[i] = random.charCodeAt(i);
+          return array;
+        },
+      };
+      if (call("trustworthy")) {
+        crypto.randomUUID = function randomUUID() {
+          const bytes = call("randomBytes", 16);
+          let uuid = "";
+          for (let i = 0; i < 16; i++) {
+            if (i === 4 || i === 6 || i === 8 || i === 10) uuid += "-";
+            let byte = bytes.charCodeAt(i);
+            if (i === 6) byte = (byte & 15) | 64;
+            if (i === 8) byte = (byte & 63) | 128;
+            uuid += byte.toString(16).padStart(2, "0");
+          }
+          return uuid;
+        };
+      }
+      Object.defineProperty(globalThis, "crypto", { configurable: true, enumerable: true, value: crypto });
+      return crypto;
+    },
+  });
+
   const print = (level) => (...values) => {
     const text = values.map((value) => (typeof value === "string" ? value : value instanceof Error ? `${value}\n${value.stack}` : (JSON.stringify(value) ?? String(value))));
     call("log", level, text.join(" "));

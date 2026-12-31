@@ -350,7 +350,7 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 - `Accept-Encoding` で名乗るのは `gzip, deflate` だけ。サーバーは名乗った方式からしか選ばないので、Brotli と zstd の応答は来ない。Chromium は `gzip, deflate, br, zstd` を名乗るので、リクエストヘッダーには差がある。困るサイトが出たら Brotli を足す(固定辞書が約 120KB ある)。
 - 展開(inflate)は自作する。OS と連携する利点が無く、FFI を増やさずに済むため。PNG のデコードでも同じ実装を使う。実装は `inflate.rs`(ネットワークに依存しない)。入力がどこで分割されて届いても続きから処理できる。
 - gzip と zlib の包みを解くのは `net/coding.rs`。細かい挙動は Chromium で確かめたものに合わせてある: 途中で終わったストリームは展開できたところまでを使う(エラーにしない)、データの後ろのチェックサムは検証しない、`deflate` は zlib ヘッダーの有無どちらも受け付ける、知らない名前の符号化は本文をそのまま使う、壊れたデータはナビゲーションの失敗(Chromium の `ERR_CONTENT_DECODING_FAILED`)。
-- 複数の符号化を重ねた応答(`Content-Encoding: gzip, gzip` など)は未対応で、ナビゲーションの失敗になる。
+- 複数の符号化を重ねた応答は、指定と逆の順に展開する。`Content-Encoding: gzip, deflate` なら、受信のたびに deflate で展開した新しい部分だけを gzip に渡す。
 - WebSocket の permessage-deflate は名乗らない。
 
 ## JavaScriptCore のリンク
@@ -381,6 +381,9 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 レイアウトの調整には `bun tools/image-scores.ts [fixture...]` が使える。各ページのスコアを出し、`*.actual.png` を残す。
 
 ## スクリプトと DOM
+
+- `Error.stack` に位置が出るように、外部スクリプトはリダイレクト後の URL と先頭行、インラインは文書の URL と開始タグの末尾の行を JavaScriptCore に渡す。スタックの表示形式は JavaScriptCore に従い、URL のクエリが省略されることがある。
+- `crypto` は最初に参照されたときに作る。乱数は `kasumi-tls` 経由で OS の `/dev/urandom` から取得する。`getRandomValues` は整数型の配列に 1 回 65,536 バイトまで書き込み、`randomUUID` はバージョン 4 の UUID を返す。
 
 スクリプトから見える Web API(Node、Element、イベント、URL など)は、**JavaScript で書いたプレリュード**(`crates/kasumi-engine/src/js/prelude.js`)が実装している。プレリュードはエンジンを 1 つのホスト関数だけで呼ぶ。引数は操作名とプリミティブ値で、ノードは数値の id として行き来する(`js/mod.rs` の `call`)。
 

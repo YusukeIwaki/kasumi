@@ -1,0 +1,5 @@
+RootWebArea "Mixed" focused
+  heading "Mixed" level=1
+    StaticText "Mixed"
+  paragraph
+    StaticText "Gzip then deflate."

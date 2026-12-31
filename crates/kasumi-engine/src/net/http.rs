@@ -665,7 +665,7 @@ impl Parser {
         if has_token("connection", "close") {
             self.persistent = false;
         }
-        self.decoder = Decoder::for_coding(self.response.header("content-encoding"))?;
+        self.decoder = Decoder::for_headers(&self.response.headers);
         if status == 204 || status == 304 || self.head {
             return Ok(Stage::Done);
         }
