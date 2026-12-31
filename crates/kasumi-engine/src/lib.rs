@@ -16,6 +16,7 @@ mod inflate;
 mod js;
 mod layout;
 mod net;
+pub use net::http::ProxyConfig;
 mod paint;
 mod runtime;
 mod snapshot;
@@ -270,6 +271,11 @@ impl Engine {
     /// connections opened from now on.
     pub fn accept_insecure_certificates(&self, accept: bool) {
         let _ = self.send(runtime::Request::AcceptInsecureCertificates(accept));
+    }
+
+    /// Routes subsequent HTTP and HTTPS requests through the selected proxies.
+    pub fn set_proxy(&self, proxy: ProxyConfig) {
+        let _ = self.send(runtime::Request::SetProxy(proxy));
     }
 
     pub fn create_context(&self) -> Result<ContextInfo> {

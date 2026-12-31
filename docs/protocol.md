@@ -36,6 +36,7 @@
 | BiDi | `Engine` |
 | --- | --- |
 | `session.new` の `acceptInsecureCerts` | `accept_insecure_certificates` |
+| `session.new` の `proxy` | `set_proxy` |
 | `browsingContext.create` / `close` / `getTree` | `create_context` / `close_context` / `contexts`、`context` |
 | `browsingContext.navigate` / `reload` / `traverseHistory` | `navigate` / `reload` / `traverse_history` |
 | `browsingContext.captureScreenshot` | `screenshot` |
@@ -77,7 +78,9 @@
 
 ### コマンドごとの細部
 
-- `session.new`: capability は `acceptInsecureCerts` だけを解釈する。エンジン全体に効き、以後に開く接続から適用される。
+- `session.new`: `alwaysMatch` と `firstMatch` の候補を合わせ、対応できる最初の組の `acceptInsecureCerts` と `proxy` を使う。どちらもエンジン全体で共有し、以後のリクエストに適用する。`session.end` で証明書検証あり・直接接続に戻る。
+  - 例として `capabilities.alwaysMatch.proxy` に `{"proxyType":"manual","httpProxy":"proxy.example:8080","sslProxy":"proxy.example:8080","noProxy":["localhost","127.0.0.1"]}` を渡す。応答の `capabilities.proxy` に採用した設定が入る。
+  - `httpProxy` は HTTP 用、`sslProxy` は HTTPS 用の HTTP プロキシ。形式はホスト名と任意のポート(省略時は順に 80、443)。認証情報は未対応。`noProxy` にはホスト名、`.example.org` のようなドメイン、または全件を表す `*` を指定できる。指定のない方式と `proxyType: "direct"` は直接接続。SOCKS、PAC、システム設定、自動検出には対応しない。
 - `browsingContext.navigate`: `http:`、`https:`(Linux と macOS / iOS)、`about:blank`。Chromium と同じく現在の Document を基準にはせず、相対 URL は `invalid argument`。IDNA、IPv6、`file:`、認証情報つきの URL は未対応で `unknown error`。`wait` の省略時は `none`。進行中のナビゲーションがある BrowsingContext で新しく始めると、前のものを待っていた `navigate` は `unknown error`。
 - `browsingContext.reload`: `ignoreCache` は受け取るだけ(キャッシュが無いので常に取り直す)。引数が不正なら、仕様どおり何もせず `invalid argument`(Chromium は再読み込みしてからエラーを返す)。
 - `browsingContext.getTree`: iframe の子の BrowsingContext を入れ子で返す。`root` があればその BrowsingContext(iframe でもよい)を根にした木だけを返し、根には親の id が付く。無い id は `no such frame`。`maxDepth` より深い子は `children: null`。

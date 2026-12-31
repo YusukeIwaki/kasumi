@@ -38,6 +38,7 @@ pub(crate) type NavigationReply = Box<dyn FnOnce(Result<NavigationInfo>) + Send>
 pub(crate) enum Request {
     Subscribe(Listener),
     AcceptInsecureCertificates(bool),
+    SetProxy(crate::ProxyConfig),
     CreateContext(Sender<ContextInfo>),
     CloseContext(ContextId, Sender<Result<()>>),
     Contexts(Sender<Vec<ContextInfo>>),
@@ -321,6 +322,7 @@ impl Request {
         match self {
             Request::Subscribe(_)
             | Request::AcceptInsecureCertificates(_)
+            | Request::SetProxy(_)
             | Request::CreateContext(_)
             | Request::Contexts(_)
             | Request::Cookies(_)
@@ -735,6 +737,7 @@ impl Runtime {
         }
         match request {
             Request::Subscribe(subscriber) => self.subscribers.push(subscriber),
+            Request::SetProxy(proxy) => self.client.proxy = proxy,
             Request::AcceptInsecureCertificates(accept) => {
                 self.client.accept_insecure_certificates = accept;
             }

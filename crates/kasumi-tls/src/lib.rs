@@ -124,15 +124,47 @@ impl Reactor {
         if !imp::SECURES
             && let Security::Tls { verify } = security
         {
-            let secure = match self.session(host, verify) {
-                Ok(session) => {
-                    Secure::Session(Box::new(Channel { session, unsent: Vec::new(), ended: false }))
-                }
-                Err(error) => Secure::Failed(error),
-            };
-            self.secure.insert(id, secure);
+            self.start_tls(id, host, verify);
         }
         id
+    }
+
+    /// On Apple platforms Network.framework establishes the tunnel and TLS
+    /// together. Other transports need an explicit CONNECT before start_tls.
+    pub fn open_tunnel(
+        &mut self,
+        proxy: (&str, u16),
+        server: (&str, u16),
+        verify: bool,
+    ) -> (ConnectionId, bool) {
+        #[cfg(all(any(target_os = "macos", target_os = "ios"), not(kasumi_threads)))]
+        {
+            (
+                self.transport.open_with_proxy(
+                    server.0,
+                    server.1,
+                    Security::Tls { verify },
+                    Some(proxy),
+                ),
+                false,
+            )
+        }
+        #[cfg(not(all(any(target_os = "macos", target_os = "ios"), not(kasumi_threads))))]
+        {
+            let _ = (server, verify);
+            (self.open(proxy.0, proxy.1, Security::Plain), true)
+        }
+    }
+
+    /// Starts TLS to the origin on an established plain TCP tunnel.
+    pub fn start_tls(&mut self, id: ConnectionId, host: &str, verify: bool) {
+        let secure = match self.session(host, verify) {
+            Ok(session) => {
+                Secure::Session(Box::new(Channel { session, unsent: Vec::new(), ended: false }))
+            }
+            Err(error) => Secure::Failed(error),
+        };
+        self.secure.insert(id, secure);
     }
 
     fn session(&mut self, host: &str, verify: bool) -> io::Result<tls::Session> {

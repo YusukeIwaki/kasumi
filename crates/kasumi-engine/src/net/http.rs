@@ -57,8 +57,56 @@ pub(crate) enum Part {
 /// The outcome of a request: the response, or why there is none.
 pub(crate) type Outcome = (RequestId, Result<Response, String>);
 
+/// Plain HTTP proxies, selected by the destination scheme.
+#[derive(Clone, Debug, Default)]
+pub struct ProxyConfig {
+    pub http: Option<(String, u16)>,
+    pub https: Option<(String, u16)>,
+    pub bypass: Vec<String>,
+}
+
+impl ProxyConfig {
+    /// Parses a host with an optional port, using the same host rules as HTTP URLs.
+    pub fn endpoint(value: &str, default_port: u16) -> Option<(String, u16)> {
+        let (host, port) = match value.split_once(':') {
+            Some((host, port)) if port.bytes().all(|b| b.is_ascii_digit()) => {
+                (host, port.parse().ok()?)
+            }
+            Some(_) => return None,
+            None => (value, default_port),
+        };
+        if host.is_empty() {
+            return None;
+        }
+        Some((super::url::parse_host(host, true).ok()?, port))
+    }
+
+    fn for_url(&self, url: &Url) -> Option<(String, u16)> {
+        let proxy = if url.secure() { &self.https } else { &self.http };
+        let proxy = proxy.as_ref()?;
+        for pattern in &self.bypass {
+            let pattern = pattern.to_ascii_lowercase();
+            let suffix = pattern.strip_prefix("*.").or_else(|| pattern.strip_prefix('.'));
+            if pattern == "*"
+                || pattern == url.host()
+                || pattern == url.authority()
+                || suffix.is_some_and(|domain| {
+                    url.host() == domain
+                        || url
+                            .host()
+                            .strip_suffix(domain)
+                            .is_some_and(|prefix| prefix.ends_with('.'))
+                })
+            {
+                return None;
+            }
+        }
+        Some(proxy.clone())
+    }
+}
+
 /// What connections are pooled by: they can be shared by requests that agree on all of it.
-type Origin = (Security, String, u16);
+type Origin = (Security, String, u16, Option<(String, u16)>);
 
 /// One request and the progress of its response.
 struct Exchange {
@@ -74,7 +122,14 @@ struct Exchange {
     streamed: bool,
 }
 
+struct Tunnel {
+    request: Vec<u8>,
+    /// Restore the origin request's response framing after CONNECT.
+    head: bool,
+}
+
 struct Connection {
+    tunnel: Option<Tunnel>,
     origin: Origin,
     exchange: Option<Exchange>,
     /// Since when the connection has been waiting for another request.
@@ -95,6 +150,7 @@ struct Host {
 
 pub(crate) struct Client {
     reactor: Reactor,
+    pub proxy: ProxyConfig,
     hosts: HashMap<Origin, Host>,
     connections: HashMap<ConnectionId, Connection>,
     next_request: u64,
@@ -116,6 +172,7 @@ impl Client {
     pub fn new(reactor: Reactor) -> Client {
         Client {
             reactor,
+            proxy: ProxyConfig::default(),
             hosts: HashMap::new(),
             connections: HashMap::new(),
             next_request: 0,
@@ -170,12 +227,19 @@ impl Client {
     ) -> RequestId {
         self.next_request += 1;
         let id = RequestId(self.next_request);
+        let proxy = self.proxy.for_url(url);
+        // RFC 9112 §3.2.2: only plain HTTP to a proxy uses absolute-form.
+        let target = if proxy.is_some() && !url.secure() {
+            format!("{}{}", url.origin(), url.target())
+        } else {
+            url.target()
+        };
         let mut request = format!(
             "{method} {} HTTP/1.1\r\n\
              Host: {}\r\n\
              User-Agent: kasumi/{}\r\n\
              Accept-Encoding: gzip, deflate\r\n",
-            url.target(),
+            target,
             url.authority(),
             env!("CARGO_PKG_VERSION"),
         );
@@ -196,7 +260,7 @@ impl Client {
         };
         self.dispatch(Exchange {
             id,
-            origin: (security, url.host().to_owned(), url.port()),
+            origin: (security, url.host().to_owned(), url.port(), proxy),
             href: url.href.clone(),
             request,
             sent: 0,
@@ -271,7 +335,7 @@ impl Client {
     }
 
     /// Gives the exchange a connection, or queues it until one is free.
-    fn dispatch(&mut self, exchange: Exchange) {
+    fn dispatch(&mut self, mut exchange: Exchange) {
         let host = self.hosts.entry(exchange.origin.clone()).or_default();
         if let Some(connection) = host.idle.pop() {
             if let Some(state) = self.connections.get_mut(&connection) {
@@ -282,17 +346,41 @@ impl Client {
             self.drive(connection);
         } else if host.connections < PER_HOST {
             host.connections += 1;
-            let (security, host, port) = &exchange.origin;
+            let (security, server, server_port, proxy) = &exchange.origin;
+            let (host, port) =
+                proxy.as_ref().map_or((server, server_port), |(name, port)| (name, port));
             let rule = self.resolve.iter().find(|(pattern, _)| match pattern.strip_prefix("*.") {
                 Some(suffix) => host.strip_suffix(suffix).is_some_and(|rest| rest.ends_with('.')),
                 None => pattern == host,
             });
             let address = rule.map_or(host.as_str(), |(_, address)| address.as_str());
-            let connection = self.reactor.open(address, *port, *security);
+            let mut tunnel = None;
+            let connection = if let (Some(_), Security::Tls { verify }) = (proxy, security) {
+                let (connection, needs_connect) =
+                    self.reactor.open_tunnel((address, *port), (server, *server_port), *verify);
+                if needs_connect {
+                    // RFC 9110 §9.3.6: CONNECT always carries an explicit port.
+                    let authority = format!("{server}:{server_port}");
+                    let request =
+                        format!("CONNECT {authority} HTTP/1.1\r\nHost: {authority}\r\n\r\n");
+                    tunnel =
+                        Some(Tunnel { request: request.into_bytes(), head: exchange.parser.head });
+                    exchange.parser.head = true;
+                }
+                connection
+            } else {
+                self.reactor.open(address, *port, *security)
+            };
             let origin = exchange.origin.clone();
             self.connections.insert(
                 connection,
-                Connection { origin, exchange: Some(exchange), idle_since: None, reused: false },
+                Connection {
+                    tunnel,
+                    origin,
+                    exchange: Some(exchange),
+                    idle_since: None,
+                    reused: false,
+                },
             );
         } else {
             host.queue.push_back(exchange);
@@ -317,8 +405,9 @@ impl Client {
             };
 
             let mut error = None;
-            while exchange.sent < exchange.request.len() {
-                match self.reactor.write(connection, &exchange.request[exchange.sent..]) {
+            let request = state.tunnel.as_ref().map_or(&exchange.request, |t| &t.request);
+            while exchange.sent < request.len() {
+                match self.reactor.write(connection, &request[exchange.sent..]) {
                     Ok(count) => {
                         exchange.sent += count;
                         exchange.deadline = Instant::now() + TIMEOUT;
@@ -344,7 +433,7 @@ impl Client {
                             Ok(finished) => complete = finished,
                             Err(reason) => error = Some(reason),
                         }
-                        if exchange.streamed {
+                        if state.tunnel.is_none() && exchange.streamed {
                             let id = exchange.id;
                             let parts = exchange.parser.take_parts();
                             // A stream may pause for as long as it likes.
@@ -373,6 +462,23 @@ impl Client {
                     self.done.push(failure(&exchange, &reason));
                 }
                 return;
+            }
+
+            if let Some(tunnel) = state.tunnel.take() {
+                let status = exchange.parser.response.status;
+                if !(200..300).contains(&status)
+                    || exchange.sent != tunnel.request.len()
+                    || !exchange.parser.pending.is_empty()
+                {
+                    self.done.push(failure(exchange, &format!("proxy CONNECT failed ({status})")));
+                    self.discard(connection);
+                    return;
+                }
+                let Security::Tls { verify } = state.origin.0 else { unreachable!() };
+                self.reactor.start_tls(connection, &state.origin.1, verify);
+                exchange.sent = 0;
+                exchange.parser = Parser { head: tunnel.head, ..Parser::default() };
+                continue;
             }
 
             let reusable = exchange.parser.reusable();

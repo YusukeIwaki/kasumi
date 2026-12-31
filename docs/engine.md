@@ -202,6 +202,7 @@ iframe の中身は、**必要になるまで読み込まない**(#68 の決定)
 ## ネットワーク
 
 - **ノンブロッキング I/O**(Linux と Android は epoll。macOS / iOS は Network.framework。「TLS と接続」)。WebSocket のように開いたままの接続が多数あっても、スレッドを占有しないため。HTTP/1.1 だけ。名前解決だけはブロッキングの API しか無いので、別スレッドで行う。
+- HTTP プロキシはリクエストごとに URL の方式と除外先から選ぶ。接続を再利用するキーにはプロキシの宛先も含める。HTTP ではプロキシに絶対 URL を送り、HTTPS では接続先のホストとポートを指定して `CONNECT` する。トンネルが開いた後に元のホスト名で TLS を開始する。失敗しても直接接続に切り替えない。
 - 接続は keep-alive で使い回し、1 ホスト(とポート)あたりの同時接続は Chromium と同じ 6 本。超えた分は順番を待つ。この上限は BrowsingContext ごとではなくエンジンスレッド全体で数える。
 - **使い終わった接続は 5 分で閉じる**(`KASUMI_IDLE_CONNECTION_MS` で変えられる)。5 分は Chromium の実測: 290 秒後の要求は同じ接続に載り、310 秒後の要求は新しい接続になった。Chromium は次の要求のときにまとめて片付けるが、kasumi は時間が来たら自分で閉じる(多数の BrowsingContext が開いたままになる使い方で、接続を持ち続けないため)。
 - **要求を出すのは 1 か所**(`dispatch`)。だれのための要求か(`Asker`: 頼んだ Document、トップレベルの Document のサイト、種類、cookie を伴うか)から、付ける `Cookie` と `Sec-Fetch-Site` / `-Mode` / `-Dest` / `-User` を決める。リダイレクトの先への要求も同じ場所を通り、応答(リダイレクトの応答も)の `Set-Cookie` は `receive` の入り口で取り込む。
@@ -283,6 +284,7 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 - 接続を運ぶ実装は 3 つ。Linux / Android 用の epoll(`epoll.rs`)、macOS / iOS 用の Network.framework(`network.rs`)、それ以外の OS 用の「接続ごとにスレッドを立ててブロッキングで読む」実装(`threads.rs`)。どれも形は同じ(エンジンスレッドは通知だけを受け取る)。どの OS でも `RUSTFLAGS="--cfg kasumi_threads"` でビルドすると `threads.rs` になり、CI は Linux でこちらのテストも走らせる。
 - **TLS があるのは Linux(OpenSSL、`openssl.rs`)と macOS / iOS(Network.framework)。** それ以外の OS では `https:` のナビゲーションは失敗する(`no_tls.rs`)。
 - OpenSSL にはソケットを渡さない。届いた暗号文を渡し、送る暗号文を受け取る(メモリ BIO)。接続を運ぶ実装(epoll でもスレッドでも)と独立なので、どちらの上でも同じに動く。Android の `SSLEngine` も同じ形に載る。
+- Linux では HTTP クライアントが `CONNECT` の応答ヘッダーを読み、成功時に同じ接続で `Reactor::start_tls` を呼ぶ。macOS 14 / iOS 17 以降では Network.framework にプロキシを指定し、トンネルの確立も OS に任せる。古い OS では HTTPS のプロキシ経由の接続は失敗する。
 - Network.framework では、TLS は接続の一部として OS が行う(`network.rs` の `SECURES`)。コールバックは接続の番号だけを持つブロックで受け、番号から接続を引く(閉じた接続のコールバックは何もしない)。ブロックは外部クレートを使わず、ABI どおりに手で組み立てている。
 - macOS / iOS での証明書の検証は、OS が用意した信頼オブジェクトを自分で評価する(`SecTrustEvaluateWithError`)。既定の検証に任せると、拒否の理由が番号でしか分からないため。
 - macOS では、エンジンスレッドは kqueue で眠る(起こす合図はユーザーイベント、期限は `NOTE_CRITICAL` のタイマー)。ふつうの待ち方だと、バックグラウンドのプロセスのタイマーを OS が数十ミリ秒遅らせる: CI では 10 ms の待ちが約 27 ms になり、ページの `setInterval` が 3 分の 1 の速さになった。

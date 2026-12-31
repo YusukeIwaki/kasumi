@@ -279,7 +279,7 @@ fn percent_decode(input: &str) -> Vec<u8> {
 }
 
 /// URL Standard §3.5 "host parsing".
-fn parse_host(input: &str, special: bool) -> Result<String, UrlError> {
+pub(super) fn parse_host(input: &str, special: bool) -> Result<String, UrlError> {
     if input.starts_with('[') {
         return Err(UrlError::Unsupported(format!("IPv6 addresses are not supported: {input}")));
     }
