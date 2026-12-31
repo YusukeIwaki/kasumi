@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The font shorthand</title>
+<style>
+body { margin: 0 }
+p { margin: 0 0 6px; background: #ffd040; color: #203060; width: 900px }
+.a { font: 40px/2 monospace }
+.b { font: bold 30px sans-serif }
+.c { font: italic small-caps 700 24px/60px Georgia, serif }
+.parent { font-size: 20px }
+.d { font: 200%/1.2 monospace }
+.e { font: 40px monospace; font-size: 20px }
+.f { line-height: 100px; font: 20px serif }
+.g { font-size: 30px; font: 40px }
+.h { font-size: 30px; font: bold }
+.i { font: 2em/1 serif }
+.j { font: 20px/2 monospace }
+.j span { font-size: 40px }
+.l { font: bold condensed oblique 25px/normal "Courier New", monospace }
+.m { font: normal 30px/1.5 serif; font-weight: bold }
+#out { font: 16px/20px monospace; background: none; width: auto }
+</style>
+</head>
+<body>
+<p class="a">Aa</p>
+<p class="b">Bb</p>
+<p class="c">Cc</p>
+<div class="parent"><p class="d">Dd</p></div>
+<p class="e">Ee</p>
+<p class="f">Ff</p>
+<p class="g">Gg</p>
+<p class="h">Hh</p>
+<p class="i">Ii</p>
+<p class="j"><span>Jj</span></p>
+<p class="l">Ll</p>
+<p class="m">Mm</p>
+<p id="out"></p>
+<script>
+const lines = [];
+for (const p of document.querySelectorAll("p[class]")) {
+  const style = getComputedStyle(p);
+  // The height of a line is only exact when the line height is given.
+  const height = style.lineHeight === "normal" ? "" : ` ${p.offsetHeight}`;
+  lines.push(`${p.className}: ${style.fontSize} ${style.lineHeight} ${style.fontWeight}${height}`);
+}
+document.getElementById("out").textContent = lines.join(", ");
+</script>
+</body>
+</html>

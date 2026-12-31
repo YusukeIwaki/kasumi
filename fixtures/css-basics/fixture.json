@@ -1,5 +1,5 @@
 {
-  "description": "CSS のパース、セレクタ照合、カスケード、カスタムプロパティ(var())を、display / visibility / list-style-type が a11y ツリーに与える影響で確かめる。",
+  "description": "CSS のパース、セレクタ照合、カスケード、カスタムプロパティ(var())を、display / visibility / list-style-type が a11y ツリーに与える影響で確かめる。font の一括指定。",
   "pages": [
     {
       "name": "display",
@@ -22,6 +22,12 @@
     {
       "name": "custom-properties",
       "path": "/custom-properties.html",
+      "a11y": "pass",
+      "image": "pass"
+    },
+    {
+      "name": "font",
+      "path": "/font.html",
       "a11y": "pass",
       "image": "pass"
     }

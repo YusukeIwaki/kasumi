@@ -240,6 +240,8 @@ pub(crate) struct Style {
     pub serif: bool,
     /// The height of a line in pixels, or `None` for `normal`.
     pub line_height: Option<f32>,
+    /// `line-height` as a number, which is what descendants inherit.
+    line_factor: Option<f32>,
     pub text_align: TextAlign,
     pub color: Color,
     pub background: Color,
@@ -408,6 +410,7 @@ impl Style {
         monospace: false,
         serif: true,
         line_height: None,
+        line_factor: None,
         text_align: TextAlign::Start,
         color: Color::BLACK,
         background: Color::TRANSPARENT,
@@ -467,6 +470,7 @@ impl Style {
             monospace: parent.monospace,
             serif: parent.serif,
             line_height: parent.line_height,
+            line_factor: parent.line_factor,
             text_align: parent.text_align,
             color: parent.color,
             border_collapse: parent.border_collapse,
@@ -1313,17 +1317,102 @@ fn cascade(matched: &mut [Matched], inherited: &Style) -> Style {
     matched.sort_by_key(|(key, _)| *key);
     let mut style = Style::inherit(inherited);
     // Lengths in em refer to the element's own font size, so that is settled first.
-    for (_, declaration) in
-        matched.iter().filter(|(_, declaration)| declaration.name == "font-size")
-    {
-        apply(&mut style, declaration, inherited);
+    // The `font` shorthand sets it too; the rest of the shorthand waits.
+    for (_, declaration) in matched.iter() {
+        match declaration.name.as_str() {
+            "font-size" => apply(&mut style, declaration, inherited),
+            "font" => {
+                if let Some(font) = font_shorthand(&declaration.value) {
+                    let size = Declaration {
+                        name: "font-size".to_owned(),
+                        value: font.size,
+                        important: false,
+                    };
+                    apply(&mut style, &size, inherited);
+                }
+            }
+            _ => {}
+        }
     }
     for (_, declaration) in
         matched.iter().filter(|(_, declaration)| declaration.name != "font-size")
     {
         apply(&mut style, declaration, inherited);
     }
+    // CSS 2 §10.8.1: a line height that is a number is inherited as the
+    // number, and is that many times the font size of each element.
+    if let Some(factor) = style.line_factor {
+        style.line_height = Some(factor * style.font_size);
+    }
     style
+}
+
+/// The parts of the `font` shorthand (CSS Fonts §4.7) that are used.
+struct Font {
+    size: String,
+    line_height: String,
+    weight: String,
+    family: String,
+}
+
+/// `font: [style variant weight stretch] size[/line-height] family`. `None`
+/// if it is not valid, which leaves every font property as it was.
+fn font_shorthand(value: &str) -> Option<Font> {
+    let lower = value.trim().to_ascii_lowercase();
+    let font = |size: &str, weight: &str, family: &str| Font {
+        size: size.to_owned(),
+        line_height: "normal".to_owned(),
+        weight: weight.to_owned(),
+        family: family.to_owned(),
+    };
+    match lower.as_str() {
+        "inherit" | "unset" => {
+            return Some(Font {
+                line_height: "inherit".into(),
+                ..font("inherit", "inherit", "inherit")
+            });
+        }
+        "initial" => return Some(font("medium", "normal", "serif")),
+        // The fonts of the system: what they are depends on the platform.
+        "caption" | "icon" | "menu" | "message-box" | "small-caption" | "status-bar" => {
+            return Some(font("medium", "normal", "sans-serif"));
+        }
+        _ => {}
+    }
+    // `size / line-height` may be written with spaces around the slash.
+    let joined = lower.replace(" /", "/").replace("/ ", "/");
+    let parts = tokens(&joined);
+    let mut weight = "normal";
+    for (index, part) in parts.iter().enumerate() {
+        let (size, line_height) = part.split_once('/').unwrap_or((part, "normal"));
+        const SIZES: [&str; 9] = [
+            "xx-small", "x-small", "small", "medium", "large", "x-large", "xx-large", "smaller",
+            "larger",
+        ];
+        // A number without a unit before the size is a weight.
+        let is_size = SIZES.contains(&size)
+            || (size.parse::<f32>().is_err() && length(size, 16.0).is_some())
+            || size == "0";
+        if is_size {
+            let family = parts[index + 1..].join(" ");
+            return (!family.is_empty()).then(|| Font {
+                size: size.to_owned(),
+                line_height: line_height.to_owned(),
+                weight: weight.to_owned(),
+                family,
+            });
+        }
+        match *part {
+            "bold" | "bolder" | "lighter" => weight = part,
+            _ if part.parse::<f32>().is_ok() => weight = part,
+            "normal" | "italic" | "oblique" | "small-caps" => {}
+            _ if part.ends_with("condensed") || part.ends_with("expanded") => {}
+            // An angle after `oblique`.
+            _ if part.ends_with("deg") => {}
+            _ => return None,
+        }
+    }
+    None
 }
 
 /// The value of `counter-reset` or `counter-increment`: names, each with an
@@ -1575,6 +1664,18 @@ fn apply(style: &mut Style, declaration: &Declaration, inherited: &Style) {
                 },
             };
         }
+        "font" => {
+            // The size was settled before everything else, in `cascade`.
+            let Some(font) = font_shorthand(value) else { return };
+            for (name, value) in [
+                ("font-weight", font.weight),
+                ("font-family", font.family),
+                ("line-height", font.line_height),
+            ] {
+                let longhand = Declaration { name: name.to_owned(), value, important: false };
+                apply(style, &longhand, inherited);
+            }
+        }
         "font-weight" => {
             style.bold = match value {
                 "bold" | "bolder" => true,
@@ -1603,6 +1704,10 @@ fn apply(style: &mut Style, declaration: &Declaration, inherited: &Style) {
             style.serif = !style.monospace && !sans.iter().any(|family| value.contains(family));
         }
         "line-height" => {
+            style.line_factor = match value {
+                "inherit" | "unset" => inherited.line_factor,
+                _ => value.parse::<f32>().ok().filter(|factor| *factor >= 0.0),
+            };
             style.line_height = match value {
                 "normal" | "initial" => None,
                 "inherit" | "unset" => inherited.line_height,

@@ -1,0 +1,27 @@
+RootWebArea "The font shorthand" focused
+  paragraph
+    StaticText "Aa"
+  paragraph
+    StaticText "Bb"
+  paragraph
+    StaticText "Cc"
+  paragraph
+    StaticText "Dd"
+  paragraph
+    StaticText "Ee"
+  paragraph
+    StaticText "Ff"
+  paragraph
+    StaticText "Gg"
+  paragraph
+    StaticText "Hh"
+  paragraph
+    StaticText "Ii"
+  paragraph
+    StaticText "Jj"
+  paragraph
+    StaticText "Ll"
+  paragraph
+    StaticText "Mm"
+  paragraph
+    StaticText "a: 40px 80px 400 80, b: 30px normal 700, c: 24px 60px 700 60, d: 40px 48px 400 48, e: 20px normal 400, f: 20px normal 400, g: 30px normal 400, h: 30px normal 400, i: 32px 32px 400 32, j: 20px 40px 400 80, l: 25px normal 700, m: 30px 45px 700 45"
