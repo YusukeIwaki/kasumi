@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>white-space</title>
+<style>
+body { margin: 8px; font: 20px/30px monospace; color: #203060 }
+div { width: 400px; margin-bottom: 8px; background: #ffd040 }
+.pre-line { white-space: pre-line }
+.pre-wrap { white-space: pre-wrap }
+.pre { white-space: pre }
+.spaces { white-space: break-spaces }
+</style>
+</head>
+<body>
+<div class="pre-line">first line
+second   line   with   spaces
+   indented third
+
+after an empty line</div>
+<div class="pre-line">a long line that has to wrap because it is wider than the box
+short</div>
+<div class="pre-line">trailing spaces   
+<span>in a span
+across lines</span> end</div>
+<div class="pre-wrap">first line
+second   line   with   spaces
+   indented third</div>
+<div class="pre-wrap">a long line that has to wrap because it is wider than the box
+short</div>
+<div class="pre">pre
+  keeps   spaces</div>
+<div class="spaces">break
+  spaces   here</div>
+<div id="script" class="pre-line"></div>
+<script>
+document.getElementById("script").textContent = ["one", "two", "three"].join("\n");
+</script>
+</body>
+</html>

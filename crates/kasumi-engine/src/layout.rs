@@ -1444,8 +1444,13 @@ impl Layout<'_> {
             }
         };
         for c in text.chars() {
-            if c == '\n' && style.preserve_whitespace {
+            if c == '\n' && (style.preserve_whitespace || style.pre_line) {
                 flush(&mut word, items);
+                // CSS Text §4.1.1: with pre-line, the spaces around a line
+                // break go; those after it are dropped where the line starts.
+                if style.pre_line && matches!(items.last(), Some(Inline::Space { .. })) {
+                    items.pop();
+                }
                 items.push(Inline::Break);
             } else if c.is_ascii_whitespace() {
                 flush(&mut word, items);

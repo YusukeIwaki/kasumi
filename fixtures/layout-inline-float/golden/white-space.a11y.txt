@@ -1,0 +1,11 @@
+RootWebArea "white-space" focused
+  StaticText "first line\nsecond line with spaces\nindented third\n\nafter an empty line"
+  StaticText "a long line that has to wrap because it is wider than the box\nshort"
+  StaticText "trailing spaces\n"
+  StaticText "in a span\nacross lines"
+  StaticText " end"
+  StaticText "first line\nsecond   line   with   spaces\n   indented third"
+  StaticText "a long line that has to wrap because it is wider than the box\nshort"
+  StaticText "pre\n  keeps   spaces"
+  StaticText "break\n  spaces   here"
+  StaticText "one\ntwo\nthree"
