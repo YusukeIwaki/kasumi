@@ -1,7 +1,7 @@
 //! Foreign content: SVG and MathML elements in an HTML document
 //! (HTML Standard §13.2.6.5 and the adjustments of §13.2.6.1).
 
-use crate::dom::{Element, Namespace};
+use crate::dom::{Element, Namespace, XLINK_NAMESPACE, XML_NAMESPACE, XMLNS_NAMESPACE};
 
 /// SVG element names that are not all lowercase, which the tokenizer made
 /// them (§13.2.6.5, the table of "any other start tag").
@@ -190,6 +190,24 @@ pub(super) fn element(
     };
     let mut element = Element::new(name, attributes);
     element.namespace = namespace;
+    if namespace != Namespace::Html {
+        // §13.2.6.1 "adjust foreign attributes"
+        let namespaces: Vec<(String, String)> = element
+            .attributes
+            .iter()
+            .filter_map(|(key, _)| {
+                let namespace = match key.as_str() {
+                    "xlink:actuate" | "xlink:arcrole" | "xlink:href" | "xlink:role"
+                    | "xlink:show" | "xlink:title" | "xlink:type" => XLINK_NAMESPACE,
+                    "xml:lang" | "xml:space" => XML_NAMESPACE,
+                    "xmlns" | "xmlns:xlink" => XMLNS_NAMESPACE,
+                    _ => return None,
+                };
+                Some((key.clone(), namespace.to_owned()))
+            })
+            .collect();
+        element.attribute_namespaces = namespaces.into();
+    }
     element
 }
 

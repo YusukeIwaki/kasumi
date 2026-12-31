@@ -160,6 +160,17 @@ cookie は `net/cookie.rs` の `Jar` が持つ。エンジンに 1 つで、す�
 - 仕様のとおりにして Chromium と違う点: 引数の型が違えば `invalid argument`、知らない `userContext` は `no such user context`(Chromium は空の結果や別のエラーを返す)。`SameSite=None` で `Secure` でない cookie の `setCookie` は `unable to set cookie`(Chromium は成功を返して何も保存しない)。
 - 未対応: partitioned cookie(`Partitioned`)、cookie の個数の上限、サードパーティ cookie の制限(Chromium 159 の既定と同じく制限しない)、base64 で渡された値、iframe の中の文書の細かい扱い(トップレベルとサイトが同じかどうかだけを見る)。
 
+### Web Storage
+
+`localStorage` と `sessionStorage` は `js/storage.rs` の `WebStorage` が持つ。cookie の `Jar` と同じく、エンジンに 1 つをすべての文書が共有し、エンジンが動いている間だけのもの(保存はしない)。
+
+- 領域の鍵は、`localStorage` がオリジン、`sessionStorage` が「トップレベルのコンテキスト + オリジン」。コンテキストを閉じると、その `sessionStorage` を捨てる。
+- `http:` / `https:` 以外の文書(`about:blank` など)は領域を持たず、`localStorage` を読むと `SecurityError`。
+- 1 つの領域は、キーと値を合わせて UTF-16 で 5M 単位まで。超える `setItem` は `QuotaExceededError`。
+- `Storage` の形(名前付きプロパティを含む)はプレリュードが `Proxy` で作る。最初に `localStorage` / `sessionStorage` / `Storage` を読んだ文書だけが払う。キーの並びは入れた順(Chromium はハッシュ順で、仕様は順序を決めていない)。
+- 変更は `WebStorage::changes` に溜まり、イベントループ(`runtime.rs` の `broadcast_storage`)が、同じ領域を見ているほかの文書の `window` に `storage` イベントを届ける。変えた文書自身には届かない。
+- BiDi から中身を読む手段は無い(仕様に無い)。`script.evaluate` で読む。
+
 ### サイトの判定と Public Suffix List
 
 `app.example.co.uk` と `api.example.co.uk` が同じサイトかどうか、`Domain=co.uk` を拒否すべきかどうかは、Public Suffix List で決まる(`net/site.rs`)。#83 の決定で、リストを変換した表を自作のデータとしてバイナリに持つ。
@@ -386,6 +397,7 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 - エンジンからスクリプトへの通知(`DOMContentLoaded`、`load`、`readyState`)は、プレリュードが公開する `__kasumi` を評価して行う。
 - プレリュードは全コンテキストが起動時に評価するので、そこで作るものと動かすものがコンテキストあたりのメモリになる。要素ごとのインターフェースやユーザーの操作のように、使わない文書が多いものは、最初に使われたときに作る関数(`interfaceOf`、`user`)の中に置く。内訳は「並列と I/O」。
 - コレクション: プレリュードの中ではノードの列は配列(`childrenOf`、`elementsOf`、`queryAll`)。スクリプトには `NodeList` / `HTMLCollection` を渡す。添字と名前でのアクセスのために `Proxy` で、ライブなものは文書の改訂番号(`Document::revision`)が変わっていたら読み直す。`children` / `childNodes` などは、同じノードからは同じオブジェクトを返す。
+- 属性は修飾名(`xlink:href`)と値の組で持つ。名前空間を持つ属性(SVG の中にパーサが置いた `xlink:*` / `xml:*` / `xmlns`、スクリプトが `setAttributeNS` で置いたもの)だけ、`Element::attribute_namespaces` に修飾名ごとの名前空間を別に持つ。`getAttribute("xlink:href")` やセレクタは修飾名で引くので、名前空間を知らなくてよい。
 - 木の変更は、プレリュードの `insert` / `detach` / `replaceAll` / `setData` と `setAttribute` / `removeAttribute` を必ず通す。`MutationObserver` への記録、スクリプトが挿入した `script` 要素の実行、`on*` 属性の反映がここに掛かっている。**パーサが読み込み中に足すノードはここを通らないので、`MutationObserver` には見えない。**
 - イベントハンドラ: `onclick="..."` などの属性は、最初に必要になったとき(そのイベントが届いたとき、プロパティが読まれたとき)にコンパイルする。スコープは要素 → フォーム → 文書。`window.onload = fn` は、グローバルオブジェクトに定義しておかず、スクリプトが作った普通のプロパティをイベントの配送時に読む(グローバルオブジェクトのプロパティはコンテキストごとのメモリが大きいため)。そのため `"onload" in window` は、設定するまで false(Chromium は true)。要素の `on*` プロパティは、よく使われる 20 種類だけを持つ。
 - `select` の選択状態は、`option` ごとに `Element::checked` に持つ(チェックボックスと同じ欄)。どれが選ばれているかは `Document::selected_options` が決め、a11y・フォームの送信・`:checked`・スクリプトが同じものを見る。

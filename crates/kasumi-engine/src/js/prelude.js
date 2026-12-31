@@ -883,7 +883,36 @@
       return names === "" ? [] : names.split(" ");
     }
     get attributes() {
-      return this.getAttributeNames().map((name) => ({ name, value: this.getAttribute(name) }));
+      const names = this.getAttributeNames();
+      const namespaces = names.length === 0 ? [] : call("attributeNamespaces", this[ID]).split(" ");
+      return names.map((name, index) => {
+        const namespaceURI = namespaces[index] === "-" ? null : namespaces[index];
+        const colon = namespaceURI === null ? -1 : name.indexOf(":");
+        const prefix = colon < 0 ? null : name.slice(0, colon);
+        return { namespaceURI, prefix, localName: name.slice(colon + 1), name, value: call("attributeValue", this[ID], name) };
+      });
+    }
+    // DOM §4.9: the attributes with a namespace, by namespace and local name.
+    getAttributeNS(namespace, localName) {
+      const name = call("attributeNS", this[ID], String(namespace ?? ""), String(localName));
+      return name === null ? null : call("attributeValue", this[ID], name);
+    }
+    hasAttributeNS(namespace, localName) {
+      return call("attributeNS", this[ID], String(namespace ?? ""), String(localName)) !== null;
+    }
+    setAttributeNS(namespace, qualifiedName, value) {
+      // A mutation record names the attribute by its local name.
+      const localName = String(qualifiedName).split(":").pop();
+      const old = observing() ? this.getAttributeNS(namespace, localName) : null;
+      call("setAttributeNS", this[ID], String(namespace ?? ""), String(qualifiedName), String(value));
+      attributeChanged(this, localName, old);
+    }
+    removeAttributeNS(namespace, localName) {
+      const name = call("attributeNS", this[ID], String(namespace ?? ""), String(localName));
+      if (name === null) return;
+      const old = call("attributeValue", this[ID], name);
+      call("removeAttributeExact", this[ID], name);
+      attributeChanged(this, String(localName), old);
     }
     get classList() {
       const element = this;
@@ -1529,6 +1558,19 @@
         return class SVGElement extends Element {};
       case "MathMLElement":
         return class MathMLElement extends Element {};
+      case "StorageEvent":
+        return class StorageEvent extends Event {
+          constructor(type, init = {}) {
+            super(type, init);
+            this.key = init.key ?? null;
+            this.oldValue = init.oldValue ?? null;
+            this.newValue = init.newValue ?? null;
+            this.url = String(init.url ?? "");
+            this.storageArea = init.storageArea ?? null;
+          }
+        };
+      case "Storage":
+        return storages().Storage;
       case "PopStateEvent":
         return class PopStateEvent extends Event {
           constructor(type, init = {}) {
@@ -1651,6 +1693,8 @@
     "MathMLElement",
     "SubmitEvent",
     "PopStateEvent",
+    "StorageEvent",
+    "Storage",
     "HashChangeEvent",
     "ProgressEvent",
   ]) {
@@ -2306,6 +2350,88 @@
     go(delta = 0) {
       call("go", Math.trunc(Number(delta)) || 0);
     }
+  }
+  // ---- Web storage (HTML §12.2) ----
+  //
+  // The items are kept by the engine, for all documents. Made when a script
+  // first names `localStorage`, `sessionStorage` or `Storage`.
+  let storageApi = null;
+  const storages = () => (storageApi ??= makeStorages());
+  const makeStorages = () => {
+    const SESSION = Symbol("session");
+    const required = (args, count, method) => {
+      if (args.length < count) throw new TypeError(`Failed to execute '${method}' on 'Storage': ${count} argument${count > 1 ? "s" : ""} required, but only ${args.length} present.`);
+    };
+    class Storage {
+      constructor(key, session) {
+        if (key !== KEY) throw new TypeError("Illegal constructor");
+        this[SESSION] = session;
+      }
+      get length() {
+        return call("storageLength", this[SESSION]);
+      }
+      key(index) {
+        required(arguments, 1, "key");
+        return call("storageKey", this[SESSION], Number(index) >>> 0);
+      }
+      getItem(key) {
+        required(arguments, 1, "getItem");
+        return call("storageGet", this[SESSION], String(key));
+      }
+      setItem(key, value) {
+        required(arguments, 2, "setItem");
+        call("storageSet", this[SESSION], String(key), String(value));
+      }
+      removeItem(key) {
+        required(arguments, 1, "removeItem");
+        call("storageRemove", this[SESSION], String(key));
+      }
+      clear() {
+        call("storageClear", this[SESSION]);
+      }
+      get [Symbol.toStringTag]() {
+        return "Storage";
+      }
+    }
+    // The items are also properties of the object (Web IDL §3.9 legacy
+    // platform objects). What the interface itself defines comes first.
+    const keysOf = (target) => Array.from({ length: target.length }, (_, index) => target.key(index));
+    const named = {
+      get(target, key, receiver) {
+        if (typeof key !== "string" || key in target) return Reflect.get(target, key, target);
+        return target.getItem(key) ?? undefined;
+      },
+      set(target, key, value) {
+        if (typeof key !== "string" || key in target) return Reflect.set(target, key, value, target);
+        target.setItem(key, value);
+        return true;
+      },
+      has: (target, key) => key in target || (typeof key === "string" && target.getItem(key) !== null),
+      deleteProperty(target, key) {
+        if (typeof key === "string" && !(key in target)) target.removeItem(key);
+        return true;
+      },
+      ownKeys: (target) => keysOf(target),
+      getOwnPropertyDescriptor(target, key) {
+        const value = typeof key === "string" && !(key in target) ? target.getItem(key) : null;
+        return value === null ? undefined : { value, writable: true, enumerable: true, configurable: true };
+      },
+    };
+    const area = (session) => new Proxy(new Storage(KEY, session), named);
+    return { Storage, local: null, session: null, area };
+  };
+  for (const [name, session] of [["localStorage", false], ["sessionStorage", true]]) {
+    Object.defineProperty(globalThis, name, {
+      configurable: true,
+      enumerable: true,
+      get() {
+        const api = storages();
+        const slot = session ? "session" : "local";
+        // A document without storage gets the error each time it asks.
+        call("storageLength", session);
+        return (api[slot] ??= api.area(session));
+      },
+    });
   }
   Object.defineProperty(globalThis, "MutationObserver", {
     configurable: true,
@@ -4162,6 +4288,11 @@
         windowTarget.dispatchEvent(new (interfaceOf("HashChangeEvent"))("hashchange", { oldURL: from, newURL: to }));
       }
     },
+    // Another document has changed a storage area that this one shares.
+    storageChanged(session, key, oldValue, newValue, url) {
+      const storageArea = session ? globalThis.sessionStorage : globalThis.localStorage;
+      windowTarget.dispatchEvent(new (interfaceOf("StorageEvent"))("storage", { key, oldValue, newValue, url, storageArea }));
+    },
     pointerDown: (...args) => user().pointerDown(...args),
     pointerUp: (...args) => user().pointerUp(...args),
     keyDown: (...args) => user().keyDown(...args),
@@ -4218,5 +4349,6 @@
       return wrap(id);
     },
   };
+
   Object.defineProperty(globalThis, "__kasumi", { value: Object.freeze(engine) });
 })();

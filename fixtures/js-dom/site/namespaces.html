@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Namespaced attributes</title></head>
+<body>
+<h1>Namespaced attributes</h1>
+<svg id="icon" width="20" height="20"><use id="use" xlink:href="#shape" xml:space="preserve"></use><g id="link"><text y="15">svg text</text></g></svg>
+<p id="para" data-kind="plain" xlink:href="html">paragraph</p>
+<ul id="log"></ul>
+<script src="/log.js"></script>
+<script>
+const XLINK = "http://www.w3.org/1999/xlink";
+const XML = "http://www.w3.org/XML/1998/namespace";
+const SVG = "http://www.w3.org/2000/svg";
+const use = document.getElementById("use");
+const link = document.getElementById("link");
+const para = document.getElementById("para");
+const describe = (element) =>
+  Array.from(element.attributes).map((a) => [a.namespaceURI, a.prefix, a.localName, a.name, a.value]);
+
+log("parsed xlink:href", describe(use));
+log("getAttributeNS parsed", use.getAttributeNS(XLINK, "href"));
+log("getAttribute parsed", use.getAttribute("xlink:href"));
+log("hasAttributeNS parsed", use.hasAttributeNS(XLINK, "href"));
+log("getAttributeNS null namespace", para.getAttributeNS(null, "data-kind"));
+log("getAttributeNS empty namespace", para.getAttributeNS("", "data-kind"));
+log("getAttributeNS missing", para.getAttributeNS(XLINK, "data-kind"));
+log("prefixed name on html", describe(para));
+log("prefixed name on html by namespace", para.getAttributeNS(XLINK, "href"));
+use.setAttribute("xlink:title", "by name");
+log("setAttribute with a prefix", [use.getAttributeNS(XLINK, "title"), use.getAttributeNS(null, "xlink:title")]);
+
+link.setAttributeNS(XLINK, "xlink:href", "/target");
+log("set xlink:href", describe(link));
+log("get by qualified name", link.getAttribute("xlink:href"));
+log("get by local name", link.getAttribute("href"));
+log("getAttributeNS", link.getAttributeNS(XLINK, "href"));
+link.setAttributeNS(XLINK, "other:href", "/changed");
+log("same local name, new prefix", describe(link));
+link.setAttributeNS(null, "href", "/plain");
+log("null namespace is another attribute", describe(link));
+log("getAttribute href", link.getAttribute("href"));
+link.removeAttributeNS(XLINK, "href");
+log("after removeAttributeNS", describe(link));
+link.removeAttributeNS(XLINK, "href");
+log("removing again", link.attributes.length);
+
+para.setAttributeNS(null, "data-plain", "1");
+log("null namespace on html", describe(para));
+log("dataset", para.dataset.plain);
+para.setAttributeNS(XML, "xml:lang", "ja");
+log("xml:lang", describe(para).slice(-1));
+log("lang property", para.lang);
+para.setAttributeNS(null, "DATA-KIND", "upper");
+log("no lowercasing", Array.from(para.attributes).map((a) => a.name));
+log("getAttribute lowercases", para.getAttribute("DATA-KIND"));
+log("getAttributeNS exact", [para.getAttributeNS(null, "DATA-KIND"), para.getAttributeNS(null, "data-kind")]);
+
+attempt("prefix without namespace", () => para.setAttributeNS(null, "x:y", "1"));
+attempt("xml prefix, wrong namespace", () => para.setAttributeNS(XLINK, "xml:lang", "1"));
+attempt("xmlns in another namespace", () => para.setAttributeNS(XLINK, "xmlns", "1"));
+attempt("xmlns namespace, other name", () => para.setAttributeNS("http://www.w3.org/2000/xmlns/", "other", "1"));
+attempt("invalid name", () => para.setAttributeNS(null, "a b", "1"));
+attempt("empty name", () => para.setAttributeNS(null, "", "1"));
+attempt("xmlns attribute", () => (para.setAttributeNS("http://www.w3.org/2000/xmlns/", "xmlns:x", "urn:x"), describe(para).slice(-1)));
+
+const created = document.createElementNS(SVG, "path");
+created.setAttributeNS(null, "d", "M0,0h10");
+created.setAttribute("fill", "red");
+log("created element", describe(created));
+log("getAttributeNames", link.getAttributeNames());
+log("outerHTML", link.outerHTML);
+link.setAttributeNS(XLINK, "xlink:href", "/again");
+log("serialized", link.outerHTML);
+const seen = [];
+new MutationObserver((records) => {
+  for (const record of records) seen.push([record.attributeName, record.oldValue]);
+  log("mutation records", seen);
+}).observe(link, { attributes: true, attributeOldValue: true });
+link.setAttributeNS(XLINK, "xlink:href", "/observed");
+link.removeAttributeNS(XLINK, "href");
+</script>
+</body>
+</html>

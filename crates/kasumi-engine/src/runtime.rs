@@ -15,6 +15,7 @@ use kasumi_js::Context as JsContext;
 use kasumi_tls::{Reactor, Waker};
 
 use crate::dom::{Document, NodeData, NodeId};
+use crate::js::storage::WebStorage;
 use crate::js::{self, HistoryView, Move, Page, Stylesheet};
 use crate::net::cookie::{self, Jar};
 use crate::net::encoding;
@@ -593,6 +594,8 @@ struct Runtime {
     client: Client,
     /// The cookies. Pages share it, for `document.cookie`.
     jar: Rc<RefCell<Jar>>,
+    /// What scripts keep in `localStorage` and `sessionStorage`.
+    storage: Rc<RefCell<WebStorage>>,
     contexts: Vec<BrowsingContext>,
     /// The contexts of iframes that have not been loaded.
     frames: Vec<Frame>,
@@ -647,6 +650,7 @@ pub(crate) fn spawn() -> (Sender<Request>, Waker) {
             let mut runtime = Runtime {
                 client,
                 jar: Rc::default(),
+                storage: Rc::default(),
                 contexts: Vec::new(),
                 frames: Vec::new(),
                 deferred: HashMap::new(),
@@ -680,6 +684,7 @@ pub(crate) fn spawn() -> (Sender<Request>, Waker) {
                 runtime.run_timers();
                 runtime.follow_links();
                 runtime.start_requests();
+                runtime.broadcast_storage();
                 runtime.deliver_answers();
                 let now = Instant::now();
                 let timer = runtime
@@ -697,6 +702,7 @@ pub(crate) fn spawn() -> (Sender<Request>, Waker) {
                 }
                 runtime.follow_links();
                 runtime.start_requests();
+                runtime.broadcast_storage();
                 runtime.deliver_answers();
             }
         })
@@ -1419,6 +1425,9 @@ impl Runtime {
         self.cancel_fetches(id);
         self.abandon_answers(id, || EngineError::NoSuchContext(id.to_owned()));
         let closed = self.contexts.remove(index);
+        if closed.info.parent.is_none() {
+            self.storage.borrow_mut().close_tab(id);
+        }
         if let Some((_, reply)) = closed.navigation.and_then(|navigation| navigation.waiting) {
             reply(Err(EngineError::NavigationAborted));
         }
@@ -1600,6 +1609,58 @@ impl Runtime {
             _ => Handling::Push,
         };
         self.start_navigation(id, target, handling, wait, reply);
+    }
+
+    /// The top-level context that the context is shown in.
+    fn top_context(&self, id: &str) -> ContextId {
+        let mut top = id;
+        while let Some(parent) = self
+            .contexts
+            .iter()
+            .find(|context| context.info.id == top)
+            .and_then(|context| context.info.parent.as_deref())
+        {
+            top = parent;
+        }
+        top.to_owned()
+    }
+
+    /// Tells the documents that share a storage area with one that changed it
+    /// (HTML §12.2.1 "broadcast"): a `storage` event at each window.
+    fn broadcast_storage(&mut self) {
+        // A listener may change the storage again.
+        for _ in 0..8 {
+            let changes = std::mem::take(&mut self.storage.borrow_mut().changes);
+            if changes.is_empty() {
+                return;
+            }
+            for change in changes {
+                let optional = |text: &Option<String>| match text {
+                    Some(text) => js_string(text),
+                    None => "null".into(),
+                };
+                let code = format!(
+                    "__kasumi.storageChanged({},{},{},{},{})",
+                    change.tab.is_some(),
+                    optional(&change.key),
+                    optional(&change.old),
+                    optional(&change.new),
+                    js_string(&change.url),
+                );
+                for context in &mut self.contexts {
+                    let told = {
+                        let page = context.page.borrow();
+                        let same_origin =
+                            page.url.as_ref().is_some_and(|url| url.origin() == change.origin);
+                        let same_tab = change.tab.as_ref().is_none_or(|tab| *tab == page.tab);
+                        page.realm != change.source && same_origin && same_tab
+                    };
+                    if told {
+                        context.evaluate(&code);
+                    }
+                }
+            }
+        }
     }
 
     /// The site of the top-level document that the context is shown in.
@@ -2007,6 +2068,7 @@ impl Runtime {
         self.next_realm += 1;
         let realm_id = self.next_realm;
         let (jar, top_site) = (self.jar.clone(), self.top_site(id));
+        let (storage, tab) = (self.storage.clone(), self.top_context(id));
         let Ok(context) = self.context(id) else { return };
         let Some(navigation) = &mut context.navigation else { return };
         let Stage::Requested(target) = &mut navigation.stage else { return };
@@ -2016,7 +2078,8 @@ impl Runtime {
         // page, where scripts and other requests find it.
         let mut parser = html::Parser::new(source);
         let top_site = context.info.parent.is_some().then_some(top_site);
-        let mut page = Page { url: target, jar, top_site, ..Page::default() };
+        let realm = realm_id;
+        let mut page = Page { url: target, jar, storage, tab, realm, top_site, ..Page::default() };
         std::mem::swap(parser.document_mut(), &mut page.document);
         // The history takes the document in.
         let history = &mut context.history;

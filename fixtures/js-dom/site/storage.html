@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Web storage</title></head>
+<body>
+<h1>Web storage</h1>
+<ul id="log"></ul>
+<script src="/log.js"></script>
+<script>
+localStorage.clear();
+sessionStorage.clear();
+// The order of the keys is up to the browser, so they are sorted here.
+const keys = (storage) => Array.from({ length: storage.length }, (_, index) => storage.key(index)).sort();
+
+log("typeof", [typeof localStorage, typeof sessionStorage, typeof Storage, typeof StorageEvent]);
+log("instanceof", [localStorage instanceof Storage, sessionStorage instanceof Storage]);
+log("distinct areas", localStorage !== sessionStorage);
+log("same object each time", localStorage === window.localStorage);
+log("toString", String(localStorage));
+attempt("constructor", () => new Storage());
+log("empty length", localStorage.length);
+log("missing getItem", localStorage.getItem("missing"));
+log("missing property", localStorage.missing);
+log("key of empty", localStorage.key(0));
+
+localStorage.setItem("zebra", "1");
+localStorage.setItem("apple", 2);
+localStorage.mango = { toString: () => "three" };
+localStorage["kiwi"] = null;
+localStorage.setItem("fig", undefined);
+localStorage.setItem(10, true);
+log("values", ["zebra", "apple", "mango", "kiwi", "fig", "10"].map((key) => localStorage.getItem(key)));
+log("as properties", [localStorage.zebra, localStorage["apple"], localStorage[10]]);
+log("length", localStorage.length);
+log("keys", keys(localStorage));
+log("Object.keys", Object.keys(localStorage).sort());
+log("key out of range", [localStorage.key(99), localStorage.key(-1)]);
+log("in", ["zebra" in localStorage, "nothing" in localStorage, "getItem" in localStorage]);
+log("JSON", JSON.stringify(Object.entries(localStorage).sort()));
+log("own property", Object.getOwnPropertyDescriptor(localStorage, "zebra"));
+
+localStorage.setItem("zebra", "again");
+log("overwritten", [localStorage.zebra, localStorage.length]);
+localStorage.setItem("getItem", "shadowed");
+log("methods win over items", [typeof localStorage.getItem, localStorage.getItem("getItem")]);
+localStorage.length = 5;
+log("length as an item", [localStorage.length, localStorage.getItem("length")]);
+
+log("delete", [delete localStorage.zebra, delete localStorage.nothing]);
+localStorage.removeItem("apple");
+localStorage.removeItem("nothing");
+log("after removing", keys(localStorage));
+localStorage.setItem("", "empty key");
+localStorage.setItem("日本語 キー", "値 \u{1F600}\n");
+log("odd keys", [localStorage.getItem(""), localStorage.getItem("日本語 キー")]);
+
+sessionStorage.setItem("only", "session");
+log("areas are separate", [localStorage.getItem("only"), sessionStorage.getItem("only"), sessionStorage.length]);
+attempt("setItem without a value", () => localStorage.setItem("lonely"));
+attempt("getItem without a key", () => localStorage.getItem());
+attempt("over the quota", () => localStorage.setItem("big", "x".repeat(6 * 1024 * 1024)));
+log("nothing stored over the quota", localStorage.getItem("big"));
+
+localStorage.clear();
+log("cleared", [localStorage.length, localStorage.getItem("mango"), sessionStorage.length]);
+sessionStorage.clear();
+
+const event = new StorageEvent("storage", { key: "k", oldValue: null, newValue: "v", url: "http://example.test/", storageArea: sessionStorage });
+log("StorageEvent", [event.type, event.key, event.oldValue, event.newValue, event.url, event.storageArea === sessionStorage, event.bubbles, event instanceof Event]);
+const bare = new StorageEvent("storage");
+log("StorageEvent defaults", [bare.key, bare.oldValue, bare.newValue, bare.url, bare.storageArea]);
+</script>
+</body>
+</html>

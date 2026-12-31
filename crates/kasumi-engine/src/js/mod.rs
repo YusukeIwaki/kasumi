@@ -9,13 +9,14 @@
 use std::cell::RefCell;
 pub(crate) mod form;
 pub(crate) mod history;
+pub(crate) mod storage;
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use crate::css::{self, Selector};
-use crate::dom::{Document, Element, Namespace, NodeData, NodeId};
+use crate::dom::{Document, Element, Namespace, NodeData, NodeId, XML_NAMESPACE, XMLNS_NAMESPACE};
 use crate::net::cookie::{self, Jar};
 use crate::net::fetch::{Credentials, Mode, Redirect};
 use crate::net::site;
@@ -54,6 +55,13 @@ pub(crate) struct Page {
     pub follow: Option<Submission>,
     /// The cookies, which all documents share.
     pub jar: Rc<RefCell<Jar>>,
+    /// What `localStorage` and `sessionStorage` hold, which all documents share.
+    pub storage: Rc<RefCell<storage::WebStorage>>,
+    /// The top-level context the document is shown in: `sessionStorage` is
+    /// kept for each.
+    pub tab: String,
+    /// The number of the document's realm.
+    pub realm: u64,
     /// The site of the top-level document, for the document of an iframe.
     pub top_site: Option<String>,
     /// What is happening is the user's doing: an event of the mouse or the
@@ -500,9 +508,83 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
             let id = node(0)?;
             let name = attribute_name(&element(&page.document, id)?, string(1)?);
             if let Some(element) = page.document.element_mut(id) {
-                element.attributes.retain(|(key, _)| *key != name);
+                element.remove_attribute(&name);
             }
             JsValue::Undefined
+        }
+        // The value of the attribute with exactly this qualified name.
+        "attributeValue" => element(&page.document, node(0)?)?
+            .attribute(string(1)?)
+            .map_or(JsValue::Null, |value| JsValue::String(value.to_owned())),
+        "removeAttributeExact" => {
+            let name = string(1)?.to_owned();
+            if let Some(element) = page.document.element_mut(node(0)?) {
+                element.remove_attribute(&name);
+            }
+            JsValue::Undefined
+        }
+        // The qualified name of the attribute with this namespace ("" for
+        // none) and local name, or null.
+        "attributeNS" => {
+            let element = element(&page.document, node(0)?)?;
+            let namespace = Some(string(1)?).filter(|namespace| !namespace.is_empty());
+            match element.attribute_index(namespace, string(2)?) {
+                Some(index) => JsValue::String(element.attributes[index].0.clone()),
+                None => JsValue::Null,
+            }
+        }
+        // DOM §4.9 setAttributeNS. Answers the qualified name of the attribute
+        // that now has the value.
+        "setAttributeNS" => {
+            let (id, qualified, value) = (node(0)?, string(2)?, string(3)?.to_owned());
+            let namespace = Some(string(1)?).filter(|namespace| !namespace.is_empty());
+            // DOM §1.4 "validate and extract"
+            if qualified.is_empty()
+                || qualified.contains(|c: char| c.is_whitespace() || "=/>\"'".contains(c))
+            {
+                return Err("InvalidCharacterError: invalid qualified name".into());
+            }
+            let (prefix, local) = match qualified.split_once(':') {
+                Some((prefix, local)) => (Some(prefix), local),
+                None => (None, qualified),
+            };
+            let xmlns = qualified == "xmlns" || prefix == Some("xmlns");
+            if (prefix.is_some() && namespace.is_none())
+                || (prefix == Some("xml") && namespace != Some(XML_NAMESPACE))
+                || xmlns != (namespace == Some(XMLNS_NAMESPACE))
+            {
+                return Err("NamespaceError: the prefix does not fit the namespace".into());
+            }
+            let Some(element) = page.document.element_mut(id) else {
+                return Ok(JsValue::Undefined);
+            };
+            let name = match element.attribute_index(namespace, local) {
+                Some(index) => {
+                    element.attributes[index].1 = value;
+                    element.attributes[index].0.clone()
+                }
+                None => {
+                    // An attribute of another namespace with the same qualified
+                    // name gives way: attributes are told apart by that name.
+                    element.remove_attribute(qualified);
+                    element.attributes.push((qualified.to_owned(), value));
+                    if let Some(namespace) = namespace {
+                        element.set_attribute_namespace(qualified, namespace);
+                    }
+                    qualified.to_owned()
+                }
+            };
+            JsValue::String(name)
+        }
+        // The namespace of each attribute, in order, "-" for none.
+        "attributeNamespaces" => {
+            let element = element(&page.document, node(0)?)?;
+            let namespaces: Vec<&str> = element
+                .attributes
+                .iter()
+                .map(|(name, _)| element.attribute_namespace(name).unwrap_or("-"))
+                .collect();
+            JsValue::String(namespaces.join(" "))
         }
         "value" => {
             let (id, element) = (node(0)?, element(&page.document, node(0)?)?);
@@ -855,6 +937,41 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
                 page.jar.borrow_mut().receive(url, string(0)?, false, context, cookie::now());
             }
             JsValue::Undefined
+        }
+        // Web storage (HTML §12.2). The first argument says which area:
+        // true for `sessionStorage`.
+        "storageLength" | "storageKey" | "storageGet" | "storageSet" | "storageRemove"
+        | "storageClear" => {
+            let owner =
+                storage::Owner { url: page.url.as_ref(), tab: &page.tab, realm: page.realm };
+            let mut store = page.storage.borrow_mut();
+            let session = flag(0);
+            let text = |value: Option<&str>| match value {
+                Some(value) => JsValue::String(value.to_owned()),
+                None => JsValue::Null,
+            };
+            match operation.as_str() {
+                "storageLength" => JsValue::Number(store.length(&owner, session)? as f64),
+                "storageKey" => match arguments.get(1) {
+                    Some(JsValue::Number(index)) if *index >= 0.0 => {
+                        text(store.key(&owner, session, *index as usize)?)
+                    }
+                    _ => JsValue::Null,
+                },
+                "storageGet" => text(store.get(&owner, session, string(1)?)?),
+                "storageSet" => {
+                    store.set(&owner, session, string(1)?, string(2)?)?;
+                    JsValue::Undefined
+                }
+                "storageRemove" => {
+                    store.remove(&owner, session, string(1)?)?;
+                    JsValue::Undefined
+                }
+                _ => {
+                    store.clear(&owner, session)?;
+                    JsValue::Undefined
+                }
+            }
         }
         // Text to UTF-8, as a binary string, and back. Decoding is that of
         // Encoding §10.1.1: what is not UTF-8 becomes U+FFFD or, when the
