@@ -1,7 +1,7 @@
 // HTTPS, against the http-basics fixture served with a self-signed certificate.
 //
-// Linux only for now: TLS comes from the operating system, and the other
-// platforms are not hooked up yet (docs/architecture.md, "TLS").
+// TLS comes from the operating system: OpenSSL on Linux, Network.framework on
+// macOS. Other platforms are not hooked up yet (docs/architecture.md, "TLS").
 
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test as anywhere } from "bun:test";
 import { requests } from "../../fixtures/http-basics/server";
@@ -13,12 +13,13 @@ import {
   serveFixture,
 } from "../support/server";
 
-const test = process.platform === "linux" ? anywhere : anywhere.skip;
+const supported = process.platform === "linux" || process.platform === "darwin";
+const test = supported ? anywhere : anywhere.skip;
 
 let certificate: Certificate;
 let server: FixtureServer;
 beforeAll(async () => {
-  if (process.platform !== "linux") return;
+  if (!supported) return;
   // The certificate names the address, not "localhost".
   certificate = selfSignedCertificate(["IP:127.0.0.1", "DNS:kasumi.test"]);
   server = await serveFixture("http-basics", certificate);
@@ -138,15 +139,18 @@ test("an http page and an https page of the same server address are different or
   expect(await evaluate("document.title")).toBe("Content-Length");
 });
 
-// OpenSSL finds the trusted certificates through SSL_CERT_FILE.
+// OpenSSL finds the trusted certificates through SSL_CERT_FILE. On macOS they
+// are in the keychain, which a test cannot add to without changing the
+// system, so trusted certificates are only tested on Linux.
+const withTrustStore = process.platform === "linux" ? anywhere : anywhere.skip;
 
-test("a certificate the system trusts is accepted without acceptInsecureCerts", async () => {
+withTrustStore("a certificate the system trusts is accepted without acceptInsecureCerts", async () => {
   await start({}, { SSL_CERT_FILE: certificate.cert });
   await navigate(`${server.origin}/length`);
   expect(await evaluate("document.title")).toBe("Content-Length");
 });
 
-test("a trusted certificate for another name is not accepted", async () => {
+withTrustStore("a trusted certificate for another name is not accepted", async () => {
   await start({}, { SSL_CERT_FILE: certificate.cert });
   const error = await navigate(`https://localhost:${server.port}/length`).catch((e) => e);
   expect(error.code).toBe("unknown error");

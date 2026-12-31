@@ -41,7 +41,7 @@
   - 0.5 MB の内訳(#72 で計測、2026-12-31): JavaScriptCore の空のグローバルオブジェクトが約 140 KB、プレリュード(`js/prelude.js`)を評価して出来るオブジェクト(クラス、関数、プロパティ)が約 370 KB。関数 1 つがおよそ 150 バイト。呼ばれない関数の中で定義されたものは、呼ばれるまで作られない。
   - **全コンテキストが評価するスクリプト(プレリュード、BiDi のヘルパー)は、スレッドごとに 1 回だけパースして共有する**(`kasumi-js` の `evaluate_shared`、JavaScriptCore の `JSScript`)。`JSEvaluateScript` は評価のたびにソースの文字列を複製し、コンテキストがそれを持ち続ける(1 文字 2 バイト。60 KB のプレリュードで、コンテキストごとに約 120 KB)。プレリュードを大きくしても、この分は増えなくなった。
 - **解放したレルムは、まとめて回収する。** JSC のタイマー駆動の GC はランループが無いと動かないので、解放したコンテキストの数が生きている数の 1/4 を超えたら同期的に回収する(`kasumi-js` の `Drop`)。毎回回収すると、300 コンテキストではナビゲーションごとに 60 ms かかる。
-- **ネットワークはノンブロッキング I/O(Linux と Android は epoll。macOS / iOS は Network.framework にする予定で、今は接続ごとにスレッドを立てるつなぎの実装。「TLS」の節を参照)。** WebSocket のように開いたままの接続が多数あっても、スレッドを占有しないため。接続は keep-alive で使い回し、1 ホスト(とポート)あたりの同時接続は Chromium と同じ 6 本。超えた分は順番を待つ。この上限はコンテキストごとではなくエンジンスレッド全体で数える。名前解決だけはブロッキングの API しか無いので、別スレッドで行う。
+- **ネットワークはノンブロッキング I/O(Linux と Android は epoll。macOS / iOS は Network.framework。「TLS」の節を参照)。** WebSocket のように開いたままの接続が多数あっても、スレッドを占有しないため。接続は keep-alive で使い回し、1 ホスト(とポート)あたりの同時接続は Chromium と同じ 6 本。超えた分は順番を待つ。この上限はコンテキストごとではなくエンジンスレッド全体で数える。名前解決だけはブロッキングの API しか無いので、別スレッドで行う。
 - **エンジンスレッドはイベントループになっている。** 要求、通信の進展、いちばん早いタイマーの期限のどれかを `kasumi-tls` の `Reactor::wait` で待つ。エンジンスレッドは通信を待って止まることがない。応答が届いたら、それを待っていた処理(下の「読み込みの進み方」)の続きを進める。
 - **`Engine` のメソッドのうち、通信を待つものは結果をコールバックで返す。** 今は `navigate` だけ。それ以外は呼び出したスレッドが返事を待つ(エンジンスレッドはすぐ返すので、待ち時間は短い)。イベントも購読者のコールバックで届く。どちらのコールバックもエンジンスレッドで呼ばれるので、中でブロックしてはいけない。
 - **注目されていない文書のタイマーは間引く**(#69)。「エージェントは一度にいくつもの文書には集中しない」ことを使う。ブラウザがバックグラウンドのタブにしていることと同じで、数字は Chromium の実測に合わせてある(裏のタブでは、`setInterval(…, 10)` も `setTimeout(0)` の連鎖も 1 秒に 1 回、`requestAnimationFrame` は 0 回、間引きは裏に回った瞬間から始まる)。
@@ -97,7 +97,7 @@ BiDi:
 - `browsingContext.captureScreenshot`(ビューポート全体の PNG。`clip` や `origin` などの引数は未対応)
 - `input.performActions` / `input.releaseActions`(マウスとキーボード。ホイールは `unsupported operation`。下の「マウスの入力」「キーボードの入力」)
 - `browsingContext.locateNodes`(`css`、`accessibility`、`innerText`。`xpath` と `context` は `unsupported operation`)
-- `browsingContext.navigate`(`http:`、`https:`(Linux のみ)、`about:blank`。URL は WHATWG URL のパーサで読む。Chromium と同じく現在の文書を基準にはせず、相対 URL は `invalid argument`。IDNA、IPv6、`file:`、認証情報つきの URL は未対応で `unknown error`。期待値は `bun tools/url-capture.ts` で Chromium から採取する。リダイレクト、cookie は未対応。gzip と deflate の応答は展開する。本文は UTF-8 の HTML として解釈する(「外部クレート」の文字コードの項)。`wait` は仕様どおりで、省略時は `none`)
+- `browsingContext.navigate`(`http:`、`https:`(Linux と macOS / iOS)、`about:blank`。URL は WHATWG URL のパーサで読む。Chromium と同じく現在の文書を基準にはせず、相対 URL は `invalid argument`。IDNA、IPv6、`file:`、認証情報つきの URL は未対応で `unknown error`。期待値は `bun tools/url-capture.ts` で Chromium から採取する。リダイレクト、cookie は未対応。gzip と deflate の応答は展開する。本文は UTF-8 の HTML として解釈する(「外部クレート」の文字コードの項)。`wait` は仕様どおりで、省略時は `none`)
 - `script.evaluate` / `script.callFunction` / `script.disown` / `script.getRealms`(値の直列化は下の「スクリプトの値の受け渡し」。`awaitPromise` は受け取るだけで、Promise を待たない。サンドボックスは未対応)
 - `browsingContext.getTree` は iframe の子コンテキストを入れ子で返す(下の「iframe」)
 - イベント: `browsingContext.contextCreated` / `browsingContext.contextDestroyed` / `navigationStarted` / `navigationFailed` / `navigationAborted` / `domContentLoaded` / `load`
@@ -216,8 +216,12 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 - そのため、エンジンから見えるインターフェースは「暗号化と復号」ではなく**接続**の単位にする: 開く、読む、書く、閉じる、そして「読めるようになった」「書けるようになった」「閉じた」の通知。平文の HTTP も同じインターフェースを通る。HTTP の状態機械はこの上に載り、OS の違いを知らない。
 - Linux と Android では、その裏でソケットをイベントループ(epoll)に載せる。macOS / iOS では Network.framework のコールバックをエンジンスレッドへの通知に変換する。
 - FFI は `kasumi-js` と同じ形で、専用のクレート(`kasumi-tls`)に閉じ込める。
-- 接続を運ぶ実装は 2 つ。Linux / Android 用の epoll(`epoll.rs`)と、それ以外の OS 用の「接続ごとにスレッドを立ててブロッキングで読む」実装(`threads.rs`)。後者は Network.framework の実装ができるまでのつなぎで、形は同じ(接続を持つのは別の誰かで、エンジンスレッドは通知だけを受け取る)。Linux でも `RUSTFLAGS="--cfg kasumi_threads"` でビルドすると後者になり、CI は両方でテストを走らせる。
-- **TLS があるのは今のところ Linux(OpenSSL、`openssl.rs`)だけ。** それ以外の OS では `https:` のナビゲーションは失敗する(`no_tls.rs`)。
+- 接続を運ぶ実装は 3 つ。Linux / Android 用の epoll(`epoll.rs`)、macOS / iOS 用の Network.framework(`network.rs`)、それ以外の OS 用の「接続ごとにスレッドを立ててブロッキングで読む」実装(`threads.rs`)。どれも形は同じ(エンジンスレッドは通知だけを受け取る)。どの OS でも `RUSTFLAGS="--cfg kasumi_threads"` でビルドすると `threads.rs` になり、CI は Linux でこちらのテストも走らせる。
+- **TLS があるのは Linux(OpenSSL、`openssl.rs`)と macOS / iOS(Network.framework)。** それ以外の OS では `https:` のナビゲーションは失敗する(`no_tls.rs`)。
+- Network.framework では、TLS は接続の一部として OS が行う(`network.rs` の `SECURES`)。上の層は OpenSSL のときのように TLS を重ねない。コールバックは接続の番号だけを持つブロックで受け、番号から接続を引く(閉じた接続のコールバックは何もしない)。ブロックは外部クレートを使わず、ABI どおりに手で組み立てている。
+- macOS / iOS での証明書の検証は、OS が用意した信頼オブジェクトを自分で評価する(`SecTrustEvaluateWithError`)。既定の検証に任せると、拒否の理由が番号でしか分からないため。`acceptInsecureCerts` のときは評価せずに受け入れる。
+- macOS では、エンジンスレッドは kqueue で眠る(起こす合図はユーザーイベント、期限は `NOTE_CRITICAL` のタイマー)。ふつうの待ち方だと、バックグラウンドのプロセスのタイマーを OS が数十ミリ秒遅らせる: CI では 10 ms の待ちが約 27 ms になり、ページの `setInterval` が 3 分の 1 の速さになった。
+- macOS の CI(pull request のときだけ、Apple Silicon のランナーで走る)が HTTPS のテストを通している。ただし「OS が信頼する証明書を受け入れる」テストは Linux だけ: macOS の信頼はキーチェーンにあり、テストから足すにはシステムを書き換える必要があるため。
 - OpenSSL にはソケットを渡さない。届いた暗号文を渡し、送る暗号文を受け取る(メモリ BIO)。接続を運ぶ実装(epoll でもスレッドでも)と独立なので、どちらの上でも同じに動く。Android の `SSLEngine` も同じ形に載る。
 - `acceptInsecureCerts` は BiDi のセッションの capability で、エンジンでは `Engine::accept_insecure_certificates` の設定になる。エンジン全体に効き、以後に開く接続から適用される。検証する接続としない接続は、使い回しのプールを分ける。
 - 検証するときは、OS が信頼する発行元であることと、証明書が接続先の名前(または IP アドレス)のものであることの両方を確かめる。SNI にはホスト名だけを載せる(IP アドレスは載せない)。

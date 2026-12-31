@@ -9,7 +9,10 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::Duration;
 
-use crate::{ConnectionId, duplicate, unknown_connection};
+use crate::{ConnectionId, Security, duplicate, unknown_connection};
+
+/// The connections are plain: TLS, if any, is run on top of them.
+pub(crate) const SECURES: bool = false;
 
 /// `None`: a plain wake-up. `Some`: that connection has news.
 type Notice = Option<u64>;
@@ -58,7 +61,9 @@ impl Reactor {
         Waker(self.notify.clone())
     }
 
-    pub fn open(&mut self, host: &str, port: u16) -> ConnectionId {
+    /// `_security` is not looked at: the connection is plain, and TLS is run
+    /// on top of it by the caller.
+    pub fn open(&mut self, host: &str, port: u16, _security: Security) -> ConnectionId {
         let id = self.next;
         self.next += 1;
         let shared = Arc::new(Mutex::new(Shared::default()));

@@ -5,21 +5,33 @@
 //! socket differs by platform, and stays hidden in here:
 //!
 //! - Linux / Android: non-blocking sockets on epoll (`epoll.rs`).
+//! - macOS / iOS: Network.framework, which owns the connection and reports
+//!   back (`network.rs`).
 //! - Elsewhere: one thread per connection doing blocking I/O (`threads.rs`).
-//!   This is a stand-in until the Network.framework implementation exists; it
-//!   has the same shape (the connection lives elsewhere and reports back).
+//!   It has the same shape as Network.framework (the connection lives
+//!   elsewhere and reports back), and can be chosen anywhere with
+//!   `--cfg kasumi_threads`.
 //!
 //! TLS is the implementation the operating system provides, underneath the
-//! same interface: the system's OpenSSL on Linux (`openssl.rs`), nothing yet
-//! elsewhere (`no_tls.rs`).
+//! same interface. On Linux it is the system's OpenSSL (`openssl.rs`), run
+//! here on top of the connection. On macOS and iOS it is part of the
+//! connection itself. Elsewhere there is none yet (`no_tls.rs`).
 //!
-//! Like `kasumi-js`, this crate confines `unsafe` (system calls, OpenSSL) to itself.
+//! Like `kasumi-js`, this crate confines `unsafe` (system calls, OpenSSL,
+//! Network.framework) to itself.
 
 #[cfg(all(any(target_os = "linux", target_os = "android"), not(kasumi_threads)))]
 #[path = "epoll.rs"]
 mod imp;
 
-#[cfg(not(all(any(target_os = "linux", target_os = "android"), not(kasumi_threads))))]
+#[cfg(all(any(target_os = "macos", target_os = "ios"), not(kasumi_threads)))]
+#[path = "network.rs"]
+mod imp;
+
+#[cfg(any(
+    kasumi_threads,
+    not(any(target_os = "linux", target_os = "android", target_os = "macos", target_os = "ios"))
+))]
 #[path = "threads.rs"]
 mod imp;
 
@@ -107,8 +119,11 @@ impl Reactor {
     /// is reported by the first `read` or `write` after the connection was
     /// returned from `wait`.
     pub fn open(&mut self, host: &str, port: u16, security: Security) -> ConnectionId {
-        let id = self.transport.open(host, port);
-        if let Security::Tls { verify } = security {
+        let id = self.transport.open(host, port, security);
+        // Where the connection does not do TLS itself, it is run on top of it.
+        if !imp::SECURES
+            && let Security::Tls { verify } = security
+        {
             let secure = match self.session(host, verify) {
                 Ok(session) => {
                     Secure::Session(Box::new(Channel { session, unsent: Vec::new(), ended: false }))

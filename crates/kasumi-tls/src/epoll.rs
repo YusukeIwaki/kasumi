@@ -10,7 +10,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 use std::time::Duration;
 
-use crate::{ConnectionId, duplicate, unknown_connection};
+use crate::{ConnectionId, Security, duplicate, unknown_connection};
 
 /// The slice of the C library used here. Constants are those of the generic
 /// Linux ABI (x86, ARM, RISC-V); MIPS and SPARC differ and are not supported.
@@ -92,6 +92,9 @@ fn owned(fd: i32) -> io::Result<OwnedFd> {
     Ok(unsafe { OwnedFd::from_raw_fd(fd) })
 }
 
+/// The connections are plain: TLS, if any, is run on top of them.
+pub(crate) const SECURES: bool = false;
+
 #[derive(Clone)]
 pub(crate) struct Waker(Arc<File>);
 
@@ -147,7 +150,9 @@ impl Reactor {
         Waker(Arc::clone(&self.wake))
     }
 
-    pub fn open(&mut self, host: &str, port: u16) -> ConnectionId {
+    /// `_security` is not looked at: the connection is plain, and TLS is run
+    /// on top of it by the caller.
+    pub fn open(&mut self, host: &str, port: u16, _security: Security) -> ConnectionId {
         let id = self.next;
         self.next += 1;
         if let Ok(address) = host.parse::<IpAddr>() {
