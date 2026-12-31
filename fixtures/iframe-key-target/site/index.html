@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Iframe key target</title>
+<style>
+  body { font: 16px sans-serif; }
+  iframe { position: absolute; top: -9998px; left: 0; width: 100px; height: 30px; border: 0; }
+</style>
+<p id="status">Nothing typed</p>
+<ul id="log"></ul>
+<iframe id="target" src="about:blank" title="Key target"></iframe>
+<script>
+  const log = (text) => {
+    const item = document.createElement("li");
+    item.textContent = text;
+    document.getElementById("log").append(item);
+  };
+  const frame = document.getElementById("target");
+  const inner = frame.contentDocument;
+  const box = inner.createElement("div");
+  box.contentEditable = "true";
+  box.tabIndex = 0;
+  box.setAttribute("role", "textbox");
+  box.setAttribute("aria-label", "Document content");
+  inner.body.append(box);
+
+  let typed = "";
+  const show = () => {
+    document.getElementById("status").textContent = typed === "" ? "Nothing typed" : "Typed: " + typed;
+  };
+  // The parent takes the text itself and leaves the box empty.
+  box.addEventListener("beforeinput", (event) => {
+    event.preventDefault();
+    if (event.inputType === "insertText") typed += event.data;
+    show();
+  });
+
+  typed = new URLSearchParams(location.search).get("text") ?? "";
+  box.focus();
+  show();
+  log("contentWindow.parent is this window: " + (frame.contentWindow.parent === window));
+  log("contentDocument is the window's document: " + (frame.contentWindow.document === inner));
+  log("the box belongs to the inner document: " + (box.ownerDocument === inner));
+  log("activeElement of the parent: " + document.activeElement.localName);
+  log("activeElement of the frame: " + inner.activeElement.getAttribute("aria-label"));
+</script>

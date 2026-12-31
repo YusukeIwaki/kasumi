@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Trip notes - Canvas doc</title>
+<style>
+  body { margin: 0; font: 14px sans-serif; background: #f9fbfd; }
+  header { padding: 8px 12px; }
+  h1 { font-size: 18px; margin: 0; }
+  [role="toolbar"] { padding: 4px 12px; background: #edf2fa; }
+  #page { width: 816px; height: 600px; margin: 16px auto; background: white; border: 1px solid #c0c0c0; }
+  canvas { display: block; }
+  iframe { position: absolute; top: -9998px; left: 0; width: 100px; height: 30px; border: 0; }
+  #announcer { position: absolute; top: -9998px; }
+</style>
+<header>
+  <h1>Trip notes</h1>
+</header>
+<div role="toolbar" aria-label="Main">
+  <button id="bold" aria-pressed="false">Bold</button>
+</div>
+<div id="page"><canvas width="816" height="600"></canvas></div>
+<iframe id="key-target" src="about:blank" title="Key target"></iframe>
+<div id="announcer" aria-live="assertive"></div>
+<script>
+  const lines = [
+    "Trip notes",
+    "Leave on Friday morning.",
+    "Pack the tent and two lamps.",
+    "Return on Sunday before dark.",
+  ];
+  const params = new URLSearchParams(location.search);
+  let line = Number(params.get("line") ?? 1) - 1, offset = 0, bold = false;
+
+  const canvas = document.querySelector("canvas");
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("no 2d context");
+
+  function draw() {
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    context.fillStyle = "#202124";
+    context.textBaseline = "top";
+    lines.forEach((text, index) => {
+      context.font = (index === 0 ? "bold 26px" : (bold ? "bold " : "") + "15px") + " sans-serif";
+      context.fillText(text, 96, 96 + index * 34);
+    });
+    context.font = (line === 0 ? "bold 26px" : "15px") + " sans-serif";
+    const x = 96 + context.measureText(lines[line].slice(0, offset)).width;
+    context.fillRect(Math.round(x), 96 + line * 34, 1, line === 0 ? 28 : 18);
+  }
+
+  const announce = (text) => { document.getElementById("announcer").textContent = text; };
+
+  // The element that takes the keys lives in a frame of its own, built here.
+  const frame = document.getElementById("key-target");
+  const inner = frame.contentDocument;
+  const box = inner.createElement("div");
+  box.contentEditable = "true";
+  box.tabIndex = 0;
+  box.setAttribute("role", "textbox");
+  box.setAttribute("aria-multiline", "true");
+  box.setAttribute("aria-label", "Document content");
+  inner.body.append(box);
+
+  function insert(text) {
+    lines[line] = lines[line].slice(0, offset) + text + lines[line].slice(offset);
+    offset += text.length;
+  }
+
+  box.addEventListener("keydown", (event) => {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      line = Math.max(0, Math.min(lines.length - 1, line + (event.key === "ArrowDown" ? 1 : -1)));
+      offset = Math.min(offset, lines[line].length);
+      announce(lines[line]);
+    } else if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+      event.preventDefault();
+      offset = Math.max(0, Math.min(lines[line].length, offset + (event.key === "ArrowRight" ? 1 : -1)));
+      announce(lines[line][offset] ?? "End of line");
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      lines.splice(line + 1, 0, lines[line].slice(offset));
+      lines[line] = lines[line].slice(0, offset);
+      line += 1;
+      offset = 0;
+      announce(lines[line]);
+    } else if (event.key === "Backspace") {
+      event.preventDefault();
+      if (offset > 0) {
+        lines[line] = lines[line].slice(0, offset - 1) + lines[line].slice(offset);
+        offset -= 1;
+        announce(lines[line]);
+      }
+    } else {
+      return;
+    }
+    draw();
+  });
+  // Text is taken from the event; the box itself stays empty.
+  box.addEventListener("beforeinput", (event) => {
+    event.preventDefault();
+    if (event.inputType !== "insertText") return;
+    insert(event.data);
+    announce(lines[line]);
+    draw();
+  });
+
+  document.getElementById("bold").addEventListener("click", (event) => {
+    bold = !bold;
+    event.currentTarget.setAttribute("aria-pressed", String(bold));
+    draw();
+    box.focus();
+  });
+  document.getElementById("page").addEventListener("mousedown", (event) => {
+    event.preventDefault();
+    box.focus();
+  });
+
+  if (params.has("insert")) insert(params.get("insert"));
+  announce(lines[line]);
+  draw();
+  box.focus();
+</script>

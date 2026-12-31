@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Canvas 2D boot</title>
+<style>
+  body { margin: 0; font: 16px sans-serif; }
+  canvas { display: block; }
+  #bar { padding: 8px; }
+</style>
+<div id="bar"></div>
+<canvas id="surface" width="640" height="240"></canvas>
+<ul id="log"></ul>
+<script>
+  const log = (text) => {
+    const item = document.createElement("li");
+    item.textContent = text;
+    document.getElementById("log").append(item);
+  };
+
+  const canvas = document.getElementById("surface");
+  const context = canvas.getContext("2d");
+  // An app that paints its content has nothing to show without a context, so
+  // it gives up here: everything below is what a null context costs the page.
+  if (!context) throw new Error("no 2d context");
+
+  // The calls a painted grid makes: state, rectangles, paths, text.
+  context.save();
+  context.scale(1, 1);
+  context.clearRect(0, 0, canvas.width, canvas.height);
+  context.fillStyle = "#f1f3f4";
+  context.fillRect(0, 0, canvas.width, 24);
+  context.strokeStyle = "#c0c0c0";
+  context.lineWidth = 1;
+  context.beginPath();
+  for (let x = 0; x <= canvas.width; x += 160) { context.moveTo(x + 0.5, 0); context.lineTo(x + 0.5, canvas.height); }
+  for (let y = 0; y <= canvas.height; y += 24) { context.moveTo(0, y + 0.5); context.lineTo(canvas.width, y + 0.5); }
+  context.stroke();
+  context.font = "13px sans-serif";
+  context.textBaseline = "middle";
+  context.fillStyle = "#202124";
+  context.fillText("Item", 8, 12);
+  context.restore();
+
+  const metrics = context.measureText("Item");
+  log("context: " + typeof context);
+  log("context.canvas is the element: " + (context.canvas === canvas));
+  log("measureText width is a positive number: " + (typeof metrics.width === "number" && metrics.width > 0));
+  log("font reads back: " + (typeof context.font));
+  log("same context on the second call: " + (canvas.getContext("2d") === context));
+  log("webgl: " + canvas.getContext("webgl"));
+
+  const button = document.createElement("button");
+  button.textContent = "Redraw";
+  document.getElementById("bar").append(button);
+</script>

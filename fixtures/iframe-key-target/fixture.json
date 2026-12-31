@@ -1,0 +1,7 @@
+{
+  "description": "親のスクリプトが空の iframe の文書を contentDocument から組み立て、その中の contenteditable にフォーカスを移す。キー入力は iframe の中の要素に届き、親が付けたリスナーが受けて親の文書に書く。文書エディタが、キー入力の受け皿を本体から切り離すときの形。操作は tests/bidi/contenteditable.test.ts で確かめる。",
+  "pages": [
+    { "name": "index", "path": "/", "a11y": "failing", "image": "failing" },
+    { "name": "typed", "path": "/?text=hi", "a11y": "failing", "image": "failing" }
+  ]
+}

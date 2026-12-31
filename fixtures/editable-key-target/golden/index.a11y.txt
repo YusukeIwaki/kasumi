@@ -1,0 +1,8 @@
+RootWebArea "Editable key target" focused
+  paragraph
+    LabelText
+      StaticText "Mirror "
+      textbox "Mirror" readonly
+  paragraph
+    StaticText "Nothing typed"
+  textbox "Cell editor" focused multiline

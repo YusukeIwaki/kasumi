@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Editable key target</title>
+<style>
+  body { font: 16px sans-serif; }
+  #editor { position: absolute; top: -9998px; left: 4px; width: 0; height: 30px; outline: none; }
+</style>
+<p><label>Mirror <input id="mirror" readonly></label></p>
+<p id="status">Nothing typed</p>
+<div id="editor" role="textbox" aria-label="Cell editor" contenteditable="true" tabindex="0"></div>
+<script>
+  const editor = document.getElementById("editor");
+  const show = () => {
+    const text = editor.textContent;
+    document.getElementById("mirror").value = text;
+    document.getElementById("status").textContent = text === "" ? "Nothing typed" : "Typed " + text.length + " characters";
+  };
+  editor.addEventListener("input", show);
+  // The state after typing, for the golden that the typing test compares with.
+  const text = new URLSearchParams(location.search).get("text");
+  if (text !== null) editor.textContent = text;
+  editor.focus();
+  if (text !== null) {
+    // The caret sits after what was typed.
+    const range = document.createRange();
+    range.selectNodeContents(editor);
+    range.collapse(false);
+    getSelection().removeAllRanges();
+    getSelection().addRange(range);
+  }
+  show();
+</script>

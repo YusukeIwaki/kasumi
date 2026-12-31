@@ -1,0 +1,23 @@
+RootWebArea "Canvas 2D boot" focused
+  button "Redraw"
+    StaticText "Redraw"
+  Canvas
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "context: object"
+    listitem level=1
+      ListMarker "• "
+      StaticText "context.canvas is the element: true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "measureText width is a positive number: true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "font reads back: string"
+    listitem level=1
+      ListMarker "• "
+      StaticText "same context on the second call: true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "webgl: null"

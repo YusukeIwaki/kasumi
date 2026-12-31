@@ -1,0 +1,4 @@
+{
+  "description": "Canvas 2D のコンテキストが取れないと起動しないページ。画面の大半を canvas に描き、周りの部品(ツールバー、状態の表示)は描画の準備が済んでから DOM に作る。canvas の中身はツリーに現れないが、getContext(\"2d\") が null だと周りの部品も現れない。",
+  "pages": [{ "name": "index", "path": "/", "a11y": "failing", "image": "failing" }]
+}

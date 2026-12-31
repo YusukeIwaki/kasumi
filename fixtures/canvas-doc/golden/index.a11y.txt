@@ -1,0 +1,10 @@
+RootWebArea "Trip notes - Canvas doc"
+  banner
+    heading "Trip notes" level=1
+      StaticText "Trip notes"
+  toolbar "Main"
+    button "Bold"
+      StaticText "Bold"
+  Canvas
+  Iframe "Key target"
+  StaticText "Trip notes"

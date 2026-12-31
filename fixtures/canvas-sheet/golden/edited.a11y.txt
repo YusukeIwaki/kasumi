@@ -1,0 +1,14 @@
+RootWebArea "Stock list - Canvas sheet" focused
+  banner
+    heading "Stock list" level=1
+      StaticText "Stock list"
+  toolbar "Main"
+    button "Bold"
+      StaticText "Bold"
+  textbox "Name box" value="B4"
+    StaticText "B4"
+  textbox "Formula bar" value="60" readonly
+    StaticText "60"
+  Canvas
+  textbox "Cell editor" focused multiline
+  StaticText "60 B4"

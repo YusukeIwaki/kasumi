@@ -1,0 +1,20 @@
+RootWebArea "Iframe key target"
+  paragraph
+    StaticText "Typed: hi"
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "contentWindow.parent is this window: true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "contentDocument is the window's document: true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "the box belongs to the inner document: true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "activeElement of the parent: iframe"
+    listitem level=1
+      ListMarker "• "
+      StaticText "activeElement of the frame: Document content"
+  Iframe "Key target"
