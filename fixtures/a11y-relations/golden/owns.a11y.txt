@@ -1,0 +1,62 @@
+RootWebArea "aria-owns" focused
+  heading "aria-owns" level=1
+    StaticText "aria-owns"
+  list "Owner"
+    listitem level=1
+      ListMarker "• "
+      StaticText "Own item"
+    listitem level=1
+      ListMarker "• "
+      StaticText "Moved item"
+  paragraph
+    StaticText "Between"
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "Stays"
+  group "Order"
+    StaticText "zero"
+    note
+      StaticText "two"
+    note
+      StaticText "one"
+  paragraph
+    StaticText " "
+  group "Own child first"
+    note
+      StaticText "before"
+    note
+      StaticText "after"
+    note
+      StaticText "own child"
+  group "Missing"
+    note
+      StaticText "only child"
+  group "Owns its parent"
+    group "Inner"
+  group "Owns hidden"
+  group "Owns text container"
+    paragraph
+      StaticText "A paragraph that is owned"
+  listbox "Active"
+    option "First"
+      StaticText "First"
+    option "Second" selected
+      StaticText "Second"
+  paragraph
+    combobox "Combo" expanded
+  listbox "Popup"
+    option "Alpha"
+      StaticText "• "
+      StaticText "Alpha"
+    option "Beta"
+      StaticText "• "
+      StaticText "Beta"
+  paragraph
+    button "Described"
+      StaticText "Described"
+    StaticText "The description"
+  paragraph
+    textbox "Input owner"
+    note
+      StaticText "owned by an input"

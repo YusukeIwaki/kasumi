@@ -1,6 +1,7 @@
 //! Roles, states and values: what each element is, from its tag, its
 //! attributes and its place in the tree.
 
+use super::controls;
 use super::name::is_labelable;
 use super::text::collapse;
 use super::{
@@ -242,7 +243,10 @@ pub(super) fn native(
         "tr" => in_table("row", Some("LayoutTableRow")),
         "td" => in_table("cell", Some("LayoutTableCell")),
         "th" => in_table(header_role(document, id, element), Some("LayoutTableCell")),
-        "input" => input(element),
+        "input" => input(builder, element, context),
+        // kasumi plays no media, which is how Chromium shows a video without a source.
+        "video" => Native::leaf("Video"),
+        "canvas" => Native::role("Canvas"),
         "textarea" => {
             let text = element.value.clone().unwrap_or_else(|| text_content(document, id));
             Native::with_value("textbox", &text)
@@ -280,19 +284,43 @@ fn header_role(document: &Document, id: NodeId, element: &Element) -> &'static s
     if in_thead || only_headers { "columnheader" } else { "rowheader" }
 }
 
-fn input(element: &Element) -> Native {
+/// The option a drop-down shows: the last one marked selected, else the
+/// first one (HTML §4.10.7).
+pub(super) fn shown_option(document: &Document, select: NodeId) -> Option<NodeId> {
+    let options: Vec<NodeId> = document
+        .descendants(select)
+        .into_iter()
+        .filter(|node| document.is_element(*node, "option"))
+        .collect();
+    let selected = |option: &&NodeId| {
+        document.element(**option).is_some_and(|option| option.attribute("selected").is_some())
+    };
+    options.iter().rfind(selected).or(options.first()).copied()
+}
+
+fn input(builder: &Builder, element: &Element, context: &Context) -> Native {
     let value = element.current_value().unwrap_or("");
-    match element.attribute("type").map(str::to_ascii_lowercase).as_deref().unwrap_or("text") {
+    let kind = controls::input_type(element);
+    let disabled = element.attribute("disabled").is_some() || context.disabled;
+    // An input with suggestions is a combo box (HTML-AAM).
+    let has_list = element
+        .attribute("list")
+        .and_then(|list| builder.document.element_by_id(list))
+        .is_some_and(|list| builder.document.is_element(list, "datalist"));
+    match kind.as_str() {
+        kind if controls::is_date_like(kind) => controls::date_like(kind, element, disabled),
+        "file" => Native { value: Some("No file chosen".into()), ..Native::leaf("button") },
+        "color" => {
+            // HTML §4.10.5.1.14: what is not a color becomes black.
+            let color = crate::style::parse_color(value).unwrap_or(crate::style::Color::BLACK);
+            let value = format!("#{:02x}{:02x}{:02x}", color.r, color.g, color.b);
+            Native { value: Some(value), ..Native::leaf("ColorWell") }
+        }
         "hidden" => Native { role: None, value: None, children: Some(Vec::new()) },
         "checkbox" => Native::leaf("checkbox"),
         "radio" => Native::leaf("radio"),
         "range" => {
-            // HTML §4.10.5.1.13: the default value is halfway between min and max.
-            let bound = |name: &str, default: f32| {
-                element.attribute(name).and_then(|v| v.parse().ok()).unwrap_or(default)
-            };
-            let default = (bound("min", 0.0) + bound("max", 100.0)) / 2.0;
-            let value = element.current_value().map_or(default.to_string(), str::to_owned);
+            let value = controls::range_value(element).to_string();
             Native { value: format_number(&value), ..Native::leaf("slider") }
         }
         kind @ ("submit" | "reset" | "button" | "image") => {
@@ -304,7 +332,12 @@ fn input(element: &Element) -> Native {
             let label = element.attribute("value").unwrap_or(default);
             Native { value: None, ..Native::with_value("button", label) }
         }
-        "number" => Native::with_value("spinbutton", value),
+        // HTML §4.10.5.1.12: what is not a number is no value.
+        "number" => {
+            let value = if value.trim().parse::<f64>().is_ok() { value } else { "" };
+            Native::with_value("spinbutton", value)
+        }
+        "text" | "email" | "tel" | "url" if has_list => Native::with_value("combobox", value),
         "search" => Native::with_value("searchbox", value),
         "password" => Native::with_value("textbox", &"•".repeat(value.chars().count())),
         _ => Native::with_value("textbox", value),
@@ -472,16 +505,26 @@ pub(super) fn properties(
     {
         node.set("disabled");
     }
-    if (is_control && element.attribute("required").is_some()) || aria_true("aria-required") {
+    // Chromium reports the required attribute for text fields only.
+    let text_field = matches!(role, "textbox" | "searchbox" | "spinbutton");
+    if (is_control && text_field && element.attribute("required").is_some())
+        || aria_true("aria-required")
+    {
         node.set("required");
     }
-    if (matches!(tag, "input" | "textarea") && element.attribute("readonly").is_some())
+    let date_like = matches!(role, "Date" | "DateTime" | "InputTime");
+    if (matches!(tag, "input" | "textarea")
+        && !date_like
+        && element.attribute("readonly").is_some())
         || aria_true("aria-readonly")
     {
         node.set("readonly");
     }
-    if aria_true("aria-invalid") {
+    if controls::is_invalid(builder, id, element, context) {
         node.set("invalid");
+    }
+    if tag == "video" {
+        node.set("disabled");
     }
     if tag == "textarea" || aria_true("aria-multiline") {
         node.set("multiline");

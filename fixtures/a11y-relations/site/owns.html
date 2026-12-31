@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>aria-owns</title>
+</head>
+<body>
+<h1>aria-owns</h1>
+<ul aria-owns="moved" aria-label="Owner"><li>Own item</li></ul>
+<p>Between</p>
+<ul><li id="moved">Moved item</li><li>Stays</li></ul>
+
+<div role="group" aria-label="Order" aria-owns="o2 o1"><span id="o0">zero</span></div>
+<p><span id="o1" role="note">one</span> <span id="o2" role="note">two</span></p>
+
+<div role="group" aria-label="Own child first" aria-owns="c1"><span role="note">before</span><span role="note" id="c1">own child</span><span role="note">after</span></div>
+
+<div role="group" aria-label="Missing" aria-owns="nope also-nope"><span role="note">only child</span></div>
+
+<div role="group" aria-label="Owns its parent" id="inner-owner-parent"><div role="group" aria-label="Inner" aria-owns="inner-owner-parent"></div></div>
+
+<div role="group" aria-label="Owns hidden" aria-owns="hidden-one"></div>
+<p hidden><span id="hidden-one" role="note">hidden</span></p>
+
+<div role="group" aria-label="Owns text container" aria-owns="para"></div>
+<p id="para">A paragraph that is owned</p>
+
+<div role="listbox" aria-label="Active" tabindex="0" aria-activedescendant="opt2"><div role="option" id="opt1">First</div><div role="option" id="opt2" aria-selected="true">Second</div></div>
+<p><input aria-label="Combo" role="combobox" aria-expanded="true" aria-controls="popup" aria-activedescendant="p1"></p>
+<ul role="listbox" id="popup" aria-label="Popup"><li role="option" id="p1">Alpha</li><li role="option">Beta</li></ul>
+<p><button aria-describedby="desc">Described</button> <span id="desc">The description</span></p>
+<p><input aria-owns="owned-by-input" aria-label="Input owner"> <span id="owned-by-input" role="note">owned by an input</span></p>
+</body>
+</html>

@@ -1,0 +1,43 @@
+RootWebArea "Media and canvas" focused
+  heading "Media and canvas" level=1
+    StaticText "Media and canvas"
+  paragraph
+    StaticText "Video: "
+    Video "Unable to play media." disabled
+    StaticText " after"
+  paragraph
+    StaticText "Video with a label: "
+    Video "Unable to play media." disabled
+  paragraph
+    StaticText "Video with fallback: "
+    Video "Unable to play media." disabled
+  paragraph
+    StaticText "Audio without controls: "
+    StaticText "after"
+  paragraph
+    StaticText "Audio with fallback:"
+  paragraph
+    StaticText "Canvas: "
+    Canvas
+    StaticText " after"
+  paragraph
+    StaticText "Canvas with a label: "
+    Canvas "Labelled canvas"
+  paragraph
+    StaticText "Canvas with fallback: "
+    Canvas
+      StaticText "Fallback "
+      button "Button in canvas"
+        StaticText "Button in canvas"
+      StaticText " "
+      link "link in canvas"
+        StaticText "link in canvas"
+  paragraph
+    StaticText "Canvas with a role: "
+    image "Chart"
+  paragraph
+    StaticText "Hidden canvas: "
+    StaticText "after"
+  paragraph
+    StaticText "Video with a title: "
+    Video "Unable to play media." disabled

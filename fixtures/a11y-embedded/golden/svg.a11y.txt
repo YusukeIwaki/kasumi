@@ -1,0 +1,65 @@
+RootWebArea "SVG parts" focused
+  heading "SVG parts" level=1
+    StaticText "SVG parts"
+  paragraph
+    StaticText "Title only: "
+    image "Icon title"
+  paragraph
+    StaticText "Title and desc: "
+    image "Icon"
+  paragraph
+    StaticText "Shape with a title: "
+    SvgRoot
+      graphics-symbol "Rect title"
+  paragraph
+    StaticText "Shape with a role: "
+    SvgRoot
+      image "Bar"
+      button "Circle button"
+  paragraph
+    StaticText "Shape with a label: "
+    SvgRoot
+      graphics-symbol "Labelled rect"
+  paragraph
+    StaticText "Group: "
+    SvgRoot
+      group "Group"
+        StaticText "T"
+      group "Group title"
+  paragraph
+    StaticText "Link: "
+    SvgRoot
+      link "Link text"
+        StaticText "Link text"
+      link "Labelled link"
+  paragraph
+    StaticText "Presentation: "
+  paragraph
+    StaticText "Labelled root: "
+    image "Root label"
+    image "Referenced title"
+  paragraph
+    StaticText "Text parts: "
+    SvgRoot
+      StaticText "One "
+      StaticText "two"
+      StaticText " three"
+  paragraph
+    StaticText "Nested svg: "
+    SvgRoot
+      group "Inner"
+  paragraph
+    StaticText "Use and defs: "
+    SvgRoot
+      StaticText "Defined"
+      StaticText "Defined"
+  paragraph
+    StaticText "Image: "
+    SvgRoot
+      image "Image title"
+  paragraph
+    StaticText "Button with an icon: "
+    button "Close"
+      image "Close"
+    link "Home"
+      image "Home"

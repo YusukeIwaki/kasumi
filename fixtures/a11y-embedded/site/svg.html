@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SVG parts</title>
+</head>
+<body>
+<h1>SVG parts</h1>
+<p>Title only: <svg width="20" height="20"><title>Icon title</title><circle cx="10" cy="10" r="8"/></svg></p>
+<p>Title and desc: <svg width="20" height="20"><title>Icon</title><desc>Description</desc><rect width="20" height="20"/></svg></p>
+<p>Shape with a title: <svg width="40" height="20"><rect width="20" height="20"><title>Rect title</title></rect><circle cx="30" cy="10" r="8"/></svg></p>
+<p>Shape with a role: <svg width="40" height="20"><rect role="img" aria-label="Bar" width="20" height="20"/><circle role="button" cx="30" cy="10" r="8"><title>Circle button</title></circle></svg></p>
+<p>Shape with a label: <svg width="20" height="20"><rect aria-label="Labelled rect" width="20" height="20"/></svg></p>
+<p>Group: <svg width="40" height="20"><g role="group" aria-label="Group"><rect width="20" height="20"/><text x="22" y="15">T</text></g><g><title>Group title</title><rect width="5" height="5"/></g></svg></p>
+<p>Link: <svg width="60" height="20"><a href="#x"><text x="0" y="15">Link text</text></a><a href="#y" aria-label="Labelled link"><rect width="5" height="5"/></a></svg></p>
+<p>Presentation: <svg width="20" height="20" role="presentation"><title>Ignored</title><circle cx="10" cy="10" r="8"/></svg> <svg width="20" height="20" aria-hidden="true"><text x="0" y="15">Hidden</text></svg></p>
+<p>Labelled root: <svg width="20" height="20" aria-label="Root label"><circle cx="10" cy="10" r="8"/></svg> <svg width="20" height="20" aria-labelledby="t1"><title id="t1">Referenced title</title><circle cx="10" cy="10" r="8"/></svg></p>
+<p>Text parts: <svg width="120" height="20"><text x="0" y="15">One <tspan>two</tspan> three</text></svg></p>
+<p>Nested svg: <svg width="40" height="20"><svg width="20" height="20"><title>Inner</title><rect width="5" height="5"/></svg></svg></p>
+<p>Use and defs: <svg width="20" height="20"><defs><text id="d">Defined</text></defs><use href="#d"/><symbol><title>Symbol</title></symbol></svg></p>
+<p>Image: <svg width="20" height="20"><image width="20" height="20" href="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"><title>Image title</title></image></svg></p>
+<p>Button with an icon: <button><svg width="16" height="16"><title>Close</title><path d="M2 2L14 14"/></svg></button> <a href="#z"><svg width="16" height="16" aria-label="Home"><path d="M2 2L14 14"/></svg></a></p>
+</body>
+</html>

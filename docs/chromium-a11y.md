@@ -15,6 +15,10 @@
 - MathML は要素ごとにロールを持つ(下の「MathML」)。式の中の文字は、トークン要素(`mi` `mo` `mn` `mtext` `ms`)の中のものだけが出る。それ以外の要素の直下の文字と HTML の要素は出ない。
 - `math` に隣り合う空白だけのテキストは、`svg` と同じく出ない。
 - `hidden` 属性は HTML の要素にだけ効く(UA スタイルシートが HTML 名前空間のものなので)。`<mi hidden>` は出る。
+- インラインの `svg` の中では、`role` か名前(`aria-label` / `aria-labelledby` / 子の `title`)を持つものが出る: 図形は `graphics-symbol`、`image` は `image`、`g` と入れ子の `svg` は `group`。`href` を持つ `a` は `link`。`text` は中のテキストノードごとに `StaticText`。`defs` の中の `text` も出て、`use` は参照先をもう一度出す。`role="presentation"` の `svg` は中身ごと出ない。`svg` 自身の名前も子の `title` から付く。
+- `canvas` は `Canvas`。中の代替コンテンツは子として出る(箱が無いので、ボタンに隣り合う空白も出る)。
+- `video` は、再生できないとき `Video "Unable to play media."` に `disabled` が付き、`aria-label` や代替コンテンツは出ない。kasumi はメディアを再生しないので常にこの形。`controls` の無い `audio` は `display: none`。
+- `aria-owns` で指された要素は、元の場所から消えて、持ち主の最後の子になる(並びは属性に書いた順)。自分の子を指しても最後に回る。隠れている要素、存在しない id、`input` に付けた `aria-owns` は無視される。持ち主が複数あるときや循環するときの結果は Chromium でも安定しないので、フィクスチャに入れていない。
 - `br` は `LineBreak`、行ボックスは `InlineTextBox` になるが、どちらも正規化で落としている。
 
 ## ロール
@@ -62,6 +66,12 @@
 - `aria-labelledby` は `hidden` の要素も参照できる。参照先が 1 つも見つからなければ無視される。
 
 ## 値と状態
+
+- `input type="date"` は `Date`、`time` は `InputTime`、`datetime-local` / `month` / `week` は `DateTime`。子は Chromium の中の部品で、英語(米国)の並び: `spinbutton "Month Month"`(名前とツールチップが同じ文字なので 2 回)、区切りの `StaticText`、最後に `button "Show date picker Show date picker"`。値が無い欄は `value=0` と `mm` / `dd` / `yyyy` / `--`。時刻は 12 時間制で、AM/PM の前は U+202F。`disabled` / `readonly` ではピッカーのボタンが無い。種類に合わない値は空として扱う。
+- `type="file"` は `button`(名前は `Choose File` / `Choose Files`、値は `No file chosen`)。`type="color"` は `ColorWell` で、値は `#rrggbb`(色名も受け付け、色でなければ `#000000`)。`list` で `datalist` を指す入力欄は `combobox`。
+- `type="range"` の値は範囲に収められ、最も近いステップに寄る。`type="number"` の数でない値は無い扱い。
+- `required` が出るのはテキスト欄(`textbox` `searchbox` `spinbutton`)だけ。チェックボックス、`select`、日付には出ない。`readonly` も日付と時刻には出ない。
+- `invalid` は、`aria-invalid` があればそれ(`false` 以外はすべて `invalid`)。無ければフォームの妥当性検証の結果だが、**空の必須テキスト欄は invalid にならない**(チェックボックス、ラジオボタン、`select`、日付は空で invalid)。`step` の不一致、`minlength` / `maxlength` も invalid にならない。`disabled` と `readonly` は検証されない。
 
 - テキスト入力は、値があるときだけ値を `StaticText` の子として持つ。パスワードは文字数ぶんの `•`。
 - `meter` や `progress` の値は 32 ビット浮動小数点を経由する(`0.6` は `0.6000000238418579`)。

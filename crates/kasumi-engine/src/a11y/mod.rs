@@ -3,10 +3,14 @@
 //! Roles are Chromium's internal role names. The mapping follows HTML-AAM and
 //! Core-AAM where they agree with Chromium, and Chromium where they differ.
 
+mod controls;
 mod mathml;
 mod name;
 mod roles;
+mod svg;
 mod text;
+
+use std::collections::HashMap;
 
 use crate::css::PseudoElement;
 use crate::dom::{Document, Element, Namespace, NodeData, NodeId};
@@ -76,7 +80,8 @@ pub(crate) fn build(document: &Document, styles: &Styles, focused: Option<NodeId
 
     if let Some(body) = html.and_then(|html| document.child_element(html, "body")) {
         let text = text::render(document, styles, body);
-        let builder = Builder { document, styles, text, focused };
+        let (owner, owned) = ownership(document);
+        let builder = Builder { document, styles, text, focused, owner, owned };
         root.children = builder.node(body, &Context::default());
     }
     root
@@ -112,6 +117,9 @@ struct Context {
     disabled: bool,
     /// Inside a label that only repeats the name of its checkbox or radio button.
     suppress_text: bool,
+    /// In the fallback content of a canvas: it has no boxes, so white space
+    /// is not left out for being next to one.
+    fallback: bool,
     /// Where in a formula the node is, which decides what becomes of its text.
     math: mathml::Text,
 }
@@ -121,6 +129,44 @@ struct Builder<'a> {
     styles: &'a Styles,
     text: text::RenderedText,
     focused: Option<NodeId>,
+    /// `aria-owns`: the element that owns an element, by [`NodeId::index`].
+    owner: HashMap<usize, NodeId>,
+    /// `aria-owns`: what an element owns, in the order it lists them.
+    owned: HashMap<usize, Vec<NodeId>>,
+}
+
+/// The valid `aria-owns` relations of the document (ARIA §6.6.24): an owned
+/// element becomes the last child of its owner. An element has one owner,
+/// and cannot own what contains it.
+fn ownership(document: &Document) -> (HashMap<usize, NodeId>, HashMap<usize, Vec<NodeId>>) {
+    let mut owner: HashMap<usize, NodeId> = HashMap::new();
+    let mut owned: HashMap<usize, Vec<NodeId>> = HashMap::new();
+    for node in document.elements() {
+        let Some(element) = document.element(node) else { continue };
+        let Some(ids) = element.attribute("aria-owns") else { continue };
+        // Controls that make their own children own nothing.
+        if matches!(element.name.as_str(), "input" | "textarea" | "select" | "img") {
+            continue;
+        }
+        for target in ids.split_ascii_whitespace().filter_map(|id| document.element_by_id(id)) {
+            // Does the target contain the owner, as the tree is after the
+            // relations found so far?
+            let mut ancestor = Some(node);
+            let mut contains = false;
+            while let Some(current) = ancestor {
+                contains |= current == target;
+                ancestor = owner
+                    .get(&current.index())
+                    .copied()
+                    .or_else(|| document.parent_element(current));
+            }
+            if !contains && !owner.contains_key(&target.index()) {
+                owner.insert(target.index(), node);
+                owned.entry(node.index()).or_default().push(target);
+            }
+        }
+    }
+    (owner, owned)
 }
 
 impl Builder<'_> {
@@ -179,8 +225,22 @@ impl Builder<'_> {
 
     fn children(&self, id: NodeId, context: &Context) -> Vec<AxNode> {
         let mut nodes = self.generated(id, PseudoElement::Before, context);
-        nodes.extend(self.document.node(id).children.iter().flat_map(|c| self.node(*c, context)));
+        let own = self.document.node(id).children.iter();
+        let own = own.filter(|child| !self.owner.contains_key(&child.index()));
+        nodes.extend(own.flat_map(|child| self.node(*child, context)));
         nodes.extend(self.generated(id, PseudoElement::After, context));
+        for owned in self.owned.get(&id.index()).into_iter().flatten() {
+            // What is inside something that is not displayed has no box.
+            let mut ancestor = self.document.parent_element(*owned);
+            let mut displayed = true;
+            while let Some(node) = ancestor {
+                displayed &= self.display(node) != Display::None;
+                ancestor = self.document.parent_element(node);
+            }
+            if displayed {
+                nodes.extend(self.node(*owned, context));
+            }
+        }
         nodes
     }
 
@@ -214,12 +274,8 @@ impl Builder<'_> {
                 return self.math_text(id, context);
             }
             NodeData::Text(_) => {
-                return self
-                    .text
-                    .exposed(id)
-                    .map(|text| AxNode::named("StaticText", text))
-                    .into_iter()
-                    .collect();
+                let text = if context.fallback { self.text.get(id) } else { self.text.exposed(id) };
+                return text.map(|text| AxNode::named("StaticText", text)).into_iter().collect();
             }
             NodeData::Element(element) => element,
             _ => return Vec::new(),
@@ -243,6 +299,7 @@ impl Builder<'_> {
 
         let mut context = *context;
         context.disabled |= element.name == "fieldset" && element.attribute("disabled").is_some();
+        context.fallback |= element.name == "canvas";
         if element.name == "table" {
             context.table =
                 if roles::is_data_table(self, id) { Table::Data } else { Table::Layout };
@@ -304,51 +361,6 @@ impl Builder<'_> {
             node.set("focused");
         }
         vec![node]
-    }
-
-    /// The accessibility nodes for an SVG element. An outermost `svg` is an
-    /// image when nothing inside it is exposed, and a container otherwise.
-    /// Inside it, only text and the HTML content of `foreignObject` are exposed.
-    fn svg(&self, id: NodeId, element: &Element, context: &Context) -> Vec<AxNode> {
-        let in_svg = self
-            .document
-            .parent_element(id)
-            .and_then(|parent| self.document.element(parent))
-            .is_some_and(|parent| parent.namespace == Namespace::Svg);
-        match element.name.as_str() {
-            "svg" if !in_svg => {
-                let children = self.svg_children(id, context);
-                let role = match roles::explicit(element) {
-                    Some(role) => role,
-                    None if children.is_empty() => "image",
-                    None => "SvgRoot",
-                };
-                let mut node = AxNode::new(role);
-                node.source = Some(id);
-                node.children = children;
-                node.name = name::compute(self, id, element, role);
-                vec![node]
-            }
-            "foreignObject" => self.children(id, context),
-            "text" => {
-                let text = text::collapse(&text_content(self.document, id)).trim().to_owned();
-                if text.is_empty() { Vec::new() } else { vec![AxNode::named("StaticText", text)] }
-            }
-            "title" | "desc" | "style" | "script" | "defs" | "metadata" => Vec::new(),
-            _ => self.svg_children(id, context),
-        }
-    }
-
-    /// The nodes for the element children of an SVG element: text outside of
-    /// a `text` element is not rendered.
-    fn svg_children(&self, id: NodeId, context: &Context) -> Vec<AxNode> {
-        self.document
-            .node(id)
-            .children
-            .iter()
-            .filter(|child| self.document.element(**child).is_some())
-            .flat_map(|child| self.node(*child, context))
-            .collect()
     }
 
     /// The marker text of a `display: list-item` box (CSS Lists §3), if it has one.

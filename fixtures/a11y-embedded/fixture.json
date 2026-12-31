@@ -1,0 +1,7 @@
+{
+  "description": "埋め込みの要素の a11y: video、audio、canvas と、インライン SVG の中の title・role・aria-label。",
+  "pages": [
+    { "name": "media", "path": "/media.html", "a11y": "pass", "image": "failing" },
+    { "name": "svg", "path": "/svg.html", "a11y": "pass", "image": "failing" }
+  ]
+}

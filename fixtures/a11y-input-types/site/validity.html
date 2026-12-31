@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Validity</title>
+</head>
+<body>
+<h1>Validity</h1>
+<form>
+<p><input required aria-label="required, empty"></p>
+<p><input required value="x" aria-label="required, filled"></p>
+<p><input type="email" value="not an address" aria-label="email, bad"></p>
+<p><input type="email" value="a@example.com" aria-label="email, good"></p>
+<p><input type="email" aria-label="email, empty"></p>
+<p><input type="url" value="no scheme" aria-label="url, bad"></p>
+<p><input type="number" min="1" max="5" value="9" aria-label="number, above max"></p>
+<p><input type="number" min="1" max="5" value="0" aria-label="number, below min"></p>
+<p><input type="number" min="1" max="5" value="3" aria-label="number, in range"></p>
+<p><input type="number" step="2" value="3" aria-label="number, step mismatch"></p>
+<p><input minlength="5" value="abc" aria-label="minlength, short"></p>
+<p><input maxlength="2" value="abc" aria-label="maxlength, long"></p>
+<p><input type="checkbox" required aria-label="checkbox, required"></p>
+<p><input type="checkbox" required checked aria-label="checkbox, required and checked"></p>
+<p><input type="radio" name="r" required aria-label="radio, required"></p>
+<p><select required aria-label="select, required"><option value="">Choose</option><option>One</option></select></p>
+<p><select required aria-label="select, required and chosen"><option value="">Choose</option><option selected>One</option></select></p>
+<p><textarea required aria-label="textarea, required"></textarea></p>
+<p><input required disabled aria-label="required, disabled"></p>
+<p><input required readonly aria-label="required, readonly"></p>
+<p><input required aria-invalid="false" aria-label="required, aria-invalid false"></p>
+<p><input value="x" aria-invalid="true" aria-label="aria-invalid true"></p>
+<p><input value="x" aria-invalid="spelling" aria-label="aria-invalid spelling"></p>
+<p><input type="date" min="2024-01-10" value="2024-01-01" aria-label="date, below min"></p>
+<p><input type="range" min="0" max="10" value="20" aria-label="range, clamped"></p>
+<p><input type="date" required aria-label="date, required"></p>
+<p><input type="number" required aria-label="number, required"></p>
+<p><input type="hidden" required></p>
+<p><button aria-invalid="true">Button</button> <span role="textbox" aria-invalid="true" aria-label="role textbox"></span></p>
+</form>
+<form novalidate><p><input required aria-label="required, in a novalidate form"></p></form>
+<p><input required aria-label="required, outside a form"></p>
+<fieldset disabled><input required aria-label="required, in a disabled fieldset"></fieldset>
+</body>
+</html>

@@ -55,6 +55,10 @@ pub(super) fn compute(
     role: &str,
 ) -> Option<String> {
     let document = builder.document;
+    // Chromium names a video that cannot be played after that, whatever its label.
+    if element.is_html("video") {
+        return Some("Unable to play media.".into());
+    }
     // 2B: aria-labelledby, which may reference hidden content.
     if let Some(ids) = element.attribute("aria-labelledby") {
         let parts: Vec<String> = ids
@@ -87,6 +91,10 @@ pub(super) fn compute(
                 Some(element.attribute("value").unwrap_or(default).to_owned())
             }
             Some("image") => element.attribute("alt").map(str::to_owned),
+            Some("file") => Some(match element.attribute("multiple") {
+                Some(_) => "Choose Files".to_owned(),
+                None => "Choose File".to_owned(),
+            }),
             _ => None,
         },
         "fieldset" => {

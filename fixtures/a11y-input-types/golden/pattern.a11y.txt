@@ -1,0 +1,17 @@
+RootWebArea "Pattern" focused
+  heading "Pattern" level=1
+    StaticText "Pattern"
+  paragraph
+    textbox "pattern, mismatch" value="ABC" invalid
+      StaticText "ABC"
+  paragraph
+    textbox "pattern, match" value="abc"
+      StaticText "abc"
+  paragraph
+    textbox "pattern, empty"
+  paragraph
+    textbox "pattern, whole value" value="ab" invalid
+      StaticText "ab"
+  paragraph
+    textbox "pattern, not a regular expression" value="x"
+      StaticText "x"

@@ -16,6 +16,7 @@ const UA_STYLE_SHEET: &str = r#"
 param, rp, script, style, template, title { display: none; }
 input[type=hidden i] { display: none !important; }
 dialog:not([open]) { display: none; }
+audio:not([controls]) { display: none; }
 details:not([open]) > *:not(summary) { display: none; }
 
 html, body, address, blockquote, center, dialog, div, figure, figcaption, footer, form,
@@ -1259,6 +1260,11 @@ fn border(style: &mut Style, name: &str, value: &str) {
             _ => {}
         }
     }
+}
+
+/// A color value on its own, as the value of a color input.
+pub(crate) fn parse_color(value: &str) -> Option<Color> {
+    color(&value.trim().to_ascii_lowercase(), Color::BLACK)
 }
 
 /// CSS Color §4: named colors (the common ones), hex notation and `rgb()`.

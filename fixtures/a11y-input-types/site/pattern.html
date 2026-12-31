@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pattern</title>
+</head>
+<body>
+<h1>Pattern</h1>
+<p><input pattern="[a-z]+" value="ABC" aria-label="pattern, mismatch"></p>
+<p><input pattern="[a-z]+" value="abc" aria-label="pattern, match"></p>
+<p><input pattern="[a-z]+" aria-label="pattern, empty"></p>
+<p><input pattern="a|b" value="ab" aria-label="pattern, whole value"></p>
+<p><input pattern="(" value="x" aria-label="pattern, not a regular expression"></p>
+</body>
+</html>

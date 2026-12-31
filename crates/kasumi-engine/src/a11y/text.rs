@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 
 use crate::css::PseudoElement;
-use crate::dom::{Document, NodeData, NodeId};
+use crate::dom::{Document, Namespace, NodeData, NodeId};
 use crate::style::{Display, Piece, Style, Styles, TextTransform};
 
 /// Elements that are replaced or atomic inline boxes: content before and after
@@ -274,7 +274,17 @@ impl Walker<'_> {
         let Some(style) = self.styles.get(node) else {
             return;
         };
-        let name = self.document.element(node).map_or("", |element| element.name.as_str());
+        let element = self.document.element(node);
+        let name = element.map_or("", |element| element.name.as_str());
+        // An SVG `text` element lays out its text on lines of its own.
+        if element.is_some_and(|e| e.namespace == Namespace::Svg && e.name == "text") {
+            if style.display != Display::None {
+                let mut inner = Line::start();
+                self.element_children(node, &mut inner);
+                self.end_line(&mut inner);
+            }
+            return;
+        }
         let display = match style.display {
             display if blockify && display.is_inline_level() => Display::Block,
             display => display,

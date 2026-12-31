@@ -1,0 +1,105 @@
+RootWebArea "Validity" focused
+  heading "Validity" level=1
+    StaticText "Validity"
+  form
+    paragraph
+      textbox "required, empty" required
+    paragraph
+      textbox "required, filled" value="x" required
+        StaticText "x"
+    paragraph
+      textbox "email, bad" value="not an address" invalid
+        StaticText "not an address"
+    paragraph
+      textbox "email, good" value="a@example.com"
+        StaticText "a@example.com"
+    paragraph
+      textbox "email, empty"
+    paragraph
+      textbox "url, bad" value="no scheme" invalid
+        StaticText "no scheme"
+    paragraph
+      spinbutton "number, above max" value="9" invalid
+        StaticText "9"
+    paragraph
+      spinbutton "number, below min" value="0" invalid
+        StaticText "0"
+    paragraph
+      spinbutton "number, in range" value="3"
+        StaticText "3"
+    paragraph
+      spinbutton "number, step mismatch" value="3"
+        StaticText "3"
+    paragraph
+      textbox "minlength, short" value="abc"
+        StaticText "abc"
+    paragraph
+      textbox "maxlength, long" value="abc"
+        StaticText "abc"
+    paragraph
+      checkbox "checkbox, required" invalid
+    paragraph
+      checkbox "checkbox, required and checked" checked
+    paragraph
+      radio "radio, required" invalid
+    paragraph
+      combobox "select, required" value="Choose" invalid
+        MenuListPopup
+          option "Choose" selected
+          option "One"
+    paragraph
+      combobox "select, required and chosen" value="One"
+        MenuListPopup
+          option "Choose"
+          option "One" selected
+    paragraph
+      textbox "textarea, required" multiline required
+    paragraph
+      textbox "required, disabled" disabled required
+    paragraph
+      textbox "required, readonly" readonly required
+    paragraph
+      textbox "required, aria-invalid false" required
+    paragraph
+      textbox "aria-invalid true" value="x" invalid
+        StaticText "x"
+    paragraph
+      textbox "aria-invalid spelling" value="x" invalid
+        StaticText "x"
+    paragraph
+      Date "date, below min" value="2024-01-01" invalid
+        spinbutton "Month Month" value="1"
+          StaticText "01"
+        StaticText "/"
+        spinbutton "Day Day" value="1"
+          StaticText "01"
+        StaticText "/"
+        spinbutton "Year Year" value="2024"
+          StaticText "2024"
+        button "Show date picker Show date picker"
+    paragraph
+      slider "range, clamped" value="10"
+    paragraph
+      Date "date, required" invalid
+        spinbutton "Month Month" value="0"
+          StaticText "mm"
+        StaticText "/"
+        spinbutton "Day Day" value="0"
+          StaticText "dd"
+        StaticText "/"
+        spinbutton "Year Year" value="0"
+          StaticText "yyyy"
+        button "Show date picker Show date picker"
+    paragraph
+      spinbutton "number, required" required
+    paragraph
+      button "Button" invalid
+        StaticText "Button"
+      textbox "role textbox" invalid
+  form
+    paragraph
+      textbox "required, in a novalidate form" required
+  paragraph
+    textbox "required, outside a form" required
+  group
+    textbox "required, in a disabled fieldset" disabled required

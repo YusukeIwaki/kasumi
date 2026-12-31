@@ -1,0 +1,8 @@
+{
+  "description": "input の type ごとのロールと値(file、color、date、time など)と、フォームの妥当性による invalid。",
+  "pages": [
+    { "name": "types", "path": "/types.html", "a11y": "pass", "image": "pass" },
+    { "name": "validity", "path": "/validity.html", "a11y": "pass", "image": "pass" },
+    { "name": "pattern", "path": "/pattern.html", "a11y": "failing", "image": "pass" }
+  ]
+}
