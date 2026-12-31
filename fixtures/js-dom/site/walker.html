@@ -1,0 +1,29 @@
+<!doctype html>
+<title>Tree walker</title>
+<ul id="log"></ul>
+<script src="/log.js"></script>
+<script>
+const root = document.createElement("div");
+root.innerHTML = "<p>A<b>B</b></p><i>skip<span>C</span></i><aside>reject<b>D</b></aside><em>E</em>";
+const filter = node => node.localName === "aside" ? NodeFilter.FILTER_REJECT :
+  node.localName === "i" ? NodeFilter.FILTER_SKIP : NodeFilter.FILTER_ACCEPT;
+const w = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT, filter);
+log("initial", [w instanceof TreeWalker, w.root === root, w.currentNode === root, w.filter === filter, w.whatToShow]);
+function walk(method) {
+  const names = [];
+  for (let n; (n = w[method]());) names.push(n.nodeName);
+  return names;
+}
+log("forward", walk("nextNode"));
+log("reverse", walk("previousNode"));
+log("children", [w.firstChild().nodeName, ...walk("nextSibling")]);
+log("siblings", walk("previousSibling"));
+w.currentNode = root;
+log("last", [w.lastChild().nodeName, w.previousSibling().nodeName, w.parentNode() === root]);
+log("boundary", [w.parentNode(), w.previousNode(), w.currentNode === root]);
+const texts = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+log("text", [texts.nextNode().data, texts.nextNode().data]);
+const recursive = document.createTreeWalker(root, 1, () => recursive.nextNode());
+attempt("recursive", () => recursive.nextNode());
+attempt("invalid", () => { w.currentNode = null; });
+</script>

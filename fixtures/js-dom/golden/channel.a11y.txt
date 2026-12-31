@@ -1,0 +1,23 @@
+RootWebArea "Message channel" focused
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "ports: [true,true,true,true,null,null]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "event: [\"hello\",\"\",null,0,\"\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "illegal: TypeError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "missing: TypeError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "uncloneable: DataCloneError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "transfer: 0"
+    listitem level=1
+      ListMarker "• "
+      StaticText "closed: undefined"

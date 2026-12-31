@@ -778,6 +778,7 @@
   };
   // Takes `node` out of its parent.
   const detach = (node) => {
+    beforeRemoval?.(node);
     if (!observing()) return void call("remove", node[ID]);
     const parent = node.parentNode;
     const [previousSibling, nextSibling] = [node.previousSibling, node.nextSibling];
@@ -790,6 +791,9 @@
   const insert = (parent, node, reference) => {
     const [parentId, nodeId, referenceId] = [parent[ID], idOf(node), reference === null ? null : idOf(reference)];
     const added = node instanceof DocumentFragment ? childrenOf(node) : [node];
+    if (beforeRemoval && (node instanceof DocumentFragment || (!observing() && node !== reference && node.parentNode))) {
+      for (const child of added) beforeRemoval(child);
+    }
     if (!observing()) {
       call("insertBefore", parentId, nodeId, referenceId);
       return runInserted(added);
@@ -808,8 +812,12 @@
   // DOM §4.2.3 replace all the children of `parent` with `node` (null: with nothing).
   const replaceAll = (parent, node) => {
     const removed = childrenOf(parent);
-    for (const child of removed) call("remove", child[ID]);
+    for (const child of removed) {
+      beforeRemoval?.(child);
+      call("remove", child[ID]);
+    }
     const added = node === null ? [] : node instanceof DocumentFragment ? childrenOf(node) : [node];
+    if (beforeRemoval) for (const child of added) beforeRemoval(child);
     if (node !== null) call("insertBefore", parent[ID], idOf(node), null);
     if (observing() && (removed.length || added.length)) {
       queueRecord(parent, { type: "childList", addedNodes: added, removedNodes: removed });
@@ -1000,8 +1008,10 @@
       return call("innerHTML", this[ID]);
     }
     set innerHTML(markup) {
-      const removed = observing() ? childrenOf(this) : [];
-      call("setInnerHTML", this[ID], String(markup ?? ""));
+      markup = String(markup ?? "");
+      const removed = observing() || beforeRemoval ? childrenOf(this) : [];
+      if (beforeRemoval) for (const child of removed) beforeRemoval(child);
+      call("setInnerHTML", this[ID], markup);
       if (observing() && (removed.length || this.hasChildNodes())) {
         queueRecord(this, { type: "childList", addedNodes: childrenOf(this), removedNodes: removed });
         for (const node of removed) keepObserving(this, node);
@@ -1702,8 +1712,283 @@
     };
   };
 
+  // HTML §9.4 Channel messaging. Ports share a realm here. Each delivery
+  // gets its own event loop turn so promises can run between messages.
+  let messaging;
+  let postedMessages;
+  const makeMessaging = () => {
+    class MessageEvent extends Event {
+      constructor(type, init = {}) {
+        super(type, init);
+        this.data = init.data ?? null;
+        this.origin = String(init.origin ?? "");
+        this.lastEventId = String(init.lastEventId ?? "");
+        this.source = init.source ?? null;
+        this.ports = Object.freeze(Array.from(init.ports ?? []));
+      }
+    }
+    class MessagePort extends EventTarget {
+      #peer;
+      #enabled = false;
+      #pending = [];
+      constructor(key, peer) {
+        if (key !== KEY) throw new TypeError("Illegal constructor");
+        super();
+        this.#peer = peer;
+        if (peer) peer.#peer = this;
+      }
+      postMessage(message, options) {
+        if (!arguments.length) throw new TypeError("Expected a message");
+        const data = structuredClone(message, Array.isArray(options) ? { transfer: options } : options);
+        this.#peer?.#enqueue(data);
+      }
+      #enqueue(data) {
+        if (!this.#enabled) {
+          this.#pending.push(data);
+          return;
+        }
+        (postedMessages ??= []).push(() => {
+          if (!this.#enabled) return;
+          const event = new MessageEvent("message");
+          event.data = data;
+          event.isTrusted = true;
+          this.dispatchEvent(event);
+        });
+        call("setTimer", 0);
+      }
+      start() {
+        if (this.#enabled || !this.#pending) return;
+        this.#enabled = true;
+        for (const data of this.#pending) this.#enqueue(data);
+        this.#pending = null;
+      }
+      close() {
+        if (this.#peer) this.#peer.#peer = null;
+        this.#peer = null;
+        this.#pending = null;
+        this.#enabled = false;
+      }
+      get onmessage() { return currentHandler(this, "message"); }
+      set onmessage(value) {
+        handlerSlot(this, "message", false).handler = typeof value === "function" ? value : null;
+        this.start();
+      }
+      get onmessageerror() { return currentHandler(this, "messageerror"); }
+      set onmessageerror(value) {
+        handlerSlot(this, "messageerror", false).handler = typeof value === "function" ? value : null;
+      }
+    }
+    class MessageChannel {
+      constructor() {
+        const port1 = new MessagePort(KEY);
+        Object.defineProperties(this, {
+          port1: { value: port1, enumerable: true },
+          port2: { value: new MessagePort(KEY, port1), enumerable: true },
+        });
+      }
+    }
+    return { MessageChannel, MessagePort, MessageEvent };
+  };
+
+  // DOM §6 Traversal. Walk the live tree, without snapshotting descendants.
+  let traversal;
+  let beforeRemoval;
+  const makeTraversal = () => {
+    const ACCEPT = 1, REJECT = 2, SKIP = 3;
+    const NodeFilter = Object.freeze({
+      FILTER_ACCEPT: ACCEPT, FILTER_REJECT: REJECT, FILTER_SKIP: SKIP,
+      SHOW_ALL: 0xffffffff, SHOW_ELEMENT: 1, SHOW_ATTRIBUTE: 2, SHOW_TEXT: 4,
+      SHOW_CDATA_SECTION: 8, SHOW_ENTITY_REFERENCE: 16, SHOW_ENTITY: 32,
+      SHOW_PROCESSING_INSTRUCTION: 64, SHOW_COMMENT: 128, SHOW_DOCUMENT: 256,
+      SHOW_DOCUMENT_TYPE: 512, SHOW_DOCUMENT_FRAGMENT: 1024, SHOW_NOTATION: 2048,
+    });
+    const accept = Symbol("filter a node");
+    class Traversal {
+      #active = false;
+      constructor(key, root, whatToShow = NodeFilter.SHOW_ALL, filter = null) {
+        if (key !== KEY) throw new TypeError("Illegal constructor");
+        idOf(root);
+        if (filter !== null && typeof filter !== "object" && typeof filter !== "function") {
+          throw new TypeError("Expected a NodeFilter");
+        }
+        Object.defineProperties(this, {
+          root: { value: root }, whatToShow: { value: whatToShow >>> 0 }, filter: { value: filter },
+        });
+      }
+      [accept](node) {
+        if (this.#active) throw new DOMException("Filter is already active", "InvalidStateError");
+        if (!(this.whatToShow & (1 << (node.nodeType - 1)))) return SKIP;
+        const filter = this.filter;
+        if (!filter) return ACCEPT;
+        this.#active = true;
+        try {
+          return (typeof filter === "function" ? filter(node) : filter.acceptNode(node)) & 0xffff;
+        } finally {
+          this.#active = false;
+        }
+      }
+    }
+
+    // The first node after this subtree in tree order.
+    const beyond = (node, root) => {
+      while (node && node !== root) {
+        const sibling = node.nextSibling;
+        if (sibling) return sibling;
+        node = node.parentNode;
+      }
+      return null;
+    };
+    const preceding = (node, root) => {
+      if (node === root) return null;
+      let previous = node.previousSibling;
+      if (!previous) return node.parentNode;
+      while (previous.lastChild) previous = previous.lastChild;
+      return previous;
+    };
+
+    class TreeWalker extends Traversal {
+      #current;
+      constructor(key, root, show, filter) {
+        super(key, root, show, filter);
+        this.#current = root;
+      }
+      get currentNode() { return this.#current; }
+      set currentNode(node) { idOf(node); this.#current = node; }
+      parentNode() {
+        let node = this.#current;
+        while (node !== this.root && (node = node.parentNode)) {
+          if (this[accept](node) === ACCEPT) return this.#current = node;
+        }
+        return null;
+      }
+      // Skipped nodes expose their children at the same level. Rejected
+      // nodes hide their entire subtree.
+      #childOrSibling(reverse, siblings) {
+        const child = reverse ? "lastChild" : "firstChild";
+        const sibling = reverse ? "previousSibling" : "nextSibling";
+        const start = this.#current;
+        if (siblings && start === this.root) return null;
+        let node = start;
+        let candidate = node[siblings ? sibling : child];
+        if (!siblings && !candidate) return null;
+        for (;;) {
+          if (candidate) {
+            node = candidate;
+            const result = this[accept](node);
+            if (result === ACCEPT) return this.#current = node;
+            candidate = (result === SKIP && node[child]) || node[sibling];
+          } else {
+            node = node.parentNode;
+            if (!node || node === this.root || (!siblings && node === start)) return null;
+            if (siblings && this[accept](node) === ACCEPT) return null;
+            candidate = node[sibling];
+          }
+        }
+      }
+      firstChild() { return this.#childOrSibling(false, false); }
+      lastChild() { return this.#childOrSibling(true, false); }
+      nextSibling() { return this.#childOrSibling(false, true); }
+      previousSibling() { return this.#childOrSibling(true, true); }
+      nextNode() {
+        let node = this.#current;
+        let result = SKIP;
+        while ((node = (result !== REJECT && node.firstChild) || beyond(node, this.root))) {
+          result = this[accept](node);
+          if (result === ACCEPT) return this.#current = node;
+        }
+        return null;
+      }
+      previousNode() {
+        let node = this.#current;
+        while (node && node !== this.root) {
+          if (!node.previousSibling) {
+            node = node.parentNode;
+            if (node && this[accept](node) === ACCEPT) return this.#current = node;
+            continue;
+          }
+          node = node.previousSibling;
+          let result = this[accept](node);
+          while (result !== REJECT && node.lastChild) {
+            node = node.lastChild;
+            result = this[accept](node);
+          }
+          if (result === ACCEPT) return this.#current = node;
+        }
+        return null;
+      }
+    }
+
+    // DOM §6.1: keep the cursor valid when its reference subtree goes
+    // away. A document must not keep discarded iterators alive.
+    const iterators = new Set();
+    const removing = Symbol("pre-remove");
+    let cleanup;
+    const notify = (node) => {
+      for (const ref of iterators) {
+        const iterator = ref.deref();
+        if (iterator) iterator[removing](node);
+        else iterators.delete(ref);
+      }
+    };
+    class NodeIterator extends Traversal {
+      #reference;
+      #before = true;
+      constructor(key, root, show, filter) {
+        super(key, root, show, filter);
+        this.#reference = root;
+        const ref = new WeakRef(this);
+        iterators.add(ref);
+        beforeRemoval = notify;
+        cleanup ??= new FinalizationRegistry((ref) => {
+          iterators.delete(ref);
+          if (!iterators.size) beforeRemoval = undefined;
+        });
+        cleanup.register(this, ref);
+      }
+      get referenceNode() { return this.#reference; }
+      get pointerBeforeReferenceNode() { return this.#before; }
+      [removing](node) {
+        if (node === this.root || !this.root.contains(node) || !node.contains(this.#reference)) return;
+        if (this.#before) {
+          const next = beyond(node, this.root);
+          if (next) {
+            this.#reference = next;
+            return;
+          }
+          this.#before = false;
+        }
+        this.#reference = preceding(node, this.root);
+      }
+      #move(forward) {
+        let node = this.#reference;
+        let before = this.#before;
+        while (node) {
+          if (before === forward) before = !before;
+          else node = forward ? node.firstChild ?? beyond(node, this.root) : preceding(node, this.root);
+          if (node && this[accept](node) === ACCEPT) {
+            this.#before = before;
+            return this.#reference = node;
+          }
+        }
+        return null;
+      }
+      nextNode() { return this.#move(true); }
+      previousNode() { return this.#move(false); }
+      detach() {} // DOM §6.1: retained for compatibility, does nothing.
+    }
+    return { NodeFilter, TreeWalker, NodeIterator };
+  };
+
   const makeInterface = (name) => {
     switch (name) {
+      case "TreeWalker":
+      case "NodeIterator":
+      case "NodeFilter":
+        return (traversal ??= makeTraversal())[name];
+      case "MessageChannel":
+      case "MessagePort":
+      case "MessageEvent":
+        return (messaging ??= makeMessaging())[name];
       case "DOMTokenList":
         return makeTokenList();
       case "HTMLAreaElement":
@@ -1917,6 +2202,12 @@
     return type;
   };
   for (const name of [
+    "TreeWalker",
+    "NodeIterator",
+    "NodeFilter",
+    "MessageChannel",
+    "MessagePort",
+    "MessageEvent",
     "DOMTokenList",
     "HTMLAreaElement",
     "HTMLAnchorElement",
@@ -1993,6 +2284,12 @@
   });
 
   class Document extends Node {
+    createTreeWalker(root, whatToShow, filter) {
+      return new (interfaceOf("TreeWalker"))(KEY, root, whatToShow, filter);
+    }
+    createNodeIterator(root, whatToShow, filter) {
+      return new (interfaceOf("NodeIterator"))(KEY, root, whatToShow, filter);
+    }
     // HTML §3.1.4: match the literal name on HTML elements only.
     getElementsByName(name) {
       if (!arguments.length) throw new TypeError("Expected a name");
@@ -4979,6 +5276,7 @@
     // `frames`: whether animation frames are produced. Without, their
     // callbacks stay pending, as in a tab that is not shown.
     runTimers(frames) {
+      if (postedMessages?.length) postedMessages.shift()();
       const now = Date.now();
       const runs = (timer) => frames || !timer.frame;
       const due = [...timers].filter(([, timer]) => timer.time <= now && runs(timer)).sort((a, b) => a[1].time - b[1].time || a[0] - b[0]);
@@ -4996,6 +5294,7 @@
       }
       let next = Infinity;
       for (const timer of timers.values()) if (runs(timer)) next = Math.min(next, timer.time);
+      if (postedMessages?.length) return 0;
       if (idleCallbacks?.size) {
         runIdle(next);
         if (idleCallbacks.size) return 0;

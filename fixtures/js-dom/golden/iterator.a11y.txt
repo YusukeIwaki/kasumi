@@ -1,0 +1,35 @@
+RootWebArea "Node iterator" focused
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "initial: [true,true,true,true,1,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "start: [null,true,false]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "change direction: [true,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "forward: [\"P\",\"B\",\"I\",\"EM\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "reverse: [\"EM\",\"I\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "before removal: [\"EM\",true,\"EM\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "after removal: [\"#text\",false]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "live: STRONG"
+    listitem level=1
+      ListMarker "• "
+      StaticText "replacement: [\"#text\",null]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "defaults: [4294967295,null,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "invalid: TypeError"

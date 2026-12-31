@@ -1,0 +1,8 @@
+- list [ref=e2]:
+  - listitem [ref=e3]: "ports: [true,true,true,true,null,null]"
+  - listitem [ref=e4]: "event: [\"hello\",\"\",null,0,\"\"]"
+  - listitem [ref=e5]: "illegal: TypeError"
+  - listitem [ref=e6]: "missing: TypeError"
+  - listitem [ref=e7]: "uncloneable: DataCloneError"
+  - listitem [ref=e8]: "transfer: 0"
+  - listitem [ref=e9]: "closed: undefined"

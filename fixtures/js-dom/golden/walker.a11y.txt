@@ -1,0 +1,32 @@
+RootWebArea "Tree walker" focused
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "initial: [true,true,true,true,1]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "forward: [\"P\",\"B\",\"SPAN\",\"EM\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "reverse: [\"SPAN\",\"B\",\"P\",\"DIV\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "children: [\"P\",\"SPAN\",\"EM\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "siblings: [\"SPAN\",\"P\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "last: [\"EM\",\"SPAN\",true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "boundary: [null,null,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "text: [\"A\",\"B\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "recursive: InvalidStateError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "invalid: TypeError"

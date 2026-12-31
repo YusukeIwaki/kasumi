@@ -173,3 +173,30 @@ test("script error stacks locate external, inline and deferred frames", async ()
     await server.stop();
   }
 });
+
+test("MessageChannel queues cloned messages until start and supports replies", async () => {
+  const result = await kasumi.bidi.send("script.evaluate", {
+    target: { context },
+    awaitPromise: true,
+    expression: `new Promise(resolve => {
+      const { port1, port2 } = new MessageChannel();
+      const log = [];
+      const data = { value: 1 };
+      port1.postMessage(data);
+      data.value = 2;
+      port1.postMessage(data);
+      port2.addEventListener("message", event => {
+        log.push(event.data.value, event.target === port2, event instanceof MessageEvent, event.isTrusted);
+        if (event.data.value === 1) queueMicrotask(() => log.push("microtask"));
+        else port2.postMessage("reply");
+      });
+      port1.onmessage = event => {
+        port1.close();
+        port2.close();
+        resolve([...log, event.data].join(","));
+      };
+      setTimeout(() => { log.push("start"); port2.start(); }, 10);
+    })`,
+  });
+  expect(result.result.value).toBe("start,1,true,true,true,microtask,2,true,true,true,reply");
+});
