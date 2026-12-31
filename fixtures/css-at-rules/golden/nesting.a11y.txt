@@ -1,0 +1,16 @@
+RootWebArea "CSS nesting" focused
+  heading "CSS nesting" level=1
+    StaticText "CSS nesting"
+  list
+    listitem level=1
+      ListMarker "◦ "
+      StaticText "c2: not a child"
+    listitem level=1
+      ListMarker "◦ "
+      StaticText "l:"
+    listitem level=1
+      ListMarker "◦ "
+      StaticText "p: specificity of & is that of :is()"
+    listitem level=1
+      ListMarker "◦ "
+      StaticText "last: declarations around nested rules still apply"

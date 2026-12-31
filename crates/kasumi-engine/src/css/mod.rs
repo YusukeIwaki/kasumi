@@ -3,8 +3,9 @@
 
 mod media;
 mod selector;
+mod supports;
 
-pub(crate) use selector::Selector;
+pub(crate) use selector::{Key, PseudoElement, Selector, State};
 
 pub(crate) struct Declaration {
     /// Lowercase property name.
@@ -16,6 +17,8 @@ pub(crate) struct Declaration {
 pub(crate) struct Rule {
     pub selectors: Vec<Selector>,
     pub declarations: Vec<Declaration>,
+    /// The cascade layer the rule is in: an index into [`Layers`].
+    pub layer: Option<usize>,
 }
 
 #[derive(Default)]
@@ -25,13 +28,74 @@ pub(crate) struct Stylesheet {
     pub rules: Vec<Rule>,
 }
 
+/// The cascade layers of a document (CSS Cascade 5 §6.4), in the order they
+/// were first named. Style sheets of one document share them.
+#[derive(Default)]
+pub(crate) struct Layers {
+    /// The path of each layer: `a.b` is `["a", "b"]`. The parents of a layer
+    /// come before it.
+    paths: Vec<Vec<String>>,
+    anonymous: usize,
+}
+
+impl Layers {
+    /// The layer named `name` (dotted, or empty for an anonymous one) inside `parent`.
+    fn declare(&mut self, parent: Option<usize>, name: &str) -> Option<usize> {
+        let mut path = parent.map(|parent| self.paths[parent].clone()).unwrap_or_default();
+        if name.is_empty() {
+            self.anonymous += 1;
+            // Not an identifier, so no name can be the same.
+            path.push(format!("#{}", self.anonymous));
+        } else {
+            for part in name.split('.') {
+                let valid = !part.is_empty()
+                    && part.chars().all(|c| c.is_alphanumeric() || c == '-' || c == '_');
+                if !valid {
+                    return None;
+                }
+                path.push(part.to_owned());
+            }
+        }
+        for length in 1..=path.len() {
+            if !self.paths.iter().any(|known| known[..] == path[..length]) {
+                self.paths.push(path[..length].to_vec());
+            }
+        }
+        self.paths.iter().position(|known| *known == path)
+    }
+
+    /// The precedence of each layer for normal declarations: a higher rank
+    /// wins. CSS Cascade 5 §6.4.3: layers are ordered by when they were first
+    /// named, and the rules directly in a layer win over its sublayers.
+    pub fn ranks(&self) -> Vec<u32> {
+        let position =
+            |path: &[String]| self.paths.iter().position(|known| known[..] == *path).unwrap_or(0);
+        let mut order: Vec<usize> = (0..self.paths.len()).collect();
+        order.sort_by(|a, b| {
+            let (a, b) = (&self.paths[*a], &self.paths[*b]);
+            let shared = a.iter().zip(b).take_while(|(a, b)| a == b).count();
+            if shared == a.len() || shared == b.len() {
+                // One contains the other: the outer one is stronger.
+                b.len().cmp(&a.len())
+            } else {
+                position(&a[..=shared]).cmp(&position(&b[..=shared]))
+            }
+        });
+        let mut ranks = vec![0; self.paths.len()];
+        for (rank, layer) in order.into_iter().enumerate() {
+            ranks[layer] = rank as u32;
+        }
+        ranks
+    }
+}
+
 pub(crate) use media::matches as media_matches;
 
-pub(crate) fn parse_stylesheet(source: &str) -> Stylesheet {
+pub(crate) fn parse_stylesheet(source: &str, layers: &mut Layers) -> Stylesheet {
     let source = strip_comments(source);
-    let mut sheet = Stylesheet::default();
-    parse_rules(&source, true, &mut sheet);
-    sheet
+    let mut parser = Parser { sheet: Stylesheet::default(), layers };
+    parser.rules(&source, None, None);
+    parser.sheet
 }
 
 /// Parses the contents of a `style` attribute or a declaration block.
@@ -74,57 +138,144 @@ fn strip_comments(source: &str) -> String {
     output
 }
 
-/// CSS Syntax §5.4.1 Consume a list of rules.
-fn parse_rules(source: &str, top_level: bool, sheet: &mut Stylesheet) {
-    let mut rest = source.trim_start();
-    while !rest.is_empty() {
-        // The prelude ends at the block, or at ";" for statement at-rules.
-        let prelude_end =
-            scan(rest, |c, depth| depth == 0 && (c == '{' || (c == ';' && rest.starts_with('@'))));
-        let Some(prelude_end) = prelude_end else {
-            break;
-        };
-        let prelude = rest[..prelude_end].trim();
-        if rest[prelude_end..].starts_with(';') {
-            // CSS Cascade §6.1: @import must precede all other rules.
-            if top_level
-                && sheet.rules.is_empty()
-                && let Some(url) = import_url(prelude)
-            {
-                sheet.imports.push(url);
-            }
-            rest = rest[prelude_end + 1..].trim_start();
-            continue;
-        }
-        let body = &rest[prelude_end + 1..];
-        // An unclosed block extends to the end of the style sheet.
-        let block_end = scan(body, |c, depth| depth == 0 && c == '}').unwrap_or(body.len());
-        let block = &body[..block_end];
-        rest = body.get(block_end + 1..).unwrap_or("").trim_start();
+struct Parser<'a> {
+    sheet: Stylesheet,
+    layers: &'a mut Layers,
+}
 
-        if let Some(at_rule) = prelude.strip_prefix('@') {
-            let (keyword, condition) =
-                at_rule.split_once(char::is_whitespace).unwrap_or((at_rule, ""));
-            if keyword.eq_ignore_ascii_case("media") && media::matches(condition) {
-                parse_rules(block, false, sheet);
+impl Parser<'_> {
+    /// CSS Syntax §5.4.1 Consume a list of rules. Inside a style rule
+    /// (CSS Nesting §2), `parent` is its selector list: declarations apply to
+    /// what it selects, and nested selectors are relative to it.
+    fn rules(&mut self, source: &str, layer: Option<usize>, parent: Option<&str>) {
+        let top_level = layer.is_none() && parent.is_none();
+        let mut declarations = String::new();
+        let mut rest = source.trim_start();
+        while !rest.is_empty() {
+            // A declaration or a statement at-rule ends at ";", a rule has a block.
+            let statement = rest.starts_with('@') || parent.is_some();
+            let prelude_end =
+                scan(rest, |c, depth| depth == 0 && (c == '{' || (c == ';' && statement)));
+            let Some(prelude_end) = prelude_end else {
+                declarations.push_str(rest);
+                break;
+            };
+            let prelude = rest[..prelude_end].trim();
+            if rest[prelude_end..].starts_with(';') {
+                match prelude.strip_prefix('@') {
+                    Some(at_rule) => self.statement(at_rule, top_level, layer),
+                    None => {
+                        declarations.push_str(prelude);
+                        declarations.push(';');
+                    }
+                }
+                rest = rest[prelude_end + 1..].trim_start();
+                continue;
             }
-            continue;
+            let body = &rest[prelude_end + 1..];
+            // An unclosed block extends to the end of the style sheet.
+            let block_end = scan(body, |c, depth| depth == 0 && c == '}').unwrap_or(body.len());
+            let block = &body[..block_end];
+            rest = body.get(block_end + 1..).unwrap_or("").trim_start();
+
+            // Declarations before a nested rule come before it in the cascade.
+            self.style_rule(parent, &std::mem::take(&mut declarations), layer);
+            if let Some(at_rule) = prelude.strip_prefix('@') {
+                let split = at_rule.find(|c: char| c.is_whitespace() || c == '(');
+                let (keyword, condition) = at_rule.split_at(split.unwrap_or(at_rule.len()));
+                match keyword.to_ascii_lowercase().as_str() {
+                    "media" if media::matches(condition) => self.rules(block, layer, parent),
+                    "supports" if supports::matches(condition) => self.rules(block, layer, parent),
+                    "layer" if parent.is_none() => {
+                        if let Some(layer) = self.layers.declare(layer, condition.trim()) {
+                            self.rules(block, Some(layer), None);
+                        }
+                    }
+                    // Not supported: @container needs sizes, which come from the layout.
+                    _ => {}
+                }
+                continue;
+            }
+            match parent {
+                None => {
+                    self.rules(block, layer, Some(prelude));
+                }
+                Some(parent) => {
+                    let nested: Vec<String> = split_top_level(prelude, ',')
+                        .into_iter()
+                        .map(|selector| nest(selector.trim(), parent))
+                        .collect();
+                    self.rules(block, layer, Some(&nested.join(", ")));
+                }
+            }
+        }
+        self.style_rule(parent, &declarations, layer);
+    }
+
+    /// An at-rule without a block: `@import` and `@layer a, b;`.
+    fn statement(&mut self, at_rule: &str, top_level: bool, layer: Option<usize>) {
+        // CSS Cascade §6.1: @import must precede all other rules.
+        if top_level
+            && self.sheet.rules.is_empty()
+            && let Some(url) = import_url(at_rule)
+        {
+            self.sheet.imports.push(url);
+        }
+        if let Some(names) = keyword_rest(at_rule, "layer") {
+            for name in names.split(',').filter(|name| !name.trim().is_empty()) {
+                self.layers.declare(layer, name.trim());
+            }
+        }
+    }
+
+    fn style_rule(&mut self, selectors: Option<&str>, declarations: &str, layer: Option<usize>) {
+        let Some(selectors) = selectors else { return };
+        let declarations = parse_declarations(declarations);
+        if declarations.is_empty() {
+            return;
         }
         // Selectors §3.1: one invalid selector invalidates the whole rule.
         let selectors: Option<Vec<Selector>> =
-            split_top_level(prelude, ',').into_iter().map(Selector::parse).collect();
+            split_top_level(selectors, ',').into_iter().map(Selector::parse).collect();
         if let Some(selectors) = selectors.filter(|selectors| !selectors.is_empty()) {
-            sheet.rules.push(Rule { selectors, declarations: parse_declarations(block) });
+            self.sheet.rules.push(Rule { selectors, declarations, layer });
         }
     }
 }
 
-fn import_url(prelude: &str) -> Option<String> {
-    let rest = prelude.strip_prefix('@')?;
-    let rest = rest
-        .get(..6)
-        .filter(|keyword| keyword.eq_ignore_ascii_case("import"))
-        .map(|_| rest[6..].trim())?;
+/// CSS Nesting §3: a nested selector, written out. `&` stands for what the
+/// parent rule selects, and a selector without it is relative to that.
+fn nest(selector: &str, parent: &str) -> String {
+    let parent = format!(":is({parent})");
+    let mut output = String::new();
+    let mut found = false;
+    let mut quote: Option<char> = None;
+    for c in selector.chars() {
+        match (quote, c) {
+            (Some(q), _) if c == q => quote = None,
+            (None, '"' | '\'') => quote = Some(c),
+            (None, '&') => {
+                found = true;
+                output.push_str(&parent);
+                continue;
+            }
+            _ => {}
+        }
+        output.push(c);
+    }
+    if found { output } else { format!("{parent} {selector}") }
+}
+
+/// What follows `keyword` at the start of an at-rule's prelude, if it starts with it.
+fn keyword_rest<'a>(at_rule: &'a str, keyword: &str) -> Option<&'a str> {
+    let start = at_rule.get(..keyword.len())?;
+    let rest = &at_rule[keyword.len()..];
+    (start.eq_ignore_ascii_case(keyword) && !rest.starts_with(|c: char| c.is_alphanumeric()))
+        .then_some(rest)
+}
+
+fn import_url(at_rule: &str) -> Option<String> {
+    let rest = keyword_rest(at_rule, "import")?.trim();
     let (target, condition) = match rest.strip_prefix("url(") {
         Some(inner) => inner.split_once(')')?,
         None => {

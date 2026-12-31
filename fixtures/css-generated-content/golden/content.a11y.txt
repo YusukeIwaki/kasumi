@@ -1,0 +1,120 @@
+RootWebArea "Generated content" focused
+  heading "Generated content" level=1
+    StaticText "Generated content"
+  paragraph
+    StaticText "Before: "
+    StaticText "text"
+  paragraph
+    StaticText "text"
+    StaticText " :after"
+  paragraph
+    StaticText "["
+    StaticText "text"
+    StaticText "]"
+  paragraph
+    StaticText "empty string"
+  paragraph
+    StaticText "none"
+  paragraph
+    StaticText "normal"
+  paragraph
+    StaticText "Label: "
+    StaticText "attr()"
+  paragraph
+    StaticText "x"
+    StaticText "missing attr()"
+  paragraph
+    StaticText "one two three"
+    StaticText "concatenation"
+  paragraph
+    StaticText "“quoted” and A newline"
+    StaticText "escapes"
+  paragraph
+    StaticText "star "
+    StaticText "alternative text"
+  paragraph
+    StaticText "empty alternative text"
+  StaticText "Block before"
+  StaticText "display: block"
+  paragraph
+    StaticText "display: none"
+  paragraph
+    StaticText "visibility: hidden"
+  paragraph
+    StaticText "legacy "
+    StaticText "single colon"
+  paragraph
+    StaticText "“"
+    StaticText "quotes"
+    StaticText "”"
+  paragraph
+    StaticText "1"
+    StaticText ". "
+    StaticText "counter"
+  paragraph
+    StaticText "2"
+    StaticText ". "
+    StaticText "counter again"
+  paragraph
+    StaticText "two spaces "
+    StaticText "spaces in the string"
+  paragraph
+    link "link (external)"
+      StaticText "link"
+      StaticText " (external)"
+  paragraph
+    button "+ Add"
+      StaticText "+ "
+      StaticText "Add"
+  heading "§ Heading" level=2
+    StaticText "§ "
+    StaticText "Heading"
+  paragraph
+    StaticText "high: "
+    StaticText "cascade"
+  paragraph
+    image "image"
+    textbox "input"
+    StaticText " line"
+    StaticText "break"
+  StaticText "visible again"
+  paragraph
+    StaticText "only generated"
+  StaticText "only generated"
+  StaticText "only generated"
+  paragraph
+    image
+    StaticText "url()"
+  paragraph
+    StaticText "A"
+    StaticText "parent "
+    StaticText "B"
+    StaticText "child"
+  table
+    row
+      columnheader "Header"
+        StaticText "Header"
+    row
+      cell "cell: data"
+        StaticText "cell: "
+        StaticText "data"
+  list
+    listitem level=1
+      ListMarker "→ "
+      StaticText "::marker content"
+    listitem level=1
+      ListMarker "• "
+      StaticText "Before: "
+      StaticText "list item"
+  paragraph
+    StaticText "invalid content"
+  paragraph
+    StaticText "pre line"
+    StaticText "preserved white space"
+  LabelText
+    StaticText "Name "
+    textbox "Name"
+  paragraph
+    StaticText "Before: "
+    StaticText "referenced"
+    textbox "Before: referenced"

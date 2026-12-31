@@ -3,6 +3,8 @@
 //! Nodes live in an arena and are addressed by [`NodeId`], which stays valid for
 //! the lifetime of the document. That is what JS wrappers will hold on to.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct NodeId(usize);
 
@@ -106,6 +108,16 @@ pub(crate) struct Node {
 
 pub(crate) struct Document {
     nodes: Vec<Node>,
+    /// Changes with every change to the document. What is derived from a
+    /// document (its styles) is still valid as long as this is the same.
+    revision: u64,
+}
+
+/// A number no document has had as its revision: a cache keyed by it cannot
+/// take one document for another.
+fn next_revision() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
 impl Default for Document {
@@ -120,7 +132,14 @@ impl Document {
     pub fn new() -> Self {
         Document {
             nodes: vec![Node { parent: None, children: Vec::new(), data: NodeData::Document }],
+            revision: next_revision(),
         }
+    }
+
+    /// A number that changes whenever the document does, and that no other
+    /// document has.
+    pub fn revision(&self) -> u64 {
+        self.revision
     }
 
     pub fn node(&self, id: NodeId) -> &Node {
@@ -135,6 +154,7 @@ impl Document {
     }
 
     pub fn element_mut(&mut self, id: NodeId) -> Option<&mut Element> {
+        self.revision = next_revision();
         match &mut self.nodes[id.0].data {
             NodeData::Element(element) => Some(element),
             _ => None,
@@ -147,6 +167,7 @@ impl Document {
     }
 
     pub fn append(&mut self, parent: NodeId, data: NodeData) -> NodeId {
+        self.revision = next_revision();
         let id = NodeId(self.nodes.len());
         self.nodes.push(Node { parent: Some(parent), children: Vec::new(), data });
         self.nodes[parent.0].children.push(id);
@@ -155,6 +176,7 @@ impl Document {
 
     /// Appends character data to `parent`, merging with a trailing text node.
     pub fn append_text(&mut self, parent: NodeId, text: &str) {
+        self.revision = next_revision();
         if let Some(last) = self.nodes[parent.0].children.last().copied()
             && let NodeData::Text(existing) = &mut self.nodes[last.0].data
         {
@@ -171,6 +193,7 @@ impl Document {
         reference: Option<NodeId>,
         data: NodeData,
     ) -> NodeId {
+        self.revision = next_revision();
         let node = self.create(data);
         self.insert_before(parent, node, reference);
         node
@@ -179,6 +202,7 @@ impl Document {
     /// Inserts character data into `parent` before `reference`, or at the end,
     /// merging with a text node that comes right before.
     pub fn insert_text(&mut self, parent: NodeId, reference: Option<NodeId>, text: &str) {
+        self.revision = next_revision();
         let Some(reference) = reference else {
             return self.append_text(parent, text);
         };
@@ -209,12 +233,14 @@ impl Document {
 
     /// Creates a node that is not in the tree yet.
     pub fn create(&mut self, data: NodeData) -> NodeId {
+        self.revision = next_revision();
         self.nodes.push(Node { parent: None, children: Vec::new(), data });
         NodeId(self.nodes.len() - 1)
     }
 
     /// Removes `node` from its parent. The node and its subtree stay alive.
     pub fn detach(&mut self, node: NodeId) {
+        self.revision = next_revision();
         if let Some(parent) = self.nodes[node.0].parent.take() {
             self.nodes[parent.0].children.retain(|child| *child != node);
         }
@@ -223,6 +249,7 @@ impl Document {
     /// Inserts `node` into `parent` before `reference`, or at the end. A
     /// fragment contributes its children instead of itself (DOM §4.2.3).
     pub fn insert_before(&mut self, parent: NodeId, node: NodeId, reference: Option<NodeId>) {
+        self.revision = next_revision();
         let moved = match self.nodes[node.0].data {
             NodeData::Fragment => std::mem::take(&mut self.nodes[node.0].children),
             _ => {
@@ -253,6 +280,7 @@ impl Document {
     }
 
     pub fn node_mut(&mut self, id: NodeId) -> &mut Node {
+        self.revision = next_revision();
         &mut self.nodes[id.0]
     }
 
@@ -269,6 +297,7 @@ impl Document {
     /// Copies `node` of another document into this one, with its subtree if
     /// `deep`. The copy is not in the tree.
     pub fn import(&mut self, source: &Document, node: NodeId, deep: bool) -> NodeId {
+        self.revision = next_revision();
         let copy = self.create(Self::copy_data(&source.node(node).data));
         // HTML §4.12.3: the contents of a template are copied only by a deep copy.
         if let Some(content) = source.element(node).and_then(|element| element.content) {
@@ -292,6 +321,7 @@ impl Document {
 
     /// DOM §4.4 Clone a node. The copy is not in the tree.
     pub fn clone_subtree(&mut self, node: NodeId, deep: bool) -> NodeId {
+        self.revision = next_revision();
         let copy = self.create(Self::copy_data(&self.nodes[node.0].data));
         if let Some(content) = self.element(node).and_then(|element| element.content) {
             let content = match deep {
@@ -314,6 +344,7 @@ impl Document {
 
     /// Moves `node` to the end of `parent`'s children.
     pub fn reparent(&mut self, node: NodeId, parent: NodeId) {
+        self.revision = next_revision();
         if let Some(old) = self.nodes[node.0].parent {
             self.nodes[old.0].children.retain(|child| *child != node);
         }
@@ -323,6 +354,7 @@ impl Document {
 
     /// Moves every child of `from` to the end of `to`'s children.
     pub fn move_children(&mut self, from: NodeId, to: NodeId) {
+        self.revision = next_revision();
         for child in std::mem::take(&mut self.nodes[from.0].children) {
             self.nodes[child.0].parent = Some(to);
             self.nodes[to.0].children.push(child);

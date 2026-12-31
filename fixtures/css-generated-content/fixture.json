@@ -1,0 +1,7 @@
+{
+  "description": "::before / ::after の content が a11y ツリーに出す文字と、名前への影響。white-space: pre-line と text-transform が文字に与える影響。",
+  "pages": [
+    { "name": "content", "path": "/content.html", "a11y": "pass", "image": "pass" },
+    { "name": "text", "path": "/text.html", "a11y": "pass", "image": "pass" }
+  ]
+}

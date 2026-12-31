@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>@layer</title>
+<style>
+@layer first, second;
+
+/* a: an unlayered rule beats a layered one, whatever the specificity */
+@layer first { li#a.a { display: none } }
+.a { display: list-item }
+@layer first { li#a2.a2 { display: list-item } }
+.a2 { display: none }
+
+/* b: a later layer beats an earlier one */
+@layer second { .b { display: none } }
+@layer first { li.b.b { display: list-item } }
+
+/* c: the order comes from the first mention, not from where the rules are */
+@layer second { .c { display: list-item } }
+@layer first { li.c.c { display: none } }
+
+/* d: within one layer, specificity decides */
+@layer first { li.d { display: none } .d { display: list-item } }
+
+/* e: !important reverses the layers: the earlier layer wins */
+@layer first { .e { display: none !important } }
+@layer second { .e { display: list-item !important } }
+
+/* f: an important layered rule beats an important unlayered one */
+@layer first { .f { display: none !important } }
+li.f { display: list-item !important }
+
+/* g: a layer that is first mentioned later is stronger */
+@layer third { .g { display: none } }
+@layer first { li.g.g { display: list-item } }
+
+/* h: anonymous layers are ordered by where they are */
+@layer { .h { display: list-item } }
+@layer { .h { display: none } }
+
+/* i: a nested layer is weaker than the rules directly in its parent */
+@layer outer { .i { display: list-item } @layer inner { li.i.i { display: none } } }
+
+/* j: a nested layer can be named with a dot */
+@layer outer.inner { .j { display: list-item } }
+@layer outer.late { .j { display: none } }
+
+/* k: all of outer is weaker than a layer first mentioned after it */
+@layer last { .k { display: none } }
+@layer outer.inner { li.k.k { display: list-item } }
+
+/* l: @media in a layer stays in the layer */
+@layer first { @media (min-width: 100px) { li.l.l { display: none } } }
+@layer second { .l { display: list-item } }
+
+/* m: an important layered rule beats the inline style */
+@layer first { .m { display: none !important } }
+</style>
+</head>
+<body>
+<h1>@layer</h1>
+<ul>
+<li id="a" class="a">a: unlayered beats layered</li>
+<li id="a2" class="a2">a2: unlayered beats layered, hiding</li>
+<li class="b">b: later layer wins</li>
+<li class="c">c: order of first mention</li>
+<li class="d">d: specificity within a layer</li>
+<li class="e">e: important reverses</li>
+<li class="f">f: important layered beats important unlayered</li>
+<li class="g">g: late layer</li>
+<li class="h">h: anonymous layers</li>
+<li class="i">i: nested layer</li>
+<li class="j">j: dotted name</li>
+<li class="k">k: layer after the parent</li>
+<li class="l">l: media in a layer</li>
+<li class="m" style="display: list-item">m: inline style and an important layered rule</li>
+</ul>
+</body>
+</html>

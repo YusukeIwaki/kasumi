@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CSS nesting</title>
+<style>
+.card {
+  list-style-type: square;
+  .a { display: none }
+  & .b { display: none }
+  > .c { display: none }
+  &.d { display: none }
+  + .e { display: none }
+  .f & { display: none }
+  &:not(.keep) .g { display: none }
+  .h, .i { display: none }
+  @media (min-width: 100px) { .j { display: none } }
+  @media (min-width: 100px) { list-style-type: circle }
+  @supports (display: flex) { & .k { display: none } }
+  .l { .deep { display: none } }
+  :is(.m, .unused) { display: none }
+  list-style-position: inside;
+  .n { display: none; .never & { display: list-item } }
+}
+ul.card, ol.card { .o { display: none } }
+#p { .card & { display: list-item } }
+.card .p { display: none }
+.q { & { display: none } }
+.r { && { display: none } }
+</style>
+</head>
+<body>
+<h1>CSS nesting</h1>
+<ul class="card">
+<li class="a">a: descendant without &amp;</li>
+<li class="b">b: descendant with &amp;</li>
+<li class="c">c: child combinator</li>
+<li><span class="c">c2: not a child</span></li>
+<li class="j">j: @media in a rule</li>
+<li class="k">k: @supports in a rule</li>
+<li class="l">l: <span class="deep">two levels deep</span></li>
+<li class="m">m: :is() without &amp;</li>
+<li class="n">n: nested in a nested rule</li>
+<li class="o">o: parent is a selector list</li>
+<li class="p" id="p">p: specificity of &amp; is that of :is()</li>
+<li class="h">h: nested selector list, first</li>
+<li class="i">i: nested selector list, second</li>
+<li class="g">g: &amp; in a compound</li>
+<li class="q">q: only &amp;</li>
+<li class="r">r: &amp; twice</li>
+<li>last: declarations around nested rules still apply</li>
+</ul>
+<ul class="card d"><li>d: compound with &amp;</li></ul>
+<p class="e">e: sibling combinator</p>
+<div class="f"><ul class="card"><li>f: &amp; at the end</li></ul></div>
+</body>
+</html>

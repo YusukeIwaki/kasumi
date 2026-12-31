@@ -9,6 +9,36 @@ pub(crate) struct Selector {
     compounds: Vec<(Combinator, Vec<Simple>)>,
     /// (ids, classes, types) packed so that comparing integers compares specificity.
     pub specificity: u32,
+    /// The pseudo-element the selector ends with: it then selects that part
+    /// of the elements it matches.
+    pub pseudo_element: Option<PseudoElement>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) enum PseudoElement {
+    Before,
+    After,
+    Marker,
+    /// One that is valid but generates nothing here, such as `::selection`.
+    Other,
+}
+
+/// What selectors can see of the document's state besides its tree.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct State {
+    /// The element that has the focus.
+    pub focused: Option<NodeId>,
+    /// The element the fragment of the document's URL points to (HTML §7.4.6.3).
+    pub target: Option<NodeId>,
+}
+
+/// What a selector is matched against.
+#[derive(Clone, Copy)]
+struct Matching<'a> {
+    document: &'a Document,
+    state: State,
+    /// The element `:has()` is being evaluated for.
+    scope: Option<NodeId>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -32,6 +62,14 @@ enum Simple {
     },
     /// `:is()`, `:where()` (match any) and `:not()` (match none).
     Any(Vec<Selector>, bool),
+    /// `:has()`: relative selectors, each starting at [`Simple::Scope`].
+    Has(Vec<Selector>),
+    /// The element a relative selector is anchored to.
+    Scope,
+    Focus,
+    FocusVisible,
+    FocusWithin,
+    Target,
     /// `:nth-child(an+b)` and its relatives.
     Nth {
         a: i32,
@@ -46,19 +84,44 @@ enum Simple {
     Checked,
     Disabled,
     Enabled,
-    /// Valid selectors that match nothing here: user-action pseudo-classes and pseudo-elements.
+    /// Valid selectors that match nothing here: `:hover`, `:active`, `:visited`.
     Never,
 }
 
 impl Selector {
     /// Returns `None` for selectors that are invalid or not supported.
     pub fn parse(source: &str) -> Option<Selector> {
-        let mut parser = Parser { chars: source.trim().chars().collect(), position: 0 };
-        let mut compounds = Vec::new();
-        let mut combinator = Combinator::Descendant;
+        Selector::parse_from(source, Vec::new(), Combinator::Descendant)
+    }
+
+    /// Selectors §4.5: a relative selector, as in `:has(> a)`. It starts with
+    /// an optional combinator, and is anchored to the element it is evaluated for.
+    fn parse_relative(source: &str) -> Option<Selector> {
+        let source = source.trim();
+        let (combinator, rest) = match source.chars().next()? {
+            '>' => (Combinator::Child, &source[1..]),
+            '+' => (Combinator::NextSibling, &source[1..]),
+            '~' => (Combinator::SubsequentSibling, &source[1..]),
+            _ => (Combinator::Descendant, source),
+        };
+        let scope = vec![(Combinator::Descendant, vec![Simple::Scope])];
+        Selector::parse_from(rest, scope, combinator)
+    }
+
+    fn parse_from(
+        source: &str,
+        mut compounds: Vec<(Combinator, Vec<Simple>)>,
+        mut combinator: Combinator,
+    ) -> Option<Selector> {
+        let mut parser =
+            Parser { chars: source.trim().chars().collect(), position: 0, pseudo_element: None };
         loop {
             let compound = parser.compound()?;
             compounds.push((combinator, compound));
+            // Selectors §3.6: a pseudo-element ends the selector.
+            if parser.pseudo_element.is_some() && parser.peek().is_some() {
+                return None;
+            }
             let had_space = parser.skip_whitespace();
             combinator = match parser.peek() {
                 None => break,
@@ -73,19 +136,57 @@ impl Selector {
                 parser.skip_whitespace();
             }
         }
-        let specificity =
+        let specificity: u32 =
             compounds.iter().flat_map(|(_, simples)| simples).map(Simple::specificity).sum();
-        Some(Selector { compounds, specificity })
+        // A pseudo-element counts like a type selector.
+        let specificity = specificity + u32::from(parser.pseudo_element.is_some());
+        Some(Selector { compounds, specificity, pseudo_element: parser.pseudo_element })
     }
 
-    pub fn matches(&self, document: &Document, element: NodeId) -> bool {
-        self.matches_from(document, element, self.compounds.len() - 1)
+    /// Whether the selector matches the element, or, when it ends with a
+    /// pseudo-element, the element that pseudo-element belongs to.
+    pub fn matches(&self, document: &Document, state: State, element: NodeId) -> bool {
+        let matching = Matching { document, state, scope: None };
+        self.matches_from(&matching, element, self.compounds.len() - 1)
+    }
+
+    fn uses_has(&self) -> bool {
+        self.compounds.iter().flat_map(|(_, simples)| simples).any(|simple| match simple {
+            Simple::Has(_) => true,
+            Simple::Any(selectors, _) => selectors.iter().any(Selector::uses_has),
+            _ => false,
+        })
+    }
+
+    /// What tells the elements the selector can match apart most cheaply:
+    /// a feature of its rightmost compound.
+    pub fn key(&self) -> Key<'_> {
+        let compound = self.compounds.last().map_or(&[][..], |(_, simples)| simples);
+        let find = |pick: fn(&Simple) -> Option<Key<'_>>| compound.iter().find_map(pick);
+        find(|simple| match simple {
+            Simple::Id(id) => Some(Key::Id(id)),
+            _ => None,
+        })
+        .or_else(|| {
+            find(|simple| match simple {
+                Simple::Class(class) => Some(Key::Class(class)),
+                _ => None,
+            })
+        })
+        .or_else(|| {
+            find(|simple| match simple {
+                Simple::Type(name) => Some(Key::Type(name)),
+                _ => None,
+            })
+        })
+        .unwrap_or(Key::Any)
     }
 
     /// Whether `element` matches the compound at `index` and everything left of it.
-    fn matches_from(&self, document: &Document, element: NodeId, index: usize) -> bool {
+    fn matches_from(&self, matching: &Matching, element: NodeId, index: usize) -> bool {
+        let document = matching.document;
         let (combinator, compound) = &self.compounds[index];
-        if !compound.iter().all(|simple| simple.matches(document, element)) {
+        if !compound.iter().all(|simple| simple.matches(matching, element)) {
             return false;
         }
         if index == 0 {
@@ -94,11 +195,11 @@ impl Selector {
         match combinator {
             Combinator::Child => document
                 .parent_element(element)
-                .is_some_and(|parent| self.matches_from(document, parent, index - 1)),
+                .is_some_and(|parent| self.matches_from(matching, parent, index - 1)),
             Combinator::Descendant => {
                 let mut ancestor = document.parent_element(element);
                 while let Some(node) = ancestor {
-                    if self.matches_from(document, node, index - 1) {
+                    if self.matches_from(matching, node, index - 1) {
                         return true;
                     }
                     ancestor = document.parent_element(node);
@@ -112,7 +213,7 @@ impl Selector {
                     Combinator::NextSibling => &siblings[position.saturating_sub(1)..position],
                     _ => &siblings[..position],
                 };
-                candidates.iter().any(|sibling| self.matches_from(document, *sibling, index - 1))
+                candidates.iter().any(|sibling| self.matches_from(matching, *sibling, index - 1))
             }
         }
     }
@@ -126,12 +227,16 @@ impl Simple {
             Simple::Type(_) => 1,
             Simple::Id(_) => 1 << 16,
             // `:where()` contributes nothing; `:is()` and `:not()` their most specific argument.
-            Simple::Any(selectors, _) => selectors.iter().map(|s| s.specificity).max().unwrap_or(0),
+            Simple::Any(selectors, _) | Simple::Has(selectors) => {
+                selectors.iter().map(|s| s.specificity).max().unwrap_or(0)
+            }
+            Simple::Scope => 0,
             _ => 1 << 8,
         }
     }
 
-    fn matches(&self, document: &Document, node: NodeId) -> bool {
+    fn matches(&self, matching: &Matching, node: NodeId) -> bool {
+        let document = matching.document;
         let Some(element) = document.element(node) else {
             return false;
         };
@@ -168,8 +273,72 @@ impl Simple {
                 }
             }
             Simple::Any(selectors, expected) => {
-                selectors.iter().any(|selector| selector.matches(document, node)) == *expected
+                let last = |selector: &Selector| selector.compounds.len() - 1;
+                selectors
+                    .iter()
+                    .any(|selector| selector.matches_from(matching, node, last(selector)))
+                    == *expected
             }
+            Simple::Has(selectors) => {
+                let anchored = Matching { scope: Some(node), ..*matching };
+                selectors.iter().any(|selector| {
+                    // What is right of a sibling combinator is outside of the anchor.
+                    let outside = selector.compounds.iter().any(|(combinator, _)| {
+                        matches!(
+                            combinator,
+                            Combinator::NextSibling | Combinator::SubsequentSibling
+                        )
+                    });
+                    let mut roots = vec![node];
+                    if outside {
+                        let siblings = document.element_siblings(node);
+                        let position = siblings.iter().position(|sibling| *sibling == node);
+                        roots.extend(&siblings[position.map_or(siblings.len(), |p| p + 1)..]);
+                    }
+                    roots.iter().any(|root| {
+                        let inside = document.descendants(*root);
+                        let candidates = (*root != node).then_some(*root).into_iter().chain(inside);
+                        candidates.into_iter().any(|candidate| {
+                            selector.matches_from(
+                                &anchored,
+                                candidate,
+                                selector.compounds.len() - 1,
+                            )
+                        })
+                    })
+                })
+            }
+            Simple::Scope => matching.scope == Some(node),
+            Simple::Focus => matching.state.focused == Some(node),
+            // Chromium shows the focus of what takes keyboard input, however it
+            // was focused; elsewhere only after the keyboard was used, which
+            // kasumi does not track.
+            Simple::FocusVisible => {
+                matching.state.focused == Some(node)
+                    && (element.name == "textarea"
+                        || (element.name == "input"
+                            && !matches!(
+                                element
+                                    .attribute("type")
+                                    .unwrap_or("")
+                                    .to_ascii_lowercase()
+                                    .as_str(),
+                                "button"
+                                    | "submit"
+                                    | "reset"
+                                    | "image"
+                                    | "checkbox"
+                                    | "radio"
+                                    | "range"
+                                    | "color"
+                                    | "file"
+                            )))
+            }
+            Simple::FocusWithin => matching
+                .state
+                .focused
+                .is_some_and(|focused| document.is_inclusive_ancestor(node, focused)),
+            Simple::Target => matching.state.target == Some(node),
             Simple::Nth { a, b, of_type, from_end } => {
                 let mut siblings = document.element_siblings(node);
                 if *of_type {
@@ -207,9 +376,19 @@ impl Simple {
     }
 }
 
+/// See [`Selector::key`].
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum Key<'a> {
+    Id(&'a str),
+    Class(&'a str),
+    Type(&'a str),
+    Any,
+}
+
 struct Parser {
     chars: Vec<char>,
     position: usize,
+    pseudo_element: Option<PseudoElement>,
 }
 
 impl Parser {
@@ -331,17 +510,31 @@ impl Parser {
     }
 
     fn pseudo(&mut self) -> Option<Simple> {
-        if self.peek() == Some(':') {
-            // A pseudo-element: valid, but never matches an element.
+        let double = self.peek() == Some(':');
+        if double {
             self.position += 1;
-            self.identifier()?;
+        }
+        let name = self.identifier()?.to_ascii_lowercase();
+        // CSS Pseudo-Elements §2: the pseudo-elements of CSS 2 also go with one colon.
+        if double || matches!(name.as_str(), "before" | "after" | "first-line" | "first-letter") {
             if self.peek() == Some('(') {
                 self.position += 1;
                 self.arguments()?;
             }
-            return Some(Simple::Never);
+            // Chromium knows no pseudo-elements with the prefixes of other engines.
+            if self.pseudo_element.is_some()
+                || ["-moz-", "-ms-", "-o-"].iter().any(|prefix| name.starts_with(prefix))
+            {
+                return None;
+            }
+            self.pseudo_element = Some(match name.as_str() {
+                "before" => PseudoElement::Before,
+                "after" => PseudoElement::After,
+                "marker" => PseudoElement::Marker,
+                _ => PseudoElement::Other,
+            });
+            return Some(Simple::Universal);
         }
-        let name = self.identifier()?.to_ascii_lowercase();
         let arguments = match self.peek() {
             Some('(') => {
                 self.position += 1;
@@ -386,10 +579,21 @@ impl Parser {
             "checked" => Some(Simple::Checked),
             "disabled" => Some(Simple::Disabled),
             "enabled" => Some(Simple::Enabled),
-            "hover" | "active" | "focus" | "focus-visible" | "focus-within" | "visited"
-            | "target" => Some(Simple::Never),
-            // Legacy single-colon pseudo-elements.
-            "before" | "after" | "first-line" | "first-letter" => Some(Simple::Never),
+            "has" => {
+                let selectors: Option<Vec<Selector>> = split_top_level(arguments.as_deref()?, ',')
+                    .into_iter()
+                    .map(Selector::parse_relative)
+                    .collect();
+                // Selectors §4.5: :has() cannot be nested.
+                selectors
+                    .filter(|selectors| !selectors.iter().any(Selector::uses_has))
+                    .map(Simple::Has)
+            }
+            "focus" => Some(Simple::Focus),
+            "focus-visible" => Some(Simple::FocusVisible),
+            "focus-within" => Some(Simple::FocusWithin),
+            "target" => Some(Simple::Target),
+            "hover" | "active" | "visited" => Some(Simple::Never),
             _ => None,
         }
     }

@@ -1,0 +1,8 @@
+{
+  "description": "条件付きのグループ規則と入れ子: @supports の条件、@layer の順序、CSS の入れ子(& と相対セレクタ、入れ子の中の @media)。規則が効いたかどうかは display: none で消えた項目で確かめる。",
+  "pages": [
+    { "name": "supports", "path": "/supports.html", "a11y": "pass", "image": "pass" },
+    { "name": "layer", "path": "/layer.html", "a11y": "pass", "image": "pass" },
+    { "name": "nesting", "path": "/nesting.html", "a11y": "pass", "image": "pass" }
+  ]
+}

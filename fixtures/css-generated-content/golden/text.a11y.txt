@@ -1,0 +1,51 @@
+RootWebArea "Text transforms" focused
+  heading "Text transforms" level=1
+    StaticText "Text transforms"
+  paragraph
+    StaticText "UPPER CASE STRASSE Ǆ I"
+  paragraph
+    StaticText "lower case σας i̇"
+  paragraph
+    StaticText "Capitalize Each Word, It's \"Quoted\" 3rd X-Ray Élan _Under"
+  paragraph
+    StaticText "Split "
+    StaticText "Ac"
+    StaticText "ross Elem"
+    StaticText "ents"
+  paragraph
+    StaticText "INHERITED "
+    StaticText "BY A CHILD"
+    StaticText " "
+    StaticText "but reset"
+  paragraph
+    button "BUTTON"
+      StaticText "BUTTON"
+    link "LINK"
+      StaticText "LINK"
+  heading "Heading Name" level=2
+    StaticText "Heading Name"
+  paragraph
+    textbox "input value" value="value"
+      StaticText "VALUE"
+    textbox "placeholder"
+  paragraph
+    image "alt text"
+    StaticText " "
+    generic "aria label"
+      StaticText "CONTENT"
+  paragraph
+    StaticText "BEFORE "
+    StaticText "generated"
+  list
+    listitem level=1
+      ListMarker "1. "
+      StaticText "LIST ITEM"
+  paragraph
+    StaticText "first line\nsecond line\n\nafter an empty line"
+  paragraph
+    StaticText "  kept   spaces\nand line  "
+  paragraph
+    StaticText "no wrap collapses"
+  StaticText "in a div\n"
+  StaticText "span on line two"
+  StaticText "\n"

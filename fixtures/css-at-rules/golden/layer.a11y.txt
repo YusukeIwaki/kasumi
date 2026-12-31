@@ -1,0 +1,16 @@
+RootWebArea "@layer" focused
+  heading "@layer" level=1
+    StaticText "@layer"
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "a: unlayered beats layered"
+    listitem level=1
+      ListMarker "• "
+      StaticText "c: order of first mention"
+    listitem level=1
+      ListMarker "• "
+      StaticText "i: nested layer"
+    listitem level=1
+      ListMarker "• "
+      StaticText "l: media in a layer"

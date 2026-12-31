@@ -6,14 +6,16 @@
 //! primitive arguments; nodes cross the boundary as numeric ids. This keeps
 //! the FFI surface to one function and the API shape out of Rust.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use crate::css::{self, Selector};
 use crate::dom::{Document, Element, Namespace, NodeData, NodeId};
 use crate::net::fetch::{Credentials, Mode};
 use crate::net::url::{self, Url};
-use crate::style::{self, AuthorStyles};
+use crate::style::{self, AuthorStyles, Styles};
 use crate::{JsException, JsValue, a11y, html};
 
 /// Evaluated in every new realm, before any page script.
@@ -47,7 +49,13 @@ pub(crate) struct Page {
     /// last looked: the token of the call, and the answer or what the promise
     /// was rejected with.
     pub answers: Vec<(u64, Result<String, String>)>,
+    /// The styles computed last, and what they were computed from.
+    pub computed: RefCell<Option<(StylesKey, Rc<Styles>)>>,
 }
+
+/// Everything the computed styles depend on: the document, how many of its
+/// style sheets have arrived, and the state selectors see.
+pub(crate) type StylesKey = (u64, usize, Option<NodeId>, Option<NodeId>);
 
 /// A request a script has made. `id` is how the script knows it.
 pub(crate) struct ScriptRequest {
@@ -84,6 +92,34 @@ impl Page {
     /// The focused element, as long as it is still in the document.
     pub fn focus(&self) -> Option<NodeId> {
         self.focused.filter(|node| self.document.is_inclusive_ancestor(Document::ROOT, *node))
+    }
+
+    /// The computed styles of the document. `author` is what
+    /// [`author_styles`] returns for the page as it is now.
+    pub fn styles(&self, author: &AuthorStyles) -> Rc<Styles> {
+        let state = self.state();
+        let arrived =
+            self.stylesheets.values().filter(|s| !matches!(s, Stylesheet::Loading)).count();
+        let key = (self.document.revision(), arrived, state.focused, state.target);
+        let mut computed = self.computed.borrow_mut();
+        match &*computed {
+            Some((known, styles)) if *known == key => styles.clone(),
+            _ => {
+                let styles = Rc::new(style::compute(&self.document, author, state));
+                *computed = Some((key, styles.clone()));
+                styles
+            }
+        }
+    }
+
+    /// The state of the document that selectors can see.
+    pub fn state(&self) -> css::State {
+        // HTML §7.4.6.3: the target is the element whose id is the fragment.
+        let fragment = self.url.as_ref().and_then(|url| url.href.split_once('#'));
+        let target = fragment
+            .filter(|(_, fragment)| !fragment.is_empty())
+            .and_then(|(_, fragment)| self.document.element_by_id(fragment));
+        css::State { focused: self.focus(), target }
     }
 
     pub fn href(&self) -> String {
@@ -162,7 +198,7 @@ fn add_stylesheet(
     base: Option<&str>,
     depth: u8,
 ) {
-    let sheet = css::parse_stylesheet(text);
+    let sheet = css::parse_stylesheet(text, &mut styles.layers);
     // The depth limit guards against import cycles.
     if let (Some(base), true) = (base, depth < 8) {
         for import in &sheet.imports {
@@ -384,14 +420,18 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
             let (root, all) = (node(0)?, flag(2));
             let selectors = parse_selectors(string(1)?)?;
             let matches = page.document.descendants(root).into_iter().skip(1).filter(|candidate| {
-                selectors.iter().any(|selector| selector.matches(&page.document, *candidate))
+                selectors
+                    .iter()
+                    .any(|selector| selector.matches(&page.document, page.state(), *candidate))
             });
             if all { node_list(matches) } else { node_list(matches.take(1)) }
         }
         "matches" => {
             let selectors = parse_selectors(string(1)?)?;
             let id = node(0)?;
-            JsValue::Boolean(selectors.iter().any(|selector| selector.matches(&page.document, id)))
+            JsValue::Boolean(
+                selectors.iter().any(|selector| selector.matches(&page.document, page.state(), id)),
+            )
         }
         "getElementById" => optional_node(page.document.element_by_id(string(0)?)),
         "innerHTML" => JsValue::String(html::serialize::inner(&page.document, node(0)?)),
@@ -494,7 +534,7 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
             let (role, name) = (text(1), text(2));
             // Style sheets that have not arrived yet contribute nothing.
             let author = author_styles(page, &mut Vec::new());
-            let styles = style::compute(&page.document, &author);
+            let styles = page.styles(&author);
             let tree = a11y::build(&page.document, &styles, page.focus());
             let mut found = Vec::new();
             tree.visit(&mut |node| {
@@ -513,7 +553,7 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
         "rendered" => {
             // Of these elements, the ones that generate a box and are visible.
             let author = author_styles(page, &mut Vec::new());
-            let styles = style::compute(&page.document, &author);
+            let styles = page.styles(&author);
             let shown = |id: &NodeId| {
                 let mut node = Some(*id);
                 while let Some(current) = node.filter(|node| page.document.element(*node).is_some())

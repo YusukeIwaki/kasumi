@@ -1,0 +1,29 @@
+RootWebArea "State pseudo-classes" focused
+  heading "State pseudo-classes" level=1
+    StaticText "State pseudo-classes"
+  form
+    textbox "Focused"
+    StaticText "a: after the focused element"
+    textbox "Other"
+    StaticText "b: after an element without focus"
+    StaticText " "
+    StaticText "c: in a form that has the focus inside"
+    StaticText " "
+    StaticText "e: focus-visible on a text field"
+    StaticText " "
+    StaticText "i: :has(:focus)"
+    StaticText " "
+    link "link"
+      StaticText "link"
+    StaticText " "
+    StaticText "j: hover, active, visited"
+  paragraph
+    StaticText "d: no focus inside"
+  paragraph
+    StaticText "target"
+  paragraph
+    StaticText "g: not the target"
+  paragraph
+    StaticText "k: body has the focus inside"
+  paragraph
+    StaticText "l: the root has the focus inside"

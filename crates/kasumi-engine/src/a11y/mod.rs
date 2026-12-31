@@ -8,8 +8,9 @@ mod name;
 mod roles;
 mod text;
 
+use crate::css::PseudoElement;
 use crate::dom::{Document, Element, Namespace, NodeData, NodeId};
-use crate::style::{Display, ListStyle, Styles};
+use crate::style::{Display, ListStyle, Piece, Styles};
 
 /// One node of the accessibility tree. Ignored nodes are not represented.
 #[derive(Debug, Clone, PartialEq)]
@@ -144,6 +145,14 @@ impl Builder<'_> {
     /// Whether the element is a block container whose content is all inline-level.
     pub(super) fn has_inline_children(&self, id: NodeId) -> bool {
         fn scan(builder: &Builder, id: NodeId, found: &mut bool) -> bool {
+            for pseudo in [PseudoElement::Before, PseudoElement::After] {
+                match builder.styles.generated(id, pseudo).map(|generated| generated.style.display)
+                {
+                    None | Some(Display::None) => {}
+                    Some(display) if display.is_inline_level() => *found = true,
+                    Some(_) => return false,
+                }
+            }
             for child in &builder.document.node(id).children {
                 match &builder.document.node(*child).data {
                     NodeData::Text(_) => *found |= builder.text.get(*child).is_some(),
@@ -169,11 +178,31 @@ impl Builder<'_> {
     }
 
     fn children(&self, id: NodeId, context: &Context) -> Vec<AxNode> {
-        self.document
-            .node(id)
-            .children
-            .iter()
-            .flat_map(|child| self.node(*child, context))
+        let mut nodes = self.generated(id, PseudoElement::Before, context);
+        nodes.extend(self.document.node(id).children.iter().flat_map(|c| self.node(*c, context)));
+        nodes.extend(self.generated(id, PseudoElement::After, context));
+        nodes
+    }
+
+    /// The nodes for the content of `::before` or `::after`: a text for each
+    /// piece of text, and an image for each image.
+    fn generated(&self, id: NodeId, pseudo: PseudoElement, context: &Context) -> Vec<AxNode> {
+        let Some(generated) = self.styles.generated(id, pseudo) else {
+            return Vec::new();
+        };
+        let style = &generated.style;
+        if context.suppress_text || style.display == Display::None || !style.visible {
+            return Vec::new();
+        }
+        let pieces = generated.pieces.iter().enumerate();
+        pieces
+            .filter_map(|(index, piece)| match piece {
+                Piece::Text(_) => {
+                    let text = self.text.generated(id, pseudo, index)?;
+                    Some(AxNode::named("StaticText", text))
+                }
+                Piece::Image => Some(AxNode::new("image")),
+            })
             .collect()
     }
 
@@ -245,7 +274,16 @@ impl Builder<'_> {
         node.source = Some(id);
         node.value = native.value;
         node.children = match native.children {
-            Some(children) => children,
+            Some(mut children) => {
+                // The value of a text control is shown transformed.
+                if matches!(element.name.as_str(), "input" | "textarea") {
+                    for child in children.iter_mut().filter(|child| child.role == "StaticText") {
+                        let value = child.name.take().unwrap_or_default();
+                        child.name = Some(text::transform(&value, style.text_transform, None));
+                    }
+                }
+                children
+            }
             None => self.children(id, &context),
         };
         if let Some(marker) = self.list_marker(id, style.list_style) {
@@ -317,6 +355,14 @@ impl Builder<'_> {
     fn list_marker(&self, item: NodeId, list_style: ListStyle) -> Option<String> {
         if self.box_display(item) != Display::ListItem {
             return None;
+        }
+        // `::marker { content: ... }` replaces the marker (CSS Lists §3.1).
+        if let Some(marker) = self.styles.generated(item, PseudoElement::Marker) {
+            let text = marker.pieces.iter().filter_map(|piece| match piece {
+                Piece::Text(text) => Some(text.as_str()),
+                Piece::Image => None,
+            });
+            return Some(text.collect());
         }
         let symbol = |symbol: &str| Some(format!("{symbol} "));
         let ordinal = || roles::list_ordinal(self, item);
