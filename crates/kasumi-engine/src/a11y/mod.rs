@@ -10,7 +10,7 @@ mod roles;
 mod svg;
 mod text;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::css::PseudoElement;
 use crate::dom::{Document, Element, Namespace, NodeData, NodeId};
@@ -66,7 +66,15 @@ impl AxNode {
 }
 
 /// `focused`: the element that has the focus, if one has.
-pub(crate) fn build(document: &Document, styles: &Styles, focused: Option<NodeId>) -> AxNode {
+/// `mismatched`: the inputs whose value does not match their `pattern`, by
+/// [`NodeId::index`]. Regular expressions are the script engine's business,
+/// so the caller has them evaluated there.
+pub(crate) fn build(
+    document: &Document,
+    styles: &Styles,
+    focused: Option<NodeId>,
+    mismatched: &HashSet<usize>,
+) -> AxNode {
     let html = document.child_element(Document::ROOT, "html");
     let title = html
         .and_then(|html| document.child_element(html, "head"))
@@ -81,7 +89,7 @@ pub(crate) fn build(document: &Document, styles: &Styles, focused: Option<NodeId
     if let Some(body) = html.and_then(|html| document.child_element(html, "body")) {
         let text = text::render(document, styles, body);
         let (owner, owned) = ownership(document);
-        let builder = Builder { document, styles, text, focused, owner, owned };
+        let builder = Builder { document, styles, text, focused, owner, owned, mismatched };
         root.children = builder.node(body, &Context::default());
     }
     root
@@ -133,6 +141,7 @@ struct Builder<'a> {
     owner: HashMap<usize, NodeId>,
     /// `aria-owns`: what an element owns, in the order it lists them.
     owned: HashMap<usize, Vec<NodeId>>,
+    mismatched: &'a HashSet<usize>,
 }
 
 /// The valid `aria-owns` relations of the document (ARIA §6.6.24): an owned

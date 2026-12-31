@@ -759,10 +759,27 @@ impl Runtime {
             }
             Request::AccessibilityTree(id, reply) => match self.styles(&id) {
                 Ok(Some(author)) => {
+                    // Whether a value matches its pattern is for the script
+                    // engine to say: it is asked first, if there are patterns.
+                    if let Some(context) = self.contexts.iter_mut().find(|c| c.info.id == id) {
+                        let patterns = {
+                            let page = context.page.borrow();
+                            let document = &page.document;
+                            document.elements().into_iter().any(|node| {
+                                document.element(node).is_some_and(|element| {
+                                    element.is_html("input")
+                                        && element.attribute("pattern").is_some()
+                                })
+                            })
+                        };
+                        if patterns {
+                            context.fire("syncPatterns", "");
+                        }
+                    }
                     let _ = reply.send(self.context(&id).map(|context| {
                         let page = context.page.borrow();
                         let styles = page.styles(&author);
-                        a11y::build(&page.document, &styles, page.focus())
+                        a11y::build(&page.document, &styles, page.focus(), &page.pattern_mismatch)
                     }));
                 }
                 Ok(None) => self.parked.push(Request::AccessibilityTree(id, reply)),

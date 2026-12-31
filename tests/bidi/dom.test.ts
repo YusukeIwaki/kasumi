@@ -48,6 +48,21 @@ test("DOM changes made by script.evaluate show up in the accessibility tree", as
   expect(tree).not.toContain("listitem");
 });
 
+test("a value that stops matching its pattern becomes invalid, for the tree and for locators", async () => {
+  await evaluate(`document.body.innerHTML = '<input id="code" pattern="[0-9]{3}" value="123" aria-label="Code">'`);
+  const tree = async () => format((await kasumi.bidi.send("kasumi:accessibility.getTree", { context })).root);
+  expect(await tree()).toContain('textbox "Code" value="123"\n');
+  await evaluate("document.getElementById('code').value = '12a'");
+  expect(await tree()).toContain('textbox "Code" value="12a" invalid');
+  const { nodes } = await kasumi.bidi.send("browsingContext.locateNodes", {
+    context,
+    locator: { type: "accessibility", value: { role: "textbox", name: "Code" } },
+  });
+  expect(nodes.length).toBe(1);
+  await evaluate("document.getElementById('code').value = '456'");
+  expect(await tree()).not.toContain("invalid");
+});
+
 test("a new context is an empty document with a body", async () => {
   const other = await kasumi.bidi.send("browsingContext.create", { type: "tab" });
   const result = await kasumi.bidi.send("script.evaluate", {

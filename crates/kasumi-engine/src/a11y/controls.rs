@@ -247,6 +247,12 @@ pub(super) fn is_invalid(
     }
     let required = element.attribute("required").is_some();
     let value = element.current_value().unwrap_or("");
+    // HTML §4.10.5.3.6: the pattern applies to these types, when there is a value.
+    let patterned =
+        matches!(kind.as_str(), "text" | "search" | "url" | "tel" | "email" | "password");
+    if tag == "input" && patterned && builder.mismatched.contains(&id.index()) {
+        return true;
+    }
     match (tag, kind.as_str()) {
         ("input", "checkbox") => required && !element.is_checked(),
         ("input", "radio") => {

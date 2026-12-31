@@ -10,7 +10,7 @@ use std::cell::RefCell;
 pub(crate) mod form;
 pub(crate) mod history;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -75,6 +75,9 @@ pub(crate) struct Page {
     /// What scripts have written with `document.write` and the parser has
     /// not been given yet.
     pub written: String,
+    /// The inputs whose value does not match their `pattern`, as the realm
+    /// last worked out (`__kasumi.syncPatterns`), by [`NodeId::index`].
+    pub pattern_mismatch: HashSet<usize>,
     /// The external scripts to fetch and run as soon as they arrive: the
     /// ones scripts have inserted, and the `async` ones of the parser.
     /// With the address each had when it was prepared.
@@ -548,6 +551,12 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
             page.inserted_scripts.push((script, source));
             JsValue::Undefined
         }
+        // What the prelude found when it tested the patterns of the inputs.
+        "patternMismatches" => {
+            page.pattern_mismatch =
+                string(0)?.split(',').filter_map(|id| id.parse().ok()).collect();
+            JsValue::Undefined
+        }
         "write" => {
             page.written.push_str(string(0)?);
             JsValue::Undefined
@@ -694,7 +703,7 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
             // Style sheets that have not arrived yet contribute nothing.
             let author = author_styles(page, &mut Vec::new());
             let styles = page.styles(&author);
-            let tree = a11y::build(&page.document, &styles, page.focus());
+            let tree = a11y::build(&page.document, &styles, page.focus(), &page.pattern_mismatch);
             let mut found = Vec::new();
             tree.visit(&mut |node| {
                 let Some(source) = node.source else { return };

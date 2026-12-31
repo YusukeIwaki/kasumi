@@ -3,6 +3,6 @@
   "pages": [
     { "name": "types", "path": "/types.html", "a11y": "pass", "image": "pass" },
     { "name": "validity", "path": "/validity.html", "a11y": "pass", "image": "pass" },
-    { "name": "pattern", "path": "/pattern.html", "a11y": "failing", "image": "pass" }
+    { "name": "pattern", "path": "/pattern.html", "a11y": "pass", "image": "pass" }
   ]
 }

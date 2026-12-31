@@ -3944,7 +3944,27 @@
     // The elements among `starts` and their descendants that the accessibility
     // tree shows with this role and name (null: any), in tree order.
     accessible(starts, role, name) {
+      engine.syncPatterns();
       return ids(call("accessible", starts.map(idOf).join(","), role, name)).map(wrap);
+    },
+    // Tells the engine which inputs have a value that does not match their
+    // `pattern` (HTML §4.10.5.3.6): the accessibility tree reports them as
+    // invalid, and regular expressions are compiled here.
+    syncPatterns() {
+      const compile = (pattern) => {
+        for (const flags of ["v", "u"]) {
+          try {
+            return new RegExp(`^(?:${pattern})$`, flags);
+          } catch {}
+        }
+        // What is not a regular expression is no constraint.
+        return null;
+      };
+      const failing = queryAll(document, "input[pattern]").filter((input) => {
+        const value = call("value", input[ID]);
+        return value !== "" && compile(input.getAttribute("pattern"))?.test(value) === false;
+      });
+      call("patternMismatches", failing.map(idOf).join(","));
     },
     // The node with that id, or undefined if there is none.
     node(id) {

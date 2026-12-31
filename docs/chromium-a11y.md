@@ -72,7 +72,7 @@
 - `type="file"` は `button`(名前は `Choose File` / `Choose Files`、値は `No file chosen`)。`type="color"` は `ColorWell` で、値は `#rrggbb`(色名も受け付け、色でなければ `#000000`)。`list` で `datalist` を指す入力欄は `combobox`。
 - `type="range"` の値は範囲に収められ、最も近いステップに寄る。`type="number"` の数でない値は無い扱い。
 - `required` が出るのはテキスト欄(`textbox` `searchbox` `spinbutton`)だけ。チェックボックス、`select`、日付には出ない。`readonly` も日付と時刻には出ない。
-- `invalid` は、`aria-invalid` があればそれ(`false` 以外はすべて `invalid`)。無ければフォームの妥当性検証の結果だが、**空の必須テキスト欄は invalid にならない**(チェックボックス、ラジオボタン、`select`、日付は空で invalid)。`step` の不一致、`minlength` / `maxlength` も invalid にならない。`disabled` と `readonly` は検証されない。
+- `invalid` は、`aria-invalid` があればそれ(`false` 以外はすべて `invalid`)。無ければフォームの妥当性検証の結果だが、**空の必須テキスト欄は invalid にならない**(チェックボックス、ラジオボタン、`select`、日付は空で invalid)。`step` の不一致、`minlength` / `maxlength` も invalid にならない。`pattern` に合わない値は invalid(値が空のときと、`pattern` が正規表現として不正なときは invalid にならない)。`disabled` と `readonly` は検証されない。
 
 - テキスト入力は、値があるときだけ値を `StaticText` の子として持つ。パスワードは文字数ぶんの `•`。
 - `meter` や `progress` の値は 32 ビット浮動小数点を経由する(`0.6` は `0.6000000238418579`)。
