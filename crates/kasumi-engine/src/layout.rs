@@ -1073,7 +1073,33 @@ impl Layout<'_> {
             }
             let fragment = fragment.unwrap_or_else(|| self.block(child, width, Forced::default()));
             self.ambient.borrow_mut().clear();
-            // CSS 2 §8.3.1: adjoining vertical margins collapse to the larger one.
+            // CSS 2 §8.3.1: the margins of a box without height, borders or
+            // padding adjoin each other: they collapse through it, together
+            // with the margins before and after.
+            let through = fragment.height == 0.0
+                && self.style(child).is_some_and(|style| {
+                    let none = |size: Size| matches!(size, Size::Auto | Size::Px(0.0));
+                    none(style.height)
+                        && none(style.min_height)
+                        && !style.clips
+                        && style.inner == Inner::Flow
+                        && style.border[TOP] + style.border[BOTTOM] == 0.0
+                        && style.padding[TOP].resolve(width) + style.padding[BOTTOM].resolve(width)
+                            == 0.0
+                });
+            if through {
+                let own = fragment.margin_top.max(fragment.margin_bottom);
+                if first && open_top {
+                    flow.margin_top = flow.margin_top.max(own);
+                } else {
+                    pending = pending.max(own);
+                }
+                flow.max_content = flow.max_content.max(fragment.max_content);
+                let x = fragment.x + offset;
+                fragment.place(&mut flow.rects, x, cursor);
+                continue;
+            }
+            // Adjoining vertical margins collapse to the larger one.
             if first && open_top {
                 flow.margin_top = flow.margin_top.max(fragment.margin_top);
             } else {
