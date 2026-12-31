@@ -197,6 +197,13 @@
       "a11y": "pass",
       "image": "pass",
       "snapshot": "pass"
+    },
+    {
+      "name": "implementation",
+      "path": "/implementation.html",
+      "a11y": "pass",
+      "image": "pass",
+      "snapshot": "pass"
     }
   ]
 }

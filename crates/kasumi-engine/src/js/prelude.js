@@ -379,7 +379,7 @@
       return { 3: "#text", 8: "#comment", 9: "#document", 10: "html", 11: "#document-fragment" }[this.nodeType];
     }
     get ownerDocument() {
-      return this === document ? null : document;
+      return this instanceof Document ? null : documentOf(this);
     }
     get parentNode() {
       return wrap(call("parent", this[ID]));
@@ -857,9 +857,99 @@
   class Comment extends CharacterData {}
   class DocumentType extends Node {
     get name() {
-      return "html";
+      return otherDocuments?.doctypes.get(this)?.name ?? "html";
+    }
+    get publicId() {
+      return otherDocuments?.doctypes.get(this)?.publicId ?? "";
+    }
+    get systemId() {
+      return otherDocuments?.doctypes.get(this)?.systemId ?? "";
     }
   }
+
+  // ---- Documents that are not shown (DOM §4.5.1) ----
+  //
+  // `document.implementation` makes documents that no window shows: a
+  // place to parse markup without running it. Their nodes live in the same
+  // tree store as the page, under a root of their own, so a node moves
+  // between documents like between any two parents. Nothing in them is
+  // connected to the page: no script runs, no sheet applies, nothing loads.
+  // Made when a script first asks for `document.implementation`.
+  let otherDocuments = null;
+  // The document of a node: the root it hangs under, or else the document
+  // that made it (DOM §4.4 "node document").
+  const documentOf = (node) => {
+    if (!otherDocuments) return document;
+    let root = node;
+    for (let parent = root.parentNode; parent; parent = parent.parentNode) root = parent;
+    return root instanceof Document ? root : (otherDocuments.madeBy.get(root) ?? document);
+  };
+  // What a document made belongs to it until it is put somewhere.
+  const madeIn = (owner, node) => {
+    if (owner !== document) otherDocuments.madeBy.set(node, owner);
+    else otherDocuments?.madeBy.delete(node);
+    return node;
+  };
+  const makeOtherDocuments = () => {
+    const KEY2 = Symbol("made by the engine");
+    const madeBy = new WeakMap();
+    const doctypes = new WeakMap();
+    const contentTypes = new WeakMap();
+    const implementations = new WeakMap();
+    class XMLDocument extends Document {}
+    Object.defineProperty(XMLDocument.prototype, Symbol.toStringTag, { configurable: true, value: "XMLDocument" });
+    const doctype = (name, publicId, systemId) => {
+      const type = wrap(call("createDoctype"));
+      doctypes.set(type, { name, publicId, systemId });
+      return type;
+    };
+    const element = (parent, name) => {
+      const made = wrap(call("createElement", name));
+      insert(parent, made, null);
+      return made;
+    };
+    class DOMImplementation {
+      #owner;
+      constructor(key, owner) {
+        if (key !== KEY2) throw new TypeError("Illegal constructor");
+        this.#owner = owner;
+      }
+      createDocumentType(name, publicId, systemId) {
+        if (arguments.length < 3) throw new TypeError("Failed to execute 'createDocumentType' on 'DOMImplementation': 3 arguments required.");
+        return madeIn(this.#owner, doctype(String(name), String(publicId), String(systemId)));
+      }
+      createHTMLDocument(title) {
+        const made = wrap(call("createDocumentNode"));
+        insert(made, doctype("html", "", ""), null);
+        const html = element(made, "html");
+        const head = element(html, "head");
+        if (title !== undefined) element(head, "title").textContent = String(title);
+        element(html, "body");
+        return made;
+      }
+      createDocument(namespace, qualifiedName, type = null) {
+        const id = call("createDocumentNode");
+        const made = new XMLDocument(KEY, id);
+        wrappers.set(id, made);
+        const name = qualifiedName === null ? "" : String(qualifiedName);
+        if (type !== null) insert(made, type, null);
+        if (name !== "") insert(made, wrap(call("createElement", name, namespace === null ? "" : String(namespace))), null);
+        contentTypes.set(made, { [HTML_NAMESPACE]: "application/xhtml+xml", "http://www.w3.org/2000/svg": "image/svg+xml" }[namespace] ?? "application/xml");
+        return made;
+      }
+      // DOM §4.5.1: there for old scripts, and always true.
+      hasFeature() {
+        return true;
+      }
+    }
+    Object.defineProperty(DOMImplementation.prototype, Symbol.toStringTag, { configurable: true, value: "DOMImplementation" });
+    const implementationOf = (owner) => {
+      if (!implementations.has(owner)) implementations.set(owner, new DOMImplementation(KEY2, owner));
+      return implementations.get(owner);
+    };
+    return { madeBy, doctypes, contentTypes, implementationOf, DOMImplementation, XMLDocument };
+  };
+  const others = () => (otherDocuments ??= makeOtherDocuments());
 
   // ParentNode, shared by Document, DocumentFragment and Element.
   const ParentNode = {
@@ -2128,6 +2218,22 @@
         return intersections().IntersectionObserverEntry;
       case "ResizeObserver":
         return resizes().ResizeObserver;
+      case "DOMImplementation":
+      case "XMLDocument":
+        return others()[name];
+      case "Image": {
+        // HTML §4.8.3: `new Image(width, height)` makes an `img` element.
+        const Image = function (width, height) {
+          if (!new.target) throw new TypeError("Failed to construct 'Image': Please use the 'new' operator, this DOM object constructor cannot be called as a function.");
+          const image = document.createElement("img");
+          if (width !== undefined) image.setAttribute("width", String(width >>> 0));
+          if (height !== undefined) image.setAttribute("height", String(height >>> 0));
+          return image;
+        };
+        Object.defineProperty(Image, "length", { value: 0 });
+        Image.prototype = interfaceOf("HTMLImageElement").prototype;
+        return Image;
+      }
       case "NavigatorUAData":
         return (uaData ??= makeUAData()).NavigatorUAData;
       case "CanvasRenderingContext2D":
@@ -2319,6 +2425,9 @@
     "IntersectionObserverEntry",
     "ResizeObserver",
     "ResizeObserverEntry",
+    "DOMImplementation",
+    "XMLDocument",
+    "Image",
     "NavigatorUAData",
     "CanvasRenderingContext2D",
     "Path2D",
@@ -2364,6 +2473,10 @@
     },
   });
 
+  // Whether `owner` is the document of the window, not one that
+  // `document.implementation` made.
+  const shown = (owner) => owner === document;
+  const made = (owner, node) => (owner === document && !otherDocuments ? node : madeIn(owner, node));
   class Document extends Node {
     createTreeWalker(root, whatToShow, filter) {
       return new (interfaceOf("TreeWalker"))(KEY, root, whatToShow, filter);
@@ -2404,23 +2517,46 @@
       if (!title) title = this.head?.appendChild(this.createElement("title"));
       if (title) title.textContent = value;
     }
+    // A document that is not shown (`document.implementation`) has no
+    // window, no address and nothing to load: `shown` tells them apart.
+    get implementation() {
+      return others().implementationOf(this);
+    }
+    get contentType() {
+      return otherDocuments?.contentTypes.get(this) ?? "text/html";
+    }
+    // DOM §4.5 "adopt": the node leaves where it is and belongs to this document.
+    adoptNode(node) {
+      if (!(node instanceof Node)) throw new TypeError("Failed to execute 'adoptNode' on 'Document': parameter 1 is not of type 'Node'.");
+      if (node instanceof Document) throw new DOMException("Failed to execute 'adoptNode' on 'Document': The node provided is of type '#document', which may not be adopted.", "NotSupportedError");
+      if (node.parentNode) detach(node);
+      if (otherDocuments || this !== document) madeIn(this, node);
+      return node;
+    }
+    importNode(node, deep = false) {
+      if (!(node instanceof Node)) throw new TypeError("Failed to execute 'importNode' on 'Document': parameter 1 is not of type 'Node'.");
+      if (node instanceof Document) throw new DOMException("Failed to execute 'importNode' on 'Document': The node provided is a document, which may not be imported.", "NotSupportedError");
+      const copy = node.cloneNode(deep);
+      if (otherDocuments || this !== document) madeIn(this, copy);
+      return copy;
+    }
     get readyState() {
-      return internals.readyState;
+      return shown(this) ? internals.readyState : "complete";
     }
     get location() {
-      return location();
+      return shown(this) ? location() : null;
     }
     set location(value) {
-      go(value);
+      if (shown(this)) go(value);
     }
     get defaultView() {
-      return globalThis;
+      return shown(this) ? globalThis : null;
     }
     get URL() {
-      return location().href;
+      return shown(this) ? location().href : "about:blank";
     }
     get documentURI() {
-      return location().href;
+      return this.URL;
     }
     get compatMode() {
       return "CSS1Compat";
@@ -2434,13 +2570,13 @@
       return false;
     }
     get activeElement() {
-      return focused() ?? this.body;
+      return (shown(this) ? focused() : null) ?? this.body;
     }
     get cookie() {
-      return call("cookie");
+      return shown(this) ? call("cookie") : "";
     }
     set cookie(value) {
-      call("setCookie", String(value));
+      if (shown(this)) call("setCookie", String(value));
     }
     get scripts() {
       return kept(this, "scripts", () => liveElements(() => queryAll(this, "script")));
@@ -2455,22 +2591,23 @@
       return kept(this, "links", () => liveElements(() => queryAll(this, "a[href], area[href]")));
     }
     getElementById(id) {
-      return wrap(call("getElementById", String(id)));
+      if (shown(this)) return wrap(call("getElementById", String(id)));
+      return queryAll(this, "[id]").find((element) => element.id === String(id)) ?? null;
     }
     createElement(name) {
-      return wrap(call("createElement", String(name)));
+      return made(this, wrap(call("createElement", String(name))));
     }
     createElementNS(namespace, name) {
-      return wrap(call("createElement", String(name), String(namespace)));
+      return made(this, wrap(call("createElement", String(name), String(namespace))));
     }
     createTextNode(data) {
-      return wrap(call("createText", String(data)));
+      return made(this, wrap(call("createText", String(data))));
     }
     createComment(data) {
-      return wrap(call("createComment", String(data)));
+      return made(this, wrap(call("createComment", String(data))));
     }
     createDocumentFragment() {
-      return wrap(call("createFragment"));
+      return made(this, wrap(call("createFragment")));
     }
     createRange() {
       return new (ranges().Range)();
@@ -2484,19 +2621,20 @@
       return event;
     }
     hasFocus() {
-      return true;
+      return shown(this);
     }
     // HTML §8.4.3: while the document is parsed, what is written is parsed
     // next. It is parsed once the script that wrote it has ended, not
     // during the call: the script itself does not see what it wrote.
+    // Only the document that is shown has a parser to write to.
     write(...text) {
-      call("write", text.join(""));
+      if (shown(this)) call("write", text.join(""));
     }
     writeln(...text) {
-      call("write", `${text.join("")}\n`);
+      if (shown(this)) call("write", `${text.join("")}\n`);
     }
     get currentScript() {
-      return internals.currentScript ?? null;
+      return shown(this) ? (internals.currentScript ?? null) : null;
     }
   }
   Object.defineProperties(Document.prototype, ParentNode);
@@ -2820,6 +2958,7 @@
   const internals = { readyState: "loading" };
   const windowTarget = new EventTarget();
   const document = wrap(0);
+  Object.defineProperty(Document.prototype, Symbol.toStringTag, { configurable: true, value: "HTMLDocument" });
 
   // ---- Location and History (HTML §7.2.4, §7.2.5) ----
   //

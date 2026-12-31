@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Other documents</title></head>
+<body>
+<h1>Other documents</h1>
+<div id="here">Here</div>
+<ul id="log"></ul>
+<script src="/log.js"></script>
+<script>
+// new Image()
+const image = new Image(40, 30);
+log("typeof Image", [typeof Image, Image.prototype === HTMLImageElement.prototype, Image.name, Image.length]);
+log("an image", [image instanceof HTMLImageElement, image.localName, image.width, image.height, image.getAttribute("width"), image.parentNode, image.ownerDocument === document]);
+log("an image of no given size", [new Image().hasAttribute("width"), new Image(5).getAttribute("width"), new Image(5).hasAttribute("height")]);
+attempt("Image without new", () => Image());
+
+// document.implementation
+const implementation = document.implementation;
+log("the implementation", [String(implementation), implementation === document.implementation, typeof DOMImplementation, implementation instanceof DOMImplementation, implementation.hasFeature()]);
+attempt("constructing an implementation", () => new DOMImplementation());
+
+const other = implementation.createHTMLDocument("Made up");
+log("an HTML document", [String(other), other instanceof Document, other.nodeType, other.nodeName, other !== document, other.title, other.contentType, other.compatMode]);
+log("its tree", [other.doctype.name, other.documentElement.outerHTML, other.childNodes.length]);
+log("without a title", implementation.createHTMLDocument().documentElement.outerHTML);
+log("it is not shown", [other.defaultView, other.location, other.URL, other.readyState, other.hasFocus(), other.cookie, other.currentScript]);
+log("ownerDocument", [other.ownerDocument, other.body.ownerDocument === other, other.documentElement.parentNode === other, other.doctype.ownerDocument === other]);
+log("its implementation is its own", [other.implementation !== implementation, other.implementation === other.implementation]);
+
+other.body.innerHTML = '<p id="here">There <b>bold</b></p><a href="/x">link</a><script>window.ran = "markup"<\/script><img src="x" onerror="window.ran = \'image\'">';
+log("markup is parsed into it", [other.body.children.length, other.querySelector("b").textContent, other.querySelectorAll("p, a").length, other.body.firstChild.ownerDocument === other]);
+log("getElementById looks in its own tree", [other.getElementById("here").localName, document.getElementById("here").localName, other.getElementById("log")]);
+log("collections", [other.links.length, other.images.length, other.scripts.length, other.forms.length]);
+log("a relative link has no base to resolve against", other.querySelector("a").getAttribute("href"));
+
+const made = other.createElement("section");
+log("what it creates belongs to it", [made.ownerDocument === other, other.createTextNode("t").ownerDocument === other, other.createComment("c").ownerDocument === other, other.createDocumentFragment().ownerDocument === other, made.namespaceURI]);
+const script = other.createElement("script");
+script.textContent = 'window.ran = "inserted"';
+other.body.append(made, script);
+log("scripts in it do not run", [window.ran === undefined, other.body.lastChild === script]);
+other.title = "Renamed";
+log("its title", [other.title, document.title, other.head.innerHTML]);
+
+const moved = other.querySelector("p");
+document.getElementById("here").append(moved);
+log("a node moved here changes its document", [moved.ownerDocument === document, moved.parentNode.id, other.querySelector("p"), document.getElementById("here").textContent]);
+const mine = document.createElement("em");
+other.body.prepend(mine);
+log("a node moved there too", [mine.ownerDocument === other, other.body.firstChild === mine, document.contains(mine), other.contains(mine)]);
+const adopted = document.adoptNode(other.querySelector("a"));
+log("adoptNode", [adopted.ownerDocument === document, adopted.parentNode, other.querySelector("a")]);
+const copy = document.importNode(other.body, true);
+log("importNode", [copy.ownerDocument === document, copy !== other.body, copy.parentNode, copy.childNodes.length === other.body.childNodes.length]);
+
+const type = implementation.createDocumentType("svg", "-//W3C//DTD SVG 1.1//EN", "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd");
+log("a doctype", [type.nodeType, type.name, type.publicId, type.systemId, type.parentNode, type.ownerDocument === document]);
+log("the doctype of this page", [document.doctype.name, document.doctype.publicId, document.doctype.systemId]);
+const xml = implementation.createDocument("http://www.w3.org/2000/svg", "svg", type);
+log("an XML document", [String(xml), xml instanceof Document, xml.contentType, xml.documentElement.localName, xml.documentElement.namespaceURI, xml.doctype === type, type.ownerDocument === xml, xml.body, xml.head]);
+const empty = implementation.createDocument(null, null, null);
+log("an empty XML document", [empty.childNodes.length, empty.documentElement, empty.doctype]);
+log("typeof XMLDocument", [typeof XMLDocument, xml instanceof XMLDocument, other instanceof XMLDocument]);
+</script>
+</body>
+</html>

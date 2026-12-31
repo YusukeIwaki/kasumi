@@ -1,0 +1,34 @@
+- generic [active] [ref=e1]:
+  - heading "Other documents" [level=1] [ref=e2]
+  - generic [ref=e3]:
+    - text: Here
+    - paragraph [ref=e4]: There bold
+  - list [ref=e5]:
+    - listitem [ref=e6]: "typeof Image: [\"function\",true,\"Image\",0]"
+    - listitem [ref=e7]: "an image: [true,\"img\",40,30,\"40\",null,true]"
+    - listitem [ref=e8]: "an image of no given size: [false,\"5\",false]"
+    - listitem [ref=e9]: "Image without new: TypeError"
+    - listitem [ref=e10]: "the implementation: [\"[object DOMImplementation]\",true,\"function\",true,true]"
+    - listitem [ref=e11]: "constructing an implementation: TypeError"
+    - listitem [ref=e12]: "an HTML document: [\"[object HTMLDocument]\",true,9,\"#document\",true,\"Made up\",\"text/html\",\"CSS1Compat\"]"
+    - listitem [ref=e13]: "its tree: [\"html\",\"<html><head><title>Made up</title></head><body></body></html>\",2]"
+    - listitem [ref=e14]: "without a title: <html><head></head><body></body></html>"
+    - listitem [ref=e15]: "it is not shown: [null,null,\"about:blank\",\"complete\",false,\"\",null]"
+    - listitem [ref=e16]: "ownerDocument: [null,true,true,true]"
+    - listitem [ref=e17]: "its implementation is its own: [true,true]"
+    - listitem [ref=e18]: "markup is parsed into it: [4,\"bold\",2,true]"
+    - listitem [ref=e19]: "getElementById looks in its own tree: [\"p\",\"div\",null]"
+    - listitem [ref=e20]: "collections: [1,1,1,0]"
+    - listitem [ref=e21]: "a relative link has no base to resolve against: /x"
+    - listitem [ref=e22]: "what it creates belongs to it: [true,true,true,true,\"http://www.w3.org/1999/xhtml\"]"
+    - listitem [ref=e23]: "scripts in it do not run: [true,true]"
+    - listitem [ref=e24]: "its title: [\"Renamed\",\"Other documents\",\"<title>Renamed</title>\"]"
+    - listitem [ref=e25]: "a node moved here changes its document: [true,\"here\",null,\"HereThere bold\"]"
+    - listitem [ref=e26]: "a node moved there too: [true,true,false,true]"
+    - listitem [ref=e27]: "adoptNode: [true,null,null]"
+    - listitem [ref=e28]: "importNode: [true,true,null,true]"
+    - listitem [ref=e29]: "a doctype: [10,\"svg\",\"-//W3C//DTD SVG 1.1//EN\",\"http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd\",null,true]"
+    - listitem [ref=e30]: "the doctype of this page: [\"html\",\"\",\"\"]"
+    - listitem [ref=e31]: "an XML document: [\"[object XMLDocument]\",true,\"image/svg+xml\",\"svg\",\"http://www.w3.org/2000/svg\",true,true,null,null]"
+    - listitem [ref=e32]: "an empty XML document: [0,null,null]"
+    - listitem [ref=e33]: "typeof XMLDocument: [\"function\",true,false]"

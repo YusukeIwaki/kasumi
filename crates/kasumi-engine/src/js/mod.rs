@@ -579,6 +579,10 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
             optional_node(Some(page.document.create(NodeData::Comment(string(0)?.to_owned()))))
         }
         "createFragment" => optional_node(Some(page.document.create(NodeData::Fragment))),
+        // DOM §4.5.1: the root of a document that is not shown, and a
+        // doctype for one. They live in the same tree store as the page.
+        "createDocumentNode" => optional_node(Some(page.document.create(NodeData::Document))),
+        "createDoctype" => optional_node(Some(page.document.create(NodeData::Doctype))),
         "insertBefore" => {
             let (parent, child, reference) = (node(0)?, node(1)?, optional(2)?);
             // DOM §4.2.3 Ensure pre-insertion validity

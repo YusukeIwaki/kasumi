@@ -1,0 +1,92 @@
+RootWebArea "Other documents" focused
+  heading "Other documents" level=1
+    StaticText "Other documents"
+  StaticText "Here"
+  paragraph
+    StaticText "There "
+    StaticText "bold"
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "typeof Image: [\"function\",true,\"Image\",0]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "an image: [true,\"img\",40,30,\"40\",null,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "an image of no given size: [false,\"5\",false]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "Image without new: TypeError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "the implementation: [\"[object DOMImplementation]\",true,\"function\",true,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "constructing an implementation: TypeError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "an HTML document: [\"[object HTMLDocument]\",true,9,\"#document\",true,\"Made up\",\"text/html\",\"CSS1Compat\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "its tree: [\"html\",\"<html><head><title>Made up</title></head><body></body></html>\",2]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "without a title: <html><head></head><body></body></html>"
+    listitem level=1
+      ListMarker "• "
+      StaticText "it is not shown: [null,null,\"about:blank\",\"complete\",false,\"\",null]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "ownerDocument: [null,true,true,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "its implementation is its own: [true,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "markup is parsed into it: [4,\"bold\",2,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "getElementById looks in its own tree: [\"p\",\"div\",null]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "collections: [1,1,1,0]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "a relative link has no base to resolve against: /x"
+    listitem level=1
+      ListMarker "• "
+      StaticText "what it creates belongs to it: [true,true,true,true,\"http://www.w3.org/1999/xhtml\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "scripts in it do not run: [true,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "its title: [\"Renamed\",\"Other documents\",\"<title>Renamed</title>\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "a node moved here changes its document: [true,\"here\",null,\"HereThere bold\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "a node moved there too: [true,true,false,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "adoptNode: [true,null,null]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "importNode: [true,true,null,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "a doctype: [10,\"svg\",\"-//W3C//DTD SVG 1.1//EN\",\"http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd\",null,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "the doctype of this page: [\"html\",\"\",\"\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "an XML document: [\"[object XMLDocument]\",true,\"image/svg+xml\",\"svg\",\"http://www.w3.org/2000/svg\",true,true,null,null]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "an empty XML document: [0,null,null]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "typeof XMLDocument: [\"function\",true,false]"
