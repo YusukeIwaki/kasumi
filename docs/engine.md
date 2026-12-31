@@ -14,11 +14,11 @@
 | --- | --- | --- | --- |
 | ブラウザ | 1 つの `Engine`。プロセスに 1 つ | Puppeteer の `Browser` | `Engine`(ハンドル)、`runtime::Runtime`(本体) |
 | user context | cookie とストレージの入れ物 | Puppeteer の `BrowserContext` | 未実装(#157)。`default` 1 つで、型は無い |
-| BrowsingContext | Document を見せる場所。セッション履歴を持つ | BiDi の `browsingContext` | `runtime::BrowsingContext`。読み込む前の iframe のものは `runtime::Frame`(未実装: 1 つの型にする) |
+| BrowsingContext | Document を見せる場所。セッション履歴を持つ | BiDi の `browsingContext` | `runtime::BrowsingContext`。読み込む前の iframe のものは `runtime::Frame`(未実装: 1 つの型にする。#198) |
 | トップレベルの BrowsingContext | 親の無い BrowsingContext。タブ | Puppeteer の `Page` | `ContextInfo::parent` が `None`。`js::Page::tab` はその id |
 | 子の BrowsingContext | iframe の中身 | Puppeteer の `Frame` | 同上 |
 | Document | DOM の Document | | `dom::Document` |
-| Window | 1 つの Document と、そのグローバルオブジェクト、それに付く状態(フォーカス、スクロール位置、タイマー、算出したスタイルなど) | | `js::Page`(未実装: `Window` に改名する。Puppeteer の `Page` とは別物) |
+| Window | 1 つの Document と、そのグローバルオブジェクト、それに付く状態(フォーカス、スクロール位置、タイマー、算出したスタイルなど) | | `js::Page`(未実装: `Window` に改名する。#197。Puppeteer の `Page` とは別物) |
 | realm | Window のグローバルオブジェクトとその組み込み。Document が替わるたびに新しくなる | BiDi の window realm | `kasumi_js::Context`。番号は `ContextInfo::realm` |
 | ナビゲーション | BrowsingContext の Document を替えること(またはフラグメントへの移動) | BiDi の `navigation` | `runtime::Navigation` |
 | セッション履歴 | BrowsingContext ごとのエントリーの列 | | `runtime::History` |
@@ -78,13 +78,13 @@ Engine (ブラウザ)
 | `js` | Window(`Page`)と、プレリュードから呼ばれるホスト操作。フォームの送信、履歴の見え方、Web Storage |
 | `layout` / `paint` | レイアウト、ヒットテスト / 描画と PNG |
 
-未実装: `runtime.rs` には、イベントループのほかに、ナビゲーションの進行、セッション履歴、要求の発行とリダイレクト、iframe の扱いが入っている。それぞれを同じ階層のモジュール(`navigation`、`history`、`loader`、`frames`)に出し、`runtime` はループと振り分けだけにする。層は足さない。
+未実装: `runtime.rs` には、イベントループのほかに、ナビゲーションの進行、セッション履歴、要求の発行とリダイレクト、iframe の扱いが入っている。それぞれを同じ階層のモジュール(`navigation`、`history`、`loader`、`frames`)に出し、`runtime` はループと振り分けだけにする(#199)。層は足さない。
 
 ## エンジンスレッドとイベントループ
 
 目標は、1 つのセッションで 300 の BrowsingContext を並列に動かすこと。そのために決めてあること(#4):
 
-- **エンジンスレッドは複数にできる形にする。** BrowsingContext はどれか 1 本のエンジンスレッドに属し、そのスレッドがイベントループ、DOM、スクリプトを持つ。スレッドをまたぐ共有状態は持たない。`Engine` はそのスレッドへのチャネルを包んだハンドル(`Clone + Send`)。未実装: 今は 1 本だけ。
+- **エンジンスレッドは複数にできる形にする。** BrowsingContext はどれか 1 本のエンジンスレッドに属し、そのスレッドがイベントループ、DOM、スクリプトを持つ。スレッドをまたぐ共有状態は持たない。`Engine` はそのスレッドへのチャネルを包んだハンドル(`Clone + Send`)。未実装: 今は 1 本だけ(#52)。
 - **エンジンスレッドは止まらない。** 1 周は「届いている要求を処理 → タイマー → Window が残した用事(リンクとフォーム、`fetch`、`IntersectionObserver`、`storage` イベント、ヘルパーの答え)→ 眠る → 届いた応答を処理」。眠るのは `kasumi-tls` の `Reactor::wait` で、要求、通信の進展、いちばん早いタイマーの期限のどれかで起きる。通信を待つ処理は、要求を出してループに戻り、応答が届いたときに続きを進める。
 - **Window はイベントループに用事を残す。** ホスト操作の中からはナビゲーションも通信も始めない。行き先や要求を Window に書き残し(`Page::follow`、`requests`、`moves` など)、ループが次に拾う。スクリプトの実行中に Window を借りないための決まりでもある。
 - **時間は実時間で進める。** タイマーを先送りする仮想時計は使わない。ポーリングするページが、待ち時間なしでサーバーを叩き続けることになるため。
@@ -438,11 +438,11 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 
 | あるべき形 | 現状 |
 | --- | --- |
-| Document ごとの状態の型は `Window` | `js::Page` という名前(Puppeteer の `Page` と紛れる)。フィールドの `tab` はトップレベルの BrowsingContext の id |
-| BrowsingContext は 1 つの型。読み込む前の iframe は「Window がまだ無い BrowsingContext」 | 読み込む前のものだけ `runtime::Frame` という別の型で、`Runtime::frames` に別に並ぶ |
+| Document ごとの状態の型は `Window` | `js::Page` という名前(Puppeteer の `Page` と紛れる)。フィールドの `tab` はトップレベルの BrowsingContext の id(#197) |
+| BrowsingContext は 1 つの型。読み込む前の iframe は「Window がまだ無い BrowsingContext」 | 読み込む前のものだけ `runtime::Frame` という別の型で、`Runtime::frames` に別に並ぶ(#198) |
 | user context が cookie の `Jar` と `WebStorage` を持ち、BrowsingContext はどれか 1 つに属する | user context の型が無く、どちらも `Runtime` に 1 つ(#157) |
-| `runtime` はイベントループと要求の振り分けだけ。ナビゲーション、セッション履歴、要求の発行とリダイレクト、iframe は同じ階層の別モジュール | すべて `runtime.rs`(約 2,700 行)にある |
+| `runtime` はイベントループと要求の振り分けだけ。ナビゲーション、セッション履歴、要求の発行とリダイレクト、iframe は同じ階層の別モジュール | すべて `runtime.rs`(約 2,700 行)にある(#199) |
 | エージェント向けの機能(スナップショット、ref での操作、落ち着くまで待つ)は `Engine` のメソッド | 未実装(#175、#176、#177)。`accessibility_tree` だけ |
-| 要素を探す(セレクタ、テキスト、ロールと名前)のは `Engine` のメソッド | ロールと名前で探す口(`__kasumi.accessible`)だけがエンジンにあり、ほかはアダプタのヘルパーが探す |
-| エンジンスレッドは複数。BrowsingContext はどれか 1 本に属する | 1 本だけ |
-| 応答を待たせる処理(入力のあいだの待ち時間など)はイベントループのタイマーで待つ | `pause` はアダプタのスレッドが待つ |
+| 要素を探す(セレクタ、テキスト、ロールと名前)のは `Engine` のメソッド | ロールと名前で探す口(`__kasumi.accessible`)だけがエンジンにあり、ほかはアダプタのヘルパーが探す(#200) |
+| エンジンスレッドは複数。BrowsingContext はどれか 1 本に属する | 1 本だけ(#52) |
+| 応答を待たせる処理(入力のあいだの待ち時間など)はイベントループのタイマーで待つ | `pause` はアダプタのスレッドが待つ(#201) |

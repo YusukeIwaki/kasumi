@@ -107,7 +107,7 @@
 - `wheel` ソースの `scroll` アクション: `origin: "pointer"` は仕様どおり `invalid argument`。`duration` の時間はかけない。
 - `none` ソースの `scrollIntoView` アクション(#104): `Engine::scroll_into_view`。存在しない `sharedId` は `no such node`、レイアウトされていない要素は `pointerMove` と同じ `move target out of bounds`(WebDriver の手順では `element not interactable` だが、BiDi にこのエラーコードが無いため)。chromium-bidi にまだ無いアクションなので、基準は仕様と、`Element.scrollIntoView()` の Chromium での結果(`fixtures/js-scroll`)。
 - `move target out of bounds` になるのは、Document の左上より手前の点と、レイアウトされていない要素だけ。ビューポートの外の点は受け付ける(仕様ではエラー。エンジンがビューポートの外もクリックできるようにしているため)。
-- `pointerMove` の `duration` は待たずに飛ぶ。`pause` の `duration` は `Session` のスレッドが待つ(未実装: 待つのはエンジンの仕事で、アダプタのスレッドを止めない形にする)。
+- `pointerMove` の `duration` は待たずに飛ぶ。`pause` の `duration` は `Session` のスレッドが待つ(未実装: 待つのはエンジンの仕事で、アダプタのスレッドを止めない形にする。#201)。
 
 ## スクリプトの値の受け渡し
 
@@ -125,7 +125,7 @@
 
 - `css` は `querySelectorAll`、`innerText` は仕様の手順どおり(文字を含むいちばん深い要素)。`innerText` の `matchType` の既定が `full` であることは Chromium に合わせてある。エンジンの `innerText` がまだ `textContent` と同じ(#59)なので、このロケータもそれに従う。
 - `accessibility` はエンジンに聞く(`__kasumi.accessible`): a11y ツリーを作り、ロールと名前が一致するノードの元の要素を返す。ロールと名前は `kasumi:accessibility.getTree` に出るものと比べるので、エージェントがツリーで見たロールと名前を、そのまま指定できる(#24)。ツリーに出ない要素は見つからず、ロールは `image` のように Chromium の内部名になる(ARIA の `img` ではない)。Chromium の BiDi も同じ(実機で確認済み)。
-- 未実装: 要素を探すことはブラウザの振る舞いなので、探す手順はエンジンに置き、BiDi 層はロケータの形を直して結果を直列化するだけにする。今は `css` と `innerText` の手順が `script.js` にある。
+- 未実装: 要素を探すことはブラウザの振る舞いなので、探す手順はエンジンに置き、BiDi 層はロケータの形を直して結果を直列化するだけにする。今は `css` と `innerText` の手順が `script.js` にある(#200)。
 
 ## kasumi: 拡張
 
@@ -159,8 +159,8 @@ BiDi は `Engine` の上の 1 つのアダプタにすぎない。別のプロ�
 | あるべき形 | 現状 |
 | --- | --- |
 | エージェント向けの機能(スナップショット、ref での操作、落ち着くまで待つ)はエンジンにあり、アダプタは呼ぶだけ | 未実装(#175、#176、#177)。あるのは `kasumi:accessibility.getTree` だけ |
-| 要素を探す手順はエンジンにある | `css` と `innerText` のロケータの手順が BiDi 層の `script.js` にある |
-| 待つのはエンジン。アダプタのスレッドは止まらない | `pause` の `duration` を `Session` のスレッドが待つ |
+| 要素を探す手順はエンジンにある | `css` と `innerText` のロケータの手順が BiDi 層の `script.js` にある(#200) |
+| 待つのはエンジン。アダプタのスレッドは止まらない | `pause` の `duration` を `Session` のスレッドが待つ(#201) |
 | `network.*` のイベントを仕様どおりに送る | 未実装(#53) |
 | BiDi のほかに、MCP とインプロセス API のアダプタが同じ階層に並ぶ | BiDi だけ(#178、#33) |
 | user context ごとに cookie とストレージが分かれ、`userContext` で選べる | `"default"` だけ(#157) |
