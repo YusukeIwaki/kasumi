@@ -765,7 +765,41 @@
     return { registrations, queueRecord, keepObserving, MutationObserver };
   };
 
+  // HTML §7.2.2.3. Global declarations shadow these inherited names.
+  // JSC disallows proxies in the global prototype chain. Keep only the
+  // keys here and resolve the current elements in tree order on each read.
+  const windowPrototype = Object.getPrototypeOf(globalThis);
+  let windowNames;
+  const syncWindowNames = () => {
+    const names = call("windowNames");
+    if (!names && !windowNames) return;
+    const next = new Set(names.split("\0"));
+    next.delete("");
+    if (windowNames) {
+      for (const key of windowNames) if (!next.has(key)) delete windowPrototype[key];
+    }
+    for (const key of next) {
+      if (windowNames?.has(key)) continue;
+      if (key in windowPrototype) {
+        next.delete(key);
+        continue;
+      }
+      Object.defineProperty(windowPrototype, key, {
+        configurable: true,
+        get() {
+          const read = () => ids(call("namedItems", key)).map(wrap);
+          const items = read();
+          return items.length > 1 ? liveElements(read) : items[0];
+        },
+        set(value) {
+          Object.defineProperty(this, key, { value, configurable: true, enumerable: true, writable: true });
+        },
+      });
+    }
+    windowNames = next;
+  };
   const attributeChanged = (element, name, oldValue) => {
+    if (/^(id|name)$/i.test(name) && element.isConnected) syncWindowNames();
     if (name.startsWith("on")) handlerAttributeChanged(element, name.slice(2));
     // A script in the document that gets its address is prepared then.
     if (name === "src" && oldValue === null && element.localName === "script") runInserted([element]);
@@ -779,10 +813,13 @@
   // Takes `node` out of its parent.
   const detach = (node) => {
     beforeRemoval?.(node);
-    if (!observing()) return void call("remove", node[ID]);
+    if (!observing()) {
+      if (call("remove", node[ID])) syncWindowNames();
+      return;
+    }
     const parent = node.parentNode;
     const [previousSibling, nextSibling] = [node.previousSibling, node.nextSibling];
-    call("remove", node[ID]);
+    if (call("remove", node[ID])) syncWindowNames();
     if (!parent) return;
     queueRecord(parent, { type: "childList", removedNodes: [node], previousSibling, nextSibling });
     keepObserving(parent, node);
@@ -795,7 +832,7 @@
       for (const child of added) beforeRemoval(child);
     }
     if (!observing()) {
-      call("insertBefore", parentId, nodeId, referenceId);
+      if (call("insertBefore", parentId, nodeId, referenceId)) syncWindowNames();
       return runInserted(added);
     }
     // A node that moves is first removed from where it is.
@@ -804,7 +841,7 @@
     } else if (node.parentNode && node !== reference) {
       detach(node);
     }
-    call("insertBefore", parentId, nodeId, referenceId);
+    if (call("insertBefore", parentId, nodeId, referenceId)) syncWindowNames();
     if (added.length === 0) return;
     queueRecord(parent, { type: "childList", addedNodes: added, previousSibling: added[0].previousSibling, nextSibling: added.at(-1).nextSibling });
     runInserted(added);
@@ -812,13 +849,15 @@
   // DOM §4.2.3 replace all the children of `parent` with `node` (null: with nothing).
   const replaceAll = (parent, node) => {
     const removed = childrenOf(parent);
+    let namesChanged = false;
     for (const child of removed) {
       beforeRemoval?.(child);
-      call("remove", child[ID]);
+      if (call("remove", child[ID])) namesChanged = true;
     }
     const added = node === null ? [] : node instanceof DocumentFragment ? childrenOf(node) : [node];
     if (beforeRemoval) for (const child of added) beforeRemoval(child);
-    if (node !== null) call("insertBefore", parent[ID], idOf(node), null);
+    if (node !== null && call("insertBefore", parent[ID], idOf(node), null)) namesChanged = true;
+    if (namesChanged) syncWindowNames();
     if (observing() && (removed.length || added.length)) {
       queueRecord(parent, { type: "childList", addedNodes: added, removedNodes: removed });
       for (const child of removed) keepObserving(parent, child);
@@ -1012,6 +1051,7 @@
       const removed = observing() || beforeRemoval ? childrenOf(this) : [];
       if (beforeRemoval) for (const child of removed) beforeRemoval(child);
       call("setInnerHTML", this[ID], markup);
+      if (this.isConnected) syncWindowNames();
       if (observing() && (removed.length || this.hasChildNodes())) {
         queueRecord(this, { type: "childList", addedNodes: childrenOf(this), removedNodes: removed });
         for (const node of removed) keepObserving(this, node);
@@ -5264,10 +5304,22 @@
       wrap(id).dispatchEvent(new Event(ok ? "load" : "error"));
     },
     setCurrentScript(id) {
+      if (id !== null) syncWindowNames();
       internals.currentScript = id === null ? null : wrap(id);
       if (id !== null) internals.currentScript[STARTED] = true;
     },
+    // HTML §6.6.7: flush autofocus candidates once stylesheets are ready.
+    autofocus() {
+      const elements = queryAll(document, "[autofocus]");
+      if (!elements.length || focused() || document.querySelector(":target")) return;
+      const candidates = elements.filter(element =>
+        !element.closest("[inert], dialog:not([open]), [popover]") && user().isFocusable(element));
+      if (!candidates.length) return;
+      const [first] = ids(call("rendered", candidates.map(element => element[ID]).join(",")));
+      if (first !== undefined) user().moveFocus(wrap(first));
+    },
     setReadyState(state) {
+      if (state === "interactive") syncWindowNames();
       internals.readyState = state;
       document.dispatchEvent(new Event("readystatechange"));
     },

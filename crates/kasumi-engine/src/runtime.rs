@@ -2312,6 +2312,7 @@ impl Runtime {
         {
             context.fire("setReadyState", "\"complete\"");
             context.fire("fire", "\"window\", \"load\", false");
+            context.fire("autofocus", "");
             // The contexts of the document's iframes are announced before its load.
             self.find_frames(id);
             let info = navigation.info(id);

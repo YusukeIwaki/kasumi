@@ -1,0 +1,10 @@
+- generic [active] [ref=e1]:
+  - generic [ref=e2]:
+    - button "Unavailable" [ref=e3]
+    - link "Nested" [ref=e5] [cursor=pointer]:
+      - /url: /
+  - paragraph [ref=e6]: Visible
+  - generic [ref=e7]: Draft
+  - textbox "Comment" [ref=e8]
+  - generic [ref=e9]: Plain
+  - generic [ref=e10]: Read only

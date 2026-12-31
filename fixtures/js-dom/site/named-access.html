@@ -1,0 +1,26 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Named access</title>
+<div hidden>
+  <p id="marker"></p><span id="twins"></span><b id="twins"></b>
+  <form name="checkout"></form><img name="logo" alt=""><p name="ordinary"></p>
+  <p id="location"></p><p id="priority"></p>
+</div>
+<ul id="log"></ul>
+<script src="/log.js"></script>
+<script>
+var priority = 42;
+log("id", [marker.tagName, marker === window.marker]);
+log("names", [checkout.tagName, logo.tagName, typeof ordinary]);
+log("precedence", [location === document.location, priority, typeof log]);
+const group = window.twins;
+log("duplicates", [group instanceof HTMLCollection, ...Array.from(group, item => item.tagName)]);
+group[0].remove();
+log("live", [group.length, twins.tagName]);
+marker.id = "renamed";
+log("rename", [typeof marker, renamed.tagName]);
+window.renamed = "override";
+log("assignment", renamed);
+delete window.renamed;
+log("delete", renamed.tagName);
+</script>

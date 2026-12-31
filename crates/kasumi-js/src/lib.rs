@@ -68,10 +68,15 @@ pub struct Context {
 
 impl Context {
     pub fn new() -> Self {
-        // SAFETY: the group is valid for the life of this thread, and a null
-        // class asks JSC for a default global object.
-        let raw = GROUP
-            .with(|group| unsafe { ffi::JSGlobalContextCreateInGroup(*group, ptr::null_mut()) });
+        // An explicit class gives the global a prototype of its own, on which
+        // the prelude can expose named properties without changing Object.prototype.
+        // SAFETY: JSC owns the definition and retains the class for the context.
+        let raw = GROUP.with(|group| unsafe {
+            let class = ffi::JSClassCreate(&raw const ffi::kJSClassDefinitionEmpty);
+            let context = ffi::JSGlobalContextCreateInGroup(*group, class);
+            ffi::JSClassRelease(class);
+            context
+        });
         assert!(!raw.is_null(), "JSGlobalContextCreateInGroup failed");
         COUNTS.with(|counts| counts.set((counts.get().0 + 1, counts.get().1)));
         Context { raw, helpers: HashMap::new() }

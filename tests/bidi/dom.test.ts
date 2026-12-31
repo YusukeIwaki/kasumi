@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
-import { format } from "../support/a11y";
+import { type AXNode, format } from "../support/a11y";
 import { type Kasumi, launchWithSession } from "../support/kasumi";
 import { type FixtureServer, serveFixture } from "../support/server";
 
@@ -173,4 +173,23 @@ test("a computed style lists the properties it has", async () => {
   expect(empty).toBe("[]");
   expect(await evaluate(`getComputedStyle(document.body).item(0)`)).toBe(names[0]);
   expect(await evaluate(`getComputedStyle(document.body).item(9999)`)).toBe("");
+});
+
+// The normalized goldens omit CDP's editable property. Check it on the raw tree.
+test("contenteditable inherits its mode until an explicit false", async () => {
+  await evaluate(`document.body.innerHTML =
+    '<div contenteditable role="textbox">rich<span contenteditable="false">fixed</span></div>' +
+    '<div contenteditable="plaintext-only" role="textbox" aria-multiline="false">plain</div>'`);
+  const { root } = await kasumi.bidi.send("kasumi:accessibility.getTree", { context });
+  const boxes: AXNode[] = [];
+  function visit(node: AXNode) {
+    if (node.role === "textbox" || node.role === "StaticText") boxes.push(node);
+    for (const child of node.children ?? []) visit(child);
+  }
+  visit(root);
+  expect(boxes.map(node => node.properties?.editable)).toEqual([
+    "richtext", "richtext", undefined, "plaintext", "plaintext",
+  ]);
+  expect(boxes[0]!.properties?.multiline).toBe(true);
+  expect(boxes[3]!.properties?.multiline).toBeUndefined();
 });

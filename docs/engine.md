@@ -313,6 +313,7 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 - 呼び出しごとに文字列の受け渡しがあるので速くはない。60fps を狙わない前提での選択。遅さが問題になったら、よく使う操作から専用の経路に置き換える。
 - エンジンからスクリプトへの通知(`DOMContentLoaded`、`load`、`readyState`、入力、`fetch` の応答)は、プレリュードが公開する `__kasumi` を評価して行う。ホスト操作の中からスクリプトは評価できない。
 - プレリュードは全 realm が起動時に評価するので、そこで作るものと動かすものが realm あたりのメモリになる(「realm とメモリ」)。使わない Document が多いものは、最初に使われたときに作る関数(`interfaceOf`、`user`)の中に置く。
+- **Window の名前付きアクセス**では、JavaScriptCore で空のクラスを使い、realm ごとにグローバルオブジェクト専用のプロトタイプを作る。そこにアクセサを置くので、同名のグローバル変数や Window 自身のプロパティが優先される。スクリプト実行前とパース終了時、名前に関わる DOM の変更時に、文書内の `id` と `embed` / `form` / `iframe` / `img` / `object` の `name` を同期する。参照時に文書順で検索し、複数あればライブな `HTMLCollection` を返す。`iframe` は子の Window を公開するまでは要素を返す(#159)。
 - `MessageChannel` は同じ realm の 2 つの `MessagePort` をつなぐ。`postMessage` は呼び出し時にデータを複製する。受信側が `start()` を呼ぶか `onmessage` を設定するまでメッセージを保留する。配信にはタイマーと同じ起床の仕組みを使い、マイクロタスクが間に入れるようにイベントループの 1 周で 1 件ずつ送る。転送できるのは ArrayBuffer で、ポート自体の転送には対応しない。
 - `requestIdleCallback` は最初の予約で Window ごとの待ち行列を作る。`runTimers` が期限の来たタイマーを処理した後、1 回に 1 件を呼び出す。空き時間の目安は次のタイマーまで、最長 50 ms。予約の期限を過ぎたものを優先し、その場合は `didTimeout` が真で残り時間は 0 になる。Chromium の描画スケジュールは再現しない。
 - `reportError` は Window に `ErrorEvent` を同期的に送り、キャンセルされなければ標準エラーに出す。`window.onerror` にはメッセージ、URL、行、桁、元の値を渡す。このハンドラは真を返すと通知をキャンセルする。位置は JavaScriptCore のスタックから取るため、取得できない場合は空の URL と 0 を返す。
@@ -357,6 +358,7 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 
 `Engine::accessibility_tree` は、スタイルを計算し(`style::compute`)、DOM と算出値から `AxNode` の木を作る(`a11y::build`)。**レイアウトは使わない。** ロールは Chromium の内部ロール名。Chromium の a11y ツリーについて実験で分かった規則は [chromium-a11y.md](chromium-a11y.md)。
 
+- `inert` の部分木は表示したまま a11y ツリーから除く。閉じた `popover` は UA スタイルシートで非表示にする。`contenteditable` の編集モードは子孫に引き継ぎ、`false` で解除する。`editable` は `richtext` または `plaintext`。編集可能な `textbox` は `aria-multiline="false"` がなければ `multiline` になる。
 - テキストの行は `display` から近似している(`a11y/text.rs`)。ブロックレベルの箱の開始と終了を行の区切りとみなし、空白の畳み込みと行頭・行末の空白の除去を行う。
 - 算出しているのは、a11y とレイアウトが使うプロパティだけ。
 - **算出結果は Window がキャッシュする**(`Page::computed`)。鍵は、Document の改訂番号、届いたスタイルシートの数、フォーカスと `:target`。
@@ -427,6 +429,7 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 - **既定の動作**は `dispatchEvent` の中にある(DOM の activation behavior)。ユーザーのクリックでも、スクリプトの `element.click()` でも同じに働く: チェックボックスとラジオボタンの切り替え(`input` と `change` の発火、`preventDefault` での巻き戻し)、`label` から部品へのクリックの転送、リンクのナビゲーション、フォームの送信。
 - **リンク**は、ホスト操作 `navigate` が Window に行き先を書き残し、イベントループが次の周回でナビゲーションを始める。`target` が別の BrowsingContext を指すリンクは、まだ何もしない(#154)。
 - **フォーカス**は `Page::focused` にあり、`focus()` / `blur()`、`document.activeElement`、a11y ツリーの `focused` がこれを見る。Chromium と同じく、要素にフォーカスがあるときも `RootWebArea` は `focused` のまま。
+- 読み込み時の `autofocus` は `load` のハンドラが終わったところで一度処理する。すでにフォーカスがあるときや URL のフラグメントが要素を指すときは移さない。文書順に、表示されていてフォーカスできる最初の候補へ、通常のフォーカス移動と同じ手順で移す。
 - **ホイール**(`PointerAction::Wheel`、#121)は、ビューポートの点にある要素に `wheel` イベント(`WheelEvent`、`deltaMode` はピクセル)を送り、キャンセルされなければ Document を `deltaX` / `deltaY` だけスクロールする。ポインタの位置は変わらない。`window`・`document`・ルート要素・`body` の `wheel` / `touchstart` / `touchmove` のリスナーは既定で passive(`preventDefault()` が効かない)で、`{ passive: false }` を付けたものと、ほかの要素のリスナーだけがスクロールを止められる。動きは 1 回で済ませる。
 - ポインタが動いただけでは何も発火しない(`pointermove` / `mousemove` / `mouseover` などは未実装。#60)。
 

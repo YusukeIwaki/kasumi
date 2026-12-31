@@ -1,0 +1,9 @@
+- list [ref=e2]:
+  - listitem [ref=e3]: "id: [\"P\",true]"
+  - listitem [ref=e4]: "names: [\"FORM\",\"IMG\",\"undefined\"]"
+  - listitem [ref=e5]: "precedence: [true,42,\"function\"]"
+  - listitem [ref=e6]: "duplicates: [true,\"SPAN\",\"B\"]"
+  - listitem [ref=e7]: "live: [1,\"B\"]"
+  - listitem [ref=e8]: "rename: [\"undefined\",\"P\"]"
+  - listitem [ref=e9]: "assignment: override"
+  - listitem [ref=e10]: "delete: P"

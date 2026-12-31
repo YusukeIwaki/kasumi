@@ -28,6 +28,13 @@
       "a11y": "pass",
       "image": "failing",
       "snapshot": "failing"
+    },
+    {
+      "name": "interaction",
+      "path": "/interaction.html",
+      "a11y": "pass",
+      "image": "pass",
+      "snapshot": "pass"
     }
   ]
 }

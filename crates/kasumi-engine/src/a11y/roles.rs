@@ -553,7 +553,15 @@ pub(super) fn properties(
     if tag == "video" {
         node.set("disabled");
     }
-    if tag == "textarea" || aria_true("aria-multiline") {
+    if let Some(mode) = context.editable {
+        node.properties.push(("editable", AxProperty::Text(mode)));
+    }
+    if tag == "textarea"
+        || aria_true("aria-multiline")
+        || (role == "textbox"
+            && context.editable.is_some()
+            && !attribute_is(element, "aria-multiline", "false"))
+    {
         node.set("multiline");
     }
     if (tag == "select" && element.attribute("multiple").is_some())

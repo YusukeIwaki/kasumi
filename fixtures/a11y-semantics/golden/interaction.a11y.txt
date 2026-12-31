@@ -1,0 +1,8 @@
+RootWebArea "Interaction states" focused
+  paragraph
+    StaticText "Visible"
+  StaticText "Draft"
+  textbox "Comment" value="Text" multiline
+    StaticText "Text"
+  StaticText "Plain"
+  StaticText "Read only"

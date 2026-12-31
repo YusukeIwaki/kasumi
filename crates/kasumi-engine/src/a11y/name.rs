@@ -275,6 +275,7 @@ pub(super) fn from_content(builder: &Builder, id: NodeId, skip: Option<NodeId>) 
             let display = builder.box_display(*child);
             if Some(*child) == skip
                 || display == Display::None
+                || element.attribute("inert").is_some()
                 || element.attribute("aria-hidden") == Some("true")
             {
                 continue;

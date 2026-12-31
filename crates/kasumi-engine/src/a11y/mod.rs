@@ -122,6 +122,8 @@ struct Context {
     /// The number of enclosing lists.
     list_depth: i64,
     table: Table,
+    /// HTML §6.8: the inherited contenteditable mode, as exposed by CDP.
+    editable: Option<&'static str>,
     /// Inside a disabled fieldset.
     disabled: bool,
     /// Whether the fieldset around is itself inside a disabled one: what
@@ -249,7 +251,8 @@ impl Builder<'_> {
             let mut ancestor = self.document.parent_element(*owned);
             let mut displayed = true;
             while let Some(node) = ancestor {
-                displayed &= self.display(node) != Display::None;
+                displayed &= self.display(node) != Display::None
+                    && !self.document.element(node).is_some_and(|e| e.attribute("inert").is_some());
                 ancestor = self.document.parent_element(node);
             }
             if displayed {
@@ -290,7 +293,12 @@ impl Builder<'_> {
             }
             NodeData::Text(_) => {
                 let text = if context.fallback { self.text.get(id) } else { self.text.exposed(id) };
-                return text.map(|text| AxNode::named("StaticText", text)).into_iter().collect();
+                let Some(text) = text else { return Vec::new() };
+                let mut node = AxNode::named("StaticText", text);
+                if let Some(mode) = context.editable {
+                    node.properties.push(("editable", AxProperty::Text(mode)));
+                }
+                return vec![node];
             }
             NodeData::Element(element) => element,
             _ => return Vec::new(),
@@ -298,7 +306,10 @@ impl Builder<'_> {
         let Some(style) = self.styles.get(id) else {
             return Vec::new();
         };
-        if style.display == Display::None || element.attribute("aria-hidden") == Some("true") {
+        if style.display == Display::None
+            || element.attribute("inert").is_some()
+            || element.attribute("aria-hidden") == Some("true")
+        {
             return Vec::new();
         }
         if !style.visible {
@@ -313,6 +324,15 @@ impl Builder<'_> {
         }
 
         let mut context = *context;
+        if let Some(value) = element.attribute("contenteditable") {
+            if value.is_empty() || value.eq_ignore_ascii_case("true") {
+                context.editable = Some("richtext");
+            } else if value.eq_ignore_ascii_case("plaintext-only") {
+                context.editable = Some("plaintext");
+            } else if value.eq_ignore_ascii_case("false") {
+                context.editable = None;
+            }
+        }
         if element.name == "fieldset" {
             context.disabled_outside = context.disabled;
             context.disabled |= element.attribute("disabled").is_some();

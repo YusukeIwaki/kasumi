@@ -488,6 +488,26 @@ fn optional_node(node: Option<NodeId>) -> JsValue {
     node.map_or(JsValue::Null, |node| JsValue::Number(node.index() as f64))
 }
 
+// HTML §7.2.2.3: named access on the Window object.
+fn window_names(element: &Element) -> impl Iterator<Item = &str> {
+    let named = element.namespace == Namespace::Html
+        && matches!(element.name.as_str(), "embed" | "form" | "iframe" | "img" | "object");
+    element
+        .attribute("id")
+        .into_iter()
+        .chain(if named { element.attribute("name") } else { None })
+        .filter(|name| !name.is_empty())
+}
+
+fn contains_names(document: &Document, root: NodeId) -> bool {
+    let named = |id| document.element(id).is_some_and(|e| window_names(e).next().is_some());
+    if document.node(root).children.is_empty() {
+        named(root)
+    } else {
+        document.descendants(root).into_iter().any(named)
+    }
+}
+
 /// Dispatches one call of the host function: `arguments[0]` names the operation.
 pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
     let Some(JsValue::String(operation)) = arguments.first() else {
@@ -607,12 +627,14 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
             } else {
                 reference
             };
+            let names = contains_names(&page.document, child);
             page.document.insert_before(parent, child, reference);
-            JsValue::Undefined
+            JsValue::Boolean(names)
         }
         "remove" => {
-            page.document.detach(node(0)?);
-            JsValue::Undefined
+            let child = node(0)?;
+            page.document.detach(child);
+            JsValue::Boolean(contains_names(&page.document, child))
         }
         "clone" => {
             let (id, deep) = (node(0)?, flag(1));
@@ -856,6 +878,26 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
             JsValue::Boolean(
                 selectors.iter().any(|selector| selector.matches(&page.document, page.state(), id)),
             )
+        }
+        "windowNames" => {
+            let mut names = String::new();
+            for id in page.document.elements() {
+                if let Some(element) = page.document.element(id) {
+                    for name in window_names(element) {
+                        if !name.contains('\0') {
+                            names.push_str(name);
+                            names.push('\0');
+                        }
+                    }
+                }
+            }
+            JsValue::String(names)
+        }
+        "namedItems" => {
+            let name = string(0)?;
+            node_list(page.document.elements().into_iter().filter(|id| {
+                page.document.element(*id).is_some_and(|e| window_names(e).any(|n| n == name))
+            }))
         }
         "getElementById" => optional_node(page.document.element_by_id(string(0)?)),
         "innerHTML" => JsValue::String(html::serialize::inner(&page.document, node(0)?)),

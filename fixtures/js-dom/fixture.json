@@ -169,6 +169,13 @@
       "a11y": "pass",
       "image": "pass",
       "snapshot": "pass"
+    },
+    {
+      "name": "named-access",
+      "path": "/named-access.html",
+      "a11y": "pass",
+      "image": "pass",
+      "snapshot": "pass"
     }
   ]
 }
