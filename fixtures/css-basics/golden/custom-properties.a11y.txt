@@ -1,0 +1,20 @@
+RootWebArea "CSS custom properties" focused
+  heading "CSS custom properties" level=1
+    StaticText "CSS custom properties"
+  StaticText "Background, border and padding from "
+  StaticText "properties of the root"
+  StaticText "."
+  StaticText "Overridden "
+  StaticText "for this box and what is inside"
+  StaticText "."
+  StaticText "Shown as a block,"
+  StaticText "IN CAPITALS THROUGH A NAME WITH AN UNDERSCORE."
+  paragraph
+    StaticText "A FALLBACK THAT IS ITSELF A PROPERTY."
+  StaticText "Shown: a var() without a value makes the declaration unset."
+  paragraph
+    StaticText "Set inline: "
+    StaticText "generated content."
+  list
+    listitem level=1
+      StaticText "No marker"

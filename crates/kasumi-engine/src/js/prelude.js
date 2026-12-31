@@ -284,7 +284,7 @@
         slot.handler = make(document, form, element);
       } catch (error) {
         slot.handler = null;
-        console.error(String(error));
+        console.error(error?.stack ? `${error}\n${error.stack}` : String(error));
       }
       slot.source = null;
     }
@@ -417,6 +417,24 @@
     }
     isSameNode(other) {
       return this === other;
+    }
+    // DOM §4.4 "equals".
+    isEqualNode(other) {
+      if (!(other instanceof Node) || this.nodeType !== other.nodeType) return false;
+      const type = this.nodeType;
+      if (type === 1) {
+        if (this.namespaceURI !== other.namespaceURI || this.localName !== other.localName) return false;
+        const names = this.getAttributeNames();
+        if (names.length !== other.getAttributeNames().length) return false;
+        if (names.some((name) => this.getAttribute(name) !== other.getAttribute(name))) return false;
+      } else if (type === 3 || type === 8) {
+        if (this.nodeValue !== other.nodeValue) return false;
+      } else if (type === 10 && this.name !== other.name) {
+        return false;
+      }
+      const mine = childrenOf(this);
+      const theirs = childrenOf(other);
+      return mine.length === theirs.length && mine.every((child, index) => child.isEqualNode(theirs[index]));
     }
     getRootNode() {
       let node = this;
@@ -1184,6 +1202,8 @@
         return "HTMLAnchorElement";
       case "img":
         return "HTMLImageElement";
+      case "iframe":
+        return "HTMLIFrameElement";
       case "link":
         return "HTMLLinkElement";
       case "script":
@@ -1445,6 +1465,10 @@
         return htmlElement(name, [["href", "url"], ["target"], ["rel"], ["download"]]);
       case "HTMLImageElement":
         return htmlElement(name, [["src", "url"], ["alt"], ["width", "number"], ["height", "number"]]);
+      case "HTMLIFrameElement":
+        // The document inside is a context of its own (docs/architecture.md,
+        // "iframe"): there is no contentWindow or contentDocument yet.
+        return htmlElement(name, [["src", "url"], ["srcdoc"], ["name"], ["width"], ["height"], ["allow"], ["loading"]]);
       case "HTMLLinkElement":
         return htmlElement(name, [["href", "url"], ["rel"], ["media"], ["type"]]);
       case "HTMLScriptElement":
@@ -1595,6 +1619,7 @@
   for (const name of [
     "HTMLAnchorElement",
     "HTMLImageElement",
+    "HTMLIFrameElement",
     "HTMLLinkElement",
     "HTMLScriptElement",
     "HTMLStyleElement",
@@ -2121,7 +2146,7 @@
   // cost every realm memory: `"onload" in window` is false until one is set.
 
   const print = (level) => (...values) => {
-    const text = values.map((value) => (typeof value === "string" ? value : value instanceof Error ? String(value) : (JSON.stringify(value) ?? String(value))));
+    const text = values.map((value) => (typeof value === "string" ? value : value instanceof Error ? `${value}\n${value.stack}` : (JSON.stringify(value) ?? String(value))));
     call("log", level, text.join(" "));
   };
 
@@ -3874,6 +3899,10 @@
   const runInserted = (nodes) => {
     for (const node of nodes) {
       if (!(node instanceof Element)) continue;
+      // The engine fetches the style sheet a link names, and tells the
+      // element (sheetLoaded). Links further down in what was inserted get
+      // their sheet too, but no event.
+      if (node.localName === "link" && node.isConnected) call("loadSheet", node[ID]);
       for (const script of ids(call("scripts", node[ID])).map(wrap)) {
         const type = (script.getAttribute("type") ?? "").trim().toLowerCase();
         const classic = ["", "text/javascript", "application/javascript", "module"].includes(type) && type !== "module";
@@ -3902,6 +3931,10 @@
     scriptLoaded(id, ok) {
       wrap(id).dispatchEvent(new Event(ok ? "load" : "error"));
     },
+    // The style sheet of an inserted link is in (`ok`), or could not be fetched.
+    sheetLoaded(id, ok) {
+      wrap(id).dispatchEvent(new Event(ok ? "load" : "error"));
+    },
     setCurrentScript(id) {
       internals.currentScript = id === null ? null : wrap(id);
       if (id !== null) internals.currentScript[STARTED] = true;
@@ -3927,7 +3960,7 @@
           if (typeof timer.callback === "function") timer.callback(...timer.args);
           else (0, eval)(String(timer.callback));
         } catch (error) {
-          console.error(String(error));
+          console.error(error?.stack ? `${error}\n${error.stack}` : String(error));
         }
       }
       let next = Infinity;

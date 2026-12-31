@@ -12,6 +12,12 @@
       "path": "/column.html",
       "a11y": "pass",
       "image": "pass"
+    },
+    {
+      "name": "column-grow",
+      "path": "/column-grow.html",
+      "a11y": "pass",
+      "image": "pass"
     }
   ]
 }

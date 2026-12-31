@@ -24,6 +24,7 @@
 ## ロール
 
 - `header` / `footer` は、`article` `aside` `main` `nav` `section` の中では `sectionheader` / `sectionfooter`。外では `banner` / `contentinfo`。
+- `aside` は `complementary`。ただし `article` `aside` `nav` `section` の中(間に `div` などを挟んでも同じ)では、名前(`aria-label` など。`title` でもよい)があるときだけで、無ければ `generic`。`main` の中では名前が無くても `complementary` だが、その `main` がさらに `article` などの中にあれば `generic`。
 - `th` は、`scope` があればそれに従う。無ければ、`thead` の中か、行のセルがすべて `th` なら `columnheader`、それ以外は `rowheader`。
 - `caption` `thead` `tfoot` `th` などを持たない表は**レイアウト用の表**とみなされ、`LayoutTable` / `LayoutTableRow` / `LayoutTableCell` になる。`aria-label` を付けても変わらない。それらが無くても、セルの半数以上に枠線があるか、表と違う背景色が付いていればデータ用の表になる(セルが 1 つだけの表を除く)。
 - `display: list-item` の要素は、タグに関係なく `listitem` になる。
@@ -64,7 +65,7 @@
 
 - `aria-label` は連続する空白を 1 つにまとめるが、**前後の空白は取り除かない**。
 - 中身から名前を作るとき(セルなど)、中にある `select` は `aria-label` ではなく**選ばれている選択肢の文字**で数える。
-- 内容から作る名前も前後を取り除かない。ブロックの境界は空白 1 つになる。リストマーカーは含まれない。
+- 内容から作る名前も前後を取り除かない。ブロックの境界は空白 1 つになる。リストマーカーは含まれない。 flex / grid コンテナの子は、コンテナが `inline-flex` / `inline-grid` でもブロックとして扱われる(`<button style="display: inline-flex">いいね <span>12</span></button>` の名前は `いいね 12`、中の文字は `いいね` と `12`)。
 - `label` から作る名前は、空白をまとめたうえで前後を取り除く。
 - `label` はボタンにも効き、内容より優先される。
 - `aria-labelledby` は `hidden` の要素も参照できる。参照先が 1 つも見つからなければ無視される。

@@ -7,7 +7,7 @@ use std::collections::HashMap;
 
 use crate::css::PseudoElement;
 use crate::dom::{Document, Namespace, NodeData, NodeId};
-use crate::style::{Display, Piece, Style, Styles, TextTransform};
+use crate::style::{Display, Inner, Piece, Style, Styles, TextTransform};
 
 /// Elements that are replaced or atomic inline boxes: content before and after
 /// them is on the same line, but white space does not collapse across them.
@@ -191,7 +191,9 @@ impl Walker<'_> {
         let Some(style) = self.styles.get(parent).copied() else {
             return;
         };
-        let blockify = style.display == Display::Flex;
+        // The children of a flex or grid container are blockified, whether
+        // the container itself is block-level or inline-level.
+        let blockify = matches!(style.inner, Inner::Flex | Inner::Grid);
         self.generated(parent, PseudoElement::Before, blockify, line);
         for child in self.document.node(parent).children.clone() {
             match &self.document.node(child).data {

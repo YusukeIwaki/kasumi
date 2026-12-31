@@ -136,3 +136,45 @@ RootWebArea "Title set by script" focused
     listitem level=1
       ListMarker "• "
       StaticText "siblings: [\"text after second\",null]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "isEqualNode of a clone: true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "isEqualNode of a shallow clone: false"
+    listitem level=1
+      ListMarker "• "
+      StaticText "isEqualNode with attributes in another order: true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "isEqualNode with another attribute value: false"
+    listitem level=1
+      ListMarker "• "
+      StaticText "isEqualNode with one attribute more: false"
+    listitem level=1
+      ListMarker "• "
+      StaticText "isEqualNode with other text: false"
+    listitem level=1
+      ListMarker "• "
+      StaticText "isEqualNode with another comment: false"
+    listitem level=1
+      ListMarker "• "
+      StaticText "isEqualNode with another element: false"
+    listitem level=1
+      ListMarker "• "
+      StaticText "isEqualNode of text and comment: false"
+    listitem level=1
+      ListMarker "• "
+      StaticText "isEqualNode of null: false"
+    listitem level=1
+      ListMarker "• "
+      StaticText "isEqualNode of itself: true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "iframe is an HTMLIFrameElement: true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "iframe src and name: [true,\"/build.html?inner\",\"inner\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "div is not an HTMLIFrameElement: false"

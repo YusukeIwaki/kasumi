@@ -1,0 +1,45 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 62px;
+  padding: 0 40px;
+  border-bottom: 1px solid var(--line);
+}
+.logo {
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--accent);
+}
+.search input {
+  width: 280px;
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  font-size: 14px;
+}
+.main {
+  flex: 1;
+  width: 100%;
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 32px 40px;
+}
+.footer {
+  padding: 24px 40px;
+  background: var(--surface);
+  color: var(--muted);
+}
+.footer ul {
+  display: flex;
+  gap: 24px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}

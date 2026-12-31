@@ -1,0 +1,53 @@
+RootWebArea "ios mdm の検索結果 | Kiji" focused
+  banner
+    link "Kiji | 技術メモの置き場"
+      StaticText "Kiji"
+    search
+      searchbox "記事をさがす"
+  main
+    form
+      textbox "キーワード" value="ios mdm"
+        StaticText "ios mdm"
+    paragraph
+      StaticText "空白で区切ると、すべての語を含む記事をさがします。"
+    navigation "検索結果の種類"
+      link "記事3"
+        StaticText "記事"
+        StaticText "3"
+    article
+      link "はじめての iOS MDM: 端末を登録するまで"
+        heading "はじめての iOS MDM: 端末を登録するまで" level=2
+          StaticText "はじめての iOS MDM: 端末を登録するまで"
+      StaticText "ひなた"
+      time
+        StaticText "2026/03/02"
+      generic "いいねされた数"
+        StaticText "♥ 12"
+    article
+      link "iOS の MDM で配る構成プロファイルの設計メモ"
+        heading "iOS の MDM で配る構成プロファイルの設計メモ" level=2
+          StaticText "iOS の MDM で配る構成プロファイルの設計メモ"
+      StaticText "そら"
+      time
+        StaticText "2026/04/18"
+      generic "いいねされた数"
+        StaticText "♥ 34"
+    article
+      link "MDM で iOS 端末の紛失に備える"
+        heading "MDM で iOS 端末の紛失に備える" level=2
+          StaticText "MDM で iOS 端末の紛失に備える"
+      StaticText "なぎ"
+      time
+        StaticText "2026/06/07"
+      generic "いいねされた数"
+        StaticText "♥ 5"
+  contentinfo
+    navigation "フッター"
+      list
+        listitem level=1
+          link "トップ"
+            StaticText "トップ"
+        listitem level=1
+          link "検索"
+            StaticText "検索"
+  alert

@@ -1,0 +1,24 @@
+RootWebArea "Kiji" focused
+  banner
+    link "Kiji | 技術メモの置き場"
+      StaticText "Kiji"
+    search
+      searchbox "記事をさがす"
+  main
+    heading "技術メモの置き場" level=1
+      StaticText "技術メモの置き場"
+    paragraph
+      StaticText "キーワードで"
+      link "記事をさがす"
+        StaticText "記事をさがす"
+      StaticText "ことができます。"
+  contentinfo
+    navigation "フッター"
+      list
+        listitem level=1
+          link "トップ"
+            StaticText "トップ"
+        listitem level=1
+          link "検索"
+            StaticText "検索"
+  alert

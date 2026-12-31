@@ -14,7 +14,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::css::PseudoElement;
 use crate::dom::{Document, Element, Namespace, NodeData, NodeId};
-use crate::style::{Display, ListStyle, Piece, Styles};
+use crate::style::{Display, Inner, ListStyle, Piece, Styles};
 
 /// One node of the accessibility tree. Ignored nodes are not represented.
 #[derive(Debug, Clone, PartialEq)]
@@ -191,10 +191,11 @@ impl Builder<'_> {
         while let Some(node) = parent.filter(|node| self.display(*node) == Display::Contents) {
             parent = self.document.parent_element(node);
         }
-        match parent.map(|parent| self.display(parent)) {
-            Some(Display::Flex) if display.is_inline_level() => Display::Block,
-            _ => display,
-        }
+        // The container may itself be inline-level (inline-flex, inline-grid).
+        let container = parent
+            .and_then(|parent| self.styles.get(parent))
+            .is_some_and(|style| matches!(style.inner, Inner::Flex | Inner::Grid));
+        if container && display.is_inline_level() { Display::Block } else { display }
     }
 
     /// Whether the element is a block container whose content is all inline-level.

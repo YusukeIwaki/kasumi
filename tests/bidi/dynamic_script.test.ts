@@ -106,3 +106,18 @@ test("scripts that are not classic scripts, or are not in the document, are not 
   await Bun.sleep(150);
   expect(await evaluate("String(window.order)")).toBe("undefined");
 });
+
+test("inserted style sheets apply when they arrive, with a load or error event each", async () => {
+  await navigate("/styles.html");
+  await evaluate("again");
+  expect((await evaluate("events.join('|')")).split("|")).toEqual([
+    "after the insertions []",
+    "load fast [fast]",
+    "error /broken.css",
+    "load slow [slow,fast]",
+    // The load event of the window waited for all three.
+    "window load:4",
+    "inserted again",
+    "load fast again [slow,fast]",
+  ]);
+});

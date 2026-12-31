@@ -957,6 +957,37 @@ impl Runtime {
         }
     }
 
+    /// Requests the style sheets of the `link` elements scripts have inserted
+    /// since the last look. Each element gets a load or error event once its
+    /// sheet is in or has failed (HTML §4.6.7.2), which is at once for a
+    /// sheet the page already has.
+    fn start_sheets(&mut self) {
+        for context in &mut self.contexts {
+            let links = std::mem::take(&mut context.page.borrow_mut().inserted_sheets);
+            if links.is_empty() {
+                continue;
+            }
+            request_stylesheets(context, &mut self.client, &mut self.fetches);
+            for link in links {
+                let state = {
+                    let page = &mut *context.page.borrow_mut();
+                    let Some(target) = js::sheet_of(page, link) else { continue };
+                    match page.stylesheets.get(&target.href) {
+                        Some(Stylesheet::Loading) => {
+                            page.awaited_sheets.push((link, target.href));
+                            continue;
+                        }
+                        Some(Stylesheet::Loaded(_)) => true,
+                        Some(Stylesheet::Failed) => false,
+                        // Not in the document any more.
+                        None => continue,
+                    }
+                };
+                context.fire("sheetLoaded", &format!("{}, {state}", link.index()));
+            }
+        }
+    }
+
     /// Sends the requests that scripts have made since the last look, and
     /// drops the ones they have given up on.
     fn start_requests(&mut self) {
@@ -993,6 +1024,7 @@ impl Runtime {
             aborted.extend(page.aborted.drain(..).map(|script| (context.info.id.clone(), script)));
         }
         self.start_scripts();
+        self.start_sheets();
         for (id, script, fetch) in started {
             let Ok(context) = self.context(&id) else { continue };
             let asker = Asker::resource(&context.page.borrow(), Dest::Empty, "cors");
@@ -1946,7 +1978,18 @@ impl Runtime {
             }
             Purpose::Stylesheet(href) => {
                 let sheet = text(response).map_or(Stylesheet::Failed, Stylesheet::Loaded);
-                context.page.borrow_mut().stylesheets.insert(href, sheet);
+                let loaded = matches!(sheet, Stylesheet::Loaded(_));
+                let links: Vec<NodeId> = {
+                    let page = &mut *context.page.borrow_mut();
+                    let (arrived, waiting) =
+                        page.awaited_sheets.drain(..).partition(|(_, awaited)| *awaited == href);
+                    page.awaited_sheets = waiting;
+                    page.stylesheets.insert(href, sheet);
+                    arrived.into_iter().map(|(link, _)| link).collect()
+                };
+                for link in links {
+                    context.fire("sheetLoaded", &format!("{}, {loaded}", link.index()));
+                }
                 self.advance(&id);
                 self.retry_parked();
             }

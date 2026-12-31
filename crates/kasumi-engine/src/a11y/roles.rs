@@ -178,7 +178,15 @@ pub(super) fn native(
         }
         "nav" => Native::role("navigation"),
         "main" => Native::role("main"),
-        "aside" => Native::role("complementary"),
+        // Chromium: inside sectioning content, an aside is a landmark only
+        // when it has a name; a title counts. (Inside `main` it always is.)
+        "aside"
+            if !has_ancestor(&["article", "aside", "nav", "section"])
+                || name::has_author_name(element)
+                || element.attribute("title").is_some_and(|title| !title.trim().is_empty()) =>
+        {
+            Native::role("complementary")
+        }
         "article" => Native::role("article"),
         // A section is a landmark only when it has a name; a title counts.
         "section"

@@ -589,8 +589,14 @@ impl Layout<'_> {
         let mut max_content;
         match style.inner {
             Inner::Flex => {
-                let inner_height =
-                    given_height.map(|height| (height - top_edge - bottom_edge).max(0.0));
+                let inner = |height: f32| (height - top_edge - bottom_edge).max(0.0);
+                let mut inner_height = given_height.map(inner);
+                // A column that is shorter than its `min-height` has that
+                // much room to share out among its items.
+                if style.flex_column && inner_height.is_none() {
+                    let min = style.min_height.resolve_or(0.0);
+                    inner_height = min.map(|min| inner(outer(min, top_edge + bottom_edge)));
+                }
                 (content_height, max_content) =
                     self.flex(id, style, content_width, inner_height, &mut content);
             }
@@ -2151,6 +2157,9 @@ impl Layout<'_> {
         output: &mut Vec<Rect>,
     ) -> (f32, f32) {
         let mut fragments = Vec::new();
+        // The boxes among the items that grow: where each is in `fragments`,
+        // and its `flex-grow`.
+        let mut growing = Vec::new();
         let mut max_content = 0.0f32;
         for node in items {
             let Some(item) = self.style(*node).filter(|_| self.is_box(*node)) else {
@@ -2160,6 +2169,9 @@ impl Layout<'_> {
                 continue;
             };
             let align = item.align_self.unwrap_or(style.align_items);
+            if item.flex_grow > 0.0 {
+                growing.push((fragments.len(), *node, item.flex_grow, align == Align::Stretch));
+            }
             // Stretched items fill the width; others are as wide as their content.
             let fragment = if align == Align::Stretch {
                 self.block(*node, width, Forced::default())
@@ -2173,7 +2185,23 @@ impl Layout<'_> {
         let total: f32 =
             fragments.iter().map(|(f, _)| f.height + f.margin_top + f.margin_bottom).sum::<f32>()
                 + gaps;
-        let free = height.map_or(0.0, |height| (height - total).max(0.0));
+        let mut free = height.map_or(0.0, |height| (height - total).max(0.0));
+        // CSS Flexbox §9.7: the free space goes to the items that grow, in
+        // proportion to their factors (all of it once they add up to 1).
+        let factors: f32 = growing.iter().map(|(_, _, grow, _)| grow).sum();
+        if free > 0.0 && factors > 0.0 {
+            for (index, node, grow, stretched) in growing {
+                let (fragment, _) = &fragments[index];
+                let forced = Forced {
+                    // A stretched item works its width out as before.
+                    width: (!stretched).then_some(fragment.width),
+                    height: Some(fragment.height + free * grow / factors.max(1.0)),
+                    center: false,
+                };
+                fragments[index].0 = self.block(node, width, forced);
+            }
+            free *= (1.0 - factors).max(0.0);
+        }
         let count = fragments.len() as f32;
         let (mut y, between) = match style.justify_content {
             Align::Center => (free / 2.0, 0.0),

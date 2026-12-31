@@ -1,0 +1,91 @@
+RootWebArea "はじめての iOS MDM: 端末を登録するまで | Kiji" focused
+  banner
+    link "Kiji | 技術メモの置き場"
+      StaticText "Kiji"
+    search
+      searchbox "記事をさがす"
+  main
+    article
+      sectionheader
+        heading "はじめての iOS MDM: 端末を登録するまで" level=1
+          StaticText "はじめての iOS MDM: 端末を登録するまで"
+        StaticText "ひなた"
+        time
+          StaticText "2026/03/02"
+        StaticText "に公開"
+      list "トピック"
+        listitem level=1
+          link "iOS"
+            StaticText "iOS"
+        listitem level=1
+          link "MDM"
+            StaticText "MDM"
+      paragraph
+        StaticText "社内で配る iPhone を "
+        strong
+          StaticText "MDM"
+        StaticText " で管理することになったので、最初に調べたことをまとめます。"
+      heading "MDM でできること" level=2
+        StaticText "MDM でできること"
+      list
+        listitem level=1
+          ListMarker "• "
+          StaticText "設定をまとめて配る"
+        listitem level=1
+          ListMarker "• "
+          StaticText "アプリを配る"
+        listitem level=1
+          ListMarker "• "
+          StaticText "なくした端末を遠隔で消去する"
+      heading "登録の流れ" level=2
+        StaticText "登録の流れ"
+      list
+        listitem level=1
+          ListMarker "1. "
+          StaticText "サーバーが登録用のプロファイルを作る"
+        listitem level=1
+          ListMarker "2. "
+          StaticText "端末がプロファイルを入れる"
+        listitem level=1
+          ListMarker "3. "
+          StaticText "端末がサーバーに定期的に問い合わせる"
+      code
+        StaticText "POST /checkin\nMessageType: Authenticate"
+      blockquote
+        paragraph
+          StaticText "プッシュ通知は「問い合わせに来て」という合図だけを運びます。"
+      heading "まとめ" level=2
+        StaticText "まとめ"
+      paragraph
+        StaticText "次回は"
+        link "構成プロファイルの設計"
+          StaticText "構成プロファイルの設計"
+        StaticText "を見ていきます。"
+      heading "目次" level=2
+        StaticText "目次"
+      list
+        listitem level=1
+          ListMarker "1. "
+          link "MDM でできること"
+            StaticText "MDM でできること"
+        listitem level=1
+          ListMarker "2. "
+          link "登録の流れ"
+            StaticText "登録の流れ"
+        listitem level=1
+          ListMarker "3. "
+          link "まとめ"
+            StaticText "まとめ"
+      button "いいね 12"
+        StaticText "いいね"
+        StaticText "12"
+  contentinfo
+    navigation "フッター"
+      list
+        listitem level=1
+          link "トップ"
+            StaticText "トップ"
+        listitem level=1
+          link "検索"
+            StaticText "検索"
+  alert

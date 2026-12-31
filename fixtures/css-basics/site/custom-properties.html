@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CSS custom properties</title>
+<style>
+:root {
+  --accent: #2060c0;
+  --surface: #e4ecf4;
+  --gap: 12px;
+  --Case: none;
+  --case: block;
+  --with_underscore: uppercase;
+  --frame: 4px solid var(--accent);
+  --loop-a: var(--loop-b);
+  --loop-b: var(--loop-a);
+}
+body { margin: 16px; font: 16px/1.5 sans-serif; }
+.box { background: var(--surface); border: var(--frame); padding: var(--gap) 24px; margin-bottom: var(--gap); }
+.accent { color: var(--accent); }
+.hidden { display: var(--Case); }
+.shown { display: var(--case); }
+.upper { text-transform: var(--with_underscore); }
+.fallback { display: var(--missing, none); }
+.nested-fallback { text-transform: var(--missing, var(--with_underscore)); }
+.invalid { display: none; }
+.invalid { display: var(--missing); }
+.cycle { display: var(--loop-a, none); }
+.local { --accent: #c02020; --surface: #f4e4e4; }
+.marker::before { content: var(--label); }
+.plain { list-style: var(--Case); }
+</style>
+</head>
+<body>
+<h1>CSS custom properties</h1>
+<div class="box">Background, border and padding from <span class="accent">properties of the root</span>.</div>
+<div class="box local">Overridden <span class="accent">for this box and what is inside</span>.</div>
+<p class="hidden">Hidden: names are case-sensitive, so this is display none.</p>
+<span class="shown">Shown as a block,</span> <span class="upper">in capitals through a name with an underscore.</span>
+<p class="fallback">Hidden by a fallback.</p>
+<p class="nested-fallback">A fallback that is itself a property.</p>
+<p class="invalid">Shown: a var() without a value makes the declaration unset.</p>
+<p class="cycle">Hidden: properties in a cycle have no value, so the fallback applies.</p>
+<p class="marker" style="--label: 'Set inline: '">generated content.</p>
+<ul class="plain"><li>No marker</li></ul>
+<p style="display: VAR( --Case )">Function names are case-insensitive.</p>
+</body>
+</html>

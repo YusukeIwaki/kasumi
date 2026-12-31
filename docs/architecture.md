@@ -78,6 +78,7 @@
 4. **`DOMContentLoaded` 済み。** スタイルシート(`<link>` と `@import`)が全部届いたら `load`。
 
 - スタイルシートは、パーサが止まるたび・終わったときと、スタイルを使う要求(a11y ツリー、スクリーンショット)が来たときに、文書から探して未取得のものを要求する。届いていないものがある間、a11y ツリーとスクリーンショットの要求は届くまで保留する(エンジンスレッドは止めない)。
+- **スクリプトが挿入した `link` 要素**は、スクリプトの実行が終わったところで見に行く(`Page::inserted_sheets` → `Runtime::start_sheets`)。スタイルシートを指していれば要求し、届いたらその要素に `load`、取得できなければ `error` を送る(`Page::awaited_sheets`)。ページがすでに持っているシートなら、要求せずにイベントだけを(挿入とは別の機会に)送る。バンドラのランタイムは、CSS のチャンクをこの `load` で待ってからページを切り替える(Turbopack)。対象は、スクリプトが直接挿入した `link` だけ: パーサが置いた `link` と、挿入された部分木の奥にある `link` は、シートは読むがイベントは送らない(#105)。
 - 進行中のナビゲーションがあるコンテキストで新しいナビゲーションを始めると、前のものは中止になる(`navigationAborted`、待っていた `navigate` は `unknown error`)。コンテキストを閉じたときも、待っていた `navigate` はエラーで終わる。
 - 取得が 30 秒進まなければ失敗にする。
 - 応答を届いた分ずつ受け取る口(`fetch` のストリーミング、Server-Sent Events 用)はまだ無い。HTTP の状態機械は届いた分ずつ進むが、エンジンには完了した応答だけを渡している。
@@ -349,7 +350,7 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 
 - `layout.rs`: 出力は塗りつぶす矩形の列。各ボックスは自分の枠の左上を原点に矩形を作り、親が配置する。
   - ブロックとインラインのフロー(幅の決定、余白の相殺、自動マージン、行の折り返し、`min-` / `max-` の寸法)
-  - flex コンテナ(伸縮、折り返し、主軸と交差軸の揃え、`gap`、自動マージン、縦方向)
+  - flex コンテナ(伸縮、折り返し、主軸と交差軸の揃え、`gap`、自動マージン、縦方向)。縦方向は、高さ(`height`、または中身より大きい `min-height`)の余りを `flex-grow` の比で配る。縮める方(`flex-shrink`)と `flex-basis` は縦方向では見ていない
   - 表の自動レイアウト(列幅は中身から決め、幅の指定があれば比例配分。`border-collapse`、`border-spacing`、`caption`、`colspan`、`rowspan`、セルの `vertical-align`)
   - grid コンテナ。列と行の指定(px / % / fr / `repeat()` / `minmax()` / `auto-fill`、`min-content` / `max-content` / `fit-content()`)、`gap`、自動配置(§8.5 の順。`grid-auto-flow` の `column` と `dense`)、テンプレートの外の暗黙の列と行(`grid-auto-columns` / `grid-auto-rows`)、線の番号・`span`・名前での配置(`grid-template-areas`、`[名前]`)、`justify-items` / `justify-self` / `place-items` / `place-self`。名前は、スタイル計算のときにコンテナの `Grid` を引いて線の番号に直す(`grid_placement`)ので、レイアウトは番号しか知らない。行の `fr` はコンテナの高さが決まっているときだけ分け合い、そうでなければ中身の高さ。`min-content` は一番長い単語の幅で近似する。幅が足りないときに `auto` の列を縮めること、テンプレートより前(線 1 より手前)の暗黙の列、`subgrid`、`masonry` は無い
   - `position: relative` のインラインの箱は、その語と中の箱を 1 つの層にして `z-index` とずらしを効かせる(`inline_items`)。インラインの箱自身の背景・枠・padding は描かない(#99)
@@ -410,6 +411,7 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
    - 規則は、セレクタの右端の複合セレクタが要求する id / クラス / タグ名で索引を作り、要素ごとに候補だけを照合する。カスケードの順序は「オリジンと重要度 → レイヤー(`@layer`)→ 詳細度 → 出現順」。
    - `@supports` は「Chromium が対応しているか」を答える。プロパティと値の一覧は持たないので、他のエンジンのベンダープレフィックスが付いたものだけを非対応とみなす近似(`css/supports.rs`)。
    - `@container`(#80): 規則は、囲んでいる `@container` の条件(`css::ContainerQuery`)を持つ。条件にはコンテナの大きさが要るので、**スタイル計算 → レイアウト → スタイル計算**の順に 2 回計算する(`Page::styles`)。1 回目は `@container` の中の規則を効かせずに計算し、その結果でレイアウトして、コンテナ(`container-type` が `inline-size` / `size` の要素)の内容領域の大きさを取る。2 回目はその大きさで条件を判定する。2 回目が走るのは、`@container` の規則とコンテナの両方がある文書だけ。2 回目は文書全体を計算し直す(コンテナの中だけに絞ってはいない)。1 往復だけなので、クエリの結果で大きさが変わるコンテナが入れ子になっていると、内側の判定は 1 回目の大きさのまま。条件は幅と高さ(`min-` / `max-`、範囲の書き方、`and` / `or` / `not`)だけで、`style()` や `orientation`、コンテナ相対の単位(`cqw` など)は無い。
+   - カスタムプロパティ(CSS Variables): 要素ごとの値の表は `Styles::custom` に持ち、自分で設定していない要素は親の表をそのまま共有する(`Rc`)。値の中の `var()` は設定した要素のところで置き換えておく。普通のプロパティの `var()` は、カスケードの順に並べる前に宣言ごと置き換える(`substitute_declarations`)。値が決まらない `var()`(未定義でフォールバックも無い、循環している)を含む宣言は、仕様どおり `unset` として扱う。名前は大文字と小文字を区別する。`@property` と、`getComputedStyle().getPropertyValue("--x")` は無い。
    - `::before` / `::after` / `::marker` の `content` は、要素とは別に `Styles::generated` に持つ。カウンタ(`counter-reset` / `counter-increment` / `counter()` / `counters()`、リストの暗黙の `list-item`)と引用符の深さ(`open-quote` など、`quotes`、言語ごとの既定)は、全要素のスタイルが出たあとに木を文書順にたどって解決する(`resolve_generated`)。疑似要素自身の `counter-increment` / `counter-reset` は、その要素の子として扱う。カウンタの書式は定義済みのもの(decimal、decimal-leading-zero、roman、alpha / latin、lower-greek、disc / circle / square、none)だけで、`@counter-style` は持たない。a11y は生成された文字を `StaticText` として出す。レイアウトでは、`::before` / `::after` の箱とその中の文字に、文書の節の数より先の番号を仮の `NodeId` として振り(`layout.rs` の `Origin`)、要素の子の前後に普通の箱として並べる。`content` が空でも箱はできる。当たり判定では元の要素に戻す。
    - 算出結果は `Page::styles` がキャッシュする。キーは、文書の改訂番号(`Document::revision`。DOM を変えるメソッドがすべて更新する)、届いたスタイルシートの数、フォーカスと `:target`。DOM を変える経路を `Document` の `&mut self` メソッド以外に作らないこと。
 5. `a11y::build` が DOM と算出値から `AxNode` の木を作る。ロールは Chromium の内部ロール名。

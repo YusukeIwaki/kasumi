@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Inserted style sheets</title></head>
+<body>
+<h1>Inserted style sheets</h1>
+<p id="slow" class="slow">slow</p>
+<p id="fast" class="fast">fast</p>
+<script>
+window.events = [];
+const applied = () =>
+  ["slow", "fast"].filter((id) => getComputedStyle(document.getElementById(id)).textTransform === "uppercase");
+const add = (href, label = href.split("?")[0]) => {
+  const link = document.createElement("link");
+  link.rel = "stylesheet";
+  link.onload = () => events.push("load " + label + " [" + applied() + "]");
+  link.onerror = () => events.push("error " + label);
+  link.href = href;
+  document.head.appendChild(link);
+  return link;
+};
+add("/sheet.css?name=slow&delay=150", "slow");
+add("/sheet.css?name=fast&delay=0", "fast");
+add("/broken.css?delay=70");
+events.push("after the insertions [" + applied() + "]");
+window.addEventListener("load", () => {
+  events.push("window load:" + events.length);
+  // A sheet the page already has: the event still comes, and not at once.
+  window.again = new Promise((resolve) => {
+    add("/sheet.css?name=fast&delay=0", "fast again").addEventListener("load", resolve);
+    events.push("inserted again");
+  });
+});
+</script>
+</body>
+</html>

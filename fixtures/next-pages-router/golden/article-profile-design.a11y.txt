@@ -1,0 +1,82 @@
+RootWebArea "iOS の MDM で配る構成プロファイルの設計メモ | Kiji" focused
+  banner
+    link "Kiji | 技術メモの置き場"
+      StaticText "Kiji"
+    search
+      searchbox "記事をさがす"
+  main
+    article
+      sectionheader
+        heading "iOS の MDM で配る構成プロファイルの設計メモ" level=1
+          StaticText "iOS の MDM で配る構成プロファイルの設計メモ"
+        StaticText "そら"
+        time
+          StaticText "2026/04/18"
+        StaticText "に公開"
+      list "トピック"
+        listitem level=1
+          link "iOS"
+            StaticText "iOS"
+        listitem level=1
+          link "MDM"
+            StaticText "MDM"
+        listitem level=1
+          link "設計"
+            StaticText "設計"
+      paragraph
+        StaticText "構成プロファイルを 1 つにまとめると、少し変えるだけで全部を入れ直すことになります。"
+      heading "プロファイルは小さく分ける" level=2
+        StaticText "プロファイルは小さく分ける"
+      paragraph
+        StaticText "Wi-Fi、証明書、制限は"
+        emphasis
+          StaticText "別々の"
+        StaticText "プロファイルにしておくと、変更の影響が小さくなります。"
+      heading "分け方の例" level=2
+        StaticText "分け方の例"
+      table
+        rowgroup
+          row
+            columnheader "プロファイル"
+              StaticText "プロファイル"
+            columnheader "変える頻度"
+              StaticText "変える頻度"
+        row
+          cell "Wi-Fi"
+            StaticText "Wi-Fi"
+          cell "年に数回"
+            StaticText "年に数回"
+        row
+          cell "証明書"
+            StaticText "証明書"
+          cell "毎年"
+            StaticText "毎年"
+        row
+          cell "制限"
+            StaticText "制限"
+          cell "ほぼ変えない"
+            StaticText "ほぼ変えない"
+      heading "目次" level=2
+        StaticText "目次"
+      list
+        listitem level=1
+          ListMarker "1. "
+          link "プロファイルは小さく分ける"
+            StaticText "プロファイルは小さく分ける"
+        listitem level=1
+          ListMarker "2. "
+          link "分け方の例"
+            StaticText "分け方の例"
+      button "いいね 34"
+        StaticText "いいね"
+        StaticText "34"
+  contentinfo
+    navigation "フッター"
+      list
+        listitem level=1
+          link "トップ"
+            StaticText "トップ"
+        listitem level=1
+          link "検索"
+            StaticText "検索"
+  alert

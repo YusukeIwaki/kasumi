@@ -39,6 +39,22 @@ RootWebArea "CSS display" focused
   StaticText "flex item one"
   StaticText "flex item two"
   paragraph
+    StaticText "Text in "
+    StaticText "an inline-flex box"
+    StaticText "and"
+    StaticText "its end"
+    StaticText " and in "
+    StaticText "an inline-grid box"
+    StaticText "too"
+    StaticText "."
+  paragraph
+    button "Named by flex items"
+      StaticText "Named by"
+      StaticText "flex items"
+  StaticText "Text in a grid"
+  StaticText "item"
+  StaticText "between items"
+  paragraph
     StaticText "Child of display contents"
   listitem level=1
     ListMarker "• "

@@ -9,5 +9,6 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["tests", "tools", "fixtures"]
+  "include": ["tests", "tools", "fixtures"],
+  "exclude": ["fixtures/*/src"]
 }

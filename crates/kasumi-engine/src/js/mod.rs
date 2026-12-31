@@ -84,6 +84,12 @@ pub(crate) struct Page {
     pub inserted_scripts: Vec<(NodeId, String)>,
     /// How many of those are on their way. The load event waits for them.
     pub loading_scripts: usize,
+    /// The `link` elements scripts have inserted since the event loop last
+    /// looked. Those that name a style sheet get a load or error event.
+    pub inserted_sheets: Vec<NodeId>,
+    /// The inserted `link` elements whose style sheet is on its way, with
+    /// the address it was requested at.
+    pub awaited_sheets: Vec<(NodeId, String)>,
     /// The styles computed last, and what they were computed from.
     pub computed: RefCell<Option<(StylesKey, Rc<Styles>)>>,
     /// The layout made last, and what it was made from.
@@ -265,6 +271,22 @@ pub(crate) fn author_styles(page: &Page, missing: &mut Vec<Url>) -> AuthorStyles
         }
     }
     styles
+}
+
+/// The address of the style sheet a `link` element names, if it names one
+/// that applies.
+pub(crate) fn sheet_of(page: &Page, link: NodeId) -> Option<Url> {
+    let element = page.document.element(link)?;
+    let rel = element.attribute("rel").unwrap_or("").to_ascii_lowercase();
+    let mut tokens = rel.split_ascii_whitespace();
+    if element.name != "link"
+        || !tokens.clone().any(|token| token == "stylesheet")
+        || tokens.any(|token| token == "alternate")
+        || !css::media_matches(element.attribute("media").unwrap_or(""))
+    {
+        return None;
+    }
+    url::parse_fetchable(element.attribute("href")?, Some(page.url.as_ref()?)).ok()
 }
 
 fn external_stylesheet(
@@ -573,6 +595,11 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
             let script = node(0)?;
             let source = element(&page.document, script)?.attribute("src").unwrap_or("").to_owned();
             page.inserted_scripts.push((script, source));
+            JsValue::Undefined
+        }
+        // HTML §4.6.7.2: a `link` element that a script has inserted.
+        "loadSheet" => {
+            page.inserted_sheets.push(node(0)?);
             JsValue::Undefined
         }
         // What the prelude found when it tested the patterns of the inputs.

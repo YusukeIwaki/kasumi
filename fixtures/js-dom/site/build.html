@@ -79,6 +79,29 @@ log("body parent", document.body.parentNode === document.documentElement);
 log("documentElement parent", document.documentElement.parentNode === document);
 log("contains", [root.contains(first), first.contains(root), root.contains(root)]);
 log("siblings", [first.previousSibling.textContent, first.nextSibling]);
+const twin = (html) => {
+  const holder = document.createElement("div");
+  holder.innerHTML = html;
+  return holder.firstChild;
+};
+const original = twin('<p class="a" title="t">text <b>bold</b><!--note--></p>');
+log("isEqualNode of a clone", original.isEqualNode(original.cloneNode(true)));
+log("isEqualNode of a shallow clone", original.isEqualNode(original.cloneNode(false)));
+log("isEqualNode with attributes in another order", original.isEqualNode(twin('<p title="t" class="a">text <b>bold</b><!--note--></p>')));
+log("isEqualNode with another attribute value", original.isEqualNode(twin('<p class="b" title="t">text <b>bold</b><!--note--></p>')));
+log("isEqualNode with one attribute more", original.isEqualNode(twin('<p class="a" title="t" lang="en">text <b>bold</b><!--note--></p>')));
+log("isEqualNode with other text", original.isEqualNode(twin('<p class="a" title="t">Text <b>bold</b><!--note--></p>')));
+log("isEqualNode with another comment", original.isEqualNode(twin('<p class="a" title="t">text <b>bold</b><!--other--></p>')));
+log("isEqualNode with another element", original.isEqualNode(twin('<div class="a" title="t">text <b>bold</b><!--note--></div>')));
+log("isEqualNode of text and comment", document.createTextNode("x").isEqualNode(document.createComment("x")));
+log("isEqualNode of null", original.isEqualNode(null));
+log("isEqualNode of itself", original.isEqualNode(original));
+const frame = document.createElement("iframe");
+frame.src = "/build.html?inner";
+frame.name = "inner";
+log("iframe is an HTMLIFrameElement", frame instanceof HTMLIFrameElement && frame instanceof HTMLElement);
+log("iframe src and name", [frame.src === location.origin + "/build.html?inner", frame.getAttribute("src"), frame.name]);
+log("div is not an HTMLIFrameElement", document.createElement("div") instanceof HTMLIFrameElement);
 </script>
 </body>
 </html>

@@ -27,6 +27,22 @@ RootWebArea "Landmarks" focused
       sectionfooter
         paragraph
           StaticText "Article footer"
+      paragraph
+        StaticText "Aside of the article: no name, so no landmark."
+      complementary "Named aside"
+        paragraph
+          StaticText "Named aside of the article."
+      complementary "Titled aside"
+        paragraph
+          StaticText "Titled aside of the article."
+    paragraph
+      StaticText "Aside of a section."
+    navigation "Secondary"
+      paragraph
+        StaticText "Aside of a navigation."
+    complementary
+      paragraph
+        StaticText "Aside of an aside."
     complementary
       paragraph
         StaticText "Related links"

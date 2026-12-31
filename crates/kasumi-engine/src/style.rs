@@ -5,6 +5,7 @@
 //! accessibility tree, which needs to know what is rendered and where lines break.
 
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::OnceLock;
 
 use crate::css::{self, Declaration, Key, Layers, PseudoElement, Rule, State};
@@ -492,8 +493,15 @@ pub(crate) struct Styles {
     containers: HashMap<usize, Container>,
     grids: HashMap<usize, Grid>,
     elements: Vec<Option<Style>>,
+    /// The custom properties of each element that has any.
+    custom: HashMap<usize, Custom>,
     generated: HashMap<(usize, PseudoElement), Generated>,
 }
+
+/// The custom properties of an element (CSS Variables §2), by name with the
+/// dashes, with the `var()` in their values already replaced. Elements share
+/// the map of their parent unless they set a property themselves.
+type Custom = Rc<HashMap<String, String>>;
 
 /// What `container-type` and `container-name` make of an element.
 struct Container {
@@ -675,6 +683,7 @@ pub(crate) fn compute(
         containers: HashMap::new(),
         grids: HashMap::new(),
         elements: vec![None; document.len()],
+        custom: HashMap::new(),
         generated: HashMap::new(),
     };
     let mut counters: HashMap<usize, Counters> = HashMap::new();
@@ -748,7 +757,20 @@ pub(crate) fn compute(
             matched.push(((level, 0, 0, 0), declaration));
         }
 
-        let parent = document.parent_element(node).and_then(|parent| styles.get(parent)).copied();
+        let parent = document.parent_element(node);
+        let custom = {
+            let inherited = parent.and_then(|parent| styles.custom.get(&parent.index()));
+            custom_properties(&mut matched, inherited)
+        };
+        let substituted = substitute_declarations(&matched, custom.as_deref());
+        for (index, declaration) in &substituted {
+            matched[*index].1 = declaration;
+        }
+        if let Some(custom) = &custom {
+            styles.custom.insert(node.index(), Rc::clone(custom));
+        }
+
+        let parent = parent.and_then(|parent| styles.get(parent)).copied();
         let inherited = parent.unwrap_or(Style::INITIAL);
         let style = cascade(&mut matched, &inherited);
         styles.elements[node.index()] = Some(style);
@@ -870,6 +892,11 @@ pub(crate) fn compute(
                 || NO_CONTENT.contains(&element.name.as_str())
             {
                 continue;
+            }
+            // A pseudo-element sees the custom properties of its element.
+            let substituted = substitute_declarations(&matched, custom.as_deref());
+            for (index, declaration) in &substituted {
+                matched[*index].1 = declaration;
             }
             let pseudo_style = cascade(&mut matched, &style);
             // The winning declaration is the last valid one.
@@ -1197,6 +1224,86 @@ fn resolve_generated(
         }
     }
     walk.resolved
+}
+
+/// CSS Variables §2: the custom properties of an element are those of its
+/// parent, and what its own declarations set. Sorts the declarations into
+/// cascade order to see which wins. `None` if there are none at all.
+fn custom_properties(matched: &mut [Matched], inherited: Option<&Custom>) -> Option<Custom> {
+    if !matched.iter().any(|(_, declaration)| declaration.name.starts_with("--")) {
+        return inherited.cloned();
+    }
+    matched.sort_by_key(|(key, _)| *key);
+    let mut all = inherited.map(|inherited| (**inherited).clone()).unwrap_or_default();
+    let own: Vec<&Declaration> =
+        matched.iter().map(|(_, d)| *d).filter(|d| d.name.starts_with("--")).collect();
+    for declaration in &own {
+        all.insert(declaration.name.clone(), declaration.value.clone());
+    }
+    // A property may refer to others of the same element, in any order.
+    for declaration in own {
+        match substitute(&declaration.value, Some(&all), SUBSTITUTION_DEPTH) {
+            Some(value) => all.insert(declaration.name.clone(), value),
+            // Invalid at computed-value time: as if it had not been set.
+            None => all.remove(&declaration.name),
+        };
+    }
+    Some(Rc::new(all))
+}
+
+/// How deep `var()` may lead to further `var()`: enough for real style
+/// sheets, and an end for properties that refer to each other in a cycle.
+const SUBSTITUTION_DEPTH: u8 = 16;
+
+/// CSS Variables §3 `var()`: the value with every `var()` replaced by the
+/// custom property it names, or else by its fallback. `None` if one has neither.
+fn substitute(value: &str, custom: Option<&HashMap<String, String>>, depth: u8) -> Option<String> {
+    let Some(start) = value.to_ascii_lowercase().find("var(") else {
+        return Some(value.to_owned());
+    };
+    let depth = depth.checked_sub(1)?;
+    let open = start + "var".len();
+    let mut level = 0;
+    let close = open
+        + value[open..].char_indices().find_map(|(index, c)| {
+            level += i32::from(c == '(') - i32::from(c == ')');
+            (level == 0).then_some(index)
+        })?;
+    let arguments = &value[open + 1..close];
+    let (name, fallback) = match arguments.split_once(',') {
+        Some((name, fallback)) => (name.trim(), Some(fallback.trim())),
+        None => (arguments.trim(), None),
+    };
+    let replacement = custom
+        .and_then(|custom| custom.get(name))
+        .and_then(|value| substitute(value, custom, depth))
+        .or_else(|| substitute(fallback?, custom, depth))?;
+    let rest = substitute(&value[close + 1..], custom, depth + 1)?;
+    Some(format!("{}{replacement}{rest}", &value[..start]))
+}
+
+/// The declarations that use `var()`, by their index in `matched`, with the
+/// custom properties filled in. One that cannot be filled in is invalid at
+/// computed-value time, and behaves as `unset` (CSS Variables §3.1).
+fn substitute_declarations(
+    matched: &[Matched],
+    custom: Option<&HashMap<String, String>>,
+) -> Vec<(usize, Declaration)> {
+    let uses_var = |declaration: &Declaration| {
+        !declaration.name.starts_with("--")
+            && declaration.value.to_ascii_lowercase().contains("var(")
+    };
+    matched
+        .iter()
+        .enumerate()
+        .filter(|(_, (_, declaration))| uses_var(declaration))
+        .map(|(index, (_, declaration))| {
+            let value = substitute(&declaration.value, custom, SUBSTITUTION_DEPTH)
+                .unwrap_or_else(|| "unset".into());
+            let name = declaration.name.clone();
+            (index, Declaration { name, value, important: declaration.important })
+        })
+        .collect()
 }
 
 /// Sorts the declarations into cascade order and applies them on top of

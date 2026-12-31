@@ -1,0 +1,4 @@
+RootWebArea "Flex columns that grow" focused
+  banner
+  main
+  contentinfo

@@ -1,0 +1,9 @@
+{
+  "description": "Next.js (Pages Router、Turbopack のビルド) で作った記事サイト: getServerSideProps のページのハイドレーション、fetch で取る検索結果、next/link と router.push によるクライアント側の遷移(/_next/data の JSON、チャンクの動的読み込み、pushState)。ページは load のあとも変わるので、ゴールデンは落ち着いた状態の DOM をスクリプト抜きで書き出した /after/ のページから採り、tests/scenarios/next-pages-router.test.ts が動くページの行き着いた状態をそれと比べる。",
+  "pages": [
+    { "name": "home", "path": "/after/home.html", "a11y": "pass", "image": "pass" },
+    { "name": "search-results", "path": "/after/search-results.html", "a11y": "pass", "image": "pass" },
+    { "name": "article-first-steps", "path": "/after/article-first-steps.html", "a11y": "pass", "image": "pass" },
+    { "name": "article-profile-design", "path": "/after/article-profile-design.html", "a11y": "pass", "image": "pass" }
+  ]
+}

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Flex columns that grow</title>
+<style>
+body { margin: 0; font-family: sans-serif; }
+.page { display: flex; flex-direction: column; min-height: 100vh; }
+.page > header { height: 60px; background: #1c4bb8; }
+.page > main { flex: 1; display: flex; gap: 24px; padding: 24px; background: #fdf3d0; }
+.page > footer { height: 80px; background: #333333; }
+.fixed { display: flex; flex-direction: column; gap: 10px; width: 300px; height: 400px; padding: 10px; background: #e8eefc; }
+.fixed > .one { flex-grow: 1; background: #e03a2f; }
+.fixed > .two { flex-grow: 2; background: #2a9d4a; }
+.fixed > .none { height: 40px; background: #7b3fb8; }
+.short { display: flex; flex-direction: column; width: 300px; min-height: 200px; background: #dddddd; }
+.short > .tall { height: 260px; background: #f2b632; }
+.short > .rest { flex: 1; background: #1c4bb8; }
+</style>
+</head>
+<body>
+<div class="page">
+<header></header>
+<main>
+<div class="fixed"><div class="none"></div><div class="one"></div><div class="two"></div></div>
+<div class="short"><div class="tall"></div><div class="rest"></div></div>
+</main>
+<footer></footer>
+</div>
+</body>
+</html>

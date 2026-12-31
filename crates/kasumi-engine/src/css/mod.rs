@@ -109,7 +109,11 @@ pub(crate) fn parse_declarations(source: &str) -> Vec<Declaration> {
         .into_iter()
         .filter_map(|declaration| {
             let (name, value) = declaration.split_once(':')?;
-            let name = name.trim().to_ascii_lowercase();
+            // The names of custom properties are case-sensitive, and any
+            // identifier (CSS Variables §2).
+            let name = name.trim();
+            let custom = name.starts_with("--") && !name.contains(char::is_whitespace);
+            let name = if custom { name.to_owned() } else { name.to_ascii_lowercase() };
             let mut value = value.trim();
             // CSS Cascade §6.4.2: "!" then optional white space then "important".
             let mut important = false;
@@ -119,8 +123,8 @@ pub(crate) fn parse_declarations(source: &str) -> Vec<Declaration> {
                 important = true;
                 value = value[..bang].trim_end();
             }
-            let valid_name =
-                !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+            let valid_name = custom
+                || !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
             (valid_name && !value.is_empty()).then(|| Declaration {
                 name,
                 value: value.to_owned(),

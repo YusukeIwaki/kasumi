@@ -17,7 +17,13 @@
     <header><h2>Article header</h2></header>
     <p>Article body.</p>
     <footer><p>Article footer</p></footer>
+    <aside><p>Aside of the article: no name, so no landmark.</p></aside>
+    <div><aside aria-label="Named aside"><p>Named aside of the article.</p></aside></div>
+    <aside title="Titled aside"><p>Titled aside of the article.</p></aside>
   </article>
+  <section><aside><p>Aside of a section.</p></aside></section>
+  <nav aria-label="Secondary"><aside><p>Aside of a navigation.</p></aside></nav>
+  <aside><aside><p>Aside of an aside.</p></aside></aside>
   <aside><p>Related links</p></aside>
   <form><p>Unnamed form</p></form>
   <form aria-label="Named form"><p>Named form</p></form>

@@ -52,3 +52,38 @@ export async function clickAndWaitForLoad(
     await Bun.sleep(10);
   }
 }
+
+/** WebDriver's characters for the keys that produce none. */
+export const KEYS = { Enter: "\uE006" } as const;
+
+/** Presses and releases each key in turn, into whatever has focus. */
+export async function type(bidi: BidiClient, context: string, text: string): Promise<void> {
+  await bidi.send("input.performActions", {
+    context,
+    actions: [
+      {
+        type: "key",
+        id: "keyboard",
+        actions: [...text].flatMap((value) => [
+          { type: "keyDown", value },
+          { type: "keyUp", value },
+        ]),
+      },
+    ],
+  });
+  await bidi.send("input.releaseActions", { context });
+}
+
+/**
+ * Polls until `probe` returns something other than undefined, for changes
+ * that come without a load event (a fetch, a client-side route change).
+ */
+export async function waitFor<T>(probe: () => Promise<T | undefined>, timeout = 5000): Promise<T> {
+  const deadline = Date.now() + timeout;
+  for (;;) {
+    const found = await probe();
+    if (found !== undefined) return found;
+    if (Date.now() > deadline) throw new Error(`nothing after ${timeout} ms`);
+    await Bun.sleep(20);
+  }
+}

@@ -1,0 +1,66 @@
+{
+  "/": {
+    "file": "captured/0.html",
+    "type": "text/html; charset=utf-8"
+  },
+  "/search": {
+    "file": "captured/1.html",
+    "type": "text/html; charset=utf-8"
+  },
+  "/search?q=ios+mdm": {
+    "file": "captured/2.html",
+    "type": "text/html; charset=utf-8"
+  },
+  "/_next/data/fixture/search.json?q=ios+mdm": {
+    "file": "captured/3.json",
+    "type": "application/json; charset=utf-8"
+  },
+  "/api/search?q=ios+mdm": {
+    "file": "captured/4.json",
+    "type": "application/json; charset=utf-8"
+  },
+  "/search?q=android": {
+    "file": "captured/5.html",
+    "type": "text/html; charset=utf-8"
+  },
+  "/_next/data/fixture/search.json?q=android": {
+    "file": "captured/6.json",
+    "type": "application/json; charset=utf-8"
+  },
+  "/api/search?q=android": {
+    "file": "captured/7.json",
+    "type": "application/json; charset=utf-8"
+  },
+  "/hinata/articles/ios-mdm-first-steps": {
+    "file": "captured/8.html",
+    "type": "text/html; charset=utf-8"
+  },
+  "/_next/data/fixture/hinata/articles/ios-mdm-first-steps.json?username=hinata&slug=ios-mdm-first-steps": {
+    "file": "captured/9.json",
+    "type": "application/json; charset=utf-8"
+  },
+  "/sora/articles/ios-mdm-profile-design": {
+    "file": "captured/10.html",
+    "type": "text/html; charset=utf-8"
+  },
+  "/_next/data/fixture/sora/articles/ios-mdm-profile-design.json?username=sora&slug=ios-mdm-profile-design": {
+    "file": "captured/11.json",
+    "type": "application/json; charset=utf-8"
+  },
+  "/nagi/articles/mdm-lost-device": {
+    "file": "captured/12.html",
+    "type": "text/html; charset=utf-8"
+  },
+  "/_next/data/fixture/nagi/articles/mdm-lost-device.json?username=nagi&slug=mdm-lost-device": {
+    "file": "captured/13.json",
+    "type": "application/json; charset=utf-8"
+  },
+  "/hinata/articles/android-work-profile": {
+    "file": "captured/14.html",
+    "type": "text/html; charset=utf-8"
+  },
+  "/_next/data/fixture/hinata/articles/android-work-profile.json?username=hinata&slug=android-work-profile": {
+    "file": "captured/15.json",
+    "type": "application/json; charset=utf-8"
+  }
+}
