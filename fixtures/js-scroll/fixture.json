@@ -1,0 +1,11 @@
+{
+  "description": "文書のスクロール: scrollTo / scrollBy / scrollTop、scrollIntoView の block と inline、scroll イベント、固定された箱、スクロールに追従する IntersectionObserver。/ はスクロールしながら結果を書き足すページで、/after.html は書き終えた状態(Chromium で / を開いて書き出したもの)。ゴールデンは後者だけで、tests/bidi/scroll.test.ts が / の終わった状態を after のゴールデンと比べる。",
+  "pages": [
+    {
+      "name": "after",
+      "path": "/after.html",
+      "a11y": "pass",
+      "image": "pass"
+    }
+  ]
+}

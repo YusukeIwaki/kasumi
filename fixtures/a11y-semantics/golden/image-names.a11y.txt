@@ -1,0 +1,34 @@
+RootWebArea "White space in image names" focused
+  paragraph
+    image "Two words"
+  paragraph
+    image " Leading and trailing "
+  paragraph
+    image "Line break and tab"
+  paragraph
+    image "No-break  spaces"
+  paragraph
+    image "  "
+  paragraph
+    link "Linked image and text"
+      image "Linked image"
+      StaticText " and text"
+  paragraph
+    image "Title with spaces"
+  paragraph
+    image "Label with spaces"
+  paragraph
+    button "Button label"
+    button "Button title"
+  paragraph
+    textbox "Placeholder with spaces"
+    textbox " Input label "
+  paragraph
+    button "Image button"
+    button "Submit value"
+      StaticText "Submit    value"
+  paragraph
+    image "Svg label"
+    image "Svg title"
+  paragraph
+    image "Span image"

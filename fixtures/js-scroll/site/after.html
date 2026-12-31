@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<title>Scrolling the document</title>
+<style>
+body { margin: 0; }
+.box { width: 100px; height: 100px; background: #1c4bb8; }
+#spacer { height: 2000px; }
+#tail { height: 2000px; }
+#wide { position: absolute; left: 1900px; top: 2100px; }
+#pinned { position: fixed; left: 500px; top: 10px; width: 50px; height: 50px; background: #e03a2f; }
+#log { position: absolute; left: 300px; top: 0; margin: 0; font-size: 10px; }
+</style>
+</head>
+<body>
+<h1 style="position: absolute; left: 300px; top: -40px">Scrolling the document</h1>
+<div id="first" class="box"></div>
+<div id="spacer"></div>
+<div id="target" class="box"></div>
+<div id="tail"></div>
+<div id="wide" class="box"></div>
+<div id="pinned"><span id="pinned-child">x</span></div>
+<ol id="log"><li>at the start: [0,0,0,0,0,0]</li><li>the scrolling element: [true,4200,2000,1024,1280]</li><li>the body: [0,4200,4200]</li><li>scrollTo takes effect at once: [0,500]</li><li>the event comes later: 0</li><li>boxes move up: [-500,1600,0]</li><li>fixed boxes stay: [10,500,true]</li><li>offsets are of the document: [2100,10]</li><li>the scrolling element follows: [500,500,0]</li><li>one scroll, these events: ["document true true false 500","onscroll","window true 3"]</li><li>no event without a move: 0</li><li>two moves in one go: ["document true true false 700"]</li><li>stops at the end: [0,3176]</li><li>stops at the right edge: [720,0]</li><li>stops at the start: [0,0]</li><li>with a dictionary: [0,300]</li><li>one axis keeps the other: [40,300]</li><li>scroll is scrollTo: [0,10]</li><li>scrollBy: [0,60]</li><li>scrollBy with a dictionary: [0,40]</li><li>numbers as text: [0,120]</li><li>what is no number is zero: [0,0]</li><li>through scrollTop: [[0,700],700]</li><li>through scrollLeft: [[30,700],30]</li><li>the body does not scroll: [[30,700],0]</li><li>nor does a box: [[30,700],0]</li><li>scrollTo of the root element: [0,800]</li><li>scrollBy of the root element: [0,810]</li><li>scrollIntoView: [0,2100]</li><li>scrollIntoView(true): [0,2100]</li><li>scrollIntoView(false): [0,1176]</li><li>block start: [0,2100]</li><li>block center: [0,1638]</li><li>block end: [0,1176]</li><li>nearest from above: [0,1176]</li><li>nearest from below: [0,2100]</li><li>nearest when in view: [0,1500]</li><li>nearest when half in view: [0,2100]</li><li>up to the first box: [0,0]</li><li>a fixed box: [0,400]</li><li>to the side too: [720,2100]</li><li>inline start: [720,2100]</li><li>inline center: [720,1638]</li><li>inline end: [720,1176]</li><li>an empty dictionary: [0,2100]</li><li>a box that is not laid out: [0,123]</li><li>an observer is told as its target scrolls in and out: ["false 2100","true 100","false 2100"]</li></ol>
+
+
+
+</body></html>

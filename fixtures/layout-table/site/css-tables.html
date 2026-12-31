@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tables made with CSS</title>
+<style>
+body { font-family: sans-serif; }
+.table { display: table; width: 100%; table-layout: fixed; margin-bottom: 16px; border: 1px solid #333333; text-align: center; }
+.row { display: table-row; }
+.cell { display: table-cell; padding: 8px 0; background: #e8eefc; }
+.inline-table { display: inline-table; }
+.caption { display: table-caption; }
+.group { display: table-row-group; }
+</style>
+</head>
+<body>
+<div class="table"><a class="cell" href="/trending">Trending</a><a class="cell" href="/alltime">Alltime</a><a class="cell" href="/latest">Latest</a></div>
+<div class="table"><div class="row"><div class="cell">Row one, first</div><div class="cell">Row one, second</div></div><div class="row"><div class="cell">Row two, first</div><div class="cell">Row two, second</div></div></div>
+<div class="table"><div class="caption">A caption box</div><div class="group"><div class="row"><span class="cell">Grouped cell</span></div></div></div>
+<div class="table">Text directly in a table box</div>
+<div class="table"><p>A paragraph in a table box</p></div>
+<span class="inline-table"><span class="cell">Inline table cell</span></span>
+<div class="row"><span class="cell">Row without a table</span></div>
+<div><span class="cell">Cell without a row</span><span class="cell">Second cell</span></div>
+<ul class="table"><li class="cell">List item as a cell</li><li class="cell">Second item</li></ul>
+<nav class="table"><a class="cell" href="/one">Navigation as a table</a></nav>
+<div class="table" role="group" aria-label="Labelled group"><a class="cell" href="/two">Role wins</a></div>
+<div class="table" aria-label="Labelled table box"><a class="cell" href="/three">Labelled</a></div>
+</body>
+</html>

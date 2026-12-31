@@ -38,6 +38,16 @@ pub(super) fn is_labelable(element: &Element) -> bool {
     LABELABLE.contains(&element.name.as_str()) && element.attribute("type") != Some("hidden")
 }
 
+/// A name that comes from an attribute, as Chromium reports it: runs of white
+/// space become one space, and the ends are not trimmed. A value of white
+/// space alone becomes two spaces (one for each end).
+fn from_attribute(value: &str) -> String {
+    match collapse(value).as_str() {
+        " " => "  ".to_owned(),
+        collapsed => collapsed.to_owned(),
+    }
+}
+
 fn non_empty(text: String) -> Option<String> {
     (!text.trim().is_empty()).then_some(text)
 }
@@ -79,8 +89,8 @@ pub(super) fn compute(
         return Some(collapse(label));
     }
     // 2E: the host language's own labelling.
-    let native = match element.name.as_str() {
-        "img" => element.attribute("alt").map(str::to_owned),
+    let attribute = match element.name.as_str() {
+        "img" => element.attribute("alt").map(from_attribute),
         "input" => match element.attribute("type").map(str::to_ascii_lowercase).as_deref() {
             Some(kind @ ("submit" | "reset" | "button")) => {
                 let default = match kind {
@@ -88,15 +98,21 @@ pub(super) fn compute(
                     "reset" => "Reset",
                     _ => "",
                 };
-                Some(element.attribute("value").unwrap_or(default).to_owned())
+                Some(from_attribute(element.attribute("value").unwrap_or(default)))
             }
-            Some("image") => element.attribute("alt").map(str::to_owned),
+            Some("image") => element.attribute("alt").map(from_attribute),
             Some("file") => Some(match element.attribute("multiple") {
                 Some(_) => "Choose Files".to_owned(),
                 None => "Choose File".to_owned(),
             }),
             _ => None,
         },
+        _ => None,
+    };
+    if let Some(name) = attribute.filter(|name| !name.is_empty()) {
+        return Some(name);
+    }
+    let native = match element.name.as_str() {
         "fieldset" => {
             document.child_element(id, "legend").map(|legend| from_content(builder, legend, None))
         }
@@ -115,13 +131,16 @@ pub(super) fn compute(
         return Some(name);
     }
     if is_labelable(element) {
-        let labels: Vec<String> = labels_of(builder, id, element)
-            .into_iter()
-            .map(|label| collapse(&from_content(builder, label, Some(id))).trim().to_owned())
-            .filter(|label| !label.is_empty())
-            .collect();
+        let labels = labels_of(builder, id, element);
         if !labels.is_empty() {
-            return Some(labels.join(" "));
+            let texts: Vec<String> = labels
+                .into_iter()
+                .map(|label| collapse(&from_content(builder, label, Some(id))).trim().to_owned())
+                .filter(|label| !label.is_empty())
+                .collect();
+            // Chromium stops at the labels even when they have no text: the
+            // content, the title and the placeholder are not tried.
+            return non_empty(texts.join(" "));
         }
     }
     // 2F: name from content.
@@ -134,7 +153,7 @@ pub(super) fn compute(
     let fallback = element.attribute("title").filter(|_| role != "generic").or_else(|| {
         element.attribute("placeholder").filter(|_| matches!(role, "textbox" | "searchbox"))
     });
-    fallback.map(str::to_owned).and_then(non_empty)
+    fallback.map(from_attribute).and_then(non_empty)
 }
 
 /// The `label` elements associated with a control: those whose `for` names it,
@@ -274,7 +293,7 @@ pub(super) fn from_content(builder: &Builder, id: NodeId, skip: Option<NodeId>) 
                 // AccName 2C: an embedded control stands for its value.
                 output.push(&value);
             } else if element.name == "img" {
-                output.push(element.attribute("alt").unwrap_or(""));
+                output.push(&from_attribute(element.attribute("alt").unwrap_or("")));
             } else if !is_labelable(element) || element.name == "button" {
                 collect(builder, *child, skip, output);
             }

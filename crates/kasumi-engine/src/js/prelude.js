@@ -9,6 +9,9 @@
 
   const ID = Symbol("id");
   const KEY = Symbol("constructor key");
+  // The size of the viewport, which is fixed.
+  const VIEWPORT_WIDTH = 1280;
+  const VIEWPORT_HEIGHT = 1024;
   const wrappers = new Map();
   const ids = (list) => (list === "" ? [] : list.split(",").map(Number));
 
@@ -103,6 +106,13 @@
       for (const key of ["clientX", "clientY", "screenX", "screenY", "button", "buttons"]) this[key] = init[key] ?? 0;
       for (const key of ["ctrlKey", "shiftKey", "altKey", "metaKey"]) this[key] = Boolean(init[key]);
       this.relatedTarget = init.relatedTarget ?? null;
+    }
+    // Where in the document, as it is scrolled now (CSSOM View §9).
+    get pageX() {
+      return this.clientX + globalThis.scrollX;
+    }
+    get pageY() {
+      return this.clientY + globalThis.scrollY;
     }
   }
   class KeyboardEvent extends UIEvent {
@@ -883,7 +893,36 @@
       return names === "" ? [] : names.split(" ");
     }
     get attributes() {
-      return this.getAttributeNames().map((name) => ({ name, value: this.getAttribute(name) }));
+      const names = this.getAttributeNames();
+      const namespaces = names.length === 0 ? [] : call("attributeNamespaces", this[ID]).split(" ");
+      return names.map((name, index) => {
+        const namespaceURI = namespaces[index] === "-" ? null : namespaces[index];
+        const colon = namespaceURI === null ? -1 : name.indexOf(":");
+        const prefix = colon < 0 ? null : name.slice(0, colon);
+        return { namespaceURI, prefix, localName: name.slice(colon + 1), name, value: call("attributeValue", this[ID], name) };
+      });
+    }
+    // DOM §4.9: the attributes with a namespace, by namespace and local name.
+    getAttributeNS(namespace, localName) {
+      const name = call("attributeNS", this[ID], String(namespace ?? ""), String(localName));
+      return name === null ? null : call("attributeValue", this[ID], name);
+    }
+    hasAttributeNS(namespace, localName) {
+      return call("attributeNS", this[ID], String(namespace ?? ""), String(localName)) !== null;
+    }
+    setAttributeNS(namespace, qualifiedName, value) {
+      // A mutation record names the attribute by its local name.
+      const localName = String(qualifiedName).split(":").pop();
+      const old = observing() ? this.getAttributeNS(namespace, localName) : null;
+      call("setAttributeNS", this[ID], String(namespace ?? ""), String(qualifiedName), String(value));
+      attributeChanged(this, localName, old);
+    }
+    removeAttributeNS(namespace, localName) {
+      const name = call("attributeNS", this[ID], String(namespace ?? ""), String(localName));
+      if (name === null) return;
+      const old = call("attributeValue", this[ID], name);
+      call("removeAttributeExact", this[ID], name);
+      attributeChanged(this, String(localName), old);
     }
     get classList() {
       const element = this;
@@ -1029,9 +1068,9 @@
         },
       );
     }
-    // CSSOM View §6: the border box from the layout. The document does not
-    // scroll, so viewport and document coordinates are the same. An inline
-    // element has no box of its own in the layout, and reports none.
+    // CSSOM View §6: the border box from the layout, in the viewport: the
+    // host takes off how far the document is scrolled. An inline element has
+    // no box of its own in the layout, and reports none.
     getBoundingClientRect() {
       return domRect(boxOf(this) ?? [0, 0, 0, 0]);
     }
@@ -1074,7 +1113,46 @@
       const box = boxOf(this);
       return box ? Math.round(box[3] - parseFloat(resolvedStyle(this, "border-top-width")) - parseFloat(resolvedStyle(this, "border-bottom-width"))) : 0;
     }
-    scrollIntoView() {}
+    // CSSOM View §6: only the document scrolls, and the root element stands
+    // for it. Boxes do not scroll (#67): they are always at their start.
+    get scrollTop() {
+      return this === document.documentElement ? scrollPosition()[1] : 0;
+    }
+    set scrollTop(value) {
+      if (this === document.documentElement) call("scrollTo", scrollPosition()[0], scrollNumber(value));
+    }
+    get scrollLeft() {
+      return this === document.documentElement ? scrollPosition()[0] : 0;
+    }
+    set scrollLeft(value) {
+      if (this === document.documentElement) call("scrollTo", scrollNumber(value), scrollPosition()[1]);
+    }
+    get scrollWidth() {
+      return this === document.documentElement ? Math.round(numbers(call("scrollSize"))[0]) : this.clientWidth;
+    }
+    get scrollHeight() {
+      return this === document.documentElement ? Math.round(numbers(call("scrollSize"))[1]) : this.clientHeight;
+    }
+    scrollTo(...args) {
+      if (this === document.documentElement) scrollDocument(args, false);
+    }
+    scroll(...args) {
+      this.scrollTo(...args);
+    }
+    scrollBy(...args) {
+      if (this === document.documentElement) scrollDocument(args, true);
+    }
+    // CSSOM View §6 scrollIntoView: `true` and nothing are the top of the
+    // viewport, `false` is the bottom.
+    scrollIntoView(option = true) {
+      const options = option !== null && typeof option === "object" ? option : { block: option === false ? "end" : "start" };
+      const alignment = (name, value) => {
+        value = String(value);
+        if (!["start", "center", "end", "nearest"].includes(value)) throw new TypeError(`Failed to execute 'scrollIntoView' on 'Element': '${value}' is not a valid ${name}`);
+        return value;
+      };
+      call("scrollIntoView", this[ID], alignment("block", options.block ?? "start"), alignment("inline", options.inline ?? "nearest"));
+    }
     click() {
       this.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, composed: true, view: globalThis }));
     }
@@ -1089,6 +1167,32 @@
 
   // ---- What the layout and the cascade say about an element (CSSOM View, CSSOM §9) ----
   // The boxes of an element: one, or one for each line of an inline element.
+  const numbers = (text) => text.split(",").map(Number);
+  // How far the document is scrolled: [x, y].
+  const scrollPosition = () => numbers(call("scroll"));
+  // WebIDL "unrestricted double", then CSSOM View "normalize non-finite values".
+  const scrollNumber = (value) => {
+    const number = Number(value);
+    return Number.isFinite(number) ? number : 0;
+  };
+  // scrollTo / scrollBy of the window and of the root element: two numbers,
+  // or a dictionary with `left` and `top` (CSSOM View §4). The move is made
+  // at once; `behavior: "smooth"` is not.
+  const scrollDocument = (args, relative) => {
+    if (args.length === 0) return;
+    const [x, y] = scrollPosition();
+    let [left, top] = args;
+    if (args.length === 1) {
+      const options = args[0] ?? {};
+      if (typeof options !== "object") throw new TypeError("The provided value is not of type 'ScrollToOptions'.");
+      [left, top] = [options.left, options.top];
+      // An axis that is not given stays where it is.
+      if (left === undefined) left = relative ? 0 : x;
+      if (top === undefined) top = relative ? 0 : y;
+    }
+    [left, top] = [scrollNumber(left), scrollNumber(top)];
+    call("scrollTo", relative ? x + left : left, relative ? y + top : top);
+  };
   const boxesOf = (element) => {
     const boxes = call("rect", element[ID]);
     return boxes === "" ? [] : boxes.split(";").map((box) => box.split(",").map(Number));
@@ -1117,7 +1221,10 @@
   const offsetOf = (element, axis, border) => {
     const [box, parent] = [boxOf(element), element.offsetParent];
     if (!box) return 0;
-    const origin = parent ? (boxOf(parent)?.[axis] ?? 0) + (parseFloat(resolvedStyle(parent, border)) || 0) : 0;
+    // Without an offset parent, from the start of the document, or for a
+    // fixed box of the viewport.
+    const start = () => (resolvedStyle(element, "position") === "fixed" ? 0 : -scrollPosition()[axis]);
+    const origin = parent ? (boxOf(parent)?.[axis] ?? 0) + (parseFloat(resolvedStyle(parent, border)) || 0) : start();
     return Math.round(box[axis] - origin);
   };
   // The properties `resolved` in style.rs knows, in the order of CSSOM
@@ -1529,6 +1636,23 @@
         return class SVGElement extends Element {};
       case "MathMLElement":
         return class MathMLElement extends Element {};
+      case "StorageEvent":
+        return class StorageEvent extends Event {
+          constructor(type, init = {}) {
+            super(type, init);
+            this.key = init.key ?? null;
+            this.oldValue = init.oldValue ?? null;
+            this.newValue = init.newValue ?? null;
+            this.url = String(init.url ?? "");
+            this.storageArea = init.storageArea ?? null;
+          }
+        };
+      case "Storage":
+        return storages().Storage;
+      case "IntersectionObserver":
+        return intersections().IntersectionObserver;
+      case "IntersectionObserverEntry":
+        return intersections().IntersectionObserverEntry;
       case "PopStateEvent":
         return class PopStateEvent extends Event {
           constructor(type, init = {}) {
@@ -1651,6 +1775,10 @@
     "MathMLElement",
     "SubmitEvent",
     "PopStateEvent",
+    "StorageEvent",
+    "Storage",
+    "IntersectionObserver",
+    "IntersectionObserverEntry",
     "HashChangeEvent",
     "ProgressEvent",
   ]) {
@@ -1684,6 +1812,11 @@
   });
 
   class Document extends Node {
+    // CSSOM View §5: the element that stands for the viewport's scrolling.
+    // (In quirks mode that would be the body; documents here are not told apart.)
+    get scrollingElement() {
+      return this.documentElement;
+    }
     get documentElement() {
       return elementsOf(this)[0] ?? null;
     }
@@ -2307,6 +2440,234 @@
       call("go", Math.trunc(Number(delta)) || 0);
     }
   }
+  // ---- IntersectionObserver ----
+  //
+  // Made when a script first names it. The engine asks for a check
+  // (`__kasumi.checkIntersections`) when a document with observed targets has
+  // changed; a document without them is not laid out for this.
+  let intersectionApi = null;
+  const intersections = () => (intersectionApi ??= makeIntersections());
+  const makeIntersections = () => {
+    // The observers with targets, in the order they began to observe.
+    const observing = [];
+    const NOTHING = [0, 0, 0, 0];
+    const CHECK = Symbol("check");
+    const NOTIFY = Symbol("notify");
+    class IntersectionObserverEntry {
+      constructor(init) {
+        Object.assign(this, init);
+      }
+    }
+    class IntersectionObserver {
+      #callback;
+      #root;
+      #margins;
+      #thresholds;
+      // What each target was last reported as: [threshold index, isIntersecting].
+      #targets = new Map();
+      #records = [];
+      constructor(callback, options = {}) {
+        if (typeof callback !== "function") throw new TypeError("Failed to construct 'IntersectionObserver': parameter 1 is not of type 'Function'.");
+        const root = options.root ?? null;
+        if (root !== null && !(root instanceof Element) && !(root instanceof Document)) {
+          throw new TypeError("Failed to construct 'IntersectionObserver': member root is not of type '(Document or Element)'.");
+        }
+        // Top, right, bottom and left, as the margin shorthand spreads them.
+        const parts = String(options.rootMargin ?? "0px").trim().split(/\s+/).map((part) => /^(-?(?:\d+\.?\d*|\.\d+))(px|%)$/.exec(part));
+        if (parts.length > 4 || parts.includes(null)) {
+          throw new DOMException("Failed to construct 'IntersectionObserver': rootMargin must be specified in pixels or percent.", "SyntaxError");
+        }
+        const margins = parts.map(([, amount, unit]) => [Number(amount), unit]);
+        const threshold = options.threshold ?? 0;
+        const thresholds = (Array.isArray(threshold) ? threshold : [threshold]).map((value) => (typeof value === "number" ? value : NaN));
+        if (thresholds.some(Number.isNaN)) throw new TypeError("Failed to construct 'IntersectionObserver': The provided double value is non-finite.");
+        if (thresholds.some((value) => value < 0 || value > 1)) throw new RangeError("Failed to construct 'IntersectionObserver': Threshold values must be numbers between 0 and 1");
+        this.#callback = callback;
+        this.#root = root;
+        this.#margins = [margins[0], margins[1] ?? margins[0], margins[2] ?? margins[0], margins[3] ?? margins[1] ?? margins[0]];
+        this.#thresholds = thresholds.length === 0 ? [0] : thresholds.sort((a, b) => a - b);
+      }
+      get root() {
+        return this.#root;
+      }
+      get rootMargin() {
+        return this.#margins.map(([amount, unit]) => `${amount}${unit}`).join(" ");
+      }
+      get thresholds() {
+        return [...this.#thresholds];
+      }
+      observe(target) {
+        if (!(target instanceof Element)) throw new TypeError("Failed to execute 'observe' on 'IntersectionObserver': parameter 1 is not of type 'Element'.");
+        if (this.#targets.has(target)) return;
+        this.#targets.set(target, null);
+        if (!observing.includes(this)) observing.push(this);
+        // A new target is reported whether the document changes or not.
+        call("observing", true);
+      }
+      unobserve(target) {
+        if (!(target instanceof Element)) throw new TypeError("Failed to execute 'unobserve' on 'IntersectionObserver': parameter 1 is not of type 'Element'.");
+        this.#targets.delete(target);
+        if (this.#targets.size === 0) this.#stop();
+      }
+      disconnect() {
+        this.#targets.clear();
+        this.#records = [];
+        this.#stop();
+      }
+      takeRecords() {
+        return this.#records.splice(0);
+      }
+      #stop() {
+        if (observing.includes(this)) observing.splice(observing.indexOf(this), 1);
+        if (observing.length === 0) call("observing", false);
+      }
+      // The root intersection rectangle: the viewport or the box of the
+      // root, grown by the margins. Clipping by `overflow` is not looked at.
+      #rootBox(target) {
+        const root = this.#root instanceof Element ? this.#root : null;
+        if (root && (root === target || !root.contains(target))) return null;
+        const box = root ? boxOf(root) : [0, 0, VIEWPORT_WIDTH, VIEWPORT_HEIGHT];
+        if (!box) return null;
+        const [top, right, bottom, left] = this.#margins.map(([amount, unit], side) => (unit === "px" ? amount : (amount / 100) * box[side % 2 === 0 ? 3 : 2]));
+        // Chromium snaps the edges to whole pixels.
+        const [x, y] = [Math.round(box[0] - left), Math.round(box[1] - top)];
+        return [x, y, Math.round(box[0] + box[2] + right) - x, Math.round(box[1] + box[3] + bottom) - y];
+      }
+      // Queues an entry for each target whose state has changed.
+      [CHECK]() {
+        for (const [target, before] of this.#targets) {
+          const bounds = target.isConnected ? boxOf(target) : null;
+          const root = bounds && this.#rootBox(target);
+          let [intersection, ratio, index] = [NOTHING, 0, 0];
+          if (root) {
+            const [left, top] = [Math.max(bounds[0], root[0]), Math.max(bounds[1], root[1])];
+            const right = Math.min(bounds[0] + bounds[2], root[0] + root[2]);
+            const bottom = Math.min(bounds[1] + bounds[3], root[1] + root[3]);
+            // Touching edges count, so that a box without an area can intersect.
+            if (right >= left && bottom >= top) {
+              intersection = [left, top, right - left, bottom - top];
+              const area = bounds[2] * bounds[3];
+              ratio = area > 0 ? (intersection[2] * intersection[3]) / area : 1;
+              index = this.#thresholds.filter((threshold) => threshold <= ratio).length;
+            }
+          }
+          // Like Chromium: below the lowest threshold it does not intersect.
+          const isIntersecting = index > 0;
+          if (before && before[0] === index && before[1] === isIntersecting) continue;
+          this.#targets.set(target, [index, isIntersecting]);
+          this.#records.push(
+            new IntersectionObserverEntry({
+              time: performance.now(),
+              rootBounds: domRect(root ?? NOTHING),
+              boundingClientRect: domRect(root ? bounds : NOTHING),
+              intersectionRect: domRect(intersection),
+              isIntersecting,
+              intersectionRatio: ratio,
+              target,
+            }),
+          );
+        }
+      }
+      [NOTIFY]() {
+        const records = this.takeRecords();
+        if (records.length > 0) this.#callback.call(this, records, this);
+      }
+    }
+    const check = () => {
+      for (const observer of [...observing]) observer[CHECK]();
+      for (const observer of [...observing]) {
+        try {
+          observer[NOTIFY]();
+        } catch (error) {
+          console.error(error?.stack ? `${error}\n${error.stack}` : String(error));
+        }
+      }
+    };
+    return { IntersectionObserver, IntersectionObserverEntry, check };
+  };
+
+  // ---- Web storage (HTML §12.2) ----
+  //
+  // The items are kept by the engine, for all documents. Made when a script
+  // first names `localStorage`, `sessionStorage` or `Storage`.
+  let storageApi = null;
+  const storages = () => (storageApi ??= makeStorages());
+  const makeStorages = () => {
+    const SESSION = Symbol("session");
+    const required = (args, count, method) => {
+      if (args.length < count) throw new TypeError(`Failed to execute '${method}' on 'Storage': ${count} argument${count > 1 ? "s" : ""} required, but only ${args.length} present.`);
+    };
+    class Storage {
+      constructor(key, session) {
+        if (key !== KEY) throw new TypeError("Illegal constructor");
+        this[SESSION] = session;
+      }
+      get length() {
+        return call("storageLength", this[SESSION]);
+      }
+      key(index) {
+        required(arguments, 1, "key");
+        return call("storageKey", this[SESSION], Number(index) >>> 0);
+      }
+      getItem(key) {
+        required(arguments, 1, "getItem");
+        return call("storageGet", this[SESSION], String(key));
+      }
+      setItem(key, value) {
+        required(arguments, 2, "setItem");
+        call("storageSet", this[SESSION], String(key), String(value));
+      }
+      removeItem(key) {
+        required(arguments, 1, "removeItem");
+        call("storageRemove", this[SESSION], String(key));
+      }
+      clear() {
+        call("storageClear", this[SESSION]);
+      }
+      get [Symbol.toStringTag]() {
+        return "Storage";
+      }
+    }
+    // The items are also properties of the object (Web IDL §3.9 legacy
+    // platform objects). What the interface itself defines comes first.
+    const keysOf = (target) => Array.from({ length: target.length }, (_, index) => target.key(index));
+    const named = {
+      get(target, key, receiver) {
+        if (typeof key !== "string" || key in target) return Reflect.get(target, key, target);
+        return target.getItem(key) ?? undefined;
+      },
+      set(target, key, value) {
+        if (typeof key !== "string" || key in target) return Reflect.set(target, key, value, target);
+        target.setItem(key, value);
+        return true;
+      },
+      has: (target, key) => key in target || (typeof key === "string" && target.getItem(key) !== null),
+      deleteProperty(target, key) {
+        if (typeof key === "string" && !(key in target)) target.removeItem(key);
+        return true;
+      },
+      ownKeys: (target) => keysOf(target),
+      getOwnPropertyDescriptor(target, key) {
+        const value = typeof key === "string" && !(key in target) ? target.getItem(key) : null;
+        return value === null ? undefined : { value, writable: true, enumerable: true, configurable: true };
+      },
+    };
+    const area = (session) => new Proxy(new Storage(KEY, session), named);
+    return { Storage, local: null, session: null, area };
+  };
+  for (const [name, session] of [["localStorage", false], ["sessionStorage", true]]) {
+    Object.defineProperty(globalThis, name, {
+      configurable: true,
+      enumerable: true,
+      get() {
+        const api = storages();
+        const slot = session ? "session" : "local";
+        // A document without storage gets the error each time it asks.
+        call("storageLength", session);
+        return (api[slot] ??= api.area(session));
+      },
+    });
+  }
   Object.defineProperty(globalThis, "MutationObserver", {
     configurable: true,
     get() {
@@ -2329,6 +2690,9 @@
     call("log", level, text.join(" "));
   };
 
+  for (const [axis, names] of [["scrollX", "pageXOffset"], ["scrollY", "pageYOffset"]].entries()) {
+    for (const name of names) Object.defineProperty(globalThis, name, { configurable: true, enumerable: true, get: () => scrollPosition()[axis] });
+  }
   Object.assign(globalThis, {
     window: globalThis,
     self: globalThis,
@@ -2341,22 +2705,19 @@
     History,
     console: { log: print("log"), info: print("info"), warn: print("warn"), error: print("error"), debug: print("debug") },
     navigator: { userAgent: "kasumi", language: "en-US", languages: ["en-US"], onLine: true, cookieEnabled: true, platform: "" },
-    innerWidth: 1280,
-    innerHeight: 1024,
+    innerWidth: VIEWPORT_WIDTH,
+    innerHeight: VIEWPORT_HEIGHT,
     outerWidth: 1280,
     outerHeight: 1024,
     devicePixelRatio: 1,
-    scrollX: 0,
-    scrollY: 0,
-    pageXOffset: 0,
-    pageYOffset: 0,
     screen: { width: 1280, height: 1024, availWidth: 1280, availHeight: 1024, colorDepth: 24 },
     addEventListener: (...args) => windowTarget.addEventListener(...args),
     removeEventListener: (...args) => windowTarget.removeEventListener(...args),
     dispatchEvent: (event) => windowTarget.dispatchEvent(event),
     matchMedia: (query) => ({ matches: call("mediaMatches", String(query)), media: String(query), addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }),
-    scrollTo() {},
-    scroll() {},
+    scrollTo: (...args) => scrollDocument(args, false),
+    scroll: (...args) => scrollDocument(args, false),
+    scrollBy: (...args) => scrollDocument(args, true),
     getComputedStyle,
     DOMException,
     NodeList,
@@ -4162,6 +4523,16 @@
         windowTarget.dispatchEvent(new (interfaceOf("HashChangeEvent"))("hashchange", { oldURL: from, newURL: to }));
       }
     },
+    // The document has been scrolled since it was last told (CSSOM View §5
+    // "run the scroll steps"): one event, at the document, however many moves.
+    scrolled: () => document.dispatchEvent(new Event("scroll", { bubbles: true })),
+    // The document has changed, and it has targets of an IntersectionObserver.
+    checkIntersections: () => intersectionApi?.check(),
+    // Another document has changed a storage area that this one shares.
+    storageChanged(session, key, oldValue, newValue, url) {
+      const storageArea = session ? globalThis.sessionStorage : globalThis.localStorage;
+      windowTarget.dispatchEvent(new (interfaceOf("StorageEvent"))("storage", { key, oldValue, newValue, url, storageArea }));
+    },
     pointerDown: (...args) => user().pointerDown(...args),
     pointerUp: (...args) => user().pointerUp(...args),
     keyDown: (...args) => user().keyDown(...args),
@@ -4218,5 +4589,6 @@
       return wrap(id);
     },
   };
+
   Object.defineProperty(globalThis, "__kasumi", { value: Object.freeze(engine) });
 })();

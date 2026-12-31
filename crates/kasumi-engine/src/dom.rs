@@ -50,6 +50,10 @@ impl Namespace {
     }
 }
 
+pub(crate) const XLINK_NAMESPACE: &str = "http://www.w3.org/1999/xlink";
+pub(crate) const XML_NAMESPACE: &str = "http://www.w3.org/XML/1998/namespace";
+pub(crate) const XMLNS_NAMESPACE: &str = "http://www.w3.org/2000/xmlns/";
+
 #[derive(Clone)]
 pub(crate) struct Element {
     /// The local name: lowercase for HTML elements, as the standards spell it
@@ -59,8 +63,14 @@ pub(crate) struct Element {
     /// The template contents of a `template` element (HTML §4.12.3): a
     /// fragment that holds what is written between its tags.
     pub content: Option<NodeId>,
-    /// In source order; names are lowercase and unique.
+    /// In source order, by qualified name. The parser makes the names
+    /// lowercase and unique.
     pub attributes: Vec<(String, String)>,
+    /// The namespaces of the attributes that have one (DOM §4.9.2), by
+    /// qualified name: `xlink:href` in an SVG element, what a script set
+    /// with `setAttributeNS`. Few elements have any, so this is a slice:
+    /// smaller than a vector, and rebuilt on the rare change.
+    pub attribute_namespaces: Box<[(String, String)]>,
     /// The value of a form control once a script or the user has changed it
     /// (HTML §4.10.5.4 "dirty value"). Until then the content defines it.
     pub value: Option<String>,
@@ -75,6 +85,7 @@ impl Element {
             namespace: Namespace::Html,
             content: None,
             attributes,
+            attribute_namespaces: Box::default(),
             value: None,
             checked: None,
         }
@@ -103,6 +114,38 @@ impl Element {
 
     pub fn attribute(&self, name: &str) -> Option<&str> {
         self.attributes.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str())
+    }
+
+    /// The namespace of the attribute with this qualified name, if it has one.
+    pub fn attribute_namespace(&self, name: &str) -> Option<&str> {
+        let mut namespaces = self.attribute_namespaces.iter();
+        namespaces.find(|(key, _)| key == name).map(|(_, namespace)| namespace.as_str())
+    }
+
+    /// The position of the attribute with this namespace and local name
+    /// (DOM §4.9 "get an attribute by namespace and local name").
+    pub fn attribute_index(&self, namespace: Option<&str>, local: &str) -> Option<usize> {
+        self.attributes.iter().position(|(name, _)| match self.attribute_namespace(name) {
+            None => namespace.is_none() && name == local,
+            found => found == namespace && name.rsplit(':').next() == Some(local),
+        })
+    }
+
+    /// Takes the attribute with this qualified name out.
+    pub fn remove_attribute(&mut self, name: &str) {
+        self.attributes.retain(|(key, _)| key != name);
+        if self.attribute_namespace(name).is_some() {
+            let mut namespaces = std::mem::take(&mut self.attribute_namespaces).into_vec();
+            namespaces.retain(|(key, _)| key != name);
+            self.attribute_namespaces = namespaces.into();
+        }
+    }
+
+    /// Records that the attribute with this qualified name is in `namespace`.
+    pub fn set_attribute_namespace(&mut self, name: &str, namespace: &str) {
+        let mut namespaces = std::mem::take(&mut self.attribute_namespaces).into_vec();
+        namespaces.push((name.to_owned(), namespace.to_owned()));
+        self.attribute_namespaces = namespaces.into();
     }
 }
 

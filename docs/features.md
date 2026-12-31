@@ -106,7 +106,7 @@ kasumi は、AI エージェントが大量のページを同時に読んで操�
 | `@supports` | 🟡 | 他のエンジンのプレフィックスだけを非対応とみなす近似 |
 | `@container` | 🟡 | 幅と高さの条件だけ。`style()`、`cqw` などは無い。#97 は速度 |
 | `@import`、入れ子 | ✅ | |
-| 生成内容(`::before` / `::after` / `::marker`、カウンタ、引用符) | 🟡 | `@counter-style` は無い。#114 |
+| 生成内容(`::before` / `::after` / `::marker`、カウンタ、引用符) | 🟡 | `@counter-style` は対象外 |
 | 値: 長さの単位、`calc()` | 🟡 | px / em / rem / % / vw / vh / pt など。`calc()`、`min()` / `max()` / `clamp()`(#131) |
 | フォント(大きさ、太さ、`font` の一括指定、`line-height`) | ✅ | 書体は総称(serif / sans-serif / monospace)の違いだけを見る |
 | `@font-face`、Web フォント | ➖ | 文字をグリフとして描かないので読まない。`document.fonts` は「8. DOM」 |
@@ -125,7 +125,7 @@ kasumi は、AI エージェントが大量のページを同時に読んで操�
 | ブロックとインライン(余白の相殺、折り返し、`white-space`、`vertical-align`) | 🟡 | 負の `margin-top`(#122) |
 | float、`clear` | 🟡 | 簡易版 |
 | 位置指定(`relative` / `absolute` / `fixed`)、`z-index` と重なりの順序 | ✅ | |
-| `position: sticky` | 🟡 | `relative` として扱う。スクロール(#120)のあとも張り付かない |
+| `position: sticky` | 🟡 | `relative` として扱う。スクロールしても張り付かない(#173) |
 | flex | 🟡 | 縦方向の `flex-shrink` / `flex-basis`(#108) |
 | grid | 🟡 | `subgrid`、`auto` の列の縮小は無い。`masonry` は対象外 |
 | 表(自動レイアウト、`border-collapse`、`colspan` / `rowspan`) | ✅ | `table-layout: fixed`(#135) |
@@ -133,7 +133,7 @@ kasumi は、AI エージェントが大量のページを同時に読んで操�
 | 文字の幅 | ✅ | 文字種ごとの平均字幅(Chromium の実測)。フォントファイルは読まない |
 | 行の折り返しの規則 | 🟡 | 空白で折る、日本語は文字間で折る。禁則や UAX 14 は対象外 |
 | `overflow` による切り抜き | ⬜ | #67 |
-| スクロール(ビューポートの移動) | ⬜ | #120。ビューポートの外もクリックできることは変えない |
+| スクロール(ビューポートの移動) | ✅ | `scrollTo` / `scrollIntoView` / `scroll` イベント。ビューポートの外も、スクロールせずにクリックできる。スムーズスクロールは無い(すぐ動く) |
 | 要素の中のスクロール(`overflow: auto` の箱) | ⬜ | #136(#67 のあと) |
 | 多段組(`columns`)、縦書き(`writing-mode`)、右から左(`direction`) | ➖ | 困るサイトが出たら見直す |
 | 差分レイアウト、レイヤー合成 | ➖ | 必要なときに全体を計算する |
@@ -160,10 +160,10 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 
 | 機能 | 状態 | メモ |
 | --- | --- | --- |
-| セマンティック要素のロール(ランドマーク、見出し、リスト、表、画像、リンク) | ✅ | `display: table` の箱(#115) |
+| セマンティック要素のロール(ランドマーク、見出し、リスト、表、画像、リンク) | ✅ | |
 | フォーム部品のロール・名前・値・状態(`input` の各 type、`select`、`textarea`、検証) | ✅ | |
 | ARIA のロールと属性(`role`、`aria-*` の状態と関係、`aria-owns`) | ✅ | |
-| アクセシブルネームの計算(AccName) | 🟡 | #116、#117 |
+| アクセシブルネームの計算(AccName) | ✅ | |
 | `display` / `visibility` / `hidden` / `aria-hidden` の反映 | ✅ | |
 | 生成内容、テキストの行と空白の扱い | ✅ | |
 | フォーカスの状態 | ✅ | |
@@ -194,13 +194,13 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 
 | 機能 | 状態 | メモ |
 | --- | --- | --- |
-| ノードの木の操作(`Node` / `Element` / `Document` / `DocumentFragment` / `Text` / `Comment`) | 🟡 | `compareDocumentPosition`、`getElementsByName`、`relList`(#106)。名前空間つきの属性(#113) |
+| ノードの木の操作(`Node` / `Element` / `Document` / `DocumentFragment` / `Text` / `Comment`) | 🟡 | `compareDocumentPosition`、`getElementsByName`、`relList`(#106) |
 | 検索(`querySelector(All)`、`getElementBy*`、`closest`、`matches`) | ✅ | |
 | ライブなコレクション(`NodeList` / `HTMLCollection`) | ✅ | |
 | `classList`、`dataset`、`style`、反映属性、要素ごとのインターフェース | ✅ | 使われたときに作る |
 | イベント(`addEventListener`、伝播、`CustomEvent`、`on*` 属性) | ✅ | |
 | `MutationObserver` | 🟡 | パーサが足したノードは見えない(#103) |
-| `IntersectionObserver`、`ResizeObserver` | ⬜ | #118、#119(#120 のスクロールと関係) |
+| `IntersectionObserver`、`ResizeObserver` | 🟡 | `IntersectionObserver` はある。`ResizeObserver` は #119 |
 | レイアウトの参照(`getBoundingClientRect`、`offset*`、`getComputedStyle`) | 🟡 | 算出しているプロパティだけ。`innerText` は `textContent` と同じ(#59) |
 | フォームの API(`value`、`checked`、`select` の状態、`FormData`、`requestSubmit`) | 🟡 | 検証(`checkValidity`、`required` による送信の中止。#142) |
 | `fetch`(CORS、ストリーミング)、`Headers` / `Request` / `Response`、`AbortController` | ✅ | |
@@ -211,7 +211,7 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | `location`、`history` | ✅ | 「10. ナビゲーションと履歴」 |
 | `navigator`、`screen`、`matchMedia`、`innerWidth` など | 🟡 | 固定値。`matchMedia` の変化の通知は無い(環境が変わらないため) |
 | `document.cookie` | ✅ | |
-| `localStorage` / `sessionStorage` | ⬜ | #112 |
+| `localStorage` / `sessionStorage` | ✅ | 「11. ストレージと状態」 |
 | Shadow DOM(`attachShadow`、スロット)、カスタム要素(`customElements`) | ⬜ | #129。Web Components で作られたサイトの前提 |
 | `Range`、`Selection`、`TreeWalker` / `NodeIterator` | ⬜ | #143。エディタ系のライブラリが使う |
 | `window` の名前付きアクセス | ⬜ | #62 |
@@ -249,7 +249,7 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | リンク、`location` への代入、`location.replace` | ✅ | |
 | フォームの送信(GET / POST、3 つの符号化、`formaction` など) | 🟡 | ファイル、送信前の検証、`target` は無い |
 | セッション履歴(`pushState` / `replaceState`、`popstate`、`hashchange`、戻る・進む・再読み込み) | ✅ | 戻る・進むは取り直す(bfcache は持たない) |
-| フラグメントへの移動、`:target` | ✅ | スクロール位置は #120 |
+| フラグメントへの移動、`:target` | 🟡 | その位置へのスクロールと、履歴の移動でのスクロール位置の復元(#174) |
 | `target="_blank"`、`window.open` | ⬜ | #154。新しいコンテキストを作って `contextCreated` を送る |
 | `<meta http-equiv="refresh">` | ⬜ | #155 |
 | `pageshow` / `pagehide` / `beforeunload` | ⬜ | #156 |
@@ -261,7 +261,7 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | 機能 | 状態 | メモ |
 | --- | --- | --- |
 | cookie の入れ物(エンジンに 1 つ、動いている間だけ) | ✅ | |
-| Web Storage | ⬜ | #112 |
+| Web Storage | ✅ | メモリ上だけ。エンジンが動いている間のもの |
 | ユーザーコンテキスト(cookie とストレージを分けた入れ物) | ⬜ | #157。300 コンテキストを別々のログインで使うための前提 |
 | 状態の保存と復元(cookie とストレージを書き出す・読み込む) | ⬜ | #158。BiDi の `storage` で足りるかを確かめる |
 | ディスクへの永続化 | ➖ | 状態はクライアントが持つ |

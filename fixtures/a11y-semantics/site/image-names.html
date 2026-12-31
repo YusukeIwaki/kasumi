@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>White space in image names</title>
+</head>
+<body>
+<p><img src="/pixel.png" width="20" height="20" alt="Two    words"></p>
+<p><img src="/pixel.png" width="20" height="20" alt="  Leading and trailing  "></p>
+<p><img src="/pixel.png" width="20" height="20" alt="Line
+break and	tab"></p>
+<p><img src="/pixel.png" width="20" height="20" alt="No-break&nbsp;&nbsp;spaces"></p>
+<p><img src="/pixel.png" width="20" height="20" alt="   "></p>
+<p><a href="/a"><img src="/pixel.png" width="20" height="20" alt="Linked    image"> and   text</a></p>
+<p><img src="/pixel.png" width="20" height="20" title="Title    with spaces"></p>
+<p><img src="/pixel.png" width="20" height="20" aria-label="Label    with spaces"></p>
+<p><button aria-label="Button    label"></button> <button title="Button    title"></button></p>
+<p><input type="text" placeholder="Placeholder    with spaces"> <input type="text" aria-label="  Input   label "></p>
+<p><input type="image" src="/pixel.png" alt="Image    button"> <input type="submit" value="Submit    value"></p>
+<p><svg width="20" height="20" role="img" aria-label="Svg    label"></svg> <svg width="20" height="20"><title>Svg    title</title></svg></p>
+<p><area alt="x"><span role="img" aria-label="Span    image"></span></p>
+</body>
+</html>

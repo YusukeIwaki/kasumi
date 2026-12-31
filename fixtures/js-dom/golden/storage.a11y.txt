@@ -1,0 +1,103 @@
+RootWebArea "Web storage" focused
+  heading "Web storage" level=1
+    StaticText "Web storage"
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "typeof: [\"object\",\"object\",\"function\",\"function\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "instanceof: [true,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "distinct areas: true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "same object each time: true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "toString: [object Storage]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "constructor: TypeError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "empty length: 0"
+    listitem level=1
+      ListMarker "• "
+      StaticText "missing getItem: null"
+    listitem level=1
+      ListMarker "• "
+      StaticText "missing property: undefined"
+    listitem level=1
+      ListMarker "• "
+      StaticText "key of empty: null"
+    listitem level=1
+      ListMarker "• "
+      StaticText "values: [\"1\",\"2\",\"three\",\"null\",\"undefined\",\"true\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "as properties: [\"1\",\"2\",\"true\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "length: 6"
+    listitem level=1
+      ListMarker "• "
+      StaticText "keys: [\"10\",\"apple\",\"fig\",\"kiwi\",\"mango\",\"zebra\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "Object.keys: [\"10\",\"apple\",\"fig\",\"kiwi\",\"mango\",\"zebra\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "key out of range: [null,null]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "in: [true,false,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "JSON: [[\"10\",\"true\"],[\"apple\",\"2\"],[\"fig\",\"undefined\"],[\"kiwi\",\"null\"],[\"mango\",\"three\"],[\"zebra\",\"1\"]]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "own property: {\"value\":\"1\",\"writable\":true,\"enumerable\":true,\"configurable\":true}"
+    listitem level=1
+      ListMarker "• "
+      StaticText "overwritten: [\"again\",6]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "methods win over items: [\"function\",\"shadowed\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "length as an item: [7,null]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "delete: [true,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "after removing: [\"10\",\"fig\",\"getItem\",\"kiwi\",\"mango\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "odd keys: [\"empty key\",\"値 😀\\n\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "areas are separate: [null,\"session\",1]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "setItem without a value: TypeError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "getItem without a key: TypeError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "over the quota: QuotaExceededError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "nothing stored over the quota: null"
+    listitem level=1
+      ListMarker "• "
+      StaticText "cleared: [0,null,1]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "StorageEvent: [\"storage\",\"k\",null,\"v\",\"http://example.test/\",true,false,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "StorageEvent defaults: [null,null,null,\"\",null]"

@@ -9,13 +9,14 @@
 use std::cell::RefCell;
 pub(crate) mod form;
 pub(crate) mod history;
+pub(crate) mod storage;
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use crate::css::{self, Selector};
-use crate::dom::{Document, Element, Namespace, NodeData, NodeId};
+use crate::dom::{Document, Element, Namespace, NodeData, NodeId, XML_NAMESPACE, XMLNS_NAMESPACE};
 use crate::net::cookie::{self, Jar};
 use crate::net::fetch::{Credentials, Mode, Redirect};
 use crate::net::site;
@@ -54,6 +55,13 @@ pub(crate) struct Page {
     pub follow: Option<Submission>,
     /// The cookies, which all documents share.
     pub jar: Rc<RefCell<Jar>>,
+    /// What `localStorage` and `sessionStorage` hold, which all documents share.
+    pub storage: Rc<RefCell<storage::WebStorage>>,
+    /// The top-level context the document is shown in: `sessionStorage` is
+    /// kept for each.
+    pub tab: String,
+    /// The number of the document's realm.
+    pub realm: u64,
     /// The site of the top-level document, for the document of an iframe.
     pub top_site: Option<String>,
     /// What is happening is the user's doing: an event of the mouse or the
@@ -90,10 +98,64 @@ pub(crate) struct Page {
     /// The inserted `link` elements whose style sheet is on its way, with
     /// the address it was requested at.
     pub awaited_sheets: Vec<(NodeId, String)>,
+    /// How far the document is scrolled: where the top left of the viewport
+    /// is in it.
+    pub scroll: (f32, f32),
+    /// The document has been scrolled, and has not been told (`scroll`).
+    pub scrolled: bool,
+    /// The document has targets of an `IntersectionObserver`.
+    pub observing: bool,
+    /// What the document was like, and where it was scrolled to, when those
+    /// targets were last checked.
+    pub observed: Option<(StylesKey, (f32, f32))>,
     /// The styles computed last, and what they were computed from.
     pub computed: RefCell<Option<(StylesKey, Rc<Styles>)>>,
     /// The layout made last, and what it was made from.
     pub laid_out: RefCell<Option<(StylesKey, Rc<Vec<layout::Rect>>)>>,
+}
+
+/// Where a box that is scrolled into view ends up in the viewport.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Alignment {
+    Start,
+    Center,
+    End,
+    /// The nearer edge, and nothing if the box is in view already.
+    Nearest,
+}
+
+impl Alignment {
+    pub fn parse(name: &str) -> Option<Alignment> {
+        Some(match name {
+            "start" => Alignment::Start,
+            "center" => Alignment::Center,
+            "end" => Alignment::End,
+            "nearest" => Alignment::Nearest,
+            _ => return None,
+        })
+    }
+
+    /// The scroll position, on one axis, that puts a box from `start`,
+    /// `length` long, where this says, in a viewport `view` long that is
+    /// scrolled to `current`.
+    fn position(self, start: f32, length: f32, current: f32, view: f32) -> f32 {
+        let end = start + length;
+        match self {
+            Alignment::Start => start,
+            Alignment::Center => start + (length - view) / 2.0,
+            Alignment::End => end - view,
+            Alignment::Nearest => {
+                let before = start < current;
+                let after = end > current + view;
+                match (before, after) {
+                    // In view, or covering it.
+                    (false, false) | (true, true) => current,
+                    (true, false) => start,
+                    (false, true) => end - view,
+                }
+            }
+        }
+    }
 }
 
 /// Everything the computed styles depend on: the document, how many of its
@@ -160,13 +222,92 @@ impl Page {
         self.focused.filter(|node| self.document.is_inclusive_ancestor(Document::ROOT, *node))
     }
 
+    /// What the styles and the layout of the document depend on.
+    pub fn styles_key(&self) -> StylesKey {
+        let state = self.state();
+        let arrived =
+            self.stylesheets.values().filter(|s| !matches!(s, Stylesheet::Loading)).count();
+        (self.document.revision(), arrived, state.focused, state.target)
+    }
+
+    /// The styles and the layout of the document as it is now. The style
+    /// sheets are only parsed when what was computed last is out of date:
+    /// scripts ask for boxes one element at a time.
+    pub fn laid_out_now(&self) -> (Rc<Styles>, Rc<Vec<layout::Rect>>) {
+        let key = self.styles_key();
+        let fresh = |known: &StylesKey| *known == key;
+        let styles = self.computed.borrow().as_ref().filter(|(k, _)| fresh(k)).map(|c| c.1.clone());
+        let rects = self.laid_out.borrow().as_ref().filter(|(k, _)| fresh(k)).map(|l| l.1.clone());
+        match (styles, rects) {
+            (Some(styles), Some(rects)) => (styles, rects),
+            _ => {
+                let author = author_styles(self, &mut Vec::new());
+                (self.styles(&author), self.layout(&author))
+            }
+        }
+    }
+
+    /// Scrolls the document to this point of it, or as close as it reaches
+    /// (CSSOM View §5 "scroll to"). The `scroll` event comes from the event loop.
+    pub fn scroll_to(&mut self, x: f32, y: f32) {
+        let (_, rects) = self.laid_out_now();
+        let viewport = (crate::VIEWPORT.0 as f32, crate::VIEWPORT.1 as f32);
+        let (width, height) = layout::extent(&rects, viewport);
+        let to = (x.clamp(0.0, width - viewport.0), y.clamp(0.0, height - viewport.1));
+        if to != self.scroll {
+            self.scroll = to;
+            self.scrolled = true;
+            self.wake_at(Instant::now());
+        }
+    }
+
+    /// Whether all of the box of an element is in the viewport. An element
+    /// without a box is not.
+    pub fn in_view(&mut self, element: NodeId) -> bool {
+        let (_, rects) = self.laid_out_now();
+        let Some((x, y, width, height)) = layout::first_area(&rects, &self.document, element)
+        else {
+            return false;
+        };
+        let (left, top) = match layout::is_fixed(&rects, &self.document, element) {
+            true => (0.0, 0.0),
+            false => self.scroll,
+        };
+        let (x, y) = (x - left, y - top);
+        x >= 0.0
+            && y >= 0.0
+            && x + width <= crate::VIEWPORT.0 as f32
+            && y + height <= crate::VIEWPORT.1 as f32
+    }
+
+    /// Scrolls the box of an element into view (CSSOM View §7 "scroll an
+    /// element into view"). False if the element has no box.
+    pub fn scroll_into_view(
+        &mut self,
+        element: NodeId,
+        block: Alignment,
+        inline: Alignment,
+    ) -> bool {
+        let (_, rects) = self.laid_out_now();
+        let Some((x, y, width, height)) = layout::first_area(&rects, &self.document, element)
+        else {
+            return false;
+        };
+        // A fixed box is where it is, wherever the document is scrolled to.
+        if !layout::is_fixed(&rects, &self.document, element) {
+            let viewport = (crate::VIEWPORT.0 as f32, crate::VIEWPORT.1 as f32);
+            let to_x = inline.position(x, width, self.scroll.0, viewport.0);
+            let to_y = block.position(y, height, self.scroll.1, viewport.1);
+            self.scroll_to(to_x, to_y);
+        }
+        true
+    }
+
     /// The computed styles of the document. `author` is what
     /// [`author_styles`] returns for the page as it is now.
     pub fn styles(&self, author: &AuthorStyles) -> Rc<Styles> {
         let state = self.state();
-        let arrived =
-            self.stylesheets.values().filter(|s| !matches!(s, Stylesheet::Loading)).count();
-        let key = (self.document.revision(), arrived, state.focused, state.target);
+        let key = self.styles_key();
         let mut computed = self.computed.borrow_mut();
         match &*computed {
             Some((known, styles)) if *known == key => styles.clone(),
@@ -500,9 +641,83 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
             let id = node(0)?;
             let name = attribute_name(&element(&page.document, id)?, string(1)?);
             if let Some(element) = page.document.element_mut(id) {
-                element.attributes.retain(|(key, _)| *key != name);
+                element.remove_attribute(&name);
             }
             JsValue::Undefined
+        }
+        // The value of the attribute with exactly this qualified name.
+        "attributeValue" => element(&page.document, node(0)?)?
+            .attribute(string(1)?)
+            .map_or(JsValue::Null, |value| JsValue::String(value.to_owned())),
+        "removeAttributeExact" => {
+            let name = string(1)?.to_owned();
+            if let Some(element) = page.document.element_mut(node(0)?) {
+                element.remove_attribute(&name);
+            }
+            JsValue::Undefined
+        }
+        // The qualified name of the attribute with this namespace ("" for
+        // none) and local name, or null.
+        "attributeNS" => {
+            let element = element(&page.document, node(0)?)?;
+            let namespace = Some(string(1)?).filter(|namespace| !namespace.is_empty());
+            match element.attribute_index(namespace, string(2)?) {
+                Some(index) => JsValue::String(element.attributes[index].0.clone()),
+                None => JsValue::Null,
+            }
+        }
+        // DOM §4.9 setAttributeNS. Answers the qualified name of the attribute
+        // that now has the value.
+        "setAttributeNS" => {
+            let (id, qualified, value) = (node(0)?, string(2)?, string(3)?.to_owned());
+            let namespace = Some(string(1)?).filter(|namespace| !namespace.is_empty());
+            // DOM §1.4 "validate and extract"
+            if qualified.is_empty()
+                || qualified.contains(|c: char| c.is_whitespace() || "=/>\"'".contains(c))
+            {
+                return Err("InvalidCharacterError: invalid qualified name".into());
+            }
+            let (prefix, local) = match qualified.split_once(':') {
+                Some((prefix, local)) => (Some(prefix), local),
+                None => (None, qualified),
+            };
+            let xmlns = qualified == "xmlns" || prefix == Some("xmlns");
+            if (prefix.is_some() && namespace.is_none())
+                || (prefix == Some("xml") && namespace != Some(XML_NAMESPACE))
+                || xmlns != (namespace == Some(XMLNS_NAMESPACE))
+            {
+                return Err("NamespaceError: the prefix does not fit the namespace".into());
+            }
+            let Some(element) = page.document.element_mut(id) else {
+                return Ok(JsValue::Undefined);
+            };
+            let name = match element.attribute_index(namespace, local) {
+                Some(index) => {
+                    element.attributes[index].1 = value;
+                    element.attributes[index].0.clone()
+                }
+                None => {
+                    // An attribute of another namespace with the same qualified
+                    // name gives way: attributes are told apart by that name.
+                    element.remove_attribute(qualified);
+                    element.attributes.push((qualified.to_owned(), value));
+                    if let Some(namespace) = namespace {
+                        element.set_attribute_namespace(qualified, namespace);
+                    }
+                    qualified.to_owned()
+                }
+            };
+            JsValue::String(name)
+        }
+        // The namespace of each attribute, in order, "-" for none.
+        "attributeNamespaces" => {
+            let element = element(&page.document, node(0)?)?;
+            let namespaces: Vec<&str> = element
+                .attributes
+                .iter()
+                .map(|(name, _)| element.attribute_namespace(name).unwrap_or("-"))
+                .collect();
+            JsValue::String(namespaces.join(" "))
         }
         "value" => {
             let (id, element) = (node(0)?, element(&page.document, node(0)?)?);
@@ -567,21 +782,24 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
         // or "" if it has none.
         "rect" => {
             let id = node(0)?;
-            let author = author_styles(page, &mut Vec::new());
-            let styles = page.styles(&author);
-            let rects = page.layout(&author);
+            let (styles, rects) = page.laid_out_now();
             // The boxes of the element, one for each line of an inline element.
             let boxes = layout::boxes(&rects, &page.document, &styles, id);
-            let texts: Vec<String> =
-                boxes.iter().map(|(x, y, w, h)| format!("{x},{y},{w},{h}")).collect();
+            // In the viewport: the document may be scrolled under it.
+            let (left, top) = match layout::is_fixed(&rects, &page.document, id) {
+                true => (0.0, 0.0),
+                false => page.scroll,
+            };
+            let texts: Vec<String> = boxes
+                .iter()
+                .map(|(x, y, w, h)| format!("{},{},{w},{h}", x - left, y - top))
+                .collect();
             JsValue::String(texts.join(";"))
         }
         // The resolved value of a property of an element, or "".
         "computed" => {
             let id = node(0)?;
-            let author = author_styles(page, &mut Vec::new());
-            let styles = page.styles(&author);
-            let rects = page.layout(&author);
+            let (styles, rects) = page.laid_out_now();
             let size = rects
                 .iter()
                 .find(|rect| rect.area == Some(id))
@@ -855,6 +1073,72 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
                 page.jar.borrow_mut().receive(url, string(0)?, false, context, cookie::now());
             }
             JsValue::Undefined
+        }
+        // Where the document is scrolled to, and how far it reaches: "x,y".
+        "scroll" => JsValue::String(format!("{},{}", page.scroll.0, page.scroll.1)),
+        "scrollSize" => {
+            let (_, rects) = page.laid_out_now();
+            let viewport = (crate::VIEWPORT.0 as f32, crate::VIEWPORT.1 as f32);
+            let (width, height) = layout::extent(&rects, viewport);
+            JsValue::String(format!("{width},{height}"))
+        }
+        "scrollTo" => {
+            let number = |index: usize| match arguments.get(index) {
+                Some(JsValue::Number(value)) if value.is_finite() => *value as f32,
+                _ => 0.0,
+            };
+            page.scroll_to(number(0), number(1));
+            JsValue::Undefined
+        }
+        "scrollIntoView" => {
+            let alignment = |index: usize| {
+                Alignment::parse(string(index)?)
+                    .ok_or_else(|| "TypeError: not an alignment".to_owned())
+            };
+            page.scroll_into_view(node(0)?, alignment(1)?, alignment(2)?);
+            JsValue::Undefined
+        }
+        // Whether the document has targets of an IntersectionObserver. Saying
+        // so again asks for a check: there is a new target.
+        "observing" => {
+            page.observing = flag(0);
+            page.observed = None;
+            JsValue::Undefined
+        }
+        // Web storage (HTML §12.2). The first argument says which area:
+        // true for `sessionStorage`.
+        "storageLength" | "storageKey" | "storageGet" | "storageSet" | "storageRemove"
+        | "storageClear" => {
+            let owner =
+                storage::Owner { url: page.url.as_ref(), tab: &page.tab, realm: page.realm };
+            let mut store = page.storage.borrow_mut();
+            let session = flag(0);
+            let text = |value: Option<&str>| match value {
+                Some(value) => JsValue::String(value.to_owned()),
+                None => JsValue::Null,
+            };
+            match operation.as_str() {
+                "storageLength" => JsValue::Number(store.length(&owner, session)? as f64),
+                "storageKey" => match arguments.get(1) {
+                    Some(JsValue::Number(index)) if *index >= 0.0 => {
+                        text(store.key(&owner, session, *index as usize)?)
+                    }
+                    _ => JsValue::Null,
+                },
+                "storageGet" => text(store.get(&owner, session, string(1)?)?),
+                "storageSet" => {
+                    store.set(&owner, session, string(1)?, string(2)?)?;
+                    JsValue::Undefined
+                }
+                "storageRemove" => {
+                    store.remove(&owner, session, string(1)?)?;
+                    JsValue::Undefined
+                }
+                _ => {
+                    store.clear(&owner, session)?;
+                    JsValue::Undefined
+                }
+            }
         }
         // Text to UTF-8, as a binary string, and back. Decoding is that of
         // Encoding §10.1.1: what is not UTF-8 becomes U+FFFD or, when the

@@ -60,6 +60,18 @@
       "path": "/geometry.html",
       "a11y": "pass",
       "image": "pass"
+    },
+    {
+      "name": "namespaces",
+      "path": "/namespaces.html",
+      "a11y": "pass",
+      "image": "pass"
+    },
+    {
+      "name": "storage",
+      "path": "/storage.html",
+      "a11y": "pass",
+      "image": "pass"
     }
   ]
 }

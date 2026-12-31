@@ -1,11 +1,17 @@
 {
-  "description": "表のレイアウト: 列幅の自動計算、border-collapse、border-spacing、幅の指定、caption、colspan、セルの縦位置。",
+  "description": "表のレイアウト: 列幅の自動計算、border-collapse、border-spacing、幅の指定、caption、colspan、セルの縦位置。display: table で作った表の a11y。",
   "pages": [
     {
       "name": "tables",
       "path": "/tables.html",
       "a11y": "pass",
       "image": "pass"
+    },
+    {
+      "name": "css-tables",
+      "path": "/css-tables.html",
+      "a11y": "pass",
+      "image": "failing"
     }
   ]
 }

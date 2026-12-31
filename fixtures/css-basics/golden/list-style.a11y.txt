@@ -1,0 +1,71 @@
+RootWebArea "The list-style shorthand" focused
+  list
+    listitem level=1
+      StaticText "Markers removed on the list"
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "Position only brings the disc back"
+    listitem level=1
+      ListMarker "• "
+      StaticText "Second"
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "Position only on an ordered list"
+    listitem level=1
+      ListMarker "• "
+      StaticText "Second"
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "Inside brings the disc back"
+  list
+    listitem level=1
+      ListMarker "1. "
+      StaticText "Decimal"
+    listitem level=1
+      ListMarker "2. "
+      StaticText "Second"
+  list
+    listitem level=1
+      ListMarker "■ "
+      StaticText "Square inside"
+  list
+    listitem level=1
+      StaticText "None inside"
+  list
+    listitem level=1
+      StaticText "None none"
+  list
+    listitem level=1
+      ListMarker "◦ "
+      StaticText "Type only"
+  list
+    listitem level=1
+      StaticText "Position longhand keeps none"
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "Initial"
+  list
+    listitem level=1
+      ListMarker "a. "
+      StaticText "Inherited from the list"
+    listitem level=1
+      ListMarker "b. "
+      StaticText "Second"
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "Shorthand after the longhand"
+    listitem level=1
+      StaticText "Longhand after the shorthand"
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "Nested"
+      list
+        listitem level=2
+          ListMarker "• "
+          StaticText "Inner item"

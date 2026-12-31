@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The list-style shorthand</title>
+<style>
+ul, ol { list-style: none; }
+.outside > li { list-style: outside; }
+.inside > li { list-style: inside; }
+.decimal > li { list-style: decimal; }
+.square-inside > li { list-style: square inside; }
+.image-none > li { list-style: none inside; }
+.none-none > li { list-style: none none; }
+.type-only > li { list-style-type: circle; }
+.position-only > li { list-style-position: inside; }
+.initial > li { list-style: initial; }
+.inherit-parent { list-style: lower-alpha; }
+.reset { list-style-type: square; list-style: outside; }
+.later { list-style: outside; list-style-type: none; }
+</style>
+</head>
+<body>
+<ul><li>Markers removed on the list</li></ul>
+<ul class="outside"><li>Position only brings the disc back</li><li>Second</li></ul>
+<ol class="outside"><li>Position only on an ordered list</li><li>Second</li></ol>
+<ul class="inside"><li>Inside brings the disc back</li></ul>
+<ol class="decimal"><li>Decimal</li><li>Second</li></ol>
+<ul class="square-inside"><li>Square inside</li></ul>
+<ul class="image-none"><li>None inside</li></ul>
+<ul class="none-none"><li>None none</li></ul>
+<ul class="type-only"><li>Type only</li></ul>
+<ul class="position-only"><li>Position longhand keeps none</li></ul>
+<ul class="initial"><li>Initial</li></ul>
+<ol class="inherit-parent"><li>Inherited from the list</li><li>Second</li></ol>
+<ul><li class="reset">Shorthand after the longhand</li><li class="later">Longhand after the shorthand</li></ul>
+<ul class="outside"><li>Nested<ul class="outside"><li>Inner item</li></ul></li></ul>
+</body>
+</html>

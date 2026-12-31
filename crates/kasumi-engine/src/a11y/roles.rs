@@ -8,7 +8,7 @@ use super::{
     AxNode, AxProperty, Builder, Context, Table, attribute_is, format_number, name, text_content,
 };
 use crate::dom::{Document, Element, NodeId};
-use crate::style::Display;
+use crate::style::{Display, Inner};
 
 /// ARIA roles (WAI-ARIA 1.2 §5.4) that Chromium exposes under the same name.
 const ARIA_ROLES: &[&str] = &[
@@ -277,7 +277,32 @@ pub(super) fn native(
         },
         // Anything laid out as a list item is one (e.g. `display: list-item` on a span).
         _ if builder.box_display(id) == Display::ListItem => Native::role("listitem"),
-        _ => Native::role("generic"),
+        _ => Native::role(css_table_role(builder, id).unwrap_or("generic")),
+    }
+}
+
+/// Chromium exposes the boxes of a table made with CSS (`display: table` on
+/// an element without a role of its own) as a layout table. Rows and cells
+/// count only where the author wrote the whole chain: a row in a table box,
+/// a cell in such a row. Anonymous boxes, captions and row groups do not show.
+fn css_table_role(builder: &Builder, id: NodeId) -> Option<&'static str> {
+    let inner = |node: NodeId| builder.styles.get(node).map(|style| style.inner);
+    let parent = |node: NodeId| builder.document.parent_element(node);
+    let row_in_table = |row: NodeId| {
+        let outer = parent(row).filter(|group| inner(*group) != Some(Inner::TableRowGroup));
+        let outer = outer.or_else(|| parent(row).and_then(parent));
+        outer.and_then(inner) == Some(Inner::Table)
+    };
+    match inner(id)? {
+        Inner::Table => Some("LayoutTable"),
+        Inner::TableRow if row_in_table(id) => Some("LayoutTableRow"),
+        Inner::TableCell
+            if parent(id)
+                .is_some_and(|row| inner(row) == Some(Inner::TableRow) && row_in_table(row)) =>
+        {
+            Some("LayoutTableCell")
+        }
+        _ => None,
     }
 }
 
