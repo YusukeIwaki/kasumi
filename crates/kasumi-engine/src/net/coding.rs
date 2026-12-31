@@ -56,6 +56,11 @@ impl Decoder {
         }
     }
 
+    /// What has been decoded so far.
+    pub(crate) fn decoded(&self) -> &[u8] {
+        self.inflater.output()
+    }
+
     pub(crate) fn finish(self) -> Vec<u8> {
         self.inflater.into_output()
     }

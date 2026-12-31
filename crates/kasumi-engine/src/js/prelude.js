@@ -1490,6 +1490,15 @@
             this.newURL = String(init.newURL ?? "");
           }
         };
+      case "ProgressEvent":
+        return class ProgressEvent extends Event {
+          constructor(type, init = {}) {
+            super(type, init);
+            this.lengthComputable = Boolean(init.lengthComputable);
+            this.loaded = Number(init.loaded ?? 0);
+            this.total = Number(init.total ?? 0);
+          }
+        };
       case "SubmitEvent":
         return class SubmitEvent extends Event {
           constructor(type, init = {}) {
@@ -1588,6 +1597,7 @@
     "SubmitEvent",
     "PopStateEvent",
     "HashChangeEvent",
+    "ProgressEvent",
   ]) {
     // Reading the name makes the interface. A script can also put something
     // else under it.
@@ -2388,6 +2398,331 @@
       }
     }
 
+    // ---- Streams ----
+    //
+    // Streams §4 ReadableStream, as far as reading goes: default readers,
+    // tee() and async iteration. Not here: byte streams with BYOB readers,
+    // pipeTo() and pipeThrough() (there are no writable or transform streams).
+    class ReadableStreamDefaultController {
+      #stream;
+      constructor(stream) {
+        this.#stream = stream;
+      }
+      get desiredSize() {
+        const state = this.#stream[INTERNAL];
+        return state.error !== NONE ? null : state.closed ? 0 : state.highWaterMark - state.size;
+      }
+      enqueue(chunk) {
+        const state = this.#stream[INTERNAL];
+        if (state.closing || state.error !== NONE) throw new TypeError("Failed to execute 'enqueue' on 'ReadableStreamDefaultController': Cannot enqueue a chunk into a " + (state.error !== NONE ? "errored" : "closed") + " readable stream");
+        const waiting = state.reads.shift();
+        if (waiting) {
+          waiting.resolve({ value: chunk, done: false });
+        } else {
+          let size = 1;
+          try {
+            size = Number(state.sizeOf(chunk));
+          } catch (error) {
+            this.error(error);
+            throw error;
+          }
+          state.queue.push([chunk, size]);
+          state.size += size;
+        }
+        state.pull();
+      }
+      close() {
+        const state = this.#stream[INTERNAL];
+        if (state.closing || state.error !== NONE) throw new TypeError("Failed to execute 'close' on 'ReadableStreamDefaultController': Cannot close a " + (state.error !== NONE ? "errored" : "closed") + " readable stream");
+        state.closing = true;
+        if (state.queue.length === 0) state.finish();
+      }
+      error(reason) {
+        const state = this.#stream[INTERNAL];
+        if (state.closed || state.error !== NONE) return;
+        state.error = reason;
+        state.queue = [];
+        state.size = 0;
+        for (const read of state.reads.splice(0)) read.reject(reason);
+        state.settle?.reject(reason);
+      }
+    }
+    // What no stream has as its error.
+    const NONE = Symbol("no error");
+    class ReadableStream {
+      constructor(source = {}, strategy = {}) {
+        if (source === null) throw new TypeError("Failed to construct 'ReadableStream': The provided value is not of type 'UnderlyingSource'.");
+        if (source.type !== undefined) throw new TypeError("Failed to construct 'ReadableStream': byte streams are not supported");
+        const controller = new ReadableStreamDefaultController(this);
+        const state = (this[INTERNAL] = {
+          queue: [],
+          size: 0,
+          highWaterMark: strategy.highWaterMark === undefined ? 1 : Number(strategy.highWaterMark),
+          sizeOf: typeof strategy.size === "function" ? strategy.size : () => 1,
+          reads: [],
+          // The stream will end once its queue is empty; it has; with what error.
+          closing: false,
+          closed: false,
+          error: NONE,
+          reader: null,
+          disturbed: false,
+          started: false,
+          pulling: false,
+          again: false,
+          // Asks the source for more, when more is wanted (Streams §4.9.3).
+          pull: () => {
+            if (!state.started || state.closing || state.error !== NONE) return;
+            if (state.reads.length === 0 && state.highWaterMark - state.size <= 0) return;
+            if (state.pulling) return void (state.again = true);
+            state.pulling = true;
+            let pulled;
+            try {
+              pulled = source.pull?.(controller);
+            } catch (error) {
+              return controller.error(error);
+            }
+            Promise.resolve(pulled).then(
+              () => {
+                state.pulling = false;
+                if (state.again) {
+                  state.again = false;
+                  state.pull();
+                }
+              },
+              (error) => controller.error(error),
+            );
+          },
+          finish: () => {
+            state.closed = true;
+            for (const read of state.reads.splice(0)) read.resolve({ value: undefined, done: true });
+            state.settle?.resolve(undefined);
+          },
+          cancel: (reason) => {
+            state.disturbed = true;
+            if (state.closed) return Promise.resolve(undefined);
+            if (state.error !== NONE) return Promise.reject(state.error);
+            state.queue = [];
+            state.size = 0;
+            state.closing = true;
+            state.finish();
+            return Promise.resolve()
+              .then(() => source.cancel?.(reason))
+              .then(() => undefined);
+          },
+        });
+        Promise.resolve(source.start?.(controller)).then(
+          () => {
+            state.started = true;
+            state.pull();
+          },
+          (error) => controller.error(error),
+        );
+      }
+      get locked() {
+        return this[INTERNAL].reader !== null;
+      }
+      cancel(reason = undefined) {
+        if (this.locked) return Promise.reject(new TypeError("Failed to execute 'cancel' on 'ReadableStream': Cannot cancel a locked stream"));
+        return this[INTERNAL].cancel(reason);
+      }
+      getReader(options = undefined) {
+        if (options?.mode !== undefined) throw new TypeError("Failed to execute 'getReader' on 'ReadableStream': BYOB readers are not supported");
+        return new ReadableStreamDefaultReader(this);
+      }
+      tee() {
+        const reader = this.getReader();
+        const controllers = [];
+        const cancelled = [false, false];
+        let reading = false;
+        const pull = () => {
+          if (reading) return;
+          reading = true;
+          reader.read().then(
+            ({ value, done }) => {
+              reading = false;
+              controllers.forEach((controller, index) => {
+                if (cancelled[index]) return;
+                if (done) controller.close();
+                else controller.enqueue(value);
+              });
+            },
+            (error) => controllers.forEach((controller) => controller.error(error)),
+          );
+        };
+        const branch = (index) =>
+          new ReadableStream({
+            start(controller) {
+              controllers[index] = controller;
+            },
+            pull,
+            cancel(reason) {
+              cancelled[index] = true;
+              if (cancelled[1 - index]) return reader.cancel(reason);
+            },
+          });
+        return [branch(0), branch(1)];
+      }
+      values(options = {}) {
+        const reader = this.getReader();
+        const finish = (result) => {
+          reader.releaseLock();
+          return result;
+        };
+        return {
+          next: () =>
+            reader.read().then(
+              (result) => (result.done ? finish(result) : result),
+              (error) => {
+                reader.releaseLock();
+                throw error;
+              },
+            ),
+          return: (value) => {
+            const done = options.preventCancel ? Promise.resolve() : reader.cancel(value);
+            return done.then(() => finish({ value, done: true }));
+          },
+          [Symbol.asyncIterator]() {
+            return this;
+          },
+        };
+      }
+      [Symbol.asyncIterator](options) {
+        return this.values(options);
+      }
+      get [Symbol.toStringTag]() {
+        return "ReadableStream";
+      }
+    }
+    class ReadableStreamDefaultReader {
+      #stream;
+      #closed;
+      constructor(stream) {
+        if (!(stream instanceof ReadableStream)) throw new TypeError("Failed to construct 'ReadableStreamDefaultReader': parameter 1 is not of type 'ReadableStream'.");
+        if (stream.locked) throw new TypeError("Failed to construct 'ReadableStreamDefaultReader': ReadableStreamDefaultReader constructor can only accept readable streams that are not yet locked to a reader");
+        const state = stream[INTERNAL];
+        this.#stream = stream;
+        state.reader = this;
+        this.#closed = new Promise((resolve, reject) => {
+          if (state.closed) resolve(undefined);
+          else if (state.error !== NONE) reject(state.error);
+          else state.settle = { resolve, reject };
+        });
+        this.#closed.catch(() => {});
+      }
+      get closed() {
+        return this.#closed;
+      }
+      read() {
+        if (!this.#stream) return Promise.reject(new TypeError("This readable stream reader has been released and cannot be used to read from its previous owner stream"));
+        const state = this.#stream[INTERNAL];
+        state.disturbed = true;
+        if (state.error !== NONE) return Promise.reject(state.error);
+        if (state.queue.length > 0) {
+          const [value, size] = state.queue.shift();
+          state.size -= size;
+          if (state.closing && state.queue.length === 0) state.finish();
+          else state.pull();
+          return Promise.resolve({ value, done: false });
+        }
+        if (state.closed) return Promise.resolve({ value: undefined, done: true });
+        return new Promise((resolve, reject) => {
+          state.reads.push({ resolve, reject });
+          state.pull();
+        });
+      }
+      cancel(reason = undefined) {
+        if (!this.#stream) return Promise.reject(new TypeError("This readable stream reader has been released and cannot be used to cancel its previous owner stream"));
+        return this.#stream[INTERNAL].cancel(reason);
+      }
+      releaseLock() {
+        if (!this.#stream) return;
+        const state = this.#stream[INTERNAL];
+        const released = new TypeError("Releasing Default reader");
+        for (const read of state.reads.splice(0)) read.reject(released);
+        if (!state.closed && state.error === NONE) {
+          state.settle?.reject(released);
+          this.#closed = Promise.reject(released);
+          this.#closed.catch(() => {});
+        }
+        state.settle = null;
+        state.reader = null;
+        this.#stream = null;
+      }
+    }
+
+    // The bytes of a body, which may still be arriving: the pieces so far,
+    // as binary strings, and whoever waits for more. Copies of a body share
+    // it, each reading from the start.
+    class Source {
+      pieces = [];
+      closed = false;
+      error = NONE;
+      #waiting = [];
+      constructor(bytes = undefined) {
+        if (bytes !== undefined) {
+          if (bytes !== "") this.pieces.push(bytes);
+          this.closed = true;
+        }
+      }
+      push(piece) {
+        this.pieces.push(piece);
+        this.#wake();
+      }
+      close() {
+        this.closed = true;
+        this.#wake();
+      }
+      fail(error) {
+        if (this.closed || this.error !== NONE) return;
+        this.error = error;
+        this.#wake();
+      }
+      #wake() {
+        for (const resume of this.#waiting.splice(0)) resume();
+      }
+      // Resolves when there is something new: a piece after `seen`, the end, or an error.
+      more(seen) {
+        if (this.pieces.length > seen || this.closed || this.error !== NONE) return Promise.resolve();
+        return new Promise((resolve) => this.#waiting.push(resolve));
+      }
+      // All of it, once it has all arrived.
+      async whole() {
+        while (!this.closed && this.error === NONE) await this.more(this.pieces.length);
+        if (this.error !== NONE) throw this.error;
+        return this.pieces.join("");
+      }
+      // A stream of Uint8Arrays that reads this.
+      stream() {
+        let seen = 0;
+        return new ReadableStream(
+          {
+            pull: async (controller) => {
+              await this.more(seen);
+              if (seen < this.pieces.length) controller.enqueue(fromBinary(this.pieces[seen++]));
+              else if (this.error !== NONE) controller.error(this.error);
+              else controller.close();
+            },
+          },
+          { highWaterMark: 0 },
+        );
+      }
+      // The source that a stream of a script's is: its chunks, as they come.
+      static of(stream) {
+        const source = new Source();
+        const reader = stream.getReader();
+        const next = () =>
+          reader.read().then(({ value, done }) => {
+            if (done) return source.close();
+            const piece = binaryOf(value);
+            if (piece === null) return source.fail(new TypeError("Received non-Uint8Array chunk"));
+            source.push(piece);
+            return next();
+          });
+        next().catch((error) => source.fail(error));
+        return source;
+      }
+    }
+
     // File API §3 and §4.
     class Blob {
       #bytes = "";
@@ -2419,6 +2754,9 @@
       }
       bytes() {
         return Promise.resolve(fromBinary(this.#bytes));
+      }
+      stream() {
+        return new Source(this.#bytes).stream();
       }
       [INTERNAL]() {
         return this.#bytes;
@@ -2554,40 +2892,54 @@
       return form;
     };
 
-    // Bytes that are a body already (of a response that arrived, of a copy).
+    // What is a body already: of a response that is arriving, of a copy.
     class Raw {
-      constructor(bytes) {
-        this.bytes = bytes;
+      constructor(source) {
+        this.source = source;
       }
     }
     // Fetch §5.3: what a script can give as a body, as the bytes to send and
     // the Content-Type it implies.
     const extractBody = (body) => {
-      if (body == null) return { bytes: null, type: null };
-      if (body instanceof Raw) return { bytes: body.bytes, type: null };
-      if (body instanceof Blob) return { bytes: body[INTERNAL](), type: body.type || null };
-      if (body instanceof FormData) return multipart(body);
-      if (body instanceof URLSearchParams) return { bytes: encodeUtf8(String(body)), type: "application/x-www-form-urlencoded;charset=UTF-8" };
+      const whole = (bytes, type) => ({ source: new Source(bytes), type });
+      if (body == null) return { source: null, type: null };
+      if (body instanceof Raw) return { source: body.source, type: null };
+      if (body instanceof ReadableStream) {
+        if (body.locked || body[INTERNAL].disturbed) throw new TypeError("ReadableStream is locked or disturbed");
+        return { source: Source.of(body), type: null };
+      }
+      if (body instanceof Blob) return whole(body[INTERNAL](), body.type || null);
+      if (body instanceof FormData) {
+        const { bytes, type } = multipart(body);
+        return whole(bytes, type);
+      }
+      if (body instanceof URLSearchParams) return whole(encodeUtf8(String(body)), "application/x-www-form-urlencoded;charset=UTF-8");
       const binary = binaryOf(body);
-      if (binary !== null) return { bytes: binary, type: null };
-      return { bytes: encodeUtf8(body), type: "text/plain;charset=UTF-8" };
+      if (binary !== null) return whole(binary, null);
+      return whole(encodeUtf8(body), "text/plain;charset=UTF-8");
     };
 
-    // Fetch §5.3 "Body mixin". The body is bytes, as a binary string.
+    // Fetch §5.3 "Body mixin". The body is a `Source` of bytes, or null.
     class Body {
-      #bytes;
+      #source;
       #used = false;
-      constructor(bytes) {
-        this.#bytes = bytes;
+      #stream = null;
+      constructor(source) {
+        this.#source = source;
+      }
+      get body() {
+        if (this.#source === null) return null;
+        return (this.#stream ??= this.#source.stream());
       }
       get bodyUsed() {
-        return this.#used;
+        return this.#used || Boolean(this.#stream?.[INTERNAL].disturbed);
       }
       // The bytes, once. Rejects like Chromium when they were read before.
       #consume() {
-        if (this.#used) return Promise.reject(new TypeError("body stream already read"));
-        this.#used = this.#bytes !== null;
-        return Promise.resolve(this.#bytes ?? "");
+        if (this.bodyUsed || this.#stream?.locked) return Promise.reject(new TypeError("body stream already read"));
+        if (this.#source === null) return Promise.resolve("");
+        this.#used = true;
+        return this.#source.whole();
       }
       text() {
         return this.#consume().then(decodeUtf8);
@@ -2609,9 +2961,9 @@
       }
       // Hands the body over: to the engine to send it, or to a copy.
       [INTERNAL](keep = false) {
-        if (this.#used) throw new TypeError("Cannot construct a Request with a Request object that has already been used.");
-        if (!keep) this.#used = this.#bytes !== null;
-        return this.#bytes;
+        if (this.bodyUsed || this.#stream?.locked) throw new TypeError("Cannot construct a Request with a Request object that has already been used.");
+        if (!keep) this.#used = this.#source !== null;
+        return this.#source;
       }
     }
 
@@ -2658,7 +3010,10 @@
         if (mode === "no-cors") {
           for (const [name, value] of [...headers]) if (!isSimpleHeader(name, value)) headers.delete(name);
         }
-        const { bytes: text, type } = init.body != null ? extractBody(init.body) : { bytes: from ? from[INTERNAL]() : null, type: null };
+        if (init.body instanceof ReadableStream && init.duplex !== "half") {
+          throw new TypeError("Failed to construct 'Request': The `duplex` member must be specified for a request with a streaming body");
+        }
+        const { source: text, type } = init.body != null ? extractBody(init.body) : { source: from ? from[INTERNAL]() : null, type: null };
         if (text !== null && (method === "GET" || method === "HEAD")) {
           throw new TypeError("Request with GET/HEAD method cannot have body.");
         }
@@ -2731,8 +3086,8 @@
         }
         const statusText = init.statusText !== undefined ? String(init.statusText) : "";
         const headers = new Headers(init.headers);
-        const { bytes: text, type } = extractBody(body);
-        if (text !== null && [101, 103, 204, 205, 304].includes(status)) {
+        const { source: text, type } = extractBody(body);
+        if (text !== null && !init[INTERNAL] && [101, 103, 204, 205, 304].includes(status)) {
           throw new TypeError("Failed to construct 'Response': Response with null body status cannot have body");
         }
         if (type !== null && !headers.has("content-type")) headers.set("content-type", type);
@@ -2771,8 +3126,8 @@
       clone() {
         const init = { status: this.#status, statusText: this.#statusText, headers: this.#headers };
         init[INTERNAL] = { type: this.#type, url: this.#url, redirected: this.#redirected };
-        const bytes = this[INTERNAL](true);
-        return new Response(bytes === null ? null : new Raw(bytes), init);
+        const source = this[INTERNAL](true);
+        return new Response(source === null ? null : new Raw(source), init);
       }
       static error() {
         const init = { status: 0 };
@@ -2805,16 +3160,31 @@
         const id = ++lastRequest;
         pending.set(id, { resolve, reject });
         const headers = [...request.headers].map(([name, value]) => `${name}: ${value}\n`).join("");
-        call("fetch", id, request.method, request.url, headers, request[INTERNAL](), request.mode, request.credentials, request.redirect);
+        // A body that is a stream is sent once it has all been written.
+        const source = request[INTERNAL]();
+        const send = (bytes) => {
+          if (pending.has(id)) call("fetch", id, request.method, request.url, headers, bytes, request.mode, request.credentials, request.redirect);
+        };
+        if (source === null) send(null);
+        else if (source.closed) send(source.pieces.join(""));
+        else source.whole().then(send, (error) => pending.delete(id) && reject(error));
         signal.addEventListener("abort", () => {
-          if (!pending.delete(id)) return;
+          // Before the response has begun the promise is rejected; after
+          // that, the body breaks off.
+          const waiting = pending.delete(id);
+          const body = arriving.get(id);
+          if (!waiting && !body) return;
+          arriving.delete(id);
           call("abortFetch", id);
-          reject(signal.reason);
+          if (waiting) reject(signal.reason);
+          body?.fail(signal.reason);
         });
       });
 
     // The engine reports the outcome of a request.
-    const fetched = (id, type, status, statusText, url, headerLines, body, redirected) => {
+    // The bodies of responses that are still arriving, by the same number.
+    const arriving = new Map();
+    const fetched = (id, type, status, statusText, url, headerLines, redirected) => {
       const request = pending.get(id);
       if (!pending.delete(id)) return;
       if (type === "error") return request.reject(new TypeError("Failed to fetch"));
@@ -2824,11 +3194,269 @@
         .map((line) => [line.slice(0, line.indexOf(": ")), line.slice(line.indexOf(": ") + 2)]);
       const init = { status, statusText, headers };
       init[INTERNAL] = { type, url, redirected };
-      const empty = [101, 103, 204, 205, 304].includes(status) || type === "opaque" || type === "opaqueredirect";
-      request.resolve(new Response(empty ? null : new Raw(body), init));
+      // Like Chromium, a response from the network has a body to read even
+      // when its status says there is none. What scripts may not see has not.
+      if (type === "opaque" || type === "opaqueredirect") return request.resolve(new Response(null, init));
+      const body = new Source();
+      arriving.set(id, body);
+      request.resolve(new Response(new Raw(body), init));
+    };
+    // More of the body of a response has arrived; the body has ended, or
+    // has broken off.
+    const fetchedBody = (id, piece) => arriving.get(id)?.push(piece);
+    const fetchedEnd = (id, failed) => {
+      const body = arriving.get(id);
+      arriving.delete(id);
+      if (failed) body?.fail(new TypeError("network error"));
+      else body?.close();
     };
 
-    return { Headers, Request, Response, AbortController, AbortSignal, TextEncoder, TextDecoder, Blob, File, FormData, fetch, fetched };
+    // ---- XMLHttpRequest (XMLHttpRequest Standard) ----
+    //
+    // On top of fetch: the same requests, with another way of telling how
+    // they go. Not here: synchronous requests (the engine never waits), and
+    // responses as documents (`responseXML`, `responseType = "document"`).
+    const XHR_EVENTS = ["readystatechange", "loadstart", "progress", "abort", "error", "load", "timeout", "loadend"];
+    class XMLHttpRequestEventTarget extends EventTarget {}
+    for (const type of XHR_EVENTS) {
+      const slot = Symbol(type);
+      Object.defineProperty(XMLHttpRequestEventTarget.prototype, `on${type}`, {
+        configurable: true,
+        enumerable: true,
+        get() {
+          return this[slot]?.handler ?? null;
+        },
+        set(handler) {
+          if (!this[slot]) {
+            const held = (this[slot] = { handler: null });
+            this.addEventListener(type, (event) => held.handler?.call(this, event));
+          }
+          this[slot].handler = typeof handler === "function" ? handler : null;
+        },
+      });
+    }
+    class XMLHttpRequestUpload extends XMLHttpRequestEventTarget {}
+    class XMLHttpRequest extends XMLHttpRequestEventTarget {
+      #state = 0;
+      #method = "GET";
+      #url = "";
+      #headers = new Headers();
+      #sending = false;
+      #controller = null;
+      #response = null;
+      #received = "";
+      #failed = false;
+      #type = "";
+      #timeout = 0;
+      #timer = null;
+      #credentials = false;
+      #mime = null;
+      #upload = new XMLHttpRequestUpload();
+      #run = 0;
+      get readyState() {
+        return this.#state;
+      }
+      get upload() {
+        return this.#upload;
+      }
+      get status() {
+        return this.#response?.status ?? 0;
+      }
+      get statusText() {
+        return this.#response?.statusText ?? "";
+      }
+      get responseURL() {
+        return this.#response?.url ?? "";
+      }
+      get withCredentials() {
+        return this.#credentials;
+      }
+      set withCredentials(value) {
+        if (this.#state > 1 || this.#sending) throw new DOMException("Failed to set the 'withCredentials' property on 'XMLHttpRequest': The value may only be set if the object's state is UNSENT or OPENED.", "InvalidStateError");
+        this.#credentials = Boolean(value);
+      }
+      get timeout() {
+        return this.#timeout;
+      }
+      set timeout(value) {
+        this.#timeout = Math.max(0, Number(value) || 0);
+      }
+      get responseType() {
+        return this.#type;
+      }
+      set responseType(value) {
+        if (this.#state >= 3) throw new DOMException("Failed to set the 'responseType' property on 'XMLHttpRequest': The response type cannot be set if the object's state is LOADING or DONE.", "InvalidStateError");
+        if (["", "text", "json", "arraybuffer", "blob"].includes(value)) this.#type = value;
+        else if (value === "document") console.warn("XMLHttpRequest: the response type \"document\" is not supported");
+      }
+      get responseText() {
+        if (this.#type !== "" && this.#type !== "text") {
+          throw new DOMException(`Failed to read the 'responseText' property from 'XMLHttpRequest': The value is only accessible if the object's 'responseType' is '' or 'text' (was '${this.#type}').`, "InvalidStateError");
+        }
+        return this.#state < 3 || this.#failed ? "" : decodeUtf8(this.#received);
+      }
+      get responseXML() {
+        if (this.#type !== "") throw new DOMException("Failed to read the 'responseXML' property from 'XMLHttpRequest': The value is only accessible if the object's 'responseType' is '' or 'document'.", "InvalidStateError");
+        return null;
+      }
+      get response() {
+        if (this.#type === "" || this.#type === "text") return this.responseText;
+        if (this.#state !== 4 || this.#failed) return null;
+        if (this.#type === "arraybuffer") return fromBinary(this.#received).buffer;
+        if (this.#type === "blob") return new Blob([fromBinary(this.#received)], { type: this.#mime ?? this.#response?.headers.get("content-type") ?? "" });
+        try {
+          return JSON.parse(decodeUtf8(this.#received));
+        } catch {
+          return null;
+        }
+      }
+      open(method, url, async = true) {
+        method = String(method);
+        if (!TOKEN.test(method)) throw new DOMException(`Failed to execute 'open' on 'XMLHttpRequest': '${method}' is not a valid HTTP method.`, "SyntaxError");
+        if (["CONNECT", "TRACE", "TRACK"].includes(method.toUpperCase())) throw new DOMException(`Failed to execute 'open' on 'XMLHttpRequest': '${method}' HTTP method is unsupported.`, "SecurityError");
+        let target;
+        try {
+          target = call("resolve", String(url));
+        } catch {
+          throw new DOMException(`Failed to execute 'open' on 'XMLHttpRequest': Invalid URL`, "SyntaxError");
+        }
+        if (!async) throw new DOMException("Failed to execute 'open' on 'XMLHttpRequest': Synchronous requests are not supported.", "NotSupportedError");
+        this.#stop();
+        this.#method = METHODS.includes(method.toUpperCase()) ? method.toUpperCase() : method;
+        this.#url = target;
+        this.#headers = new Headers();
+        this.#response = null;
+        this.#received = "";
+        this.#failed = false;
+        this.#sending = false;
+        if (this.#state !== 1) this.#change(1);
+      }
+      setRequestHeader(name, value) {
+        if (this.#state !== 1 || this.#sending) throw new DOMException("Failed to execute 'setRequestHeader' on 'XMLHttpRequest': The object's state must be OPENED.", "InvalidStateError");
+        try {
+          this.#headers.append(name, value);
+        } catch {
+          throw new DOMException(`Failed to execute 'setRequestHeader' on 'XMLHttpRequest': '${name}' is not a valid HTTP header field name or value.`, "SyntaxError");
+        }
+      }
+      overrideMimeType(mime) {
+        if (this.#state >= 3) throw new DOMException("Failed to execute 'overrideMimeType' on 'XMLHttpRequest': MimeType cannot be overridden when the state is LOADING or DONE.", "InvalidStateError");
+        this.#mime = String(mime);
+      }
+      getResponseHeader(name) {
+        if (this.#state < 2 || this.#failed) return null;
+        try {
+          return this.#response?.headers.get(name) ?? null;
+        } catch {
+          return null;
+        }
+      }
+      getAllResponseHeaders() {
+        if (this.#state < 2 || this.#failed || !this.#response) return "";
+        return [...this.#response.headers].map(([name, value]) => `${name}: ${value}\r\n`).join("");
+      }
+      #change(state) {
+        this.#state = state;
+        this.dispatchEvent(new Event("readystatechange"));
+      }
+      #progress(target, type, loaded = 0, total = 0, lengthComputable = false) {
+        target.dispatchEvent(new (interfaceOf("ProgressEvent"))(type, { loaded, total, lengthComputable }));
+      }
+      // Gives up what is under way, without telling anybody.
+      #stop() {
+        this.#run++;
+        clearTimeout(this.#timer);
+        this.#controller?.abort();
+        this.#controller = null;
+      }
+      // The request has ended badly: with "error", "abort" or "timeout".
+      #fail(type) {
+        this.#stop();
+        this.#failed = true;
+        this.#response = null;
+        this.#received = "";
+        this.#sending = false;
+        this.#change(4);
+        this.#progress(this, type);
+        this.#progress(this, "loadend");
+      }
+      send(body = null) {
+        if (this.#state !== 1 || this.#sending) throw new DOMException("Failed to execute 'send' on 'XMLHttpRequest': The object's state must be OPENED.", "InvalidStateError");
+        const hasBody = body !== null && body !== undefined && this.#method !== "GET" && this.#method !== "HEAD";
+        const run = ++this.#run;
+        const controller = (this.#controller = new AbortController());
+        this.#sending = true;
+        let request;
+        try {
+          request = new Request(this.#url, {
+            method: this.#method,
+            headers: this.#headers,
+            body: hasBody ? body : undefined,
+            credentials: this.#credentials ? "include" : "same-origin",
+            signal: controller.signal,
+          });
+        } catch (error) {
+          this.#sending = false;
+          throw error;
+        }
+        this.#progress(this, "loadstart");
+        if (run !== this.#run) return;
+        if (hasBody) {
+          // When the body has been sent is not known here: the upload is
+          // told that it went as soon as it is on its way.
+          const size = request[INTERNAL](true)?.pieces.join("").length ?? 0;
+          for (const type of ["loadstart", "progress", "load", "loadend"]) this.#progress(this.#upload, type, type === "loadstart" ? 0 : size, size, true);
+          if (run !== this.#run) return;
+        }
+        if (this.#timeout > 0) this.#timer = setTimeout(() => run === this.#run && this.#fail("timeout"), this.#timeout);
+        fetch(request).then(
+          async (response) => {
+            if (run !== this.#run) return;
+            this.#response = response;
+            this.#change(2);
+            const source = response[INTERNAL](true);
+            const length = Number(response.headers.get("content-length"));
+            const known = response.headers.has("content-length") && !response.headers.has("content-encoding") && Number.isFinite(length);
+            let seen = 0;
+            while (source !== null && run === this.#run) {
+              await source.more(seen);
+              if (run !== this.#run) return;
+              if (source.error !== NONE) return this.#fail("error");
+              if (seen === source.pieces.length) break;
+              this.#received += source.pieces.slice(seen).join("");
+              seen = source.pieces.length;
+              if (this.#state !== 3) this.#state = 3;
+              this.dispatchEvent(new Event("readystatechange"));
+              if (run !== this.#run) return;
+              this.#progress(this, "progress", this.#received.length, known ? length : 0, known);
+            }
+            if (run !== this.#run) return;
+            clearTimeout(this.#timer);
+            this.#sending = false;
+            this.#controller = null;
+            // Like Chromium, a response without a body has no length to tell.
+            const computable = known && this.#received.length > 0;
+            const [loaded, total] = [this.#received.length, computable ? length : 0];
+            this.#change(4);
+            this.#progress(this, "load", loaded, total, computable);
+            this.#progress(this, "loadend", loaded, total, computable);
+          },
+          () => run === this.#run && this.#fail("error"),
+        );
+      }
+      abort() {
+        const active = this.#sending || this.#state === 2 || this.#state === 3;
+        if (active) this.#fail("abort");
+        else this.#stop();
+        // Without an event: the object is as good as new.
+        if (this.#state === 4) this.#state = 0;
+      }
+    }
+    for (const [name, value] of Object.entries({ UNSENT: 0, OPENED: 1, HEADERS_RECEIVED: 2, LOADING: 3, DONE: 4 })) {
+      for (const target of [XMLHttpRequest, XMLHttpRequest.prototype]) Object.defineProperty(target, name, { value, enumerable: true });
+    }
+
+    return { XMLHttpRequest, XMLHttpRequestUpload, XMLHttpRequestEventTarget, Headers, Request, Response, AbortController, AbortSignal, TextEncoder, TextDecoder, Blob, File, FormData, ReadableStream, ReadableStreamDefaultReader, ReadableStreamDefaultController, fetch, fetched, fetchedBody, fetchedEnd };
   };
 
   Object.defineProperty(globalThis, "fetch", {
@@ -2836,7 +3464,7 @@
     writable: true,
     value: (input, init = undefined) => fetching().fetch(input, init),
   });
-  for (const name of ["Headers", "Request", "Response", "AbortController", "AbortSignal", "TextEncoder", "TextDecoder", "Blob", "File", "FormData"]) {
+  for (const name of ["Headers", "Request", "Response", "AbortController", "AbortSignal", "TextEncoder", "TextDecoder", "Blob", "File", "FormData", "ReadableStream", "ReadableStreamDefaultReader", "ReadableStreamDefaultController", "XMLHttpRequest", "XMLHttpRequestUpload", "XMLHttpRequestEventTarget"]) {
     Object.defineProperty(globalThis, name, {
       configurable: true,
       get() {
@@ -3298,6 +3926,8 @@
     keyUp: (...args) => user().keyUp(...args),
     // A request that a script made with `fetch` has ended.
     fetched: (...outcome) => fetching().fetched(...outcome),
+    fetchedBody: (...part) => fetching().fetchedBody(...part),
+    fetchedEnd: (...end) => fetching().fetchedEnd(...end),
     // Makes what `promise` is fulfilled with (a string) the answer of the
     // helper call that was given `token`. The helper returns undefined.
     later(token, promise) {

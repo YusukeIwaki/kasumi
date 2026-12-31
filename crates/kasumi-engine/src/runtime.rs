@@ -19,7 +19,7 @@ use crate::js::{self, HistoryView, Move, Page, Stylesheet};
 use crate::net::cookie::{self, Jar};
 use crate::net::encoding;
 use crate::net::fetch::{Allowance, Exposure, Fetch, Mode, Redirect};
-use crate::net::http::{Client, RequestId, Response};
+use crate::net::http::{Client, Part, RequestId, Response};
 use crate::net::site;
 use crate::net::url::{self, Url, UrlError};
 use crate::style::AuthorStyles;
@@ -284,11 +284,14 @@ struct Load {
     /// How many redirects have been followed.
     redirects: u8,
     asker: Asker,
+    /// Of a response that arrives in parts: the script has its head, and
+    /// whether it gets to see the body.
+    headed: Option<bool>,
 }
 
 impl Load {
     fn new(context: ContextId, purpose: Purpose, url: Url, method: &str, asker: Asker) -> Load {
-        Load { context, purpose, url, method: method.to_owned(), redirects: 0, asker }
+        Load { context, purpose, url, method: method.to_owned(), redirects: 0, asker, headed: None }
     }
 }
 
@@ -686,6 +689,9 @@ pub(crate) fn spawn() -> (Sender<Request>, Waker) {
                     .min();
                 let timeout = timer.map(|due| due.saturating_duration_since(Instant::now()));
                 runtime.client.wait(timeout, &mut responses);
+                for (request, part) in runtime.client.take_parts() {
+                    runtime.part(request, part);
+                }
                 for (request, response) in responses.drain(..) {
                     runtime.receive(request, response);
                 }
@@ -945,6 +951,11 @@ impl Runtime {
                 Some(url) => (url.origin(), Some(url.clone())),
                 None => ("null".to_owned(), None),
             };
+            // What was given up before it was sent is not sent.
+            let unsent: Vec<u64> = page.requests.iter().map(|request| request.id).collect();
+            let given_up = std::mem::take(&mut page.aborted);
+            page.requests.retain(|request| !given_up.contains(&request.id));
+            page.aborted = given_up.into_iter().filter(|id| !unsent.contains(id)).collect();
             for request in page.requests.drain(..) {
                 let fetch = Fetch {
                     method: request.method,
@@ -1045,7 +1056,7 @@ impl Runtime {
                     Redirect::Manual => {
                         if let Ok(context) = self.context(&id) {
                             let arguments = format!(
-                                "{script}, \"opaqueredirect\", 0, \"\", {}, \"\", \"\", false",
+                                "{script}, \"opaqueredirect\", 0, \"\", {}, \"\", false",
                                 js_string(fetch.url.without_fragment())
                             );
                             context.fire("fetched", &arguments);
@@ -1107,9 +1118,10 @@ impl Runtime {
             Mode::SameOrigin => "same-origin",
         };
         asker.credentials = fetch.includes_credentials();
-        let (method, headers) = (fetch.method.clone(), fetch.request_headers());
-        let request =
-            dispatch(&mut self.client, &self.jar, &mut asker, &method, &fetch.url, headers, body);
+        let (method, mut headers) = (fetch.method.clone(), fetch.request_headers());
+        // The response is passed on to the script as it arrives.
+        asker.sign(&self.jar, &method, &fetch.url, &mut headers);
+        let request = self.client.stream(&method, &fetch.url, &headers, body);
         let url = fetch.url.clone();
         let purpose = Purpose::Script(script, fetch);
         self.fetches.insert(request, Load::new(id.to_owned(), purpose, url, &method, asker));
@@ -1125,7 +1137,7 @@ impl Runtime {
             false => format!("the request for {} failed: {reason}", fetch.url.href),
         };
         warn(&format!("{}: {failure}", context.info.url));
-        let arguments = format!("{script}, \"error\", 0, \"\", \"\", \"\", \"\", false");
+        let arguments = format!("{script}, \"error\", 0, \"\", \"\", \"\", false");
         context.fire("fetched", &arguments);
     }
 
@@ -1744,9 +1756,79 @@ impl Runtime {
         }
     }
 
+    /// A part of a response to a script's request has arrived.
+    fn part(&mut self, request: RequestId, part: Part) {
+        let head = match part {
+            Part::Head(head) => head,
+            Part::Body(bytes) => {
+                let Some(load) = self.fetches.get(&request) else { return };
+                let (Purpose::Script(script, _), Some(true)) = (&load.purpose, load.headed) else {
+                    return;
+                };
+                // The bytes go over as a binary string.
+                let binary: String = bytes.iter().map(|byte| char::from(*byte)).collect();
+                let arguments = format!("{script}, {}", js_string(&binary));
+                let id = load.context.clone();
+                if let Ok(context) = self.context(&id) {
+                    context.fire("fetchedBody", &arguments);
+                }
+                return;
+            }
+        };
+        let Some(load) = self.fetches.remove(&request) else { return };
+        load.asker.receive(&self.jar, &load.method, &load.url, &head);
+        // A redirect is followed, and what is left of its response is not needed.
+        let Some((mut load, Ok(head))) = self.redirected(load, Ok(head)) else {
+            return self.client.cancel(request);
+        };
+        let Purpose::Script(script, fetch) = &load.purpose else { return };
+        let (script, id) = (*script, load.context.clone());
+        let exposure = match fetch.check_response(&head) {
+            Ok(exposure) => exposure,
+            Err(reason) => {
+                self.client.cancel(request);
+                return self.fail_request(&id, script, fetch, &reason);
+            }
+        };
+        let headers: String = fetch
+            .visible_headers(&head, exposure)
+            .iter()
+            .map(|(name, value)| format!("{name}: {value}\n"))
+            .collect();
+        // An opaque response shows nothing of what arrived.
+        let arguments = match exposure {
+            Exposure::Opaque => format!("{script}, \"opaque\", 0, \"\", \"\", \"\", false"),
+            _ => format!(
+                "{script}, {}, {}, {}, {}, {}, {}",
+                js_string(exposure.name()),
+                head.status,
+                js_string(&head.status_text),
+                js_string(fetch.url.without_fragment()),
+                js_string(&headers),
+                fetch.redirects > 0,
+            ),
+        };
+        load.headed = Some(!matches!(exposure, Exposure::Opaque));
+        self.fetches.insert(request, load);
+        if let Ok(context) = self.context(&id) {
+            context.fire("fetched", &arguments);
+        }
+    }
+
     /// A response has arrived, or its request has failed.
     fn receive(&mut self, request: RequestId, response: std::result::Result<Response, String>) {
         let Some(load) = self.fetches.remove(&request) else { return };
+        if load.headed.is_some() {
+            // The end of a response that the script has been getting in parts.
+            let Purpose::Script(script, fetch) = &load.purpose else { return };
+            if let Err(reason) = &response {
+                warn(&format!("the response from {} broke off: {reason}", fetch.url.href));
+            }
+            if let Ok(context) = self.context(&load.context) {
+                context.fire("fetchedEnd", &format!("{script}, {}", response.is_err()));
+            }
+            return;
+        }
         // Whatever the response is, and wherever it leads, it may set cookies.
         if let Ok(response) = &response {
             load.asker.receive(&self.jar, &load.method, &load.url, response);
@@ -1839,39 +1921,11 @@ impl Runtime {
                     Err(reason) => self.fail_request(&id, script, &fetch, &reason),
                 }
             }
+            // The requests of scripts are streamed (`part`): one that ends
+            // without its head has failed.
             Purpose::Script(script, fetch) => {
-                let checked = response.and_then(|response| {
-                    fetch.check_response(&response).map(|exposure| (response, exposure))
-                });
-                let (response, exposure) = match checked {
-                    Ok(checked) => checked,
-                    Err(reason) => return self.fail_request(&id, script, &fetch, &reason),
-                };
-                let headers: String = fetch
-                    .visible_headers(&response, exposure)
-                    .iter()
-                    .map(|(name, value)| format!("{name}: {value}\n"))
-                    .collect();
-                // An opaque response shows nothing of what arrived.
-                let arguments = match exposure {
-                    Exposure::Opaque => {
-                        format!("{script}, \"opaque\", 0, \"\", \"\", \"\", \"\", false")
-                    }
-                    _ => format!(
-                        "{script}, {}, {}, {}, {}, {}, {}, {}",
-                        js_string(exposure.name()),
-                        response.status,
-                        js_string(&response.status_text),
-                        js_string(fetch.url.without_fragment()),
-                        js_string(&headers),
-                        // The body goes over as a binary string.
-                        js_string(
-                            &response.body.iter().map(|byte| char::from(*byte)).collect::<String>()
-                        ),
-                        fetch.redirects > 0,
-                    ),
-                };
-                context.fire("fetched", &arguments);
+                let reason = response.err().unwrap_or_else(|| "the response has no head".into());
+                self.fail_request(&id, script, &fetch, &reason);
             }
             Purpose::Stylesheet(href) => {
                 let sheet = text(response).map_or(Stylesheet::Failed, Stylesheet::Loaded);

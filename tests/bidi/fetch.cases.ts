@@ -11,6 +11,10 @@
 // `redirect(origin, to, options)` is the URL of an endpoint that redirects to
 // `to`.
 //
+// `stream(id, parts)` is the URL of a response that sends its first part at
+// once and each further one when `release(id)` is called. `xhr(method, url,
+// options)` sends an XMLHttpRequest and describes how it went.
+//
 // Cookies are compared in cookie.cases.ts.
 
 export const CASES: Record<string, string> = {
@@ -429,4 +433,236 @@ export const CASES: Record<string, string> = {
       await read(new Response(form)),
       await read(new Response(new URLSearchParams("q=1"))),
     ];`,
+
+  // ---- Streams ----
+  "stream: the body is read while the response is still being sent": `
+    const response = await fetch(stream("a", ["first", "second", "third"]));
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    const next = async () => decoder.decode((await reader.read()).value);
+    const parts = [await next()];
+    await release("a");
+    parts.push(await next());
+    await release("a");
+    parts.push(await next());
+    const end = await reader.read();
+    return [response.body instanceof ReadableStream, parts, end.done, end.value === undefined, response.bodyUsed, await reader.closed === undefined];`,
+  "stream: text() waits for all of the body": `
+    const response = await fetch(stream("a", ["one ", "two ", "three"]));
+    let done = false;
+    const text = response.text().then((text) => { done = true; return text; });
+    await release("a");
+    const early = done;
+    await release("a");
+    return [early, await text, response.bodyUsed];`,
+  "stream: a body that is locked or was read cannot be read another way": `
+    const attempt = (promise) => promise.then(() => "read", (error) => error.name);
+    const response = await fetch(api(A, {}));
+    const state = () => [response.body.locked, response.bodyUsed];
+    const states = [response.body === response.body, state()];
+    const reader = response.body.getReader();
+    states.push(state(), await attempt(response.text()));
+    const first = await reader.read();
+    states.push(state(), first.value instanceof Uint8Array, first.done);
+    reader.releaseLock();
+    states.push(state(), await attempt(response.text()), await attempt(reader.read()));
+    const untouched = await fetch(api(A, {}));
+    untouched.body.getReader().releaseLock();
+    states.push(await attempt(untouched.json()));
+    return states;`,
+  "stream: responses without a body": `
+    return [
+      (await fetch(api(A, { status: 204 }))).body,
+      (await fetch(api(A, {}), { method: "HEAD" })).body === null,
+      new Response().body,
+      new Response(null).body,
+      new Response("").body === null,
+      new Request(api(A, {})).body,
+      new Request(api(A, {}), { method: "POST", body: "x" }).body instanceof ReadableStream,
+      (await fetch(api(B, {}), { mode: "no-cors" })).body,
+    ];`,
+  "stream: clone() gives two bodies": `
+    const response = await fetch(stream("a", ["left", "right"]));
+    const copy = response.clone();
+    const both = Promise.all([response.text(), copy.arrayBuffer().then((buffer) => buffer.byteLength)]);
+    await release("a");
+    const used = await fetch(api(A, {}));
+    await used.text();
+    let error = null;
+    try { used.clone(); } catch (thrown) { error = thrown.name; }
+    return [await both, error];`,
+  "stream: cancel() ends the reading": `
+    const response = await fetch(stream("a", ["first", "never"]));
+    const reader = response.body.getReader();
+    await reader.read();
+    const cancelled = await reader.cancel("enough");
+    const after = await reader.read();
+    const other = await fetch(api(A, {}));
+    return [cancelled === undefined, after, await other.body.cancel() === undefined, other.bodyUsed, await other.text().then(() => "read", (error) => error.name)];`,
+  "stream: abort breaks the body off": `
+    const controller = new AbortController();
+    const response = await fetch(stream("a", ["first", "never"]), { signal: controller.signal });
+    const reader = response.body.getReader();
+    const first = new TextDecoder().decode((await reader.read()).value);
+    const pending = reader.read().then(() => "read", (error) => error.name);
+    controller.abort();
+    const second = await fetch(stream("b", ["first", "never"]), { signal: controller.signal }).then(() => "fetched", (error) => error.name);
+    return [first, await pending, await reader.read().then(() => "read", (error) => error.name), await reader.closed.then(() => "closed", (error) => error.name), second];`,
+  "stream: for await over a body": `
+    const response = await fetch(api(A, { bytes: "616263", type: "text/plain" }));
+    const decoder = new TextDecoder();
+    let text = "";
+    for await (const chunk of response.body) text += decoder.decode(chunk, { stream: true });
+    return [text, response.body.locked, response.bodyUsed];`,
+  "stream: a Response made of a stream, and the stream of a Blob": `
+    const encoder = new TextEncoder();
+    const made = (chunks) => new ReadableStream({ start(controller) { for (const chunk of chunks) controller.enqueue(chunk); controller.close(); } });
+    const attempt = (run) => { try { return run(); } catch (error) { return error.name; } };
+    const response = new Response(made([encoder.encode("str"), encoder.encode("eam")]));
+    const locked = made([]);
+    locked.getReader();
+    const chunks = [];
+    for await (const chunk of new Blob(["blob ", "content"]).stream()) chunks.push(Array.from(chunk).length);
+    return [
+      response.headers.get("content-type"),
+      await response.text(),
+      await new Response(made(["not bytes"])).text().then(() => "read", (error) => error.name),
+      attempt(() => new Response(locked)),
+      attempt(() => new Request(api(A, {}), { method: "POST", body: made([]) })),
+      new Request(api(A, {}), { method: "POST", body: made([]), duplex: "half" }).body instanceof ReadableStream,
+      chunks,
+    ];`,
+  "ReadableStream: the queue, the controller and the reader": `
+    const log = [];
+    let controller;
+    const stream = new ReadableStream({
+      start(given) { controller = given; log.push("start " + given.desiredSize); given.enqueue("a"); log.push("queued " + given.desiredSize); },
+      pull(given) { log.push("pull " + given.desiredSize); },
+      cancel(reason) { log.push("cancel " + reason); },
+    }, { highWaterMark: 2 });
+    const reader = stream.getReader();
+    const attempt = (run) => { try { return run(); } catch (error) { return error.name; } };
+    const results = [stream.locked, attempt(() => stream.getReader()), await reader.read()];
+    const waiting = reader.read();
+    controller.enqueue("b");
+    results.push(await waiting);
+    controller.enqueue("c");
+    controller.close();
+    results.push(attempt(() => controller.enqueue("d")), controller.desiredSize, await reader.read(), await reader.read(), await reader.closed);
+    reader.releaseLock();
+    results.push(stream.locked, await reader.read().then(() => "read", (error) => error.name));
+
+    const failing = new ReadableStream({ start(given) { given.enqueue(1); given.error(new RangeError("broken")); } });
+    const failed = failing.getReader();
+    results.push(await failed.read().then(() => "read", (error) => error.name), await failed.closed.then(() => "closed", (error) => error.name));
+
+    const cancelled = new ReadableStream({ cancel(reason) { log.push("cancel " + reason); return "ignored"; } });
+    results.push(await cancelled.cancel("why"), await cancelled.getReader().read());
+    const busy = new ReadableStream();
+    busy.getReader();
+    results.push(await busy.cancel().then(() => "cancelled", (error) => error.name), String(busy), typeof ReadableStreamDefaultReader);
+    return [results, log];`,
+  "ReadableStream: pull is asked for more as it is read": `
+    let count = 0;
+    const stream = new ReadableStream({ pull(controller) { count++; if (count > 3) controller.close(); else controller.enqueue(count); } }, { highWaterMark: 0 });
+    const before = count;
+    const read = [];
+    for await (const value of stream) read.push(value);
+    return [before, read, count];`,
+  "ReadableStream: tee()": `
+    const source = new ReadableStream({ start(controller) { controller.enqueue("x"); controller.enqueue("y"); controller.close(); } });
+    const [left, right] = source.tee();
+    const all = async (stream) => { const values = []; for await (const value of stream) values.push(value); return values; };
+    return [source.locked, await all(left), await all(right)];`,
+
+  // ---- XMLHttpRequest ----
+  "XMLHttpRequest: GET": `return xhr("GET", api(A, { xheader: "seen" }));`,
+  "XMLHttpRequest: POST with headers and a body": `
+    return xhr("POST", api(A, {}), { headers: { "Content-Type": "application/json", "X-A": "1", "x-a": "2" }, body: JSON.stringify({ a: 1 }) });`,
+  "XMLHttpRequest: bodies of other kinds": `
+    const form = new FormData();
+    form.append("a", "1");
+    return [
+      await xhr("POST", api(A, {}), { body: new URLSearchParams({ q: "a b" }) }),
+      await xhr("POST", api(A, {}), { body: new Uint8Array([104, 105]) }),
+      await xhr("POST", api(A, {}), { body: new Blob(["blob"], { type: "text/x-blob" }) }),
+      await xhr("POST", api(A, {}), { body: form }),
+      await xhr("GET", api(A, {}), { body: "ignored" }),
+    ];`,
+  "XMLHttpRequest: responseType": `
+    const url = api(A, { bytes: "7b2261223a317d", type: "application/json" });
+    return [
+      await xhr("GET", url, { responseType: "json" }),
+      await xhr("GET", url, { responseType: "arraybuffer" }),
+      await xhr("GET", url, { responseType: "blob" }),
+      await xhr("GET", url, { responseType: "text" }),
+      await xhr("GET", api(A, { bytes: "6e6f74206a736f6e" }), { responseType: "json" }),
+      await xhr("GET", url, { responseType: "nonsense" }),
+    ];`,
+  "XMLHttpRequest: statuses": `
+    return [await xhr("GET", api(A, { status: 404 })), await xhr("GET", api(A, { status: 204 })), await xhr("HEAD", api(A, {})), await xhr("PUT", api(A, { status: 500 }), { body: "x" })];`,
+  "XMLHttpRequest: another origin": `
+    return [
+      await xhr("GET", api(B, { acao: "*", xheader: "hidden" })),
+      await xhr("GET", api(B, { acao: "*", xheader: "shown", aceh: "X-Custom" })),
+      await xhr("GET", api(B, {})),
+      await xhr("PUT", api(B, { acao: "*", acam: "PUT" }), { body: "x" }),
+      await xhr("GET", api(B, { acao: A, acac: "true" }), { withCredentials: true }),
+      await xhr("GET", api(B, { acao: "*" }), { withCredentials: true }),
+    ];`,
+  "XMLHttpRequest: redirects": `
+    return [
+      await xhr("GET", redirect(A, api(A, {}))),
+      await xhr("POST", redirect(A, api(A, {}), { rstatus: 303 }), { body: "x" }),
+      await xhr("GET", redirect(A, api(B, {}))),
+    ];`,
+  "XMLHttpRequest: abort()": `
+    const before = await xhr("GET", api(A, { ms: 200 }), { sent: (request) => request.abort() });
+    const reading = await xhr("GET", stream("a", ["first", "never"]), {
+      opened: (request) => request.addEventListener("progress", () => request.abort(), { once: true }),
+    });
+    const idle = new XMLHttpRequest();
+    idle.abort();
+    idle.open("GET", api(A, {}));
+    idle.abort();
+    return [before, reading, idle.readyState];`,
+  "XMLHttpRequest: timeout": `
+    return [await xhr("GET", api(A, { ms: 400 }), { timeout: 50 }), await xhr("GET", api(A, {}), { timeout: 5000 })];`,
+  "XMLHttpRequest: the response arrives in parts": `
+    const seen = [];
+    const result = await xhr("GET", stream("a", ["first ", "second"]), {
+      opened: (request) => request.addEventListener("progress", () => {
+        if (seen.length === 0) { seen.push([request.readyState, request.responseText, request.status]); release("a"); }
+      }),
+    });
+    return [seen, result];`,
+  "XMLHttpRequest: upload events": `
+    return xhr("POST", api(A, {}), { body: "twelve bytes", upload: true });`,
+  "XMLHttpRequest: what may be done when": `
+    const attempt = (run) => { try { run(); return "done"; } catch (error) { return error.name; } };
+    const request = new XMLHttpRequest();
+    const fresh = [request.readyState, request.status, request.statusText, request.responseText, request.response, request.responseType, request.responseURL, request.timeout, request.withCredentials, request.getAllResponseHeaders(), request.getResponseHeader("content-type")];
+    const early = [attempt(() => request.send()), attempt(() => request.setRequestHeader("a", "b"))];
+    const opening = [attempt(() => request.open("GET", "http://[")), attempt(() => request.open("NOT VALID", "/")), attempt(() => request.open("TRACE", "/")), attempt(() => request.open("get", api(A, {})))];
+    const headers = [attempt(() => request.setRequestHeader("bad name", "x")), attempt(() => request.setRequestHeader("x", "bad\\nvalue")), attempt(() => request.setRequestHeader("X-Ok", "1"))];
+    request.responseType = "arraybuffer";
+    const typed = [attempt(() => request.responseText), request.response];
+    const done = new Promise((resolve) => (request.onloadend = resolve));
+    request.send();
+    const sent = [attempt(() => request.send()), attempt(() => request.setRequestHeader("a", "b")), attempt(() => (request.withCredentials = true))];
+    await done;
+    const after = [attempt(() => (request.responseType = "text")), attempt(() => request.overrideMimeType("text/plain")), request.response.byteLength > 0, typeof request.onload, request.onloadend === null];
+    request.open("GET", api(A, {}));
+    const reopened = [request.readyState, request.status, request.response];
+    return [fresh, early, opening, headers, typed, sent, after, reopened, [XMLHttpRequest.DONE, request.LOADING, request.upload instanceof XMLHttpRequestUpload, request instanceof EventTarget]];`,
+  "XMLHttpRequest: handlers and ProgressEvent": `
+    const request = new XMLHttpRequest();
+    const log = [];
+    request.onreadystatechange = function () { if (this === request && this.readyState === 4) log.push("handler"); };
+    request.addEventListener("readystatechange", () => request.readyState === 4 && log.push("listener"));
+    const loaded = new Promise((resolve) => (request.onload = (event) => resolve([event.type, event instanceof ProgressEvent, event.target === request, event.bubbles, event.cancelable])));
+    request.open("GET", api(A, {}));
+    request.send();
+    const event = new ProgressEvent("progress", { loaded: 3, total: 10, lengthComputable: true });
+    return [await loaded, log, [event.loaded, event.total, event.lengthComputable, new ProgressEvent("x").lengthComputable]];`,
 };

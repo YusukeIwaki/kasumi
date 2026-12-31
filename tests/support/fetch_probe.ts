@@ -49,6 +49,52 @@ type Send = (method: string, params: Record<string, unknown>) => Promise<any>;
 const HELPERS = `
   const api = (origin, options) => origin + "/api?" + new URLSearchParams({ case: CASE, ...options });
   const redirect = (origin, to, options = {}) => origin + "/redirect?" + new URLSearchParams({ case: CASE, to, ...options });
+  // A response whose body is these parts: the first at once, each of the
+  // others when release(id) is fetched.
+  const stream = (id, parts) => A + "/stream?" + new URLSearchParams({ id: CASE + id, parts: parts.join(",") });
+  const release = (id) => fetch(A + "/release?" + new URLSearchParams({ id: CASE + id })).then((response) => response.text());
+  // Sends an XMLHttpRequest and describes how it went: the events in order
+  // ("state N" for readystatechange; "state 3" and "progress" once, however
+  // often they come) and what the object says in the end.
+  //   options: headers, body, responseType, withCredentials, timeout,
+  //            upload (listen on the upload too), opened(request), sent(request)
+  const xhr = (method, url, options = {}) => new Promise((resolve) => {
+    const request = new XMLHttpRequest();
+    const log = [];
+    const note = (text) => {
+      if (["state 3", "progress"].includes(text) && log.includes(text)) return;
+      log.push(text);
+    };
+    const describe = (value) =>
+      value instanceof ArrayBuffer ? { bytes: Array.from(new Uint8Array(value)) }
+      : value instanceof Blob ? { blob: [value.size, value.type] }
+      : value;
+    for (const type of ["readystatechange", "loadstart", "progress", "abort", "error", "load", "timeout", "loadend"]) {
+      if (options.upload) request.upload.addEventListener(type, (event) => note("upload " + type + (type === "load" ? " " + [event.loaded, event.total, event.lengthComputable] : "")));
+      request.addEventListener(type, (event) => {
+        note(type === "readystatechange" ? "state " + request.readyState : type === "load" ? "load " + [event.loaded, event.total, event.lengthComputable] : type);
+        if (type !== "loadend") return;
+        let text;
+        try { text = request.responseText; } catch (error) { text = error.name; }
+        resolve({
+          log,
+          state: request.readyState,
+          status: [request.status, request.statusText, request.responseURL],
+          response: describe(request.response),
+          text,
+          headers: request.getAllResponseHeaders().split("\\r\\n").filter((line) => line && !/^(connection|content-length|date|keep-alive):/.test(line)),
+        });
+      });
+    }
+    request.open(method, url);
+    for (const [name, value] of Object.entries(options.headers ?? {})) request.setRequestHeader(name, value);
+    if (options.responseType !== undefined) request.responseType = options.responseType;
+    if (options.withCredentials) request.withCredentials = true;
+    if (options.timeout) request.timeout = options.timeout;
+    options.opened?.(request);
+    request.send(options.body ?? null);
+    options.sent?.(request);
+  });
   const outcome = async (promise) => {
     try {
       const response = await promise;
@@ -72,6 +118,8 @@ const HELPERS = `
 `;
 
 export class FetchProbe {
+  /** The streams that wait to send their next part, by id. */
+  private held = new Map<string, () => void>();
   private seen: SeenRequest[] = [];
   private servers: Bun.Server<undefined>[];
 
@@ -128,6 +176,35 @@ export class FetchProbe {
       return new Response("<!doctype html><title>page</title>", {
         headers: { "Content-Type": "text/html; charset=utf-8" },
       });
+    }
+    if (url.pathname === "/stream") {
+      const id = url.searchParams.get("id")!;
+      const parts = url.searchParams.get("parts")!.split(",");
+      const held = this.held;
+      return new Response(
+        new ReadableStream({
+          type: "direct",
+          async pull(controller: any) {
+            for (const [index, part] of parts.entries()) {
+              if (index > 0) await new Promise<void>((resolve) => held.set(id, resolve));
+              controller.write(part);
+              await controller.flush();
+            }
+            controller.close();
+          },
+        } as any),
+        // Not text/plain: Chromium would keep the start of that back from
+        // XMLHttpRequest, to see what it really is.
+        { headers: { "Content-Type": "text/event-stream" } },
+      );
+    }
+    if (url.pathname === "/release") {
+      // The stream may not have come to its pause yet.
+      const id = url.searchParams.get("id")!;
+      for (let tries = 0; tries < 200 && !this.held.has(id); tries++) await Bun.sleep(5);
+      this.held.get(id)?.();
+      this.held.delete(id);
+      return new Response("released");
     }
     if (url.pathname !== "/api" && url.pathname !== "/redirect") {
       return new Response("", { status: 404 });

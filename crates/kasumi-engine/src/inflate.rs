@@ -84,6 +84,11 @@ impl Inflater {
         matches!(self.state, State::Done)
     }
 
+    /// What has been decoded so far.
+    pub(crate) fn output(&self) -> &[u8] {
+        &self.output
+    }
+
     pub(crate) fn into_output(self) -> Vec<u8> {
         self.output
     }

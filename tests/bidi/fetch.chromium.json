@@ -4050,6 +4050,1698 @@
           "body": "a=1"
         }
       ]
+    },
+    {
+      "name": "stream: the body is read while the response is still being sent",
+      "result": [
+        true,
+        [
+          "first",
+          "second",
+          "third"
+        ],
+        true,
+        true,
+        true,
+        true
+      ],
+      "requests": []
+    },
+    {
+      "name": "stream: text() waits for all of the body",
+      "result": [
+        false,
+        "one two three",
+        true
+      ],
+      "requests": []
+    },
+    {
+      "name": "stream: a body that is locked or was read cannot be read another way",
+      "result": [
+        true,
+        [
+          false,
+          false
+        ],
+        [
+          true,
+          false
+        ],
+        "TypeError",
+        [
+          true,
+          true
+        ],
+        true,
+        false,
+        [
+          false,
+          true
+        ],
+        "TypeError",
+        "TypeError",
+        "read"
+      ],
+      "requests": [
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=stream%3A+a+body+that+is+locked+or+was+read+cannot+be+read+another+way",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": ""
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=stream%3A+a+body+that+is+locked+or+was+read+cannot+be+read+another+way",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "stream: responses without a body",
+      "result": [
+        {},
+        false,
+        null,
+        null,
+        false,
+        null,
+        true,
+        null
+      ],
+      "requests": [
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=stream%3A+responses+without+a+body&status=204",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": ""
+        },
+        {
+          "server": "A",
+          "method": "HEAD",
+          "target": "/api?case=stream%3A+responses+without+a+body",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": ""
+        },
+        {
+          "server": "B",
+          "method": "GET",
+          "target": "/api?case=stream%3A+responses+without+a+body",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "no-cors",
+            "sec-fetch-site": "same-site"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "stream: clone() gives two bodies",
+      "result": [
+        [
+          "leftright",
+          9
+        ],
+        "TypeError"
+      ],
+      "requests": [
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=stream%3A+clone%28%29+gives+two+bodies",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "stream: cancel() ends the reading",
+      "result": [
+        true,
+        {
+          "done": true
+        },
+        true,
+        true,
+        "TypeError"
+      ],
+      "requests": [
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=stream%3A+cancel%28%29+ends+the+reading",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "stream: abort breaks the body off",
+      "result": [
+        "first",
+        "AbortError",
+        "AbortError",
+        "AbortError",
+        "AbortError"
+      ],
+      "requests": []
+    },
+    {
+      "name": "stream: for await over a body",
+      "result": [
+        "abc",
+        false,
+        true
+      ],
+      "requests": [
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=stream%3A+for+await+over+a+body&bytes=616263&type=text%2Fplain",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "stream: a Response made of a stream, and the stream of a Blob",
+      "result": [
+        null,
+        "stream",
+        "TypeError",
+        "TypeError",
+        "TypeError",
+        true,
+        [
+          12
+        ]
+      ],
+      "requests": []
+    },
+    {
+      "name": "ReadableStream: the queue, the controller and the reader",
+      "result": [
+        [
+          true,
+          "TypeError",
+          {
+            "done": false,
+            "value": "a"
+          },
+          {
+            "done": false,
+            "value": "b"
+          },
+          "TypeError",
+          1,
+          {
+            "done": false,
+            "value": "c"
+          },
+          {
+            "done": true
+          },
+          null,
+          false,
+          "TypeError",
+          "RangeError",
+          "RangeError",
+          null,
+          {
+            "done": true
+          },
+          "TypeError",
+          "[object ReadableStream]",
+          "function"
+        ],
+        [
+          "start 2",
+          "queued 1",
+          "pull 2",
+          "pull 2",
+          "cancel why"
+        ]
+      ],
+      "requests": []
+    },
+    {
+      "name": "ReadableStream: pull is asked for more as it is read",
+      "result": [
+        0,
+        [
+          1,
+          2,
+          3
+        ],
+        4
+      ],
+      "requests": []
+    },
+    {
+      "name": "ReadableStream: tee()",
+      "result": [
+        true,
+        [
+          "x",
+          "y"
+        ],
+        [
+          "x",
+          "y"
+        ]
+      ],
+      "requests": []
+    },
+    {
+      "name": "XMLHttpRequest: GET",
+      "result": {
+        "log": [
+          "state 1",
+          "loadstart",
+          "state 2",
+          "state 3",
+          "progress",
+          "state 4",
+          "load 26,26,true",
+          "loadend"
+        ],
+        "state": 4,
+        "status": [
+          200,
+          "OK",
+          "{A}/api?case=XMLHttpRequest%3A+GET&xheader=seen"
+        ],
+        "response": "{\"method\":\"GET\",\"body\":\"\"}",
+        "text": "{\"method\":\"GET\",\"body\":\"\"}",
+        "headers": [
+          "content-type: application/json",
+          "x-custom: seen"
+        ]
+      },
+      "requests": [
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=XMLHttpRequest%3A+GET&xheader=seen",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "XMLHttpRequest: POST with headers and a body",
+      "result": {
+        "log": [
+          "state 1",
+          "loadstart",
+          "state 2",
+          "state 3",
+          "progress",
+          "state 4",
+          "load 36,36,true",
+          "loadend"
+        ],
+        "state": 4,
+        "status": [
+          200,
+          "OK",
+          "{A}/api?case=XMLHttpRequest%3A+POST+with+headers+and+a+body"
+        ],
+        "response": "{\"method\":\"POST\",\"body\":\"{\\\"a\\\":1}\"}",
+        "text": "{\"method\":\"POST\",\"body\":\"{\\\"a\\\":1}\"}",
+        "headers": [
+          "content-type: application/json"
+        ]
+      },
+      "requests": [
+        {
+          "server": "A",
+          "method": "POST",
+          "target": "/api?case=XMLHttpRequest%3A+POST+with+headers+and+a+body",
+          "headers": {
+            "accept": "*/*",
+            "content-length": "7",
+            "content-type": "application/json",
+            "origin": "{A}",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin",
+            "x-a": "1, 2"
+          },
+          "body": "{\"a\":1}"
+        }
+      ]
+    },
+    {
+      "name": "XMLHttpRequest: bodies of other kinds",
+      "result": [
+        {
+          "log": [
+            "state 1",
+            "loadstart",
+            "state 2",
+            "state 3",
+            "progress",
+            "state 4",
+            "load 32,32,true",
+            "loadend"
+          ],
+          "state": 4,
+          "status": [
+            200,
+            "OK",
+            "{A}/api?case=XMLHttpRequest%3A+bodies+of+other+kinds"
+          ],
+          "response": "{\"method\":\"POST\",\"body\":\"q=a+b\"}",
+          "text": "{\"method\":\"POST\",\"body\":\"q=a+b\"}",
+          "headers": [
+            "content-type: application/json"
+          ]
+        },
+        {
+          "log": [
+            "state 1",
+            "loadstart",
+            "state 2",
+            "state 3",
+            "progress",
+            "state 4",
+            "load 29,29,true",
+            "loadend"
+          ],
+          "state": 4,
+          "status": [
+            200,
+            "OK",
+            "{A}/api?case=XMLHttpRequest%3A+bodies+of+other+kinds"
+          ],
+          "response": "{\"method\":\"POST\",\"body\":\"hi\"}",
+          "text": "{\"method\":\"POST\",\"body\":\"hi\"}",
+          "headers": [
+            "content-type: application/json"
+          ]
+        },
+        {
+          "log": [
+            "state 1",
+            "loadstart",
+            "state 2",
+            "state 3",
+            "progress",
+            "state 4",
+            "load 31,31,true",
+            "loadend"
+          ],
+          "state": 4,
+          "status": [
+            200,
+            "OK",
+            "{A}/api?case=XMLHttpRequest%3A+bodies+of+other+kinds"
+          ],
+          "response": "{\"method\":\"POST\",\"body\":\"blob\"}",
+          "text": "{\"method\":\"POST\",\"body\":\"blob\"}",
+          "headers": [
+            "content-type: application/json"
+          ]
+        },
+        {
+          "log": [
+            "state 1",
+            "loadstart",
+            "state 2",
+            "state 3",
+            "progress",
+            "state 4",
+            "load 172,172,true",
+            "loadend"
+          ],
+          "state": 4,
+          "status": [
+            200,
+            "OK",
+            "{A}/api?case=XMLHttpRequest%3A+bodies+of+other+kinds"
+          ],
+          "response": "{\"method\":\"POST\",\"body\":\"--{boundary}\\r\\nContent-Disposition: form-data; name=\\\"a\\\"\\r\\n\\r\\n1\\r\\n--{boundary}--\\r\\n\"}",
+          "text": "{\"method\":\"POST\",\"body\":\"--{boundary}\\r\\nContent-Disposition: form-data; name=\\\"a\\\"\\r\\n\\r\\n1\\r\\n--{boundary}--\\r\\n\"}",
+          "headers": [
+            "content-type: application/json"
+          ]
+        },
+        {
+          "log": [
+            "state 1",
+            "loadstart",
+            "state 2",
+            "state 3",
+            "progress",
+            "state 4",
+            "load 26,26,true",
+            "loadend"
+          ],
+          "state": 4,
+          "status": [
+            200,
+            "OK",
+            "{A}/api?case=XMLHttpRequest%3A+bodies+of+other+kinds"
+          ],
+          "response": "{\"method\":\"GET\",\"body\":\"\"}",
+          "text": "{\"method\":\"GET\",\"body\":\"\"}",
+          "headers": [
+            "content-type: application/json"
+          ]
+        }
+      ],
+      "requests": [
+        {
+          "server": "A",
+          "method": "POST",
+          "target": "/api?case=XMLHttpRequest%3A+bodies+of+other+kinds",
+          "headers": {
+            "accept": "*/*",
+            "content-length": "5",
+            "content-type": "application/x-www-form-urlencoded;charset=UTF-8",
+            "origin": "{A}",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": "q=a+b"
+        },
+        {
+          "server": "A",
+          "method": "POST",
+          "target": "/api?case=XMLHttpRequest%3A+bodies+of+other+kinds",
+          "headers": {
+            "accept": "*/*",
+            "content-length": "2",
+            "origin": "{A}",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": "hi"
+        },
+        {
+          "server": "A",
+          "method": "POST",
+          "target": "/api?case=XMLHttpRequest%3A+bodies+of+other+kinds",
+          "headers": {
+            "accept": "*/*",
+            "content-length": "4",
+            "content-type": "text/x-blob",
+            "origin": "{A}",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": "blob"
+        },
+        {
+          "server": "A",
+          "method": "POST",
+          "target": "/api?case=XMLHttpRequest%3A+bodies+of+other+kinds",
+          "headers": {
+            "accept": "*/*",
+            "content-length": "133",
+            "content-type": "multipart/form-data; boundary={boundary}",
+            "origin": "{A}",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": "--{boundary}\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n1\r\n--{boundary}--\r\n"
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=XMLHttpRequest%3A+bodies+of+other+kinds",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "XMLHttpRequest: responseType",
+      "result": [
+        {
+          "log": [
+            "state 1",
+            "loadstart",
+            "state 2",
+            "state 3",
+            "progress",
+            "state 4",
+            "load 7,7,true",
+            "loadend"
+          ],
+          "state": 4,
+          "status": [
+            200,
+            "OK",
+            "{A}/api?case=XMLHttpRequest%3A+responseType&bytes=7b2261223a317d&type=application%2Fjson"
+          ],
+          "response": {
+            "a": 1
+          },
+          "text": "InvalidStateError",
+          "headers": [
+            "content-type: application/json"
+          ]
+        },
+        {
+          "log": [
+            "state 1",
+            "loadstart",
+            "state 2",
+            "state 3",
+            "progress",
+            "state 4",
+            "load 7,7,true",
+            "loadend"
+          ],
+          "state": 4,
+          "status": [
+            200,
+            "OK",
+            "{A}/api?case=XMLHttpRequest%3A+responseType&bytes=7b2261223a317d&type=application%2Fjson"
+          ],
+          "response": {
+            "bytes": [
+              123,
+              34,
+              97,
+              34,
+              58,
+              49,
+              125
+            ]
+          },
+          "text": "InvalidStateError",
+          "headers": [
+            "content-type: application/json"
+          ]
+        },
+        {
+          "log": [
+            "state 1",
+            "loadstart",
+            "state 2",
+            "state 3",
+            "progress",
+            "state 4",
+            "load 7,7,true",
+            "loadend"
+          ],
+          "state": 4,
+          "status": [
+            200,
+            "OK",
+            "{A}/api?case=XMLHttpRequest%3A+responseType&bytes=7b2261223a317d&type=application%2Fjson"
+          ],
+          "response": {
+            "blob": [
+              7,
+              "application/json"
+            ]
+          },
+          "text": "InvalidStateError",
+          "headers": [
+            "content-type: application/json"
+          ]
+        },
+        {
+          "log": [
+            "state 1",
+            "loadstart",
+            "state 2",
+            "state 3",
+            "progress",
+            "state 4",
+            "load 7,7,true",
+            "loadend"
+          ],
+          "state": 4,
+          "status": [
+            200,
+            "OK",
+            "{A}/api?case=XMLHttpRequest%3A+responseType&bytes=7b2261223a317d&type=application%2Fjson"
+          ],
+          "response": "{\"a\":1}",
+          "text": "{\"a\":1}",
+          "headers": [
+            "content-type: application/json"
+          ]
+        },
+        {
+          "log": [
+            "state 1",
+            "loadstart",
+            "state 2",
+            "state 3",
+            "progress",
+            "state 4",
+            "load 8,8,true",
+            "loadend"
+          ],
+          "state": 4,
+          "status": [
+            200,
+            "OK",
+            "{A}/api?case=XMLHttpRequest%3A+responseType&bytes=6e6f74206a736f6e"
+          ],
+          "response": null,
+          "text": "InvalidStateError",
+          "headers": [
+            "content-type: application/json"
+          ]
+        },
+        {
+          "log": [
+            "state 1",
+            "loadstart",
+            "state 2",
+            "state 3",
+            "progress",
+            "state 4",
+            "load 7,7,true",
+            "loadend"
+          ],
+          "state": 4,
+          "status": [
+            200,
+            "OK",
+            "{A}/api?case=XMLHttpRequest%3A+responseType&bytes=7b2261223a317d&type=application%2Fjson"
+          ],
+          "response": "{\"a\":1}",
+          "text": "{\"a\":1}",
+          "headers": [
+            "content-type: application/json"
+          ]
+        }
+      ],
+      "requests": [
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=XMLHttpRequest%3A+responseType&bytes=7b2261223a317d&type=application%2Fjson",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": ""
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=XMLHttpRequest%3A+responseType&bytes=7b2261223a317d&type=application%2Fjson",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": ""
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=XMLHttpRequest%3A+responseType&bytes=7b2261223a317d&type=application%2Fjson",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": ""
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=XMLHttpRequest%3A+responseType&bytes=7b2261223a317d&type=application%2Fjson",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": ""
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=XMLHttpRequest%3A+responseType&bytes=6e6f74206a736f6e",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": ""
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=XMLHttpRequest%3A+responseType&bytes=7b2261223a317d&type=application%2Fjson",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "XMLHttpRequest: statuses",
+      "result": [
+        {
+          "log": [
+            "state 1",
+            "loadstart",
+            "state 2",
+            "state 3",
+            "progress",
+            "state 4",
+            "load 26,26,true",
+            "loadend"
+          ],
+          "state": 4,
+          "status": [
+            404,
+            "Not Found",
+            "{A}/api?case=XMLHttpRequest%3A+statuses&status=404"
+          ],
+          "response": "{\"method\":\"GET\",\"body\":\"\"}",
+          "text": "{\"method\":\"GET\",\"body\":\"\"}",
+          "headers": [
+            "content-type: application/json"
+          ]
+        },
+        {
+          "log": [
+            "state 1",
+            "loadstart",
+            "state 2",
+            "state 4",
+            "load 0,0,false",
+            "loadend"
+          ],
+          "state": 4,
+          "status": [
+            204,
+            "No Content",
+            "{A}/api?case=XMLHttpRequest%3A+statuses&status=204"
+          ],
+          "response": "",
+          "text": "",
+          "headers": [
+            "content-type: application/json"
+          ]
+        },
+        {
+          "log": [
+            "state 1",
+            "loadstart",
+            "state 2",
+            "state 4",
+            "load 0,0,false",
+            "loadend"
+          ],
+          "state": 4,
+          "status": [
+            200,
+            "OK",
+            "{A}/api?case=XMLHttpRequest%3A+statuses"
+          ],
+          "response": "",
+          "text": "",
+          "headers": [
+            "content-type: application/json"
+          ]
+        },
+        {
+          "log": [
+            "state 1",
+            "loadstart",
+            "state 2",
+            "state 3",
+            "progress",
+            "state 4",
+            "load 27,27,true",
+            "loadend"
+          ],
+          "state": 4,
+          "status": [
+            500,
+            "Internal Server Error",
+            "{A}/api?case=XMLHttpRequest%3A+statuses&status=500"
+          ],
+          "response": "{\"method\":\"PUT\",\"body\":\"x\"}",
+          "text": "{\"method\":\"PUT\",\"body\":\"x\"}",
+          "headers": [
+            "content-type: application/json"
+          ]
+        }
+      ],
+      "requests": [
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=XMLHttpRequest%3A+statuses&status=404",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": ""
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=XMLHttpRequest%3A+statuses&status=204",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": ""
+        },
+        {
+          "server": "A",
+          "method": "HEAD",
+          "target": "/api?case=XMLHttpRequest%3A+statuses",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": ""
+        },
+        {
+          "server": "A",
+          "method": "PUT",
+          "target": "/api?case=XMLHttpRequest%3A+statuses&status=500",
+          "headers": {
+            "accept": "*/*",
+            "content-length": "1",
+            "content-type": "text/plain;charset=UTF-8",
+            "origin": "{A}",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": "x"
+        }
+      ]
+    },
+    {
+      "name": "XMLHttpRequest: another origin",
+      "result": [
+        {
+          "log": [
+            "state 1",
+            "loadstart",
+            "state 2",
+            "state 3",
+            "progress",
+            "state 4",
+            "load 26,26,true",
+            "loadend"
+          ],
+          "state": 4,
+          "status": [
+            200,
+            "OK",
+            "{B}/api?case=XMLHttpRequest%3A+another+origin&acao=*&xheader=hidden"
+          ],
+          "response": "{\"method\":\"GET\",\"body\":\"\"}",
+          "text": "{\"method\":\"GET\",\"body\":\"\"}",
+          "headers": [
+            "content-type: application/json"
+          ]
+        },
+        {
+          "log": [
+            "state 1",
+            "loadstart",
+            "state 2",
+            "state 3",
+            "progress",
+            "state 4",
+            "load 26,26,true",
+            "loadend"
+          ],
+          "state": 4,
+          "status": [
+            200,
+            "OK",
+            "{B}/api?case=XMLHttpRequest%3A+another+origin&acao=*&xheader=shown&aceh=X-Custom"
+          ],
+          "response": "{\"method\":\"GET\",\"body\":\"\"}",
+          "text": "{\"method\":\"GET\",\"body\":\"\"}",
+          "headers": [
+            "content-type: application/json",
+            "x-custom: shown"
+          ]
+        },
+        {
+          "log": [
+            "state 1",
+            "loadstart",
+            "state 4",
+            "error",
+            "loadend"
+          ],
+          "state": 4,
+          "status": [
+            0,
+            "",
+            ""
+          ],
+          "response": "",
+          "text": "",
+          "headers": []
+        },
+        {
+          "log": [
+            "state 1",
+            "loadstart",
+            "state 2",
+            "state 3",
+            "progress",
+            "state 4",
+            "load 27,27,true",
+            "loadend"
+          ],
+          "state": 4,
+          "status": [
+            200,
+            "OK",
+            "{B}/api?case=XMLHttpRequest%3A+another+origin&acao=*&acam=PUT"
+          ],
+          "response": "{\"method\":\"PUT\",\"body\":\"x\"}",
+          "text": "{\"method\":\"PUT\",\"body\":\"x\"}",
+          "headers": [
+            "content-type: application/json"
+          ]
+        },
+        {
+          "log": [
+            "state 1",
+            "loadstart",
+            "state 2",
+            "state 3",
+            "progress",
+            "state 4",
+            "load 26,26,true",
+            "loadend"
+          ],
+          "state": 4,
+          "status": [
+            200,
+            "OK",
+            "{B}/api?case=XMLHttpRequest%3A+another+origin&acao=http%3A%2F%2F127.0.0.1%3A{A's port}&acac=true"
+          ],
+          "response": "{\"method\":\"GET\",\"body\":\"\"}",
+          "text": "{\"method\":\"GET\",\"body\":\"\"}",
+          "headers": [
+            "content-type: application/json"
+          ]
+        },
+        {
+          "log": [
+            "state 1",
+            "loadstart",
+            "state 4",
+            "error",
+            "loadend"
+          ],
+          "state": 4,
+          "status": [
+            0,
+            "",
+            ""
+          ],
+          "response": "",
+          "text": "",
+          "headers": []
+        }
+      ],
+      "requests": [
+        {
+          "server": "B",
+          "method": "GET",
+          "target": "/api?case=XMLHttpRequest%3A+another+origin&acao=*&xheader=hidden",
+          "headers": {
+            "accept": "*/*",
+            "origin": "{A}",
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
+          },
+          "body": ""
+        },
+        {
+          "server": "B",
+          "method": "GET",
+          "target": "/api?case=XMLHttpRequest%3A+another+origin&acao=*&xheader=shown&aceh=X-Custom",
+          "headers": {
+            "accept": "*/*",
+            "origin": "{A}",
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
+          },
+          "body": ""
+        },
+        {
+          "server": "B",
+          "method": "GET",
+          "target": "/api?case=XMLHttpRequest%3A+another+origin",
+          "headers": {
+            "accept": "*/*",
+            "origin": "{A}",
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
+          },
+          "body": ""
+        },
+        {
+          "server": "B",
+          "method": "OPTIONS",
+          "target": "/api?case=XMLHttpRequest%3A+another+origin&acao=*&acam=PUT",
+          "headers": {
+            "accept": "*/*",
+            "access-control-request-method": "PUT",
+            "origin": "{A}",
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
+          },
+          "body": ""
+        },
+        {
+          "server": "B",
+          "method": "PUT",
+          "target": "/api?case=XMLHttpRequest%3A+another+origin&acao=*&acam=PUT",
+          "headers": {
+            "accept": "*/*",
+            "content-length": "1",
+            "content-type": "text/plain;charset=UTF-8",
+            "origin": "{A}",
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
+          },
+          "body": "x"
+        },
+        {
+          "server": "B",
+          "method": "GET",
+          "target": "/api?case=XMLHttpRequest%3A+another+origin&acao=http%3A%2F%2F127.0.0.1%3A{A's port}&acac=true",
+          "headers": {
+            "accept": "*/*",
+            "origin": "{A}",
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
+          },
+          "body": ""
+        },
+        {
+          "server": "B",
+          "method": "GET",
+          "target": "/api?case=XMLHttpRequest%3A+another+origin&acao=*",
+          "headers": {
+            "accept": "*/*",
+            "origin": "{A}",
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "XMLHttpRequest: redirects",
+      "result": [
+        {
+          "log": [
+            "state 1",
+            "loadstart",
+            "state 2",
+            "state 3",
+            "progress",
+            "state 4",
+            "load 26,26,true",
+            "loadend"
+          ],
+          "state": 4,
+          "status": [
+            200,
+            "OK",
+            "{A}/api?case=XMLHttpRequest%3A+redirects"
+          ],
+          "response": "{\"method\":\"GET\",\"body\":\"\"}",
+          "text": "{\"method\":\"GET\",\"body\":\"\"}",
+          "headers": [
+            "content-type: application/json"
+          ]
+        },
+        {
+          "log": [
+            "state 1",
+            "loadstart",
+            "state 2",
+            "state 3",
+            "progress",
+            "state 4",
+            "load 26,26,true",
+            "loadend"
+          ],
+          "state": 4,
+          "status": [
+            200,
+            "OK",
+            "{A}/api?case=XMLHttpRequest%3A+redirects"
+          ],
+          "response": "{\"method\":\"GET\",\"body\":\"\"}",
+          "text": "{\"method\":\"GET\",\"body\":\"\"}",
+          "headers": [
+            "content-type: application/json"
+          ]
+        },
+        {
+          "log": [
+            "state 1",
+            "loadstart",
+            "state 4",
+            "error",
+            "loadend"
+          ],
+          "state": 4,
+          "status": [
+            0,
+            "",
+            ""
+          ],
+          "response": "",
+          "text": "",
+          "headers": []
+        }
+      ],
+      "requests": [
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/redirect?case=XMLHttpRequest%3A+redirects&to=http%3A%2F%2F127.0.0.1%3A{A's port}%2Fapi%3Fcase%3DXMLHttpRequest%253A%2Bredirects",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": ""
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=XMLHttpRequest%3A+redirects",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": ""
+        },
+        {
+          "server": "A",
+          "method": "POST",
+          "target": "/redirect?case=XMLHttpRequest%3A+redirects&to=http%3A%2F%2F127.0.0.1%3A{A's port}%2Fapi%3Fcase%3DXMLHttpRequest%253A%2Bredirects&rstatus=303",
+          "headers": {
+            "accept": "*/*",
+            "content-length": "1",
+            "content-type": "text/plain;charset=UTF-8",
+            "origin": "{A}",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": "x"
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=XMLHttpRequest%3A+redirects",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": ""
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/redirect?case=XMLHttpRequest%3A+redirects&to=http%3A%2F%2F127.0.0.1%3A{B's port}%2Fapi%3Fcase%3DXMLHttpRequest%253A%2Bredirects",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": ""
+        },
+        {
+          "server": "B",
+          "method": "GET",
+          "target": "/api?case=XMLHttpRequest%3A+redirects",
+          "headers": {
+            "accept": "*/*",
+            "origin": "{A}",
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "XMLHttpRequest: abort()",
+      "result": [
+        {
+          "log": [
+            "state 1",
+            "loadstart",
+            "state 4",
+            "abort",
+            "loadend"
+          ],
+          "state": 4,
+          "status": [
+            0,
+            "",
+            ""
+          ],
+          "response": "",
+          "text": "",
+          "headers": []
+        },
+        {
+          "log": [
+            "state 1",
+            "loadstart",
+            "state 2",
+            "state 3",
+            "progress",
+            "state 4",
+            "abort",
+            "loadend"
+          ],
+          "state": 4,
+          "status": [
+            0,
+            "",
+            ""
+          ],
+          "response": "",
+          "text": "",
+          "headers": []
+        },
+        1
+      ],
+      "requests": []
+    },
+    {
+      "name": "XMLHttpRequest: timeout",
+      "result": [
+        {
+          "log": [
+            "state 1",
+            "loadstart",
+            "state 4",
+            "timeout",
+            "loadend"
+          ],
+          "state": 4,
+          "status": [
+            0,
+            "",
+            ""
+          ],
+          "response": "",
+          "text": "",
+          "headers": []
+        },
+        {
+          "log": [
+            "state 1",
+            "loadstart",
+            "state 2",
+            "state 3",
+            "progress",
+            "state 4",
+            "load 26,26,true",
+            "loadend"
+          ],
+          "state": 4,
+          "status": [
+            200,
+            "OK",
+            "{A}/api?case=XMLHttpRequest%3A+timeout"
+          ],
+          "response": "{\"method\":\"GET\",\"body\":\"\"}",
+          "text": "{\"method\":\"GET\",\"body\":\"\"}",
+          "headers": [
+            "content-type: application/json"
+          ]
+        }
+      ],
+      "requests": [
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=XMLHttpRequest%3A+timeout&ms=400",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": ""
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=XMLHttpRequest%3A+timeout",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "XMLHttpRequest: the response arrives in parts",
+      "result": [
+        [
+          [
+            3,
+            "first ",
+            200
+          ]
+        ],
+        {
+          "log": [
+            "state 1",
+            "loadstart",
+            "state 2",
+            "state 3",
+            "progress",
+            "state 4",
+            "load 12,0,false",
+            "loadend"
+          ],
+          "state": 4,
+          "status": [
+            200,
+            "OK",
+            "{A}/stream?id=XMLHttpRequest%3A+the+response+arrives+in+partsa&parts=first+%2Csecond"
+          ],
+          "response": "first second",
+          "text": "first second",
+          "headers": [
+            "content-type: text/event-stream",
+            "transfer-encoding: chunked"
+          ]
+        }
+      ],
+      "requests": []
+    },
+    {
+      "name": "XMLHttpRequest: upload events",
+      "result": {
+        "log": [
+          "state 1",
+          "loadstart",
+          "upload loadstart",
+          "upload progress",
+          "upload load 12,12,true",
+          "upload loadend",
+          "state 2",
+          "state 3",
+          "progress",
+          "state 4",
+          "load 39,39,true",
+          "loadend"
+        ],
+        "state": 4,
+        "status": [
+          200,
+          "OK",
+          "{A}/api?case=XMLHttpRequest%3A+upload+events"
+        ],
+        "response": "{\"method\":\"POST\",\"body\":\"twelve bytes\"}",
+        "text": "{\"method\":\"POST\",\"body\":\"twelve bytes\"}",
+        "headers": [
+          "content-type: application/json"
+        ]
+      },
+      "requests": [
+        {
+          "server": "A",
+          "method": "POST",
+          "target": "/api?case=XMLHttpRequest%3A+upload+events",
+          "headers": {
+            "accept": "*/*",
+            "content-length": "12",
+            "content-type": "text/plain;charset=UTF-8",
+            "origin": "{A}",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": "twelve bytes"
+        }
+      ]
+    },
+    {
+      "name": "XMLHttpRequest: what may be done when",
+      "result": [
+        [
+          0,
+          0,
+          "",
+          "",
+          "",
+          "",
+          "",
+          0,
+          false,
+          "",
+          null
+        ],
+        [
+          "InvalidStateError",
+          "InvalidStateError"
+        ],
+        [
+          "SyntaxError",
+          "SyntaxError",
+          "SecurityError",
+          "done"
+        ],
+        [
+          "SyntaxError",
+          "SyntaxError",
+          "done"
+        ],
+        [
+          "InvalidStateError",
+          null
+        ],
+        [
+          "InvalidStateError",
+          "InvalidStateError",
+          "InvalidStateError"
+        ],
+        [
+          "InvalidStateError",
+          "InvalidStateError",
+          true,
+          "object",
+          false
+        ],
+        [
+          1,
+          0,
+          null
+        ],
+        [
+          4,
+          3,
+          true,
+          true
+        ]
+      ],
+      "requests": [
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=XMLHttpRequest%3A+what+may+be+done+when",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "XMLHttpRequest: handlers and ProgressEvent",
+      "result": [
+        [
+          "load",
+          true,
+          true,
+          false,
+          false
+        ],
+        [
+          "handler",
+          "listener"
+        ],
+        [
+          3,
+          10,
+          true,
+          false
+        ]
+      ],
+      "requests": [
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=XMLHttpRequest%3A+handlers+and+ProgressEvent",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
+          },
+          "body": ""
+        }
+      ]
     }
   ]
 }

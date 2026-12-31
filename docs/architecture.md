@@ -190,7 +190,11 @@ HTTP のリダイレクト(301 / 302 / 303 / 307 / 308 で `Location` がある�
 - 本文はバイト列として扱う。スクリプトとエンジンの間は「バイナリ文字列」(1 文字が 1 バイト)で受け渡し、プレリュードの中でも本文はその形で持つ(ホスト操作の引数と戻り値はプリミティブだけ、という決まりのまま)。UTF-8 との変換はホスト操作 `utf8Encode` / `utf8Decode`。
 - `arrayBuffer()` / `bytes()` / `blob()` / `formData()`、本文としての `ArrayBuffer`・型付き配列・`Blob`・`FormData`、`TextEncoder` / `TextDecoder`、`Blob` / `File`、`FormData`(form 要素からも作れる。ファイルは含まれない)がある。どれも最初に使われたときに作る(`makeFetch`)。
 - `TextDecoder` が受け付けるのは UTF-8 だけ(#42 の決定のとおり。Chromium は Shift_JIS なども受け付ける)。
-- 未対応: `XMLHttpRequest`、ストリーミング(いずれも #21 の続き)。
+- **応答は届いた分ずつスクリプトに渡る。** HTTP クライアントの `stream`(`net/http.rs`)で出した要求は、ヘッダーがそろった時点で頭(`Part::Head`)が、以後は届いた分の本文(`Part::Body`。圧縮は解いてある)が `take_parts` で取れる。スクリプトの要求はすべてこれで出し、頭が届いたところで CORS の判定とリダイレクトの追従をして `fetch` の Promise を解決する(`runtime.rs` の `part`)。本文は `__kasumi.fetchedBody` / `fetchedEnd` で後から届き、プレリュードの `Source` にたまる。`text()` などは全部届くのを待ち、`Response.body`(`ReadableStream`)は届いた分から読める。頭が届いたあとの応答には時間切れが無い(SSE のように開いたままの応答のため)。
+- `ReadableStream` は読む側だけ: 既定のリーダー、`tee()`、`for await`。`Blob.stream()`、`new Response(stream)` もある。
+- `XMLHttpRequest` は `fetch` の上に作ってある(同じ要求、同じ CORS)。イベントの順序、`responseType`(`text` / `json` / `arraybuffer` / `blob`)、`timeout`、`abort()`、`upload`、届いた分だけの `responseText` は Chromium と比べてある。
+- Chromium と違う点: 同期の `XMLHttpRequest`(`open` の第 3 引数が `false`)は `NotSupportedError`(エンジンスレッドは待たない)。本文がストリームの要求は、全部書かれるのを待ってから送る(Chromium は HTTP/2 でなければ失敗させる)。`upload` のイベントは送り始めた時点でまとめて起こす。`upload` にリスナーがあっても preflight を強制しない。
+- 未対応: 書く側と変換のストリーム(`WritableStream` / `TransformStream` / `pipeTo` / `pipeThrough` / `TextDecoderStream`)、BYOB リーダー、`EventSource`(#96)、`responseXML` と `responseType = "document"`。
 
 ## スクリプトの値の受け渡し
 

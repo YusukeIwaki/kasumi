@@ -13,6 +13,9 @@ use kasumi_tls::{ConnectionId, Reactor, Security};
 use super::coding::Decoder;
 use super::url::Url;
 
+/// For as good as ever: the "deadline" of a response that is streamed.
+const UNHURRIED: Duration = Duration::from_secs(10 * 365 * 24 * 60 * 60);
+
 /// How long a request may make no progress before it fails.
 const TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -43,6 +46,14 @@ impl Response {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct RequestId(u64);
 
+/// A part of a response that is delivered as it arrives ([`Client::stream`]).
+pub(crate) enum Part {
+    /// The status and the headers. The body follows.
+    Head(Response),
+    /// More of the body, with its content coding undone.
+    Body(Vec<u8>),
+}
+
 /// The outcome of a request: the response, or why there is none.
 pub(crate) type Outcome = (RequestId, Result<Response, String>);
 
@@ -59,6 +70,8 @@ struct Exchange {
     parser: Parser,
     /// When the exchange fails unless it makes progress before.
     deadline: Instant,
+    /// The response is delivered in parts, as it arrives.
+    streamed: bool,
 }
 
 struct Connection {
@@ -87,6 +100,8 @@ pub(crate) struct Client {
     next_request: u64,
     /// Outcomes not yet returned from `wait`.
     done: Vec<Outcome>,
+    /// The parts of streamed responses that nobody has taken yet.
+    parts: Vec<(RequestId, Part)>,
     /// Whether `https:` requests go ahead when the server's certificate cannot be trusted.
     pub accept_insecure_certificates: bool,
     /// How long a connection is kept open for another request.
@@ -105,6 +120,7 @@ impl Client {
             connections: HashMap::new(),
             next_request: 0,
             done: Vec::new(),
+            parts: Vec::new(),
             accept_insecure_certificates: false,
             idle_timeout: IDLE_TIMEOUT,
             resolve: Vec::new(),
@@ -120,6 +136,37 @@ impl Client {
         url: &Url,
         headers: &[(String, String)],
         body: &[u8],
+    ) -> RequestId {
+        self.start(method, url, headers, body, false)
+    }
+
+    /// Like [`Client::request`], but the response is delivered as it
+    /// arrives: its head and the pieces of its body are had from
+    /// [`Client::take_parts`] after every `wait`, and the outcome that `wait`
+    /// delivers in the end has the same head and no body. Once the head has
+    /// arrived the response may take as long as it likes.
+    pub fn stream(
+        &mut self,
+        method: &str,
+        url: &Url,
+        headers: &[(String, String)],
+        body: &[u8],
+    ) -> RequestId {
+        self.start(method, url, headers, body, true)
+    }
+
+    /// The parts of streamed responses that have arrived since the last call.
+    pub fn take_parts(&mut self) -> Vec<(RequestId, Part)> {
+        std::mem::take(&mut self.parts)
+    }
+
+    fn start(
+        &mut self,
+        method: &str,
+        url: &Url,
+        headers: &[(String, String)],
+        body: &[u8],
+        streamed: bool,
     ) -> RequestId {
         self.next_request += 1;
         let id = RequestId(self.next_request);
@@ -155,6 +202,7 @@ impl Client {
             sent: 0,
             parser: Parser { head: method == "HEAD", ..Parser::default() },
             deadline: Instant::now() + TIMEOUT,
+            streamed,
         });
         id
     }
@@ -296,6 +344,15 @@ impl Client {
                             Ok(finished) => complete = finished,
                             Err(reason) => error = Some(reason),
                         }
+                        if exchange.streamed {
+                            let id = exchange.id;
+                            let parts = exchange.parser.take_parts();
+                            // A stream may pause for as long as it likes.
+                            if exchange.parser.announced {
+                                exchange.deadline = Instant::now() + UNHURRIED;
+                            }
+                            self.parts.extend(parts.into_iter().map(|part| (id, part)));
+                        }
                     }
                     Err(failed) if failed.kind() == ErrorKind::WouldBlock => return,
                     Err(failed) => error = Some(failed.to_string()),
@@ -310,6 +367,7 @@ impl Client {
                     // reused (RFC 9112 §9.3.1): the request is sent again.
                     exchange.sent = 0;
                     exchange.parser = Parser { head: exchange.parser.head, ..Parser::default() };
+                    exchange.deadline = Instant::now() + TIMEOUT;
                     self.dispatch(exchange);
                 } else {
                     self.done.push(failure(&exchange, &reason));
@@ -318,8 +376,20 @@ impl Client {
             }
 
             let reusable = exchange.parser.reusable();
-            let Some(exchange) = state.exchange.take() else { return };
-            self.done.push((exchange.id, Ok(exchange.parser.finish())));
+            let Some(mut exchange) = state.exchange.take() else { return };
+            if exchange.streamed {
+                // What is left of the body goes out as its last part.
+                let parts = exchange.parser.take_parts();
+                self.parts.extend(parts.into_iter().map(|part| (exchange.id, part)));
+                let mut response = exchange.parser.finish();
+                if !response.body.is_empty() {
+                    let rest = std::mem::take(&mut response.body);
+                    self.parts.push((exchange.id, Part::Body(rest)));
+                }
+                self.done.push((exchange.id, Ok(response)));
+            } else {
+                self.done.push((exchange.id, Ok(exchange.parser.finish())));
+            }
             if !reusable {
                 self.discard(connection);
                 return;
@@ -389,6 +459,10 @@ struct Parser {
     persistent: bool,
     /// The response answers a HEAD request: it has headers and no body.
     head: bool,
+    /// The head has been handed out ([`Parser::take_parts`]).
+    announced: bool,
+    /// How much of what the decoder has produced has been handed out.
+    emitted: usize,
 }
 
 impl Default for Parser {
@@ -405,6 +479,8 @@ impl Default for Parser {
             decoder: None,
             persistent: false,
             head: false,
+            announced: false,
+            emitted: 0,
         }
     }
 }
@@ -419,12 +495,46 @@ impl Parser {
         self.persistent && self.pending.is_empty()
     }
 
-    /// The complete response.
+    /// The complete response. Of a streamed one, what `take_parts` has not
+    /// handed out.
     fn finish(mut self) -> Response {
         if let Some(decoder) = self.decoder {
-            self.response.body = decoder.finish();
+            let mut body = decoder.finish();
+            body.drain(..self.emitted);
+            self.response.body = body;
         }
         self.response
+    }
+
+    /// What has arrived of the response since the last call: its head, once
+    /// it is complete, and what there is of the body.
+    fn take_parts(&mut self) -> Vec<Part> {
+        let mut parts = Vec::new();
+        if matches!(self.stage, Stage::StatusLine | Stage::Headers) {
+            return parts;
+        }
+        if !self.announced {
+            self.announced = true;
+            parts.push(Part::Head(Response {
+                status: self.response.status,
+                status_text: self.response.status_text.clone(),
+                headers: self.response.headers.clone(),
+                body: Vec::new(),
+            }));
+        }
+        let body = match &self.decoder {
+            Some(decoder) => {
+                let decoded = decoder.decoded();
+                let fresh = decoded[self.emitted..].to_vec();
+                self.emitted = decoded.len();
+                fresh
+            }
+            None => std::mem::take(&mut self.response.body),
+        };
+        if !body.is_empty() {
+            parts.push(Part::Body(body));
+        }
+        parts
     }
 
     /// RFC 9110 §8.4: the body is decoded as it arrives.
