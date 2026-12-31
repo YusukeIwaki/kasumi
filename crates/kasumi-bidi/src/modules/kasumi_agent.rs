@@ -1,5 +1,5 @@
 //! `kasumi:agent`, a vendor extension module: what an agent reads a page
-//! by. See docs/architecture.md.
+//! by. See docs/protocol.md.
 
 use serde_json::{Value, json};
 
