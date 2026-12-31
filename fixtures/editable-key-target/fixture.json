@@ -1,7 +1,7 @@
 {
   "description": "画面の外に置いた contenteditable の箱がキー入力を受け、ページは input イベントでその中身を読んで、見える場所(入力欄の値と段落)に写す。描画を自前で行うエディタが、文字の入力だけをブラウザに任せる形。操作は tests/bidi/contenteditable.test.ts で確かめる。",
   "pages": [
-    { "name": "index", "path": "/", "a11y": "pass", "image": "pass" },
-    { "name": "typed", "path": "/?text=hi", "a11y": "pass", "image": "pass" }
+    { "name": "index", "path": "/", "a11y": "pass", "image": "pass", "snapshot": "pass" },
+    { "name": "typed", "path": "/?text=hi", "a11y": "pass", "image": "pass", "snapshot": "pass" }
   ]
 }

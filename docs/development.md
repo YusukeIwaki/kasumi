@@ -1,6 +1,6 @@
 # 開発の手引き
 
-kasumi を直す・足す人(とエージェント)のための手順。ルールは [AGENTS.md](../AGENTS.md)、何を作るかは [features.md](features.md)、仕組みは [architecture.md](architecture.md)。
+kasumi を直す・足す人(とエージェント)のための手順。ルールは [AGENTS.md](../AGENTS.md)、何を作るかは [features.md](features.md)、仕組みは、エンジンの外が [protocol.md](protocol.md)、エンジンの中が [engine.md](engine.md)。
 
 ## 準備
 
@@ -36,6 +36,8 @@ push の前に、テスト・clippy・fmt・typecheck をすべて通す。
 4. kasumi の結果がゴールデンに一致するまで、機能を 1 issue ずつ実装する。
 5. issue を閉じるコミットで、[features.md](features.md) からその番号を消し、行の記号を直す。
 
+実装の前に、触る側のアーキテクチャ文書([protocol.md](protocol.md) か [engine.md](engine.md))の該当する節を読む。実装で仕組みが変わったら、同じコミットでその節を直す。この 2 つは「あるべき形」を書く文書で、コードがまだそうなっていないところは「未実装」と書いてある。あるべき形に近づけたら、その「未実装」を消す。
+
 作業の型は `.claude/skills/` にある(`site-goal`、`fixture`、`implement-capability`、`bidi-command`、`web-api`)。
 
 ## テスト
@@ -45,7 +47,7 @@ push の前に、テスト・clippy・fmt・typecheck をすべて通す。
 | 場所 | 何を確かめるか |
 | --- | --- |
 | `tests/bidi/` | BiDi コマンド・イベント単体の振る舞い |
-| `tests/golden/` | 各フィクスチャを開いた直後の a11y ツリーと画像が Chromium と一致するか |
+| `tests/golden/` | 各フィクスチャを開いた直後の a11y ツリー、スナップショット、画像が Chromium(スナップショットは Playwright)と一致するか |
 | `tests/scenarios/` | エージェントの一連の操作(開く → 探す → クリック → 遷移先を見る)が通るか |
 | `tests/support/*.test.ts` | 比較ロジック自体 |
 
@@ -70,7 +72,8 @@ Chromium の実挙動を記録して比べるテスト(`*.cases.ts` と `*.chrom
 | --- | --- | --- |
 | [README.md](../README.md) | 何であるか、他との違い、最初の一歩 | 立ち位置か最初の手順が変わったとき。機能の細部は書かない |
 | [features.md](features.md) | 機能一覧と状態 | issue を閉じるたび・作るたび |
-| [architecture.md](architecture.md) | 層、設計、Chromium や仕様との細かい違い、計測 | 設計に影響する変更のたび |
+| [protocol.md](protocol.md) | エンジンの外のアーキテクチャ: トランスポート、BiDi の翻訳、`Engine` との境界、コマンドごとの細部 | `kasumi` / `kasumi-bidi` と、`Engine` の公開メソッド・`Event` を変えるたび。同じコミットで |
+| [engine.md](engine.md) | エンジンの中のアーキテクチャ: 言葉、持ち物の関係、イベントループ、各モジュールの仕組み、Chromium や仕様との細かい違い、計測 | `kasumi-engine` / `kasumi-js` / `kasumi-tls` の仕組みを変えるたび。同じコミットで |
 | [golden.md](golden.md) | ゴールデンの形式 | 形式を変えたとき(`needs-human`) |
 | [chromium-a11y.md](chromium-a11y.md) | Chromium の a11y ツリーについて分かった規則 | 新しい規則が分かったとき |
 | [install.md](install.md) | 配布物と入れ方 | 配布の形が変わったとき |

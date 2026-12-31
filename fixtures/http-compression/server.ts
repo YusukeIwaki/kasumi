@@ -57,6 +57,10 @@ export default (request: Request): Response | undefined => {
 
   switch (url.pathname) {
     // Pages with goldens.
+    case "/double-gzip":
+      return encoded(gzipSync(gzipSync(page("Two layers", "Gzip twice."))), "gzip, gzip");
+    case "/mixed-chunked":
+      return inPieces(deflateSync(gzipSync(page("Mixed", "Gzip then deflate."))), "gzip, deflate");
     case "/gzip":
       return encoded(gzipSync(page("gzip", "The body is a gzip stream.")), "gzip");
     case "/deflate-zlib":

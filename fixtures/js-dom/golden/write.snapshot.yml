@@ -1,0 +1,23 @@
+- generic [active] [ref=e1]:
+  - heading "document.write and currentScript" [level=1] [ref=e2]
+  - paragraph [ref=e3]: Before written and more after
+  - paragraph [ref=e4]: split across calls
+  - list [ref=e5]:
+    - listitem [ref=e6]: one
+    - listitem [ref=e7]: two
+  - paragraph [ref=e8]: line
+  - paragraph [ref=e9]: nested write
+  - paragraph [ref=e10]: after nested
+  - table [ref=e11]:
+    - rowgroup [ref=e12]:
+      - row [ref=e13]:
+        - cell "in a cell" [ref=e14]
+  - list [ref=e15]:
+    - listitem [ref=e16]: "currentScript: [\"head\",\"inline\",\"script\",true,\"body\"]"
+    - listitem [ref=e17]: "written: [\"first\",\"Before document.write(\\\"<b id=written>written</b> and <i>more</i>\\\");var inlineScript = document.currentScript;written and more after\"]"
+    - listitem [ref=e18]: "order: [\"h1\",\"first\",\"script\",\"split\",\"script\",\"made\",\"p\",\"script\",\"script\"]"
+    - listitem [ref=e19]: "list: 2"
+    - listitem [ref=e20]: "in a function called by the script: true"
+    - listitem [ref=e21]: "currentScript of an inserted script: true"
+    - listitem [ref=e22]: "restored: true"
+    - listitem [ref=e23]: "currentScript in a listener: null"

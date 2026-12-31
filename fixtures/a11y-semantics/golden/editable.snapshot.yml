@@ -1,0 +1,40 @@
+- generic [active] [ref=e1]:
+  - heading "Editable content" [level=1] [ref=e2]
+  - generic [ref=e3]: Plain editable block
+  - generic [ref=e4]: Editable without a value
+  - generic [ref=e5]: Plain text only
+  - generic [ref=e6]: Not editable
+  - generic [ref=e7]: Unknown value
+  - generic "Named editable" [ref=e9]
+  - generic "Named editable with text" [ref=e10]: Words in it
+  - textbox "Rich box" [ref=e11]
+  - textbox "Single line box" [ref=e12]
+  - textbox "Box that is not editable" [ref=e13]
+  - textbox "Multiline box that is not editable" [ref=e14]
+  - textbox "Box turned off" [ref=e15]
+  - textbox "Read-only editable" [ref=e16]
+  - generic [ref=e17]:
+    - paragraph [ref=e18]: First bold paragraph
+    - list [ref=e19]:
+      - listitem [ref=e20]: Item in a list
+    - paragraph [ref=e21]: Island that is not editable with an editable span
+    - button "Button inside" [ref=e22]
+    - textbox "Input inside" [ref=e23]: field
+  - paragraph [ref=e24]: Text with an editable span inside.
+  - region "Editable section" [ref=e25]: Section text
+  - heading "Editable heading" [level=2] [ref=e26]
+  - link "Editable link" [ref=e27]:
+    - /url: "#x"
+  - searchbox "Search" [ref=e28]: query
+  - combobox "Combo" [ref=e29]: choice
+  - button "Editable button" [ref=e30]
+  - textbox "Plain text box" [ref=e31]
+  - textbox "Box without a value of the attribute" [ref=e32]
+  - textbox "Box with an unknown value" [ref=e33]
+  - textbox "Box in capitals" [ref=e34]
+  - region "Plain text section" [ref=e35]: Plain section
+  - region "Section with an editable child" [ref=e36]:
+    - heading "Inner heading" [level=3] [ref=e37]
+  - heading "Named editable heading" [level=2] [ref=e38]: Heading text
+  - textbox "Area" [ref=e39]: lines
+  - textbox "Field" [ref=e40]: line

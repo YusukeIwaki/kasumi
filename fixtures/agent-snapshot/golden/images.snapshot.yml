@@ -1,0 +1,14 @@
+- generic [active] [ref=e1]:
+  - paragraph [ref=e2]
+  - paragraph [ref=e4]:
+    - img "A lighthouse" [ref=e5]
+  - paragraph [ref=e6]:
+    - img [ref=e7] [cursor=pointer]
+  - paragraph [ref=e8]:
+    - link "Open issue" [ref=e9] [cursor=pointer]:
+      - /url: /issue/7
+  - generic [ref=e11]: "Status: open."
+  - generic [ref=e14]: Nested twice.
+  - paragraph [ref=e19]:
+    - link "A link to a data URL" [ref=e20] [cursor=pointer]:
+      - /url: data:text/html;base64,…

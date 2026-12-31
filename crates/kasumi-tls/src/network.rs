@@ -355,6 +355,16 @@ impl Reactor {
     }
 
     pub fn open(&mut self, host: &str, port: u16, security: Security) -> ConnectionId {
+        self.open_with_proxy(host, port, security, None)
+    }
+
+    pub fn open_with_proxy(
+        &mut self,
+        host: &str,
+        port: u16,
+        security: Security,
+        proxy: Option<(&str, u16)>,
+    ) -> ConnectionId {
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
@@ -371,7 +381,7 @@ impl Reactor {
         registry().insert(id, Arc::clone(&shared));
 
         let mut state = lock(&shared.state);
-        match unsafe { connect(host, port, security, id, self.queue) } {
+        match unsafe { connect(host, port, security, proxy, id, self.queue) } {
             Ok(connection) => state.connection = connection,
             Err(error) => {
                 state.failure = Some(error);
@@ -477,11 +487,70 @@ impl Drop for Reactor {
     }
 }
 
+/// Use a private context so the proxy only affects this connection. Resolve
+/// the proxy APIs at runtime to keep direct connections working on systems
+/// before macOS 14 / iOS 17. Never fall back to a direct connection on error.
+unsafe fn configure_proxy(parameters: Object, name: &str, port: u16) -> io::Result<()> {
+    unsafe extern "C" {
+        fn dlsym(handle: Object, symbol: *const c_char) -> Object;
+    }
+    macro_rules! function {
+        ($symbol:literal, $signature:ty) => {{
+            let address = dlsym(-2isize as Object, $symbol.as_ptr()); // Darwin RTLD_DEFAULT
+            if address.is_null() {
+                return Err(io::Error::new(
+                    io::ErrorKind::Unsupported,
+                    "HTTP CONNECT is unavailable",
+                ));
+            }
+            std::mem::transmute::<Object, $signature>(address)
+        }};
+    }
+    let name = CString::new(name).map_err(|_| io::Error::other("invalid proxy host"))?;
+    let port = CString::new(port.to_string()).unwrap();
+    unsafe {
+        let create = function!(
+            c"nw_proxy_config_create_http_connect",
+            unsafe extern "C" fn(Object, Object) -> Object
+        );
+        let failover =
+            function!(c"nw_proxy_config_set_failover_allowed", unsafe extern "C" fn(Object, bool));
+        let context =
+            function!(c"nw_privacy_context_create", unsafe extern "C" fn(*const c_char) -> Object);
+        let add = function!(c"nw_privacy_context_add_proxy", unsafe extern "C" fn(Object, Object));
+        let apply =
+            function!(c"nw_parameters_set_privacy_context", unsafe extern "C" fn(Object, Object));
+
+        let endpoint = nw_endpoint_create_host(name.as_ptr(), port.as_ptr());
+        if endpoint.is_null() {
+            return Err(io::Error::other("invalid proxy endpoint"));
+        }
+        // Null TLS options: plain HTTP to the proxy, TLS to the destination.
+        let proxy = create(endpoint, ptr::null_mut());
+        nw_release(endpoint);
+        if proxy.is_null() {
+            return Err(io::Error::other("could not create HTTP proxy"));
+        }
+        let privacy = context(c"kasumi".as_ptr());
+        if privacy.is_null() {
+            nw_release(proxy);
+            return Err(io::Error::other("could not create privacy context"));
+        }
+        failover(proxy, false);
+        add(privacy, proxy);
+        apply(parameters, privacy);
+        nw_release(privacy);
+        nw_release(proxy);
+    }
+    Ok(())
+}
+
 /// Creates and starts the connection numbered `id`.
 unsafe fn connect(
     host: &str,
     port: u16,
     security: Security,
+    proxy: Option<(&str, u16)>,
     id: u64,
     queue: Object,
 ) -> io::Result<Object> {
@@ -507,6 +576,13 @@ unsafe fn connect(
         };
         if endpoint.is_null() || parameters.is_null() {
             return Err(io::Error::other("Network.framework could not set up the connection"));
+        }
+        if let Some((name, port)) = proxy
+            && let Err(error) = configure_proxy(parameters, name, port)
+        {
+            nw_release(endpoint);
+            nw_release(parameters);
+            return Err(error);
         }
         let connection = nw_connection_create(endpoint, parameters);
         nw_release(endpoint);

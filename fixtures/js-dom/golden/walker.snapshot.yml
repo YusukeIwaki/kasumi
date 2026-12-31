@@ -1,0 +1,11 @@
+- list [ref=e2]:
+  - listitem [ref=e3]: "initial: [true,true,true,true,1]"
+  - listitem [ref=e4]: "forward: [\"P\",\"B\",\"SPAN\",\"EM\"]"
+  - listitem [ref=e5]: "reverse: [\"SPAN\",\"B\",\"P\",\"DIV\"]"
+  - listitem [ref=e6]: "children: [\"P\",\"SPAN\",\"EM\"]"
+  - listitem [ref=e7]: "siblings: [\"SPAN\",\"P\"]"
+  - listitem [ref=e8]: "last: [\"EM\",\"SPAN\",true]"
+  - listitem [ref=e9]: "boundary: [null,null,true]"
+  - listitem [ref=e10]: "text: [\"A\",\"B\"]"
+  - listitem [ref=e11]: "recursive: InvalidStateError"
+  - listitem [ref=e12]: "invalid: TypeError"

@@ -1,0 +1,21 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Random values</title>
+<ul id="log"></ul>
+<script src="/log.js"></script>
+<script>
+const bytes = new Uint8Array(34);
+const view = bytes.subarray(1, 33);
+log("same view", crypto.getRandomValues(view) === view);
+log("filled only view", view.some(Boolean) && bytes[0] === 0 && bytes[33] === 0);
+const words = new BigUint64Array(4);
+log("big integers", crypto.getRandomValues(words).some(Boolean));
+log("limit in bytes", crypto.getRandomValues(new Uint16Array(32768)).byteLength);
+attempt("over limit", () => crypto.getRandomValues(new Uint16Array(32769)));
+attempt("float", () => crypto.getRandomValues(new Float32Array(1)));
+attempt("data view", () => crypto.getRandomValues(new DataView(bytes.buffer)));
+attempt("array", () => crypto.getRandomValues([]));
+const uuid = crypto.randomUUID();
+log("version 4", /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(uuid));
+log("distinct", uuid !== crypto.randomUUID());
+</script>

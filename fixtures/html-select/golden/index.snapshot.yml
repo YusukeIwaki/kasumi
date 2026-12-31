@@ -1,0 +1,39 @@
+- generic [active] [ref=e1]:
+  - heading "Select parsing" [level=1] [ref=e2]
+  - combobox "Omitted end tags" [ref=e3]:
+    - option "One"
+    - option "Two"
+    - option "Three" [selected]
+  - combobox "Groups" [ref=e4]:
+    - option "a1" [selected]
+    - option "a2"
+    - option "b1"
+  - combobox "Separator" [ref=e5]:
+    - option "Above" [selected]
+    - option "Below"
+  - combobox "Other tags inside" [ref=e6]:
+    - option "and" [selected]
+    - option
+  - paragraph [ref=e7]: Between
+  - generic [ref=e8]:
+    - combobox "Nested select start tag" [ref=e9]:
+      - option "Outer" [selected]
+    - option "Not an option of a second select" [ref=e10]
+  - paragraph [ref=e11]: After the nested select
+  - generic [ref=e12]:
+    - combobox "Closed by input" [ref=e13]:
+      - option "Before input" [selected]
+    - textbox "Input after select" [ref=e14]
+  - paragraph [ref=e15]: After the input
+  - combobox "Not closed by textarea" [ref=e17]:
+    - option "Before textarea" [selected]
+  - paragraph [ref=e18]: After the textarea
+  - table [ref=e19]:
+    - rowgroup [ref=e20]:
+      - row [ref=e21]:
+        - cell "Cell option" [ref=e22]:
+          - combobox "In a cell" [ref=e23]:
+            - option "Cell option" [selected]
+      - row [ref=e24]:
+        - cell "Next row" [ref=e25]
+  - paragraph [ref=e26]: After the table

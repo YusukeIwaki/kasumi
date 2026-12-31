@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pointer events</title>
+
+</head>
+<body>
+<button style="pointer-events: none">Cannot be pointed at</button>
+<div style="pointer-events: none">
+  <button style="pointer-events: auto">Turned back on</button>
+</div>
+<div style="pointer-events: none">
+  <div style="pointer-events: initial">
+    <button>Inside initial</button>
+  </div>
+</div>
+<div style="pointer-events: none">
+  <div style="pointer-events: auto">
+    <button>Inside auto</button>
+  </div>
+</div>
+<div style="pointer-events: auto">
+  <div style="pointer-events: none">
+    <button>Inside none</button>
+  </div>
+</div>
+</body>
+</html>

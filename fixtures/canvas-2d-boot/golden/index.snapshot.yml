@@ -1,0 +1,9 @@
+- generic [active] [ref=e1]:
+  - button "Redraw" [ref=e3]
+  - list [ref=e5]:
+    - listitem [ref=e6]: "context: object"
+    - listitem [ref=e7]: "context.canvas is the element: true"
+    - listitem [ref=e8]: "measureText width is a positive number: true"
+    - listitem [ref=e9]: "font reads back: string"
+    - listitem [ref=e10]: "same context on the second call: true"
+    - listitem [ref=e11]: "webgl: null"

@@ -1,0 +1,44 @@
+- generic [active] [ref=e1]:
+  - banner [ref=e2]:
+    - heading "Div as heading" [level=2] [ref=e3]
+  - navigation "Breadcrumb" [ref=e4]:
+    - link "Span as link" [ref=e5]
+  - main [ref=e6]:
+    - button "Div button" [ref=e7]
+    - button "Menu button" [expanded] [ref=e8]
+    - checkbox "Checked box" [checked] [ref=e9]
+    - checkbox "Mixed box" [checked=mixed] [ref=e10]
+    - switch "Switch" [ref=e11]
+    - tablist "Tabs" [ref=e12]:
+      - tab "Tab one" [selected] [ref=e13]
+      - tab "Tab two" [ref=e14]
+    - tabpanel "Panel one" [ref=e15]: Panel content
+    - list [ref=e16]:
+      - listitem [ref=e17]: Item one
+      - listitem [ref=e18]: Item two
+    - alert [ref=e19]: Alert text
+    - status [ref=e20]: Status text
+    - dialog "Dialog" [ref=e21]:
+      - paragraph [ref=e22]: Dialog body
+    - img "Div image"
+    - paragraph [ref=e23]: Inside presentation
+    - text: List item without list Heading without role
+    - group "Group" [ref=e24]: Grouped
+    - region "Region" [ref=e25]: Region content
+    - region [ref=e26]: Unnamed region
+    - generic [ref=e27]: Unknown role
+    - button "Fallback roles" [ref=e28]
+    - button "ARIA disabled" [disabled] [ref=e29]
+    - link "Current page" [ref=e30] [cursor=pointer]:
+      - /url: /x
+    - textbox "Invalid" [invalid] [ref=e31]
+    - textbox "Editable" [ref=e32]
+    - slider "Volume"
+    - progressbar "Loading"
+  - paragraph [aria-hidden] [ref=e33]:
+    - text: ARIA hidden
+    - link [ref=e34] [cursor=pointer]:
+      - /url: /h
+      - text: with link
+  - paragraph [ref=e36]: Not hidden
+  - contentinfo [ref=e37]: Footer role

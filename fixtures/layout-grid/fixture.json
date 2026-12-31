@@ -1,9 +1,9 @@
 {
   "description": "グリッドレイアウト: 列の指定(px、fr、%、repeat、minmax、auto-fill)、gap、自動配置、span と行・列の指定。名前での配置(grid-template-areas、名前付きの線)、自動配置の向き(column、dense)と暗黙の列、行の fr と中身に合わせる列の区別、justify-items / justify-self / place-items。",
   "pages": [
-    { "name": "grid", "path": "/grid.html", "a11y": "pass", "image": "pass" },
-    { "name": "areas", "path": "/areas.html", "a11y": "pass", "image": "pass" },
-    { "name": "flow", "path": "/flow.html", "a11y": "pass", "image": "pass" },
-    { "name": "sizing", "path": "/sizing.html", "a11y": "pass", "image": "pass" }
+    { "name": "grid", "path": "/grid.html", "a11y": "pass", "image": "pass", "snapshot": "pass" },
+    { "name": "areas", "path": "/areas.html", "a11y": "pass", "image": "pass", "snapshot": "pass" },
+    { "name": "flow", "path": "/flow.html", "a11y": "pass", "image": "pass", "snapshot": "pass" },
+    { "name": "sizing", "path": "/sizing.html", "a11y": "pass", "image": "pass", "snapshot": "pass" }
   ]
 }

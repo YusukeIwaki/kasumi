@@ -1,0 +1,16 @@
+<!doctype html>
+<title>Base64</title>
+<ul id="log"></ul>
+<script src="/log.js"></script>
+<script>
+log("padding", ["", "a", "ab", "abc", "\0\xff\xfe"].map(s => btoa(s)));
+const bytes = Array.from({length: 256}, (_, i) => String.fromCharCode(i)).join("");
+log("bytes", atob(btoa(bytes)) === bytes);
+log("forgiving", [" Y\tW\nJj\f", "YQ", "YWI", "YR==", "  "].map(s => atob(s)));
+attempt("unicode", () => btoa("霞"));
+attempt("bad character", () => atob("YQ-_"));
+attempt("bad length", () => atob("A"));
+attempt("bad padding", () => atob("YQ="));
+attempt("non-ASCII space", () => atob("YQ\u00a0=="));
+attempt("missing", () => btoa());
+</script>

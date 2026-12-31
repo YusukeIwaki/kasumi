@@ -5,19 +5,22 @@
       "name": "boxes",
       "path": "/boxes.html",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "pass"
     },
     {
       "name": "text",
       "path": "/text.html",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "pass"
     },
     {
       "name": "negative-margins",
       "path": "/negative-margins.html",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "pass"
     }
   ]
 }

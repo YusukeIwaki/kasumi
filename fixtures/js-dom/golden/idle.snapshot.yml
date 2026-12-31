@@ -1,0 +1,7 @@
+- list [ref=e2]:
+  - listitem [ref=e3]: "handle: [\"number\",true]"
+  - listitem [ref=e4]: "cancel: undefined"
+  - listitem [ref=e5]: "repeat: undefined"
+  - listitem [ref=e6]: "invalid: TypeError"
+  - listitem [ref=e7]: "missing: TypeError"
+  - listitem [ref=e8]: "constructor: TypeError"

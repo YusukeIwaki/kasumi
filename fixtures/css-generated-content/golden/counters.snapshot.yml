@@ -1,0 +1,68 @@
+- generic [active] [ref=e1]:
+  - heading "Counters and quotes" [level=1] [ref=e2]
+  - heading "First" [level=2] [ref=e3]
+  - heading "One" [level=3] [ref=e4]
+  - heading "Two" [level=3] [ref=e5]
+  - heading "Second" [level=2] [ref=e6]
+  - heading "Again" [level=3] [ref=e7]
+  - paragraph [ref=e9]: decimal by default
+  - generic [ref=e10]:
+    - paragraph [ref=e11]: a
+    - paragraph [ref=e12]: b
+    - paragraph [ref=e13]: c
+    - paragraph [ref=e14]: d
+    - paragraph [ref=e15]: e
+    - paragraph [ref=e16]: f
+    - paragraph [ref=e17]: g
+  - list [ref=e19]:
+    - listitem [ref=e20]:
+      - text: one
+      - list [ref=e21]:
+        - listitem [ref=e22]: one one
+        - listitem [ref=e23]:
+          - text: one two
+          - list [ref=e24]:
+            - listitem [ref=e25]: deep
+    - listitem [ref=e26]: two
+  - list [ref=e28]:
+    - listitem [ref=e29]:
+      - text: a
+      - list [ref=e30]:
+        - listitem [ref=e31]: b
+  - paragraph [ref=e32]: the pseudo-element increments
+  - paragraph [ref=e33]: first after
+  - paragraph [ref=e34]: second after
+  - generic [ref=e35]:
+    - list [ref=e36]:
+      - listitem [ref=e37]: one
+      - listitem [ref=e38]: seven
+      - listitem [ref=e39]: eight
+    - list [ref=e40]:
+      - listitem [ref=e41]: three
+      - listitem [ref=e42]: two
+    - list [ref=e43]:
+      - listitem [ref=e44]: unordered
+  - paragraph [ref=e45]: no such counter
+  - generic [ref=e46]:
+    - paragraph [ref=e47]: zero
+    - paragraph [ref=e48]: two
+    - paragraph [ref=e49]: four
+  - paragraph [ref=e50]:
+    - text: outer
+    - generic [ref=e51]: inner innermost
+  - paragraph [ref=e52]:
+    - text: custom
+    - generic [ref=e53]: inner deepest repeats the last pair
+  - paragraph [ref=e54]: none
+  - paragraph [ref=e55]:
+    - text: a
+    - generic [ref=e56]: skipped level closes one deeper
+  - paragraph [ref=e57]:
+    - generic [ref=e58]: q element nested q
+    - text: and custom q
+  - paragraph [ref=e59]:
+    - generic [ref=e60]: français imbriqué
+  - paragraph [ref=e61]:
+    - generic [ref=e62]: 日本語入れ子
+  - paragraph [ref=e63]:
+    - generic [ref=e64]: deutsch innen

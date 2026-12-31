@@ -1,8 +1,8 @@
 {
   "description": "サーバー側で描画されたカンファレンスのプロポーザル一覧: 絞り込みリンク、プロポーザルのカード(見出し、登壇者、説明の節、状態)、ページ送り。",
   "pages": [
-    { "name": "all", "path": "/proposal/all", "a11y": "pass", "image": "pass" },
-    { "name": "page-2", "path": "/proposal/all?page=2", "a11y": "pass", "image": "pass" },
-    { "name": "filtered", "path": "/proposal/all?track=LT", "a11y": "pass", "image": "pass" }
+    { "name": "all", "path": "/proposal/all", "a11y": "pass", "image": "pass", "snapshot": "pass" },
+    { "name": "page-2", "path": "/proposal/all?page=2", "a11y": "pass", "image": "pass", "snapshot": "pass" },
+    { "name": "filtered", "path": "/proposal/all?track=LT", "a11y": "pass", "image": "pass", "snapshot": "pass" }
   ]
 }

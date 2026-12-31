@@ -1,0 +1,7 @@
+- generic [active] [ref=e1]:
+  - heading "CSS nesting" [level=1] [ref=e2]
+  - list [ref=e3]:
+    - listitem [ref=e4]: "c2: not a child"
+    - listitem [ref=e5]: "l:"
+    - listitem [ref=e6]: "p: specificity of & is that of :is()"
+    - listitem [ref=e7]: "last: declarations around nested rules still apply"

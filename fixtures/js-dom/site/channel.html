@@ -1,0 +1,21 @@
+<!doctype html>
+<title>Message channel</title>
+<ul id="log"></ul>
+<script src="/log.js"></script>
+<script>
+const channel = new MessageChannel();
+const {port1, port2} = channel;
+log("ports", [port1 instanceof MessagePort, port2 instanceof EventTarget,
+  port1 === channel.port1, port1 !== port2, port1.onmessage, port1.onmessageerror]);
+const event = new MessageEvent("message", {data: "hello"});
+log("event", [event.data, event.origin, event.source, event.ports.length, event.lastEventId]);
+attempt("illegal", () => new MessagePort());
+attempt("missing", () => port1.postMessage());
+attempt("uncloneable", () => port1.postMessage(() => {}));
+const buffer = new ArrayBuffer(8);
+port1.postMessage(buffer, [buffer]);
+log("transfer", buffer.byteLength);
+port1.close();
+port2.close();
+log("closed", typeof port1.postMessage("ignored"));
+</script>

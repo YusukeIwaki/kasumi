@@ -1,0 +1,31 @@
+<!doctype html>
+<title>Link relationships</title>
+<ul id="log"></ul>
+<script src="/log.js"></script>
+<script>
+const link = document.createElement("link");
+const list = link.relList;
+log("identity", [list instanceof DOMTokenList, list === link.relList]);
+const candidates = "alternate canonical dns-prefetch icon manifest modulepreload next preconnect prefetch preload prerender stylesheet apple-touch-icon apple-touch-icon-precomposed compression-dictionary noopener prev invalid".split(" ");
+log("supported", candidates.filter(token => list.supports(token)).join(" "));
+log("case", list.supports("PREFETCH"));
+link.rel = "prefetch  PREFETCH prefetch";
+log("tokens", [list.length, list[1], list.item(2), list.contains("Prefetch")]);
+list.add("stylesheet", "stylesheet");
+list.remove("PREFETCH");
+log("write", link.rel);
+log("toggle", [list.toggle("icon"), list.toggle("stylesheet", false)]);
+log("replace", [list.replace("icon", "prefetch"), String(list)]);
+list.value = "prev next";
+log("values", [...list]);
+link.relList = "alternate";
+log("forward", list.value);
+attempt("empty", () => list.add("ok", ""));
+attempt("space", () => list.add("two words"));
+log("unchanged", link.rel);
+for (const tag of ["a", "area", "form"]) {
+  const el = document.createElement(tag);
+  el.relList.add("noopener");
+  log(tag, [el.rel, ...["NoOpener", "noreferrer", "opener", "prefetch"].map(t => el.relList.supports(t))]);
+}
+</script>

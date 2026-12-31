@@ -1,0 +1,33 @@
+<!doctype html>
+<title>Structured clone</title>
+<ul id="log"></ul>
+<script src="/log.js"></script>
+<script>
+const key = { name: "original" };
+const source = { key, alias: key, map: new Map([[key, new Set([key])]]) };
+source.loop = source;
+const copy = structuredClone(source);
+copy.key.name = "copy";
+log("graph", [copy !== source, copy.key === copy.alias, copy.loop === copy, key.name]);
+log("map and set", copy.map.get(copy.key).has(copy.key));
+const values = structuredClone([42n, NaN, -0, undefined, , new Date(42), /ok/gi]);
+log("values", [values[0] === 42n, Number.isNaN(values[1]), Object.is(values[2], -0),
+  3 in values, 4 in values, values[5].getTime(), String(values[6])]);
+const buf = new ArrayBuffer(8);
+const bytes = new Uint8Array(buf, 2, 3);
+bytes.set([3, 2, 1]);
+const views = structuredClone({ buf, bytes, view: new DataView(buf, 2) });
+log("views", [views.buf !== buf, views.bytes.buffer === views.view.buffer,
+  views.bytes.byteOffset, views.bytes.length, views.view.getUint8(0)]);
+const error = structuredClone(new TypeError("bad", { cause: key }));
+log("error", [error instanceof TypeError, error.message, error.cause.name]);
+attempt("node", () => structuredClone(document.body));
+attempt("function", () => structuredClone({ method() {} }));
+attempt("symbol", () => structuredClone(Symbol()));
+attempt("duplicate", () => structuredClone(buf, { transfer: [buf, buf] }));
+attempt("failed", () => structuredClone([buf, () => {}], { transfer: [buf] }));
+log("not detached", buf.byteLength);
+const moved = structuredClone(bytes, { transfer: [buf] });
+log("transfer", [buf.byteLength, moved.byteOffset, ...moved]);
+attempt("missing", () => structuredClone());
+</script>

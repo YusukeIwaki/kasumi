@@ -1,0 +1,20 @@
+RootWebArea "Idle callbacks" focused
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "handle: [\"number\",true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "cancel: undefined"
+    listitem level=1
+      ListMarker "• "
+      StaticText "repeat: undefined"
+    listitem level=1
+      ListMarker "• "
+      StaticText "invalid: TypeError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "missing: TypeError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "constructor: TypeError"

@@ -1,0 +1,43 @@
+- generic [ref=e2]:
+  - paragraph [ref=e3]:
+    - text: Name
+    - textbox "Name" [ref=e4]
+  - paragraph [ref=e5]:
+    - generic [ref=e6]:
+      - text: Wrapped label
+      - textbox "Wrapped label" [ref=e7]
+  - paragraph [ref=e8]:
+    - generic [ref=e9]:
+      - checkbox "Accept terms" [ref=e10]
+      - text: Accept terms
+  - paragraph [ref=e11]:
+    - text: Color
+    - combobox "Color" [ref=e12]:
+      - option "Red" [selected]
+      - option "Blue"
+  - paragraph [ref=e13]:
+    - text: Note
+    - textbox "Note" [ref=e14]
+  - paragraph [ref=e15]:
+    - textbox "Title as name" [ref=e16]
+  - paragraph [ref=e17]:
+    - textbox "Placeholder as name" [ref=e18]
+  - paragraph [ref=e19]:
+    - text: Label wins
+    - textbox "Label wins" [ref=e20]:
+      - /placeholder: Placeholder
+  - group "Shipping" [ref=e21]:
+    - generic [ref=e23]:
+      - radio "Standard" [checked] [ref=e24]
+      - text: Standard
+    - generic [ref=e25]:
+      - radio "Express" [ref=e26]
+      - text: Express
+  - group "Disabled group" [ref=e27]:
+    - generic [ref=e29]:
+      - text: Inside
+      - textbox "Inside" [disabled] [ref=e30]
+    - button "Inside button" [disabled] [ref=e31]
+  - paragraph [ref=e32]:
+    - text: Label for button
+    - button "Label for button" [ref=e33]: Button text

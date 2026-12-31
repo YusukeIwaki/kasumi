@@ -5,13 +5,15 @@
       "name": "roles",
       "path": "/roles.html",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "pass"
     },
     {
       "name": "accname",
       "path": "/accname.html",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "pass"
     }
   ]
 }

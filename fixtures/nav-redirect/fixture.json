@@ -1,4 +1,4 @@
 {
   "description": "リダイレクト(301 / 302 / 307、相対の Location)を経て届く文書と、リダイレクトを経て届くスタイルシートとスクリプト。",
-  "pages": [{ "name": "landing", "path": "/start", "a11y": "pass", "image": "pass" }]
+  "pages": [{ "name": "landing", "path": "/start", "a11y": "pass", "image": "pass", "snapshot": "pass" }]
 }

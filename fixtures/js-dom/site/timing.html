@@ -1,0 +1,30 @@
+<!doctype html>
+<title>User timing</title>
+<ul id="log"></ul>
+<script src="/log.js"></script>
+<script>
+const p = performance;
+const summary = e => [e.entryType, e.name, e.startTime, e.duration, e.detail];
+const data = {id: 1};
+const first = p.mark("start", {startTime: 3, detail: data});
+data.id = 2;
+log("mark", summary(first));
+p.mark("start", {startTime: 5});
+p.mark("end", {startTime: 12});
+const span = p.measure("span", "start", "end");
+log("measure", summary(span));
+log("navigation", summary(p.measure("hydration", "navigationStart", "end")));
+attempt("reserved", () => p.mark("navigationStart"));
+log("options", summary(p.measure("span", {end: "end", duration: 3, detail: "ok"})));
+log("from zero", summary(p.measure("start", undefined, "end")));
+log("ordered", p.getEntriesByName("start").map(e => e.startTime));
+log("filter", p.getEntriesByName("start", "mark").map(e => e.startTime));
+log("identity", p.getEntriesByName("span")[0] === span);
+log("clock", p.mark("now").startTime >= 0 && p.measure("elapsed", "now").duration >= 0);
+attempt("unknown", () => p.measure("bad", "missing"));
+attempt("negative", () => p.mark("bad", {startTime: -1}));
+attempt("conflict", () => p.measure("bad", {start: 1, end: 2, duration: 1}));
+p.clearMarks("start");
+p.clearMeasures("span");
+log("clear", [p.getEntriesByName("start").length, p.getEntriesByName("span").length]);
+</script>

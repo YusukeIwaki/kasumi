@@ -5,25 +5,29 @@
       "name": "controls",
       "path": "/controls.html",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "pass"
     },
     {
       "name": "labels",
       "path": "/labels.html",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "pass"
     },
     {
       "name": "embedded",
       "path": "/embedded.html",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "pass"
     },
     {
       "name": "empty-labels",
       "path": "/empty-labels.html",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "failing"
     }
   ]
 }

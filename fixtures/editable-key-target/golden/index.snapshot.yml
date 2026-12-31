@@ -1,0 +1,7 @@
+- generic [ref=e1]:
+  - paragraph [ref=e2]:
+    - generic [ref=e3]:
+      - text: Mirror
+      - textbox "Mirror" [ref=e4]
+  - paragraph [ref=e5]: Nothing typed
+  - textbox "Cell editor" [active]

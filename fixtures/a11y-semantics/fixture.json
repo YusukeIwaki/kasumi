@@ -5,25 +5,29 @@
       "name": "landmarks",
       "path": "/landmarks.html",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "pass"
     },
     {
       "name": "table",
       "path": "/table.html",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "pass"
     },
     {
       "name": "images-lists",
       "path": "/images-lists.html",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "pass"
     },
     {
       "name": "image-names",
       "path": "/image-names.html",
       "a11y": "pass",
-      "image": "failing"
+      "image": "failing",
+      "snapshot": "failing"
     },
     {
       "name": "editable",

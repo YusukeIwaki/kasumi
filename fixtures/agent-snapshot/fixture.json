@@ -1,0 +1,13 @@
+{
+  "description": "エージェント向けスナップショットの規則。Playwright の ariaSnapshot (AI モード) の単体試験が確かめている要素技術を再現する: ref の付き方、pointer-events、generic の畳み方、cursor のヒント、繰り返しになる名前の省略、名前の無い画像、見えない要素、状態の書き方。",
+  "pages": [
+    { "name": "refs", "path": "/refs.html", "a11y": "pass", "image": "pass", "snapshot": "pass" },
+    { "name": "pointer-events", "path": "/pointer-events.html", "a11y": "pass", "image": "pass", "snapshot": "pass" },
+    { "name": "generics", "path": "/generics.html", "a11y": "failing", "image": "pass", "snapshot": "failing" },
+    { "name": "cursor", "path": "/cursor.html", "a11y": "pass", "image": "pass", "snapshot": "pass" },
+    { "name": "names", "path": "/names.html", "a11y": "pass", "image": "failing", "snapshot": "pass" },
+    { "name": "images", "path": "/images.html", "a11y": "pass", "image": "failing", "snapshot": "pass" },
+    { "name": "hidden", "path": "/hidden.html", "a11y": "pass", "image": "pass", "snapshot": "pass" },
+    { "name": "states", "path": "/states.html", "a11y": "failing", "image": "pass", "snapshot": "failing" }
+  ]
+}

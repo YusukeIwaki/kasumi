@@ -95,7 +95,17 @@ impl Context {
 
     /// Evaluates `source` as a classic script and returns its completion value.
     pub fn evaluate(&mut self, source: &str) -> Result<Value, Exception> {
-        match self.run(source) {
+        self.evaluate_at(source, None, 1)
+    }
+
+    /// Evaluate a classic script with its source location for JSC stack frames.
+    pub fn evaluate_at(
+        &mut self,
+        source: &str,
+        url: Option<&str>,
+        line: i32,
+    ) -> Result<Value, Exception> {
+        match self.run(source, url, line) {
             // SAFETY: `result` was just produced by this context and is still
             // reachable from the C stack, which JSC scans conservatively.
             Ok(result) => Ok(unsafe { copy_out(self.raw, result) }),
@@ -130,7 +140,7 @@ impl Context {
             count += 1;
         }
         if let Some(script) = script {
-            let (value, threw) = match self.run(script) {
+            let (value, threw) = match self.run(script, None, 1) {
                 Ok(value) => (value, false),
                 Err(thrown) => (thrown, true),
             };
@@ -235,8 +245,14 @@ impl Context {
     }
 
     /// Evaluates a classic script. `Err` carries the value it threw.
-    fn run(&mut self, source: &str) -> Result<ffi::JSValueRef, ffi::JSValueRef> {
+    fn run(
+        &mut self,
+        source: &str,
+        url: Option<&str>,
+        line: i32,
+    ) -> Result<ffi::JSValueRef, ffi::JSValueRef> {
         let script = JsString::new(source);
+        let url = url.map(JsString::new);
         let mut exception: ffi::JSValueRef = ptr::null();
         // SAFETY: `self.raw` and `script` are valid for the duration of the call.
         let result = unsafe {
@@ -244,8 +260,8 @@ impl Context {
                 self.raw,
                 script.raw,
                 ptr::null_mut(),
-                ptr::null_mut(),
-                1,
+                url.as_ref().map_or(ptr::null_mut(), |s| s.raw),
+                line,
                 &mut exception,
             )
         };

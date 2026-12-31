@@ -1,0 +1,47 @@
+RootWebArea "Link relationships" focused
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "identity: [true,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "supported: alternate canonical dns-prefetch icon manifest modulepreload next preconnect prefetch preload prerender stylesheet apple-touch-icon apple-touch-icon-precomposed compression-dictionary"
+    listitem level=1
+      ListMarker "• "
+      StaticText "case: true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "tokens: [2,\"PREFETCH\",null,false]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "write: prefetch stylesheet"
+    listitem level=1
+      ListMarker "• "
+      StaticText "toggle: [true,false]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "replace: [true,\"prefetch\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "values: [\"prev\",\"next\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "forward: alternate"
+    listitem level=1
+      ListMarker "• "
+      StaticText "empty: SyntaxError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "space: InvalidCharacterError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "unchanged: alternate"
+    listitem level=1
+      ListMarker "• "
+      StaticText "a: [\"noopener\",true,true,true,false]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "area: [\"noopener\",true,true,true,false]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "form: [\"noopener\",true,true,true,false]"

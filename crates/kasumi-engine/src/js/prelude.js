@@ -100,11 +100,31 @@
       this.view = init.view ?? null;
     }
   }
+  // UI Events: keyboard and mouse events take the same EventModifierInit.
+  const EXTRA_KEYS = Symbol("extra modifiers");
+  const initModifiers = (event, init) => {
+    for (const key of ["ctrlKey", "shiftKey", "altKey", "metaKey"]) event[key] = Boolean(init[key]);
+    for (const key of ["AltGraph", "CapsLock", "NumLock", "ScrollLock", "Fn", "Symbol"]) {
+      if (init["modifier" + key]) (event[EXTRA_KEYS] ??= []).push(key);
+    }
+  };
+  function getModifierState(key) {
+    if (!arguments.length) throw new TypeError("Expected a modifier name");
+    key = String(key);
+    switch (key) {
+      case "Alt": return this.altKey;
+      case "Accel":
+      case "Control": return this.ctrlKey;
+      case "Meta": return this.metaKey;
+      case "Shift": return this.shiftKey;
+      default: return this[EXTRA_KEYS]?.includes(key) ?? false;
+    }
+  }
   class MouseEvent extends UIEvent {
     constructor(type, init = {}) {
       super(type, init);
       for (const key of ["clientX", "clientY", "screenX", "screenY", "button", "buttons"]) this[key] = init[key] ?? 0;
-      for (const key of ["ctrlKey", "shiftKey", "altKey", "metaKey"]) this[key] = Boolean(init[key]);
+      initModifiers(this, init);
       this.relatedTarget = init.relatedTarget ?? null;
     }
     // Where in the document, as it is scrolled now (CSSOM View §9).
@@ -123,9 +143,12 @@
       this.location = init.location ?? 0;
       this.keyCode = this.which = init.keyCode ?? 0;
       this.charCode = init.charCode ?? 0;
-      for (const key of ["ctrlKey", "shiftKey", "altKey", "metaKey", "repeat"]) this[key] = Boolean(init[key]);
+      initModifiers(this, init);
+      this.repeat = Boolean(init.repeat);
     }
   }
+  Object.assign(KeyboardEvent.prototype, { getModifierState });
+  Object.assign(MouseEvent.prototype, { getModifierState });
   class InputEvent extends UIEvent {
     constructor(type, init = {}) {
       super(type, init);
@@ -164,7 +187,10 @@
       const outer = currentEvent;
       currentEvent = event;
       try {
-        if (direct.call(globalThis, event) === false) event.preventDefault();
+        // HTML §8.1.8.1: window.onerror uses five arguments and true cancels.
+        if (event.type === "error" && event instanceof interfaceOf("ErrorEvent")) {
+          if (direct.call(globalThis, event.message, event.filename, event.lineno, event.colno, event.error) === true) event.preventDefault();
+        } else if (direct.call(globalThis, event) === false) event.preventDefault();
       } catch (error) {
         console.error(error?.stack ? `${error}\n${error.stack}` : String(error));
       }
@@ -405,6 +431,34 @@
     hasChildNodes() {
       return call("children", this[ID]) !== "";
     }
+    // DOM §4.4 compareDocumentPosition: compare the two paths from the root.
+    compareDocumentPosition(other) {
+      if (!(other instanceof Node)) throw new TypeError("Expected a Node");
+      if (this === other) return 0;
+      const path = (node) => {
+        const result = [];
+        for (; node; node = node.parentNode) result.push(node);
+        return result;
+      };
+      const before = Node.DOCUMENT_POSITION_PRECEDING;
+      const after = Node.DOCUMENT_POSITION_FOLLOWING;
+      const a = path(this);
+      const b = path(other);
+      if (a.at(-1) !== b.at(-1)) {
+        // The order of distinct trees is implementation-defined but stable.
+        return Node.DOCUMENT_POSITION_DISCONNECTED | Node.DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC |
+          (a.at(-1)[ID] < b.at(-1)[ID] ? after : before);
+      }
+      let parent;
+      while (a.length && b.length && a.at(-1) === b.at(-1)) {
+        parent = a.pop();
+        b.pop();
+      }
+      if (!a.length) return Node.DOCUMENT_POSITION_CONTAINED_BY | after;
+      if (!b.length) return Node.DOCUMENT_POSITION_CONTAINS | before;
+      const siblings = ids(call("children", parent[ID]));
+      return siblings.indexOf(a.at(-1)[ID]) < siblings.indexOf(b.at(-1)[ID]) ? after : before;
+    }
     contains(other) {
       for (let node = other; node; node = node.parentNode) if (node === this) return true;
       return false;
@@ -478,8 +532,13 @@
       parent.insertBefore(toFragment(nodes), next);
     }
   }
-  Object.assign(Node, { ELEMENT_NODE: 1, TEXT_NODE: 3, COMMENT_NODE: 8, DOCUMENT_NODE: 9, DOCUMENT_TYPE_NODE: 10, DOCUMENT_FRAGMENT_NODE: 11 });
-  Object.assign(Node.prototype, { ELEMENT_NODE: 1, TEXT_NODE: 3, COMMENT_NODE: 8, DOCUMENT_NODE: 9, DOCUMENT_TYPE_NODE: 10, DOCUMENT_FRAGMENT_NODE: 11 });
+  for (const target of [Node, Node.prototype]) {
+    Object.assign(target, {
+      ELEMENT_NODE: 1, TEXT_NODE: 3, COMMENT_NODE: 8, DOCUMENT_NODE: 9, DOCUMENT_TYPE_NODE: 10, DOCUMENT_FRAGMENT_NODE: 11,
+      DOCUMENT_POSITION_DISCONNECTED: 1, DOCUMENT_POSITION_PRECEDING: 2, DOCUMENT_POSITION_FOLLOWING: 4,
+      DOCUMENT_POSITION_CONTAINS: 8, DOCUMENT_POSITION_CONTAINED_BY: 16, DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC: 32,
+    });
+  }
 
   // ---- Collections (DOM §4.2.10) ----
   //
@@ -727,6 +786,7 @@
   // Takes `node` out of its parent.
   const detach = (node) => {
     rangeApi?.removing(node);
+    beforeRemoval?.(node);
     if (!observing()) return void call("remove", node[ID]);
     const parent = node.parentNode;
     const [previousSibling, nextSibling] = [node.previousSibling, node.nextSibling];
@@ -739,6 +799,9 @@
   const insert = (parent, node, reference) => {
     const [parentId, nodeId, referenceId] = [parent[ID], idOf(node), reference === null ? null : idOf(reference)];
     const added = node instanceof DocumentFragment ? childrenOf(node) : [node];
+    if (beforeRemoval && (node instanceof DocumentFragment || (!observing() && node !== reference && node.parentNode))) {
+      for (const child of added) beforeRemoval(child);
+    }
     if (!observing()) {
       // A node that moves is first removed from where it is.
       if (rangeApi && node !== reference && !(node instanceof DocumentFragment)) rangeApi.removing(node);
@@ -763,9 +826,11 @@
     const removed = childrenOf(parent);
     for (const child of removed) {
       rangeApi?.removing(child);
+      beforeRemoval?.(child);
       call("remove", child[ID]);
     }
     const added = node === null ? [] : node instanceof DocumentFragment ? childrenOf(node) : [node];
+    if (beforeRemoval) for (const child of added) beforeRemoval(child);
     if (node !== null) call("insertBefore", parent[ID], idOf(node), null);
     if (observing() && (removed.length || added.length)) {
       queueRecord(parent, { type: "childList", addedNodes: added, removedNodes: removed });
@@ -949,42 +1014,18 @@
       attributeChanged(this, String(localName), old);
     }
     get classList() {
-      const element = this;
-      const tokens = () => (element.getAttribute("class") ?? "").split(/\s+/).filter(Boolean);
-      const write = (list) => element.setAttribute("class", list.join(" "));
-      return {
-        get length() {
-          return tokens().length;
-        },
-        get value() {
-          return element.getAttribute("class") ?? "";
-        },
-        item: (index) => tokens()[index] ?? null,
-        contains: (token) => tokens().includes(token),
-        add: (...added) => write([...new Set([...tokens(), ...added])]),
-        remove: (...removed) => write(tokens().filter((token) => !removed.includes(token))),
-        toggle(token, force) {
-          const on = force ?? !tokens().includes(token);
-          on ? this.add(token) : this.remove(token);
-          return on;
-        },
-        replace(old, token) {
-          if (!tokens().includes(old)) return false;
-          write(tokens().map((t) => (t === old ? token : t)));
-          return true;
-        },
-        forEach: (callback) => tokens().forEach(callback),
-        [Symbol.iterator]: () => tokens()[Symbol.iterator](),
-        toString: () => element.getAttribute("class") ?? "",
-      };
+      return kept(this, "classList", () => new (interfaceOf("DOMTokenList"))(KEY, this, "class"));
     }
+    set classList(value) { this.classList.value = value; }
     get innerHTML() {
       return call("innerHTML", this[ID]);
     }
     set innerHTML(markup) {
-      const removed = observing() ? childrenOf(this) : [];
-      if (rangeApi) for (const child of childrenOf(this)) rangeApi.removing(child);
-      call("setInnerHTML", this[ID], String(markup ?? ""));
+      markup = String(markup ?? "");
+      const removed = observing() || beforeRemoval || rangeApi ? childrenOf(this) : [];
+      if (rangeApi) for (const child of removed) rangeApi.removing(child);
+      if (beforeRemoval) for (const child of removed) beforeRemoval(child);
+      call("setInnerHTML", this[ID], markup);
       if (observing() && (removed.length || this.hasChildNodes())) {
         queueRecord(this, { type: "childList", addedNodes: childrenOf(this), removedNodes: removed });
         for (const node of removed) keepObserving(this, node);
@@ -1332,6 +1373,8 @@
     switch (tag) {
       case "a":
         return "HTMLAnchorElement";
+      case "area":
+        return "HTMLAreaElement";
       case "img":
         return "HTMLImageElement";
       case "iframe":
@@ -1408,6 +1451,13 @@
   const htmlElement = (name, properties = []) => {
     const type = { [name]: class extends HTMLElement {} }[name];
     reflect(type, properties);
+    if (properties.some(([property]) => property === "rel")) {
+      Object.defineProperty(type.prototype, "relList", {
+        configurable: true, enumerable: true,
+        get() { return kept(this, "relList", () => new (interfaceOf("DOMTokenList"))(KEY, this, "rel")); },
+        set(value) { this.relList.value = value; },
+      });
+    }
     return type;
   };
 
@@ -1593,8 +1643,375 @@
     return type;
   };
 
+  // DOM §7.1. Read the reflected attribute on every access, including changes
+  // made through setAttribute. The ordered set discards duplicate tokens.
+  const makeTokenList = () => {
+    const element = Symbol("element");
+    const attribute = Symbol("attribute");
+    const space = /[\t\n\f\r ]/;
+    const check = (tokens) => {
+      for (const token of tokens) {
+        if (!token) throw new DOMException("Empty token", "SyntaxError");
+        if (space.test(token)) throw new DOMException("Whitespace in token", "InvalidCharacterError");
+      }
+    };
+    const write = (list, tokens) => {
+      if (tokens.length || list[element].hasAttribute(list[attribute])) list.value = tokens.join(" ");
+    };
+    const handler = {
+      ...collectionHandler,
+      set(target, key, value) {
+        if (key === "value") target.value = value;
+        return true;
+      },
+    };
+    // Link types recognized by Chromium, independent of the current rel.
+    const linkTypes = new Set([
+      "alternate", "canonical", "dns-prefetch", "icon", "manifest", "modulepreload", "next",
+      "preconnect", "prefetch", "preload", "prerender", "stylesheet", "apple-touch-icon",
+      "apple-touch-icon-precomposed", "compression-dictionary",
+    ]);
+    return class DOMTokenList {
+      constructor(key, node, name) {
+        if (key !== KEY) throw new TypeError("Illegal constructor");
+        this[element] = node;
+        this[attribute] = name;
+        return new Proxy(this, handler);
+      }
+      get value() { return this[element].getAttribute(this[attribute]) ?? ""; }
+      set value(value) { this[element].setAttribute(this[attribute], value); }
+      [NODES]() { return [...new Set(this.value.split(space).filter(Boolean))]; }
+      get length() { return this[NODES]().length; }
+      item(index) { return this[NODES]()[index >>> 0] ?? null; }
+      contains(token) { return this[NODES]().includes(String(token)); }
+      supports(token) {
+        if (this[attribute] !== "rel") throw new TypeError("No supported tokens");
+        const name = String(token).toLowerCase();
+        return this[element].localName === "link" ? linkTypes.has(name) : ["noopener", "noreferrer", "opener"].includes(name);
+      }
+      add(...tokens) {
+        const added = tokens.map(String);
+        check(added);
+        write(this, [...new Set([...this, ...added])]);
+      }
+      remove(...tokens) {
+        const removed = tokens.map(String);
+        check(removed);
+        write(this, this[NODES]().filter((t) => !removed.includes(t)));
+      }
+      toggle(token, force) {
+        token = String(token);
+        check([token]);
+        const present = this.contains(token);
+        const on = force === undefined ? !present : Boolean(force);
+        if (on !== present) on ? this.add(token) : this.remove(token);
+        return on;
+      }
+      replace(old, token) {
+        old = String(old);
+        token = String(token);
+        check([old, token]);
+        const tokens = this[NODES]();
+        if (!tokens.includes(old)) return false;
+        write(this, [...new Set(tokens.map((t) => t === old ? token : t))]);
+        return true;
+      }
+      forEach(callback, thisArg) {
+        this[NODES]().forEach((token, index) => callback.call(thisArg, token, index, this));
+      }
+      keys() { return this[NODES]().keys(); }
+      values() { return this[NODES]().values(); }
+      entries() { return this[NODES]().entries(); }
+      [Symbol.iterator]() { return this.values(); }
+      get [Symbol.toStringTag]() { return "DOMTokenList"; }
+      toString() { return this.value; }
+    };
+  };
+
+  // HTML §9.4 Channel messaging. Ports share a realm here. Each delivery
+  // gets its own event loop turn so promises can run between messages.
+  let messaging;
+  let postedMessages;
+  const makeMessaging = () => {
+    class MessageEvent extends Event {
+      constructor(type, init = {}) {
+        super(type, init);
+        this.data = init.data ?? null;
+        this.origin = String(init.origin ?? "");
+        this.lastEventId = String(init.lastEventId ?? "");
+        this.source = init.source ?? null;
+        this.ports = Object.freeze(Array.from(init.ports ?? []));
+      }
+    }
+    class MessagePort extends EventTarget {
+      #peer;
+      #enabled = false;
+      #pending = [];
+      constructor(key, peer) {
+        if (key !== KEY) throw new TypeError("Illegal constructor");
+        super();
+        this.#peer = peer;
+        if (peer) peer.#peer = this;
+      }
+      postMessage(message, options) {
+        if (!arguments.length) throw new TypeError("Expected a message");
+        const data = structuredClone(message, Array.isArray(options) ? { transfer: options } : options);
+        this.#peer?.#enqueue(data);
+      }
+      #enqueue(data) {
+        if (!this.#enabled) {
+          this.#pending.push(data);
+          return;
+        }
+        (postedMessages ??= []).push(() => {
+          if (!this.#enabled) return;
+          const event = new MessageEvent("message");
+          event.data = data;
+          event.isTrusted = true;
+          this.dispatchEvent(event);
+        });
+        call("setTimer", 0);
+      }
+      start() {
+        if (this.#enabled || !this.#pending) return;
+        this.#enabled = true;
+        for (const data of this.#pending) this.#enqueue(data);
+        this.#pending = null;
+      }
+      close() {
+        if (this.#peer) this.#peer.#peer = null;
+        this.#peer = null;
+        this.#pending = null;
+        this.#enabled = false;
+      }
+      get onmessage() { return currentHandler(this, "message"); }
+      set onmessage(value) {
+        handlerSlot(this, "message", false).handler = typeof value === "function" ? value : null;
+        this.start();
+      }
+      get onmessageerror() { return currentHandler(this, "messageerror"); }
+      set onmessageerror(value) {
+        handlerSlot(this, "messageerror", false).handler = typeof value === "function" ? value : null;
+      }
+    }
+    class MessageChannel {
+      constructor() {
+        const port1 = new MessagePort(KEY);
+        Object.defineProperties(this, {
+          port1: { value: port1, enumerable: true },
+          port2: { value: new MessagePort(KEY, port1), enumerable: true },
+        });
+      }
+    }
+    return { MessageChannel, MessagePort, MessageEvent };
+  };
+
+  // DOM §6 Traversal. Walk the live tree, without snapshotting descendants.
+  let traversal;
+  let beforeRemoval;
+  const makeTraversal = () => {
+    const ACCEPT = 1, REJECT = 2, SKIP = 3;
+    // An interface that only holds constants: a function that cannot be called.
+    function NodeFilter() {
+      throw new TypeError("Illegal constructor");
+    }
+    Object.assign(NodeFilter, {
+      FILTER_ACCEPT: ACCEPT, FILTER_REJECT: REJECT, FILTER_SKIP: SKIP,
+      SHOW_ALL: 0xffffffff, SHOW_ELEMENT: 1, SHOW_ATTRIBUTE: 2, SHOW_TEXT: 4,
+      SHOW_CDATA_SECTION: 8, SHOW_ENTITY_REFERENCE: 16, SHOW_ENTITY: 32,
+      SHOW_PROCESSING_INSTRUCTION: 64, SHOW_COMMENT: 128, SHOW_DOCUMENT: 256,
+      SHOW_DOCUMENT_TYPE: 512, SHOW_DOCUMENT_FRAGMENT: 1024, SHOW_NOTATION: 2048,
+    });
+    const accept = Symbol("filter a node");
+    class Traversal {
+      #active = false;
+      constructor(key, root, whatToShow = NodeFilter.SHOW_ALL, filter = null) {
+        if (key !== KEY) throw new TypeError("Illegal constructor");
+        idOf(root);
+        if (filter !== null && typeof filter !== "object" && typeof filter !== "function") {
+          throw new TypeError("Expected a NodeFilter");
+        }
+        Object.defineProperties(this, {
+          root: { value: root }, whatToShow: { value: whatToShow >>> 0 }, filter: { value: filter },
+        });
+      }
+      [accept](node) {
+        if (this.#active) throw new DOMException("Filter is already active", "InvalidStateError");
+        if (!(this.whatToShow & (1 << (node.nodeType - 1)))) return SKIP;
+        const filter = this.filter;
+        if (!filter) return ACCEPT;
+        this.#active = true;
+        try {
+          return (typeof filter === "function" ? filter(node) : filter.acceptNode(node)) & 0xffff;
+        } finally {
+          this.#active = false;
+        }
+      }
+    }
+
+    // The first node after this subtree in tree order.
+    const beyond = (node, root) => {
+      while (node && node !== root) {
+        const sibling = node.nextSibling;
+        if (sibling) return sibling;
+        node = node.parentNode;
+      }
+      return null;
+    };
+    const preceding = (node, root) => {
+      if (node === root) return null;
+      let previous = node.previousSibling;
+      if (!previous) return node.parentNode;
+      while (previous.lastChild) previous = previous.lastChild;
+      return previous;
+    };
+
+    class TreeWalker extends Traversal {
+      #current;
+      constructor(key, root, show, filter) {
+        super(key, root, show, filter);
+        this.#current = root;
+      }
+      get currentNode() { return this.#current; }
+      set currentNode(node) { idOf(node); this.#current = node; }
+      parentNode() {
+        let node = this.#current;
+        while (node !== this.root && (node = node.parentNode)) {
+          if (this[accept](node) === ACCEPT) return this.#current = node;
+        }
+        return null;
+      }
+      // Skipped nodes expose their children at the same level. Rejected
+      // nodes hide their entire subtree.
+      #childOrSibling(reverse, siblings) {
+        const child = reverse ? "lastChild" : "firstChild";
+        const sibling = reverse ? "previousSibling" : "nextSibling";
+        const start = this.#current;
+        if (siblings && start === this.root) return null;
+        let node = start;
+        let candidate = node[siblings ? sibling : child];
+        if (!siblings && !candidate) return null;
+        for (;;) {
+          if (candidate) {
+            node = candidate;
+            const result = this[accept](node);
+            if (result === ACCEPT) return this.#current = node;
+            candidate = (result === SKIP && node[child]) || node[sibling];
+          } else {
+            node = node.parentNode;
+            if (!node || node === this.root || (!siblings && node === start)) return null;
+            if (siblings && this[accept](node) === ACCEPT) return null;
+            candidate = node[sibling];
+          }
+        }
+      }
+      firstChild() { return this.#childOrSibling(false, false); }
+      lastChild() { return this.#childOrSibling(true, false); }
+      nextSibling() { return this.#childOrSibling(false, true); }
+      previousSibling() { return this.#childOrSibling(true, true); }
+      nextNode() {
+        let node = this.#current;
+        let result = SKIP;
+        while ((node = (result !== REJECT && node.firstChild) || beyond(node, this.root))) {
+          result = this[accept](node);
+          if (result === ACCEPT) return this.#current = node;
+        }
+        return null;
+      }
+      previousNode() {
+        let node = this.#current;
+        while (node && node !== this.root) {
+          if (!node.previousSibling) {
+            node = node.parentNode;
+            if (node && this[accept](node) === ACCEPT) return this.#current = node;
+            continue;
+          }
+          node = node.previousSibling;
+          let result = this[accept](node);
+          while (result !== REJECT && node.lastChild) {
+            node = node.lastChild;
+            result = this[accept](node);
+          }
+          if (result === ACCEPT) return this.#current = node;
+        }
+        return null;
+      }
+    }
+
+    // DOM §6.1: keep the cursor valid when its reference subtree goes
+    // away. A document must not keep discarded iterators alive.
+    const iterators = new Set();
+    const removing = Symbol("pre-remove");
+    let cleanup;
+    const notify = (node) => {
+      for (const ref of iterators) {
+        const iterator = ref.deref();
+        if (iterator) iterator[removing](node);
+        else iterators.delete(ref);
+      }
+    };
+    class NodeIterator extends Traversal {
+      #reference;
+      #before = true;
+      constructor(key, root, show, filter) {
+        super(key, root, show, filter);
+        this.#reference = root;
+        const ref = new WeakRef(this);
+        iterators.add(ref);
+        beforeRemoval = notify;
+        cleanup ??= new FinalizationRegistry((ref) => {
+          iterators.delete(ref);
+          if (!iterators.size) beforeRemoval = undefined;
+        });
+        cleanup.register(this, ref);
+      }
+      get referenceNode() { return this.#reference; }
+      get pointerBeforeReferenceNode() { return this.#before; }
+      [removing](node) {
+        if (node === this.root || !this.root.contains(node) || !node.contains(this.#reference)) return;
+        if (this.#before) {
+          const next = beyond(node, this.root);
+          if (next) {
+            this.#reference = next;
+            return;
+          }
+          this.#before = false;
+        }
+        this.#reference = preceding(node, this.root);
+      }
+      #move(forward) {
+        let node = this.#reference;
+        let before = this.#before;
+        while (node) {
+          if (before === forward) before = !before;
+          else node = forward ? node.firstChild ?? beyond(node, this.root) : preceding(node, this.root);
+          if (node && this[accept](node) === ACCEPT) {
+            this.#before = before;
+            return this.#reference = node;
+          }
+        }
+        return null;
+      }
+      nextNode() { return this.#move(true); }
+      previousNode() { return this.#move(false); }
+      detach() {} // DOM §6.1: retained for compatibility, does nothing.
+    }
+    return { NodeFilter, TreeWalker, NodeIterator };
+  };
+
   const makeInterface = (name) => {
     switch (name) {
+      case "TreeWalker":
+      case "NodeIterator":
+      case "NodeFilter":
+        return (traversal ??= makeTraversal())[name];
+      case "MessageChannel":
+      case "MessagePort":
+      case "MessageEvent":
+        return (messaging ??= makeMessaging())[name];
+      case "DOMTokenList":
+        return makeTokenList();
+      case "HTMLAreaElement":
       case "HTMLAnchorElement":
         return htmlElement(name, [["href", "url"], ["target"], ["rel"], ["download"]]);
       case "HTMLImageElement":
@@ -1632,7 +2049,7 @@
       case "HTMLStyleElement":
         return htmlElement(name, [["media"], ["type"]]);
       case "HTMLFormElement": {
-        const type = htmlElement(name, [["action", "url"], ["method"], ["name"], ["noValidate", "boolean"], ["target"], ["enctype"]]);
+        const type = htmlElement(name, [["action", "url"], ["rel"], ["method"], ["name"], ["noValidate", "boolean"], ["target"], ["enctype"]]);
         Object.defineProperties(type.prototype, {
           elements: { configurable: true, get() { return kept(this, "elements", () => formControls(this)); } },
           length: { configurable: true, get() { return this.elements.length; } },
@@ -1704,17 +2121,10 @@
         return intersections().IntersectionObserverEntry;
       case "ResizeObserver":
         return resizes().ResizeObserver;
-      case "MessageChannel":
-      case "MessagePort":
-      case "MessageEvent":
-        return messaging()[name];
       case "AbstractRange":
       case "Range":
       case "StaticRange":
       case "Selection":
-      case "TreeWalker":
-      case "NodeIterator":
-      case "NodeFilter":
         return ranges()[name];
       case "ResizeObserverEntry":
         return resizes().ResizeObserverEntry;
@@ -1745,6 +2155,29 @@
             super(type, init);
             this.oldURL = String(init.oldURL ?? "");
             this.newURL = String(init.newURL ?? "");
+          }
+        };
+      case "ErrorEvent":
+        return class ErrorEvent extends Event {
+          constructor(type, init = {}) {
+            super(type, init);
+            this.message = String(init.message ?? "");
+            this.filename = String(init.filename ?? "");
+            this.lineno = Number(init.lineno) >>> 0;
+            this.colno = Number(init.colno) >>> 0;
+            this.error = init.error ?? null;
+          }
+        };
+      case "IdleDeadline":
+        return class IdleDeadline {
+          #end;
+          constructor(key, late, end) {
+            if (key !== KEY) throw new TypeError("Illegal constructor");
+            this.didTimeout = late;
+            this.#end = end;
+          }
+          timeRemaining() {
+            return this.didTimeout ? 0 : Math.max(0, this.#end - Date.now());
           }
         };
       case "ProgressEvent":
@@ -1820,6 +2253,14 @@
     return type;
   };
   for (const name of [
+    "TreeWalker",
+    "NodeIterator",
+    "NodeFilter",
+    "MessageChannel",
+    "MessagePort",
+    "MessageEvent",
+    "DOMTokenList",
+    "HTMLAreaElement",
     "HTMLAnchorElement",
     "HTMLImageElement",
     "HTMLIFrameElement",
@@ -1862,17 +2303,13 @@
     "IntersectionObserverEntry",
     "ResizeObserver",
     "ResizeObserverEntry",
-    "MessageChannel",
-    "MessagePort",
-    "MessageEvent",
     "AbstractRange",
     "Range",
     "StaticRange",
     "Selection",
-    "TreeWalker",
-    "NodeIterator",
-    "NodeFilter",
     "HashChangeEvent",
+    "IdleDeadline",
+    "ErrorEvent",
     "ProgressEvent",
   ]) {
     // Reading the name makes the interface. A script can also put something
@@ -1905,6 +2342,20 @@
   });
 
   class Document extends Node {
+    createTreeWalker(root, whatToShow, filter) {
+      return new (interfaceOf("TreeWalker"))(KEY, root, whatToShow, filter);
+    }
+    createNodeIterator(root, whatToShow, filter) {
+      return new (interfaceOf("NodeIterator"))(KEY, root, whatToShow, filter);
+    }
+    // HTML §3.1.4: match the literal name on HTML elements only.
+    getElementsByName(name) {
+      if (!arguments.length) throw new TypeError("Expected a name");
+      const value = String(name);
+      return liveNodes(() => queryAll(this, "[name]").filter(
+        (element) => element.namespaceURI === HTML_NAMESPACE && element.getAttribute("name") === value,
+      ));
+    }
     // CSSOM View §5: the element that stands for the viewport's scrolling.
     // (In quirks mode that would be the body; documents here are not told apart.)
     get scrollingElement() {
@@ -2003,12 +2454,6 @@
     }
     getSelection() {
       return ranges().selection;
-    }
-    createTreeWalker(root, whatToShow, filter) {
-      return ranges().createTreeWalker(root, whatToShow, filter);
-    }
-    createNodeIterator(root, whatToShow, filter) {
-      return ranges().createNodeIterator(root, whatToShow, filter);
     }
     createEvent() {
       const event = new Event("");
@@ -2444,6 +2889,104 @@
   const locationObject = new Location();
   const location = () => locationObject;
   Object.defineProperty(globalThis, "location", { configurable: true, enumerable: true, get: location, set: go });
+
+  // HTML §2.7: preserve cycles and aliases within one structured clone.
+  // Unlike history state, the copy stays in the same realm.
+  function structuredClone(value, options) {
+    if (!arguments.length) throw new TypeError("Expected a value");
+    const fail = () => { throw new DOMException("Value cannot be cloned", "DataCloneError"); };
+    const transfers = new Set();
+    for (const buffer of options?.transfer ?? []) {
+      if (!(buffer instanceof ArrayBuffer) || buffer.detached || transfers.has(buffer) ||
+          typeof ArrayBuffer.prototype.transfer !== "function") fail();
+      transfers.add(buffer);
+    }
+    const seen = new Map();
+    const copy = (item) => {
+      if (typeof item === "function" || typeof item === "symbol") fail();
+      if (item === null || typeof item !== "object") return item;
+      if (seen.has(item)) return seen.get(item);
+      let result;
+      if (item instanceof ArrayBuffer) {
+        if (item.detached) fail();
+        result = item.slice(0);
+      } else if (ArrayBuffer.isView(item)) {
+        const buffer = copy(item.buffer);
+        if (item instanceof DataView) {
+          result = new DataView(buffer, item.byteOffset, item.byteLength);
+        } else {
+          const type = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), Symbol.toStringTag).get.call(item);
+          result = new globalThis[type](buffer, item.byteOffset, item.length);
+        }
+      } else if (item instanceof Date) {
+        result = new Date(item.getTime());
+      } else if (item instanceof RegExp) {
+        result = new RegExp(item.source, item.flags);
+      } else if (item instanceof Map) {
+        result = new Map();
+        seen.set(item, result);
+        for (const [key, entry] of item) result.set(copy(key), copy(entry));
+      } else if (item instanceof Set) {
+        result = new Set();
+        seen.set(item, result);
+        for (const entry of item) result.add(copy(entry));
+      } else if (item instanceof Error) {
+        const type = [TypeError, RangeError, ReferenceError, SyntaxError, URIError, EvalError].find((t) => t.name === item.name) ?? Error;
+        result = new type(item.message);
+        seen.set(item, result);
+        if (Object.hasOwn(item, "cause")) Object.defineProperty(result, "cause", {
+          value: copy(item.cause), writable: true, configurable: true,
+        });
+        result.stack = item.stack;
+      } else {
+        if (item instanceof EventTarget || item instanceof Event || item === globalThis) fail();
+        if (Array.isArray(item)) result = new Array(item.length);
+        else if (Object.prototype.toString.call(item) === "[object Object]") result = {};
+        else fail();
+        seen.set(item, result);
+        for (const key of Object.keys(item)) {
+          Object.defineProperty(result, key, {
+            value: copy(item[key]), writable: true, enumerable: true, configurable: true,
+          });
+        }
+      }
+      seen.set(item, result);
+      return result;
+    };
+    // A getter or a nested uncloneable value may throw. Only detach on success.
+    const result = copy(value);
+    for (const buffer of transfers) if (buffer.detached) fail();
+    for (const buffer of transfers) ArrayBuffer.prototype.transfer.call(buffer, 0);
+    return result;
+  }
+
+  // HTML §8.1.4: reporting an exception fires a cancelable error event.
+  let reporting = false;
+  function reportError(error) {
+    if (!arguments.length) throw new TypeError("Expected an error");
+    let message = "Uncaught";
+    try { message += " " + String(error); } catch {}
+    if (!reporting) {
+      reporting = true;
+      try {
+        // JSC gives errors their creation site. For a thrown primitive use
+        // the first located frame of the caller (the prelude has no URL).
+        const init = { message, error, cancelable: true };
+        try {
+          const stack = error instanceof Error ? error.stack : new Error().stack;
+          const site = /@(.+):(\d+):(\d+)$/m.exec(stack);
+          if (site) [init.filename, init.lineno, init.colno] = site.slice(1);
+        } catch {}
+        const event = new (interfaceOf("ErrorEvent"))("error", init);
+        event.isTrusted = true;
+        if (!windowTarget.dispatchEvent(event)) return;
+      } finally {
+        reporting = false;
+      }
+    }
+    call("log", "error", message);
+  }
+  Object.assign(globalThis, { structuredClone, reportError });
 
   // What pushState stores has to outlive the document, so it is kept as
   // text: JSON, with ["tag", ...] for what JSON cannot say. Functions, symbols
@@ -3375,229 +3918,10 @@
     }
     const selection = new Selection(selected);
 
-    // ---- Traversal (DOM §6) ----
-
-    // An interface that only holds constants: a function that cannot be called.
-    function NodeFilter() {
-      throw new TypeError("Illegal constructor");
-    }
-    Object.assign(NodeFilter, {
-      FILTER_ACCEPT: 1, FILTER_REJECT: 2, FILTER_SKIP: 3,
-      SHOW_ALL: 0xffffffff, SHOW_ELEMENT: 0x1, SHOW_ATTRIBUTE: 0x2, SHOW_TEXT: 0x4, SHOW_CDATA_SECTION: 0x8, SHOW_ENTITY_REFERENCE: 0x10, SHOW_ENTITY: 0x20,
-      SHOW_PROCESSING_INSTRUCTION: 0x40, SHOW_COMMENT: 0x80, SHOW_DOCUMENT: 0x100, SHOW_DOCUMENT_TYPE: 0x200, SHOW_DOCUMENT_FRAGMENT: 0x400, SHOW_NOTATION: 0x800,
-    });
-    const [ACCEPT, REJECT] = [1, 2];
-    // What a walker or iterator was made with: { root, whatToShow, filter, active }.
-    const traversals = new WeakMap();
-    const traversal = (object, root, whatToShow, filter, method) => {
-      if (!(root instanceof Node)) throw new TypeError(`Failed to execute '${method}' on 'Document': parameter 1 is not of type 'Node'.`);
-      traversals.set(object, { root, whatToShow: whatToShow === undefined ? 0xffffffff : Number(whatToShow) >>> 0, filter: filter ?? null, active: false });
-      return object;
-    };
-    // DOM §6 "filter".
-    const filter = (object, node) => {
-      const made = traversals.get(object);
-      if (made.active) throw new DOMException("Failed to execute 'acceptNode' on 'NodeFilter': Filter function can't be recursive", "InvalidStateError");
-      if (!((1 << (node.nodeType - 1)) & made.whatToShow)) return 3;
-      if (made.filter === null) return ACCEPT;
-      made.active = true;
-      try {
-        return Number(typeof made.filter === "function" ? made.filter(node) : made.filter.acceptNode(node));
-      } finally {
-        made.active = false;
-      }
-    };
-    // The node after `node` in tree order, inside `root`; without its
-    // descendants when `over`.
-    const following = (node, root, over = false) => {
-      if (!over && node.firstChild) return node.firstChild;
-      for (; node && node !== root; node = node.parentNode) if (node.nextSibling) return node.nextSibling;
-      return null;
-    };
-    const deepest = (node) => {
-      while (node.lastChild) node = node.lastChild;
-      return node;
-    };
-    const preceding = (node, root) => {
-      if (node === root) return null;
-      return node.previousSibling ? deepest(node.previousSibling) : node.parentNode;
-    };
-    const shared = (type) => ({
-      root: { configurable: true, get() { return traversals.get(this).root; } },
-      whatToShow: { configurable: true, get() { return traversals.get(this).whatToShow; } },
-      filter: { configurable: true, get() { return traversals.get(this).filter; } },
-      [Symbol.toStringTag]: { configurable: true, value: type },
-    });
-
-    const STATE = Symbol("iterator state");
-    class NodeIterator {
-      constructor(key) {
-        if (key !== traversals) throw new TypeError("Illegal constructor");
-      }
-      get referenceNode() {
-        return this[STATE].reference;
-      }
-      get pointerBeforeReferenceNode() {
-        return this[STATE].before;
-      }
-      // DOM §6.1 "traverse".
-      #traverse(forward) {
-        const { root } = traversals.get(this);
-        let { reference: node, before } = this[STATE];
-        for (;;) {
-          if (forward === before) before = !before;
-          else {
-            node = forward ? following(node, root) : preceding(node, root);
-            if (!node) return null;
-          }
-          if (filter(this, node) === ACCEPT) break;
-        }
-        this[STATE] = { reference: node, before };
-        return node;
-      }
-      nextNode() {
-        return this.#traverse(true);
-      }
-      previousNode() {
-        return this.#traverse(false);
-      }
-      detach() {}
-    }
-    Object.defineProperties(NodeIterator.prototype, shared("NodeIterator"));
-
-    const CURRENT = Symbol("current node");
-    class TreeWalker {
-      constructor(key) {
-        if (key !== traversals) throw new TypeError("Illegal constructor");
-      }
-      get currentNode() {
-        return this[CURRENT];
-      }
-      set currentNode(node) {
-        if (!(node instanceof Node)) throw new TypeError("Failed to set the 'currentNode' property on 'TreeWalker': Failed to convert value to 'Node'.");
-        this[CURRENT] = node;
-      }
-      parentNode() {
-        const { root } = traversals.get(this);
-        for (let node = this[CURRENT]; node && node !== root; ) {
-          node = node.parentNode;
-          if (node && filter(this, node) === ACCEPT) return (this[CURRENT] = node);
-        }
-        return null;
-      }
-      // DOM §6.2 "traverse children".
-      #children(first) {
-        const { root } = traversals.get(this);
-        const [down, along] = first ? ["firstChild", "nextSibling"] : ["lastChild", "previousSibling"];
-        let node = this[CURRENT][down];
-        while (node) {
-          const result = filter(this, node);
-          if (result === ACCEPT) return (this[CURRENT] = node);
-          if (result !== REJECT && node[down]) {
-            node = node[down];
-            continue;
-          }
-          for (;;) {
-            if (node[along]) {
-              node = node[along];
-              break;
-            }
-            const parent = node.parentNode;
-            if (!parent || parent === root || parent === this[CURRENT]) return null;
-            node = parent;
-          }
-        }
-        return null;
-      }
-      // DOM §6.2 "traverse siblings".
-      #siblings(next) {
-        const { root } = traversals.get(this);
-        const [down, along] = next ? ["firstChild", "nextSibling"] : ["lastChild", "previousSibling"];
-        let node = this[CURRENT];
-        if (node === root) return null;
-        for (;;) {
-          let sibling = node[along];
-          while (sibling) {
-            node = sibling;
-            const result = filter(this, node);
-            if (result === ACCEPT) return (this[CURRENT] = node);
-            sibling = node[down];
-            if (result === REJECT || !sibling) sibling = node[along];
-          }
-          node = node.parentNode;
-          if (!node || node === root) return null;
-          if (filter(this, node) === ACCEPT) return null;
-        }
-      }
-      firstChild() {
-        return this.#children(true);
-      }
-      lastChild() {
-        return this.#children(false);
-      }
-      nextSibling() {
-        return this.#siblings(true);
-      }
-      previousSibling() {
-        return this.#siblings(false);
-      }
-      previousNode() {
-        const { root } = traversals.get(this);
-        let node = this[CURRENT];
-        while (node !== root) {
-          let sibling = node.previousSibling;
-          while (sibling) {
-            node = sibling;
-            let result = filter(this, node);
-            while (result !== REJECT && node.lastChild) {
-              node = node.lastChild;
-              result = filter(this, node);
-            }
-            if (result === ACCEPT) return (this[CURRENT] = node);
-            sibling = node.previousSibling;
-          }
-          if (node === root || !node.parentNode) return null;
-          node = node.parentNode;
-          if (filter(this, node) === ACCEPT) return (this[CURRENT] = node);
-        }
-        return null;
-      }
-      nextNode() {
-        const { root } = traversals.get(this);
-        let node = this[CURRENT];
-        let result = ACCEPT;
-        for (;;) {
-          while (result !== REJECT && node.firstChild) {
-            node = node.firstChild;
-            result = filter(this, node);
-            if (result === ACCEPT) return (this[CURRENT] = node);
-          }
-          const next = following(node, root, true);
-          if (!next) return null;
-          node = next;
-          result = filter(this, node);
-          if (result === ACCEPT) return (this[CURRENT] = node);
-        }
-      }
-    }
-    Object.defineProperties(TreeWalker.prototype, shared("TreeWalker"));
-
     return {
-      AbstractRange, Range, StaticRange, Selection, selection, TreeWalker, NodeIterator, NodeFilter,
-      createTreeWalker(root, whatToShow, callback) {
-        const walker = traversal(new TreeWalker(traversals), root, whatToShow, callback, "createTreeWalker");
-        walker[CURRENT] = root;
-        return walker;
-      },
-      createNodeIterator(root, whatToShow, callback) {
-        const iterator = traversal(new NodeIterator(traversals), root, whatToShow, callback, "createNodeIterator");
-        iterator[STATE] = { reference: root, before: true };
-        iterators.add(new WeakRef(iterator));
-        return iterator;
-      },
+      AbstractRange, Range, StaticRange, Selection, selection,
       // DOM §4.2.3 "remove": the boundary points in `node` move to where it
-      // was, and those after it in its parent move down by one. And DOM
-      // §6.1 "pre-removing steps" for the iterators.
+      // was, and those after it in its parent move down by one.
       removing(node) {
         const parent = node.parentNode;
         if (!parent) return;
@@ -3609,17 +3933,6 @@
           });
           if (selected.range) selectionChanged();
         }
-        each(iterators, (iterator) => {
-          const { root } = traversals.get(iterator);
-          const state = iterator[STATE];
-          if (!isInclusiveAncestor(node, state.reference) || node === root) return;
-          if (state.before) {
-            const next = following(node, root, true);
-            if (next) return void (state.reference = next);
-            state.before = false;
-          }
-          state.reference = node.previousSibling ? deepest(node.previousSibling) : parent;
-        });
       },
       // DOM §4.2.3 "insert": the boundary points in `parent` after where the
       // nodes went move up.
@@ -3637,90 +3950,6 @@
         });
       },
     };
-  };
-
-  // ---- Channel messaging (HTML §9.4) ----
-  //
-  // Made when a script first names it. A message is copied when it is posted,
-  // with what `history.pushState` copies its state with, which is less than
-  // the structured clone algorithm. Ports cannot be sent along.
-  let messagingApi = null;
-  const messaging = () => (messagingApi ??= makeMessaging());
-  const makeMessaging = () => {
-    const INTERNAL = Symbol("internal");
-    // HTML §9.4.4: for each port, the other end, the messages that wait,
-    // and whether it takes them.
-    const states = new WeakMap();
-    class MessageEvent extends Event {
-      constructor(type, init = {}) {
-        super(type, init);
-        this.data = init.data ?? null;
-        this.origin = String(init.origin ?? "");
-        this.lastEventId = String(init.lastEventId ?? "");
-        this.source = init.source ?? null;
-        this.ports = Object.freeze([...(init.ports ?? [])]);
-      }
-    }
-    // Each message is a task of its own.
-    const deliver = (port) => {
-      const state = states.get(port);
-      if (!state.started || state.closed || state.queue.length === 0) return;
-      port.dispatchEvent(new MessageEvent("message", { data: deserializeState(state.queue.shift()) }));
-    };
-    class MessagePort extends EventTarget {
-      #handler = null;
-      constructor(key) {
-        if (key !== INTERNAL) throw new TypeError("Illegal constructor");
-        super();
-        states.set(this, { other: null, queue: [], started: false, closed: false });
-      }
-      postMessage(message, options) {
-        if (arguments.length === 0) throw new TypeError("Failed to execute 'postMessage' on 'MessagePort': 1 argument required, but only 0 present.");
-        const transfer = Array.isArray(options) ? options : (options?.transfer ?? []);
-        if (transfer.length > 0) throw new DOMException("Failed to execute 'postMessage' on 'MessagePort': Transferring objects is not supported.", "DataCloneError");
-        const text = serializeState(message);
-        const other = states.get(this).other;
-        const receiving = other && states.get(other);
-        if (!receiving || receiving.closed || states.get(this).closed) return;
-        receiving.queue.push(text);
-        if (receiving.started) schedule(() => deliver(other), 0, false, []);
-      }
-      start() {
-        const state = states.get(this);
-        if (state.started || state.closed) return;
-        state.started = true;
-        for (let waiting = state.queue.length; waiting > 0; waiting--) schedule(() => deliver(this), 0, false, []);
-      }
-      close() {
-        const state = states.get(this);
-        state.closed = true;
-        state.queue.length = 0;
-        if (state.other) states.get(state.other).other = null;
-        state.other = null;
-      }
-      get onmessage() {
-        return this.#handler;
-      }
-      // Setting the handler starts the port (HTML §9.4.4).
-      set onmessage(handler) {
-        if (this.#handler) this.removeEventListener("message", this.#handler);
-        this.#handler = typeof handler === "function" ? handler : null;
-        if (this.#handler) this.addEventListener("message", this.#handler);
-        this.start();
-      }
-    }
-    class MessageChannel {
-      constructor() {
-        const [port1, port2] = [new MessagePort(INTERNAL), new MessagePort(INTERNAL)];
-        states.get(port1).other = port2;
-        states.get(port2).other = port1;
-        Object.defineProperties(this, {
-          port1: { enumerable: true, configurable: true, get: () => port1 },
-          port2: { enumerable: true, configurable: true, get: () => port2 },
-        });
-      }
-    }
-    return { MessageChannel, MessagePort, MessageEvent };
   };
 
   // ---- Web storage (HTML §12.2) ----
@@ -3822,6 +4051,44 @@
   // They are not defined beforehand, because properties on the global object
   // cost every realm memory: `"onload" in window` is false until one is set.
 
+  // Web Cryptography §10. Keep the implementation lazy for unused realms.
+  Object.defineProperty(globalThis, "crypto", {
+    configurable: true, enumerable: true,
+    get() {
+      const typedArray = Object.getPrototypeOf(Uint8Array.prototype);
+      const kind = Object.getOwnPropertyDescriptor(typedArray, Symbol.toStringTag).get;
+      const crypto = {
+        getRandomValues(array) {
+          if (!ArrayBuffer.isView(array)) throw new TypeError("Expected an ArrayBufferView");
+          if (!/^(?:Uint8Clamped|(?:Uint|Int)(?:8|16|32)|Big(?:Uint|Int)64)Array$/.test(kind.call(array))) {
+            throw new DOMException("Expected an integer typed array", "TypeMismatchError");
+          }
+          const bytes = new Uint8Array(array.buffer, array.byteOffset, array.byteLength);
+          if (bytes.length > 65536) throw new DOMException("Requested more than 65536 bytes", "QuotaExceededError");
+          const random = call("randomBytes", bytes.length);
+          for (let i = 0; i < bytes.length; i++) bytes[i] = random.charCodeAt(i);
+          return array;
+        },
+      };
+      if (call("trustworthy")) {
+        crypto.randomUUID = function randomUUID() {
+          const bytes = call("randomBytes", 16);
+          let uuid = "";
+          for (let i = 0; i < 16; i++) {
+            if (i === 4 || i === 6 || i === 8 || i === 10) uuid += "-";
+            let byte = bytes.charCodeAt(i);
+            if (i === 6) byte = (byte & 15) | 64;
+            if (i === 8) byte = (byte & 63) | 128;
+            uuid += byte.toString(16).padStart(2, "0");
+          }
+          return uuid;
+        };
+      }
+      Object.defineProperty(globalThis, "crypto", { configurable: true, enumerable: true, value: crypto });
+      return crypto;
+    },
+  });
+
   const print = (level) => (...values) => {
     const text = values.map((value) => (typeof value === "string" ? value : value instanceof Error ? `${value}\n${value.stack}` : (JSON.stringify(value) ?? String(value))));
     call("log", level, text.join(" "));
@@ -3883,6 +4150,46 @@
     URLSearchParams,
   });
 
+  // HTML §8.3 and Infra §7: binary strings have one code unit per byte.
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  function btoa(data) {
+    if (!arguments.length) throw new TypeError("Expected a binary string");
+    const input = String(data);
+    let result = "";
+    for (let i = 0; i < input.length; i += 3) {
+      const a = input.charCodeAt(i);
+      const b = input.charCodeAt(i + 1);
+      const c = input.charCodeAt(i + 2);
+      if ((a | b | c) > 255) throw new DOMException("Expected bytes", "InvalidCharacterError");
+      // Out-of-range charCodeAt gives NaN, which contributes zero bits.
+      result += alphabet[a >> 2] + alphabet[((a & 3) << 4) | (b >> 4)]
+        + (i + 1 < input.length ? alphabet[((b & 15) << 2) | (c >> 6)] : "=")
+        + (i + 2 < input.length ? alphabet[c & 63] : "=");
+    }
+    return result;
+  }
+  function atob(data) {
+    if (!arguments.length) throw new TypeError("Expected a base64 string");
+    let input = String(data).replace(/[\t\n\f\r ]/g, "");
+    if (input.length % 4 === 0) input = input.replace(/={1,2}$/, "");
+    if (input.length % 4 === 1 || /[^A-Za-z0-9+/]/.test(input)) {
+      throw new DOMException("Invalid base64", "InvalidCharacterError");
+    }
+    let result = "";
+    let bits = 0;
+    let buffer = 0;
+    for (const ch of input) {
+      buffer = (buffer << 6) | alphabet.indexOf(ch);
+      bits += 6;
+      if (bits >= 8) {
+        bits -= 8;
+        result += String.fromCharCode((buffer >> bits) & 255);
+      }
+    }
+    return result;
+  }
+  Object.assign(globalThis, { btoa, atob });
+
   // ---- Timers (HTML §8.6), on real time ----
 
   const timers = new Map();
@@ -3897,8 +4204,48 @@
     call("setTimer", wait);
     return id;
   };
+  // Cooperative Scheduling of Background Tasks: one idle callback per turn
+  // after due timers, with a budget bounded by the next timer and 50 ms.
+  let idleCallbacks;
+  let nextIdle = 1;
+  function requestIdleCallback(callback, options) {
+    if (typeof callback !== "function") throw new TypeError("Expected a callback");
+    const timeout = Number(options?.timeout) >>> 0;
+    const id = nextIdle++;
+    (idleCallbacks ??= new Map()).set(id, { callback, expires: timeout ? Date.now() + timeout : Infinity });
+    call("setTimer", 0);
+    return id;
+  }
+  function cancelIdleCallback(id) {
+    if (!arguments.length) throw new TypeError("Expected an idle callback handle");
+    idleCallbacks?.delete(Number(id) >>> 0);
+  }
+  function runIdle(next) {
+    const now = Date.now();
+    let first;
+    for (const [id, task] of idleCallbacks) {
+      first ??= id;
+      if (task.expires <= now) {
+        first = id;
+        break;
+      }
+    }
+    const { callback, expires } = idleCallbacks.get(first);
+    const late = expires <= now;
+    if (!late && next <= now) return;
+    idleCallbacks.delete(first);
+    const deadline = new (interfaceOf("IdleDeadline"))(KEY, late, Math.min(next, now + 50));
+    try {
+      callback(deadline);
+    } catch (error) {
+      reportError(error);
+    }
+  }
+
   const started = Date.now();
   Object.assign(globalThis, {
+    requestIdleCallback,
+    cancelIdleCallback,
     setTimeout: (callback, delay, ...args) => schedule(callback, delay, false, args),
     setInterval: (callback, delay, ...args) => schedule(callback, delay, true, args),
     clearTimeout: (id) => void timers.delete(id),
@@ -3911,7 +4258,84 @@
       return id;
     },
     cancelAnimationFrame: (id) => void timers.delete(id),
-    performance: { now: () => Date.now() - started, timeOrigin: started },
+  });
+
+  // User Timing §3. Keep the timeline local to this realm. Reading now()
+  // alone does not allocate an entry list.
+  const makePerformance = () => {
+    const now = () => Date.now() - started;
+    let entries;
+    const timestamp = (value) => {
+      const time = Number(value);
+      if (!Number.isFinite(time) || time < 0) throw new TypeError("Expected a non-negative time");
+      return time;
+    };
+    const resolve = (value) => {
+      if (typeof value === "number") return timestamp(value);
+      const name = String(value);
+      if (name === "navigationStart") return 0;
+      const mark = entries?.findLast((entry) => entry.entryType === "mark" && entry.name === name);
+      if (!mark) throw new DOMException("Unknown performance mark", "SyntaxError");
+      return mark.startTime;
+    };
+    const record = (name, entryType, startTime, duration, detail) => {
+      const entry = Object.freeze({
+        name, entryType, startTime, duration,
+        detail: detail == null ? null : deserializeState(serializeState(detail)),
+      });
+      (entries ??= []).push(entry);
+      return entry;
+    };
+    const clear = (type, name) => {
+      if (name !== undefined) name = String(name);
+      entries = entries?.filter((e) => e.entryType !== type || (name !== undefined && e.name !== name));
+    };
+    return {
+      now,
+      timeOrigin: started,
+      mark(name, options) {
+        if (!arguments.length) throw new TypeError("Expected a mark name");
+        name = String(name);
+        if (name === "navigationStart") throw new DOMException("Reserved mark name", "SyntaxError");
+        const start = options?.startTime;
+        return record(name, "mark", start === undefined ? now() : timestamp(start), 0, options?.detail);
+      },
+      measure(name, from, to) {
+        if (!arguments.length) throw new TypeError("Expected a measure name");
+        name = String(name);
+        const options = from !== null && typeof from === "object";
+        const { start, end, duration, detail } = options ? from : { start: from, end: to };
+        const hasStart = start !== undefined;
+        const hasEnd = end !== undefined;
+        const hasDuration = duration !== undefined;
+        if (options && (hasStart || hasEnd || hasDuration || detail !== undefined) &&
+            (to !== undefined || (!hasStart && !hasEnd) || (hasStart && hasEnd && hasDuration))) {
+          throw new TypeError("Invalid measure options");
+        }
+        const length = hasDuration ? timestamp(duration) : 0;
+        const endMark = hasEnd ? end : to;
+        const finish = endMark === undefined ? now() : resolve(endMark);
+        const begin = hasStart ? resolve(start) : (hasDuration ? finish - length : 0);
+        return record(name, "measure", begin, hasDuration ? length : finish - begin, detail);
+      },
+      getEntriesByName(name, type) {
+        if (!arguments.length) throw new TypeError("Expected an entry name");
+        name = String(name);
+        if (type !== undefined) type = String(type);
+        return (entries ?? []).filter((e) => e.name === name && (type === undefined || e.entryType === type))
+          .sort((a, b) => a.startTime - b.startTime);
+      },
+      clearMarks(name) { clear("mark", name); },
+      clearMeasures(name) { clear("measure", name); },
+    };
+  };
+  Object.defineProperty(globalThis, "performance", {
+    configurable: true, enumerable: true,
+    get() {
+      const value = makePerformance();
+      Object.defineProperty(globalThis, "performance", { configurable: true, enumerable: true, value });
+      return value;
+    },
   });
 
   // ---- fetch (Fetch Standard) ----
@@ -5369,6 +5793,7 @@
     let pressed = null;
     let mirrored = true;
     const mouseInit = (x, y, button, down) => ({
+      ...modifiers,
       bubbles: true,
       cancelable: true,
       composed: true,
@@ -5476,7 +5901,7 @@
         if (!form) return;
         const controls = [...form.querySelectorAll("button, input")];
         const button = controls.find((other) => !isDisabled(other) && (other.localName === "button" ? !["reset", "button"].includes((other.getAttribute("type") ?? "").toLowerCase()) : ["submit", "image"].includes(other.getAttribute("type")?.toLowerCase())));
-        if (button) fire(button, new PointerEvent("click", { bubbles: true, cancelable: true, composed: true, view: globalThis, ...POINTER }));
+        if (button) fire(button, new PointerEvent("click", { bubbles: true, cancelable: true, composed: true, view: globalThis, ...modifiers, ...POINTER }));
         else if (controls.filter((other) => other.localName === "input" && isTextControl(other)).length === 1) submit(form, null);
       }
     };
@@ -5517,7 +5942,7 @@
       // event, the document scrolls by as much: nothing else scrolls (#67).
       wheel(id, x, y, deltaX, deltaY) {
         const target = id < 0 ? (document.documentElement ?? document) : wrap(id);
-        const init = { ...mouseInit(x, y, 0, false), ...modifiers, detail: 0, deltaX, deltaY };
+        const init = { ...mouseInit(x, y, 0, false), detail: 0, deltaX, deltaY };
         if (fire(target, new (interfaceOf("WheelEvent"))("wheel", init))) scrollDocument([deltaX, deltaY], true);
       },
       // A mouse button went down over the element with this id (HTML §6.6.4
@@ -5551,7 +5976,7 @@
         if ((typed || (key === "Enter" && !link)) && !fire(target, keyEvent("keypress", key, code))) return;
         if (isTextControl(target)) return edit(target, key, typed);
         if (key === " ") spaced = target;
-        else if (key === "Enter" && (link || isButton(target))) fire(target, new PointerEvent("click", { bubbles: true, cancelable: true, composed: true, view: globalThis, ...POINTER }));
+        else if (key === "Enter" && (link || isButton(target))) fire(target, new PointerEvent("click", { bubbles: true, cancelable: true, composed: true, view: globalThis, ...modifiers, ...POINTER }));
       },
       keyUp(key, code) {
         if (key in MODIFIERS) modifiers[MODIFIERS[key]] = false;
@@ -5559,7 +5984,7 @@
         fire(target, keyEvent("keyup", key, code));
         // The space bar clicks buttons and toggles when it is released.
         if (key === " " && spaced === target && (isButton(target) || isToggle(target))) {
-          fire(target, new PointerEvent("click", { bubbles: true, cancelable: true, composed: true, view: globalThis, ...POINTER }));
+          fire(target, new PointerEvent("click", { bubbles: true, cancelable: true, composed: true, view: globalThis, ...modifiers, ...POINTER }));
         }
         spaced = null;
       },
@@ -5639,6 +6064,11 @@
     // `frames`: whether animation frames are produced. Without, their
     // callbacks stay pending, as in a tab that is not shown.
     runTimers(frames) {
+      // A posted message is a task of its own too.
+      if (postedMessages?.length && dueTimers.length === 0) {
+        postedMessages.shift()();
+        return 0;
+      }
       const runs = (timer) => frames || !timer.frame;
       if (dueTimers.length === 0) {
         const now = Date.now();
@@ -5664,6 +6094,11 @@
       dueTimers = [];
       let next = Infinity;
       for (const timer of timers.values()) if (runs(timer)) next = Math.min(next, timer.time);
+      if (postedMessages?.length) return 0;
+      if (idleCallbacks?.size) {
+        runIdle(next);
+        if (idleCallbacks.size) return 0;
+      }
       return next === Infinity ? -1 : Math.max(0, next - Date.now());
     },
     fire(target, type, bubbles) {

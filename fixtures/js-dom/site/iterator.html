@@ -1,0 +1,32 @@
+<!doctype html>
+<title>Node iterator</title>
+<ul id="log"></ul>
+<script src="/log.js"></script>
+<script>
+const root = document.createElement("div");
+root.innerHTML = "<p>A<b>B</b></p><aside><i>C</i></aside><em>D</em>";
+const filter = { acceptNode(node) {
+  return node.localName === "aside" ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
+}};
+const it = document.createNodeIterator(root, NodeFilter.SHOW_ELEMENT, filter);
+log("initial", [it instanceof NodeIterator, it.root === root, it.referenceNode === root,
+  it.pointerBeforeReferenceNode, it.whatToShow, it.filter === filter]);
+log("start", [it.previousNode(), it.nextNode() === root, it.pointerBeforeReferenceNode]);
+log("change direction", [it.previousNode() === root, it.nextNode() === root]);
+const names = [];
+for (let n; (n = it.nextNode());) names.push(n.nodeName);
+log("forward", names);
+log("reverse", [it.previousNode().nodeName, it.previousNode().nodeName]);
+root.querySelector("aside").remove();
+log("before removal", [it.referenceNode.nodeName, it.pointerBeforeReferenceNode, it.nextNode().nodeName]);
+root.querySelector("em").remove();
+log("after removal", [it.referenceNode.nodeName, it.pointerBeforeReferenceNode]);
+root.append(document.createElement("strong"));
+it.detach();
+log("live", it.nextNode().nodeName);
+root.innerHTML = "<u>new</u>";
+log("replacement", [it.referenceNode.nodeName, it.nextNode()?.nodeName]);
+const all = document.createNodeIterator(root);
+log("defaults", [all.whatToShow, all.filter, all.nextNode() === root]);
+attempt("invalid", () => document.createNodeIterator(null));
+</script>

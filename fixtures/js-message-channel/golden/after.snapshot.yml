@@ -1,0 +1,22 @@
+- generic [active] [ref=e1]:
+  - heading "MessageChannel" [level=1] [ref=e2]
+  - list [ref=e3]:
+    - listitem [ref=e4]: "typeof: [\"function\",\"function\",\"function\"]"
+    - listitem [ref=e5]: "a port cannot be constructed: TypeError"
+    - listitem [ref=e6]: "ports: [true,true,true,true]"
+    - listitem [ref=e7]: "handler before it is set: null"
+    - listitem [ref=e8]: "right after posting: nothing yet"
+    - listitem [ref=e9]: "event: [true,\"message\",true,\"\",null,\"\",0,false,false]"
+    - listitem [ref=e10]: "data: {\"text\":\"hello\",\"list\":[1,2,{\"deep\":true}],\"when\":\"1970-01-02T00:00:00.000Z\"}"
+    - listitem [ref=e11]: "data is a copy: [true,true,true,true]"
+    - listitem [ref=e12]: "a listener hears it too: arrived"
+    - listitem [ref=e13]: "order: [\"message 1\",\"microtask 1\",\"message 2\",\"microtask 2\",\"message 3\",\"microtask 3\"]"
+    - listitem [ref=e14]: "answer: there and back"
+    - listitem [ref=e15]: "a function cannot be sent: DataCloneError"
+    - listitem [ref=e16]: "without a message: TypeError"
+    - listitem [ref=e17]: "before start: []"
+    - listitem [ref=e18]: "right after start: []"
+    - listitem [ref=e19]: "after start: [\"first\",\"second\"]"
+    - listitem [ref=e20]: "after close: [\"first\",\"second\"]"
+    - listitem [ref=e21]: "constructed event: [{\"made\":true},\"https://example.test\",\"7\",null,0]"
+    - listitem [ref=e22]: "constructed without init: [null,\"\"]"

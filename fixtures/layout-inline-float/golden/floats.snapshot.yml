@@ -1,0 +1,5 @@
+- generic [active] [ref=e1]:
+  - generic [ref=e2]:
+    - paragraph [ref=e4]: Lines in a paragraph after the float are shortened by it, as long as they are beside it, and the lines below it use the whole width again. Lines in a paragraph after the float are shortened by it.
+    - paragraph [ref=e5]: A second paragraph is still beside the float for a while and then it is not any more, which shows in where its lines start, on the left side of the block that holds them all.
+  - paragraph [ref=e11]: Nested blocks avoid floats on both sides too, however deep the text is. Nested blocks avoid floats on both sides too, however deep the text is. Nested blocks avoid floats too.

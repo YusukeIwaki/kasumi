@@ -26,7 +26,8 @@ use crate::net::url::{self, Url, UrlError};
 use crate::style::AuthorStyles;
 use crate::{
     AxNode, ContextId, ContextInfo, Cookie, EngineError, Event, HelperCall, HistoryInfo, JsValue,
-    KeyAction, NavigationInfo, NavigationWait, PointerAction, Result, a11y, html, layout, paint,
+    KeyAction, NavigationInfo, NavigationWait, PointerAction, Result, Snapshot, a11y, html, layout,
+    paint, snapshot,
 };
 
 /// Receives every event. Returns `false` once it is no longer interested.
@@ -37,6 +38,7 @@ pub(crate) type NavigationReply = Box<dyn FnOnce(Result<NavigationInfo>) + Send>
 pub(crate) enum Request {
     Subscribe(Listener),
     AcceptInsecureCertificates(bool),
+    SetProxy(crate::ProxyConfig),
     CreateContext(Sender<ContextInfo>),
     CloseContext(ContextId, Sender<Result<()>>),
     Contexts(Sender<Vec<ContextInfo>>),
@@ -48,6 +50,7 @@ pub(crate) enum Request {
     SetCookie(Box<Cookie>, Sender<Result<()>>),
     DeleteCookies(Box<dyn Fn(&Cookie) -> bool + Send>, Sender<()>),
     AccessibilityTree(ContextId, Sender<Result<AxNode>>),
+    Snapshot(ContextId, Sender<Result<Snapshot>>),
     Screenshot(ContextId, bool, Option<crate::Clip>, Sender<Result<Vec<u8>>>),
     Pointer(ContextId, Vec<PointerAction>, Sender<Result<()>>),
     Keyboard(ContextId, Vec<KeyAction>, Sender<Result<()>>),
@@ -319,6 +322,7 @@ impl Request {
         match self {
             Request::Subscribe(_)
             | Request::AcceptInsecureCertificates(_)
+            | Request::SetProxy(_)
             | Request::CreateContext(_)
             | Request::Contexts(_)
             | Request::Cookies(_)
@@ -330,6 +334,7 @@ impl Request {
             | Request::Reload(id, ..)
             | Request::Traverse(id, ..)
             | Request::AccessibilityTree(id, _)
+            | Request::Snapshot(id, _)
             | Request::Screenshot(id, ..)
             | Request::Pointer(id, ..)
             | Request::Keyboard(id, ..)
@@ -491,9 +496,11 @@ impl BrowsingContext {
 
     /// Runs the code of a script element (HTML §4.12.1.1 execute the script
     /// element): while it runs, it is the document's current script.
-    fn run_script(&mut self, script: NodeId, code: &str) {
+    fn run_script(&mut self, script: NodeId, code: &str, url: &str, line: i32) {
         self.fire("setCurrentScript", &script.index().to_string());
-        self.evaluate(code);
+        if let Err(exception) = self.js.evaluate_at(code, Some(url), line) {
+            js::report(&exception);
+        }
         self.fire("setCurrentScript", "null");
     }
 
@@ -567,7 +574,7 @@ enum Stage {
 enum Deferred {
     /// The script element.
     Loading(NodeId),
-    Ready(NodeId, String),
+    Ready(NodeId, String, String),
     Failed,
 }
 
@@ -730,6 +737,7 @@ impl Runtime {
         }
         match request {
             Request::Subscribe(subscriber) => self.subscribers.push(subscriber),
+            Request::SetProxy(proxy) => self.client.proxy = proxy,
             Request::AcceptInsecureCertificates(accept) => {
                 self.client.accept_insecure_certificates = accept;
             }
@@ -793,6 +801,22 @@ impl Runtime {
                     }));
                 }
                 Ok(None) => self.parked.push(Request::AccessibilityTree(id, reply)),
+                Err(error) => {
+                    let _ = reply.send(Err(error));
+                }
+            },
+            Request::Snapshot(id, reply) => match self.styles(&id) {
+                Ok(Some(author)) => {
+                    let _ = reply.send(self.context(&id).map(|context| {
+                        let page = context.page.borrow();
+                        let styles = page.styles(&author);
+                        // Only what has a box to point at gets a ref.
+                        let rects = lay_out(&page, &author);
+                        let mut refs = page.refs.borrow_mut();
+                        snapshot::take(&page.document, &styles, &rects, page.focus(), &mut refs)
+                    }));
+                }
+                Ok(None) => self.parked.push(Request::Snapshot(id, reply)),
                 Err(error) => {
                     let _ = reply.send(Err(error));
                 }
@@ -2066,7 +2090,7 @@ impl Runtime {
             },
             Purpose::BlockingScript(script) => {
                 if let Some(code) = text(response) {
-                    context.run_script(script, &code);
+                    context.run_script(script, &code, &load.url.href, 1);
                 }
                 if let Some(Navigation { stage: Stage::Parsing { blocked, .. }, .. }) =
                     &mut context.navigation
@@ -2086,7 +2110,7 @@ impl Runtime {
                 }
                 let code = text(response);
                 if let Some(code) = &code {
-                    context.run_script(script, code);
+                    context.run_script(script, code, &load.url.href, 1);
                 }
                 // HTML §4.12.1.1 execute the script element: load, or error.
                 context.fire("scriptLoaded", &format!("{}, {}", script.index(), code.is_some()));
@@ -2096,7 +2120,7 @@ impl Runtime {
                 if let Some(slot) = self.deferred.get_mut(&id).and_then(|list| list.get_mut(index))
                     && let Deferred::Loading(script) = *slot
                 {
-                    let ready = |code| Deferred::Ready(script, code);
+                    let ready = |code| Deferred::Ready(script, code, load.url.href);
                     *slot = text(response).map_or(Deferred::Failed, ready);
                 }
                 self.advance(&id);
@@ -2214,7 +2238,7 @@ impl Runtime {
                 std::mem::swap(parser.document_mut(), &mut page.document);
                 script
             };
-            let Some(script) = script else {
+            let Some((script, line)) = script else {
                 navigation.stage = Stage::Parsed;
                 context.fire("setReadyState", "\"interactive\"");
                 break;
@@ -2223,7 +2247,7 @@ impl Runtime {
             match prepared {
                 None => {}
                 Some(Script::Inline(code)) => {
-                    context.run_script(script, &code);
+                    context.run_script(script, &code, &navigation.url, line);
                     if context.page.borrow().follow.is_some() {
                         // The script navigates away: the rest of the document
                         // is not needed. `follow_links` takes it from here.
@@ -2270,8 +2294,8 @@ impl Runtime {
             if !pending {
                 // Deferred scripts run before DOMContentLoaded.
                 for script in self.deferred.remove(id).unwrap_or_default() {
-                    if let Deferred::Ready(script, code) = script {
-                        context.run_script(script, &code);
+                    if let Deferred::Ready(script, code, url) = script {
+                        context.run_script(script, &code, &url, 1);
                     }
                 }
                 context.fire("fire", "\"document\", \"DOMContentLoaded\", true");

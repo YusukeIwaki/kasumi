@@ -1,0 +1,19 @@
+RootWebArea "Images" focused
+  paragraph
+    image
+  paragraph
+    image "A lighthouse"
+  paragraph
+    image
+  paragraph
+    link "Open issue "
+      StaticText "Open issue "
+      image
+  image
+  StaticText "Status: open."
+  image
+  image
+  StaticText "Nested twice."
+  paragraph
+    link "A link to a data URL"
+      StaticText "A link to a data URL"

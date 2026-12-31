@@ -1,4 +1,4 @@
 {
   "description": "cookie によるセッション: ログインすると cookie が付き、以後のページはそれを持つ要求にだけ見せる。ログイン後のページは tests/scenarios/cookie-session.test.ts が、cookie の規則そのものは tests/bidi/cookie.test.ts が Chromium の記録と比べる。",
-  "pages": [{ "name": "login", "path": "/login", "a11y": "pass", "image": "pass" }]
+  "pages": [{ "name": "login", "path": "/login", "a11y": "pass", "image": "pass", "snapshot": "pass" }]
 }

@@ -1,0 +1,34 @@
+RootWebArea "Generic nodes" focused
+  LabelText
+    radio "Small" checked
+    StaticText "Small"
+  LabelText
+    radio "Large"
+    StaticText "Large"
+  button "Deep in wrappers"
+    StaticText "Deep in wrappers"
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "4"
+      StaticText " "
+      Abbr
+        StaticText "rooms"
+    listitem level=1
+      ListMarker "• "
+      StaticText "2,400"
+      StaticText " "
+      Abbr
+        StaticText "sqft"
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "4"
+    listitem level=1
+      ListMarker "• "
+      StaticText "2,400"
+  StaticText "Wrapper with a title"
+  StaticText "One wrapper."
+  StaticText "Many wrappers."
+  StaticText "First of two."
+  StaticText "Second of two."

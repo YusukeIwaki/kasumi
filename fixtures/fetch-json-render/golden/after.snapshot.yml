@@ -1,0 +1,24 @@
+- generic [active] [ref=e1]:
+  - heading "Shop" [level=1] [ref=e2]
+  - paragraph [ref=e3]: Loaded (application/json; charset=utf-8); a missing page answers 404
+  - table [ref=e4]:
+    - caption [ref=e5]: Items
+    - rowgroup [ref=e6]:
+      - row [ref=e7]:
+        - columnheader "Name" [ref=e8]
+        - columnheader "Stock" [ref=e9]
+    - rowgroup [ref=e10]:
+      - row [ref=e11]:
+        - cell "Tea" [ref=e12]
+        - cell "12" [ref=e13]
+      - row [ref=e14]:
+        - cell "Coffee" [ref=e15]
+        - cell "Sold out" [ref=e16]
+      - row [ref=e17]:
+        - cell "抹茶" [ref=e18]
+        - cell "5" [ref=e19]
+  - heading "Orders" [level=2] [ref=e20]
+  - list [ref=e21]:
+    - listitem [ref=e22]: Ordered 2 × Tea
+    - listitem [ref=e23]: "Failed (409): Coffee is out of stock"
+    - listitem [ref=e24]: "Failed (404): No such item"

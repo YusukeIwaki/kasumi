@@ -1,0 +1,65 @@
+- generic [active] [ref=e1]:
+  - group [ref=e2]:
+    - generic [ref=e3]:
+      - text: Text
+      - textbox [ref=e4]: typed
+  - group [ref=e5]:
+    - generic [ref=e6]:
+      - text: Number
+      - spinbutton [ref=e7]: "12"
+  - group [ref=e8]:
+    - generic [ref=e9]:
+      - text: Password
+      - textbox [ref=e10]: secret
+  - group [ref=e11]:
+    - generic [ref=e12]:
+      - text: Checkbox
+      - checkbox [checked] [ref=e13]
+  - group [ref=e14]:
+    - generic [ref=e15]:
+      - text: Area
+      - textbox [ref=e16]: inside
+  - group [ref=e17]:
+    - generic [ref=e18]:
+      - text: Range
+      - slider [ref=e19]: "30"
+  - group [ref=e20]:
+    - generic [ref=e21]:
+      - text: Empty
+      - textbox [ref=e22]
+  - group [ref=e23]:
+    - generic [ref=e24]:
+      - text: Placeholder
+      - textbox "hint" [ref=e25]
+  - group [ref=e26]:
+    - generic [ref=e27]:
+      - text: First
+      - textbox [ref=e28]: "on"
+    - generic [ref=e29]:
+      - text: Second
+      - textbox [disabled] [ref=e30]: "off"
+    - textbox [disabled] [ref=e31]: "off"
+  - group [ref=e32]:
+    - group [ref=e33]:
+      - generic [ref=e34]:
+        - text: Inner
+        - textbox [disabled] [ref=e35]: "off"
+  - group [ref=e36]:
+    - generic [ref=e38]:
+      - text: Wrapped
+      - textbox [disabled] [ref=e39]: "off"
+  - button [ref=e40]:
+    - text: Press
+    - textbox [ref=e41]: here
+    - text: now
+  - link [ref=e42] [cursor=pointer]:
+    - /url: "#x"
+    - text: Link
+    - textbox [ref=e43]: field
+  - heading [level=2] [ref=e44]:
+    - text: Heading
+    - textbox [ref=e45]: field
+  - textbox [ref=e46]: one three
+  - textbox [ref=e47]: indented tab
+  - textbox [ref=e48]: a long line that wraps in the box
+  - textbox [ref=e49]

@@ -1,0 +1,24 @@
+- generic [active] [ref=e1]:
+  - heading "Events" [level=1] [ref=e2]
+  - button "Target" [ref=e5]
+  - list [ref=e6]:
+    - listitem [ref=e7]: "bubbling event: window.capture@capture document.capture@capture outer.capture@capture middle.capture@capture inner.capture@target inner.bubble@target middle.bubble@bubble outer.bubble@bubble document.bubble@bubble window.bubble@bubble -> true"
+    - listitem [ref=e8]: "non-bubbling event: window.capture@capture document.capture@capture outer.capture@capture middle.capture@capture inner.capture@target inner.bubble@target -> true"
+    - listitem [ref=e9]: "dispatched on middle: window.capture@capture document.capture@capture outer.capture@capture middle.capture@target middle.bubble@target outer.bubble@bubble document.bubble@bubble window.bubble@bubble -> true"
+    - listitem [ref=e10]: "stopPropagation while capturing: window.capture@capture document.capture@capture outer.capture@capture middle.capture@capture -> true"
+    - listitem [ref=e11]: "after removeEventListener: window.capture@capture document.capture@capture outer.capture@capture middle.capture@capture inner.capture@target inner.bubble@target middle.bubble@bubble outer.bubble@bubble document.bubble@bubble window.bubble@bubble -> true"
+    - listitem [ref=e12]: "once, first dispatch: once -> true"
+    - listitem [ref=e13]: "once, second dispatch: -> true"
+    - listitem [ref=e14]: "preventDefault on cancelable: -> false"
+    - listitem [ref=e15]: "preventDefault on non-cancelable: -> true"
+    - listitem [ref=e16]: "stopImmediatePropagation: first -> true"
+    - listitem [ref=e17]: "duplicate listeners: same same -> true"
+    - listitem [ref=e18]: "event properties: target=inner currentTarget=inner type=props bubbles=true target=inner currentTarget=outer -> true"
+    - listitem [ref=e19]: "CustomEvent: detail={\"answer\":42} isCustom=true -> true"
+    - listitem [ref=e20]: "element.click(): click bubbles=true cancelable=true mouse=true document saw click"
+    - listitem [ref=e21]: "onclick property: click bubbles=true cancelable=true mouse=true | onclick handler | document saw click | click bubbles=true cancelable=true mouse=true | document saw click"
+    - listitem [ref=e22]: "detached tree does not reach document: detached.bubble@bubble -> true"
+    - listitem [ref=e23]: "listener object: handleEvent this=true type=object -> true"
+    - listitem [ref=e24]: "listener that throws: next listener still runs -> true"
+    - listitem [ref=e25]: "listener added during dispatch, first: -> true"
+    - listitem [ref=e26]: "listener added during dispatch, second: added during dispatch -> true"

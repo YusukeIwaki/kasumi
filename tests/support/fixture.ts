@@ -8,12 +8,14 @@ import { FIXTURES } from "./server";
 export type Expectation = "pass" | "failing";
 
 export interface FixturePage {
-  /** File name stem of the goldens: golden/<name>.a11y.txt and golden/<name>.png */
+  /** File name stem of the goldens: golden/<name>.a11y.txt, .png and .snapshot.yml */
   name: string;
   /** URL path on the fixture server, e.g. "/" */
   path: string;
   a11y: Expectation;
   image: Expectation;
+  /** The snapshot for agents, against what Playwright takes of the page. */
+  snapshot: Expectation;
   /** Maximum image difference score. Defaults to DEFAULT_THRESHOLD. */
   imageThreshold?: number;
 }
@@ -37,6 +39,10 @@ export function listFixtures(): string[] {
     .sort();
 }
 
-export function goldenPath(fixture: string, page: string, kind: "a11y.txt" | "png"): string {
+export function goldenPath(
+  fixture: string,
+  page: string,
+  kind: "a11y.txt" | "png" | "snapshot.yml",
+): string {
   return join(FIXTURES, fixture, "golden", `${page}.${kind}`);
 }

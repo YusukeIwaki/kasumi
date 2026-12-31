@@ -1,0 +1,8 @@
+- generic [active] [ref=e1]:
+  - button "Cannot be pointed at"
+  - button "Turned back on" [ref=e2]
+  - button "Inside initial" [ref=e4]
+  - button "Inside auto" [ref=e6]
+  - generic [ref=e7]:
+    - generic:
+      - button "Inside none"

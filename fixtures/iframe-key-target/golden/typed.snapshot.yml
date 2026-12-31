@@ -1,0 +1,10 @@
+- generic [ref=e1]:
+  - paragraph [ref=e2]: "Typed: hi"
+  - list [ref=e3]:
+    - listitem [ref=e4]: "contentWindow.parent is this window: true"
+    - listitem [ref=e5]: "contentDocument is the window's document: true"
+    - listitem [ref=e6]: "the box belongs to the inner document: true"
+    - listitem [ref=e7]: "activeElement of the parent: iframe"
+    - listitem [ref=e8]: "activeElement of the frame: Document content"
+  - iframe [active] [ref=e9]:
+    - textbox "Document content" [active] [ref=f1e2]

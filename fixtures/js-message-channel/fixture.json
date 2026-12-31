@@ -1,6 +1,6 @@
 {
   "description": "MessageChannel: 2 つのポートの間で、複製されたメッセージが別々のタスクとして順に届く。onmessage は受け取りを始め、addEventListener だけでは start() まで届かない。/ はメッセージを受けるたびに結果を書き足すページで、/after.html は書き終えた状態(Chromium で / を開いて書き出したもの)。ゴールデンは後者だけで、tests/bidi/message_channel.test.ts が / の終わった状態を after のゴールデンと比べる。",
   "pages": [
-    { "name": "after", "path": "/after.html", "a11y": "pass", "image": "pass" }
+    { "name": "after", "path": "/after.html", "a11y": "pass", "image": "pass", "snapshot": "pass" }
   ]
 }

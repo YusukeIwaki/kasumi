@@ -1,0 +1,23 @@
+RootWebArea "Report error" focused
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "handler: [\"Uncaught TypeError: example\",true,true,6,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "event: [true,true,true,true,false,true,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "return: undefined"
+    listitem level=1
+      ListMarker "• "
+      StaticText "handler: [\"Uncaught example\",true,true,17,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "event: [true,true,true,true,false,true,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "missing: TypeError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "continued: true"

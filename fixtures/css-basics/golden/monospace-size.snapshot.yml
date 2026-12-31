@@ -1,0 +1,67 @@
+- generic [active] [ref=e1]:
+  - paragraph [ref=e2]:
+    - text: text
+    - code [ref=e3]: code
+    - text: kbd samp
+  - heading [level=1] [ref=e4]:
+    - text: heading
+    - code [ref=e5]: code
+  - generic [ref=e6]:
+    - text: forty
+    - code [ref=e7]: code
+  - generic [ref=e8]:
+    - text: two em
+    - code [ref=e9]: code
+  - generic [ref=e10]:
+    - text: large
+    - code [ref=e11]: code
+  - code [ref=e14]: c
+  - paragraph [ref=e15]: mono twice named
+  - generic [ref=e16]:
+    - text: pre
+    - code [ref=e17]: code
+    - text: serif
+  - generic [ref=e18]: pre serif
+  - paragraph [ref=e19]: a b c d e
+  - paragraph [ref=e20]:
+    - code [ref=e21]: padded
+    - generic [ref=e22]: nested back
+  - paragraph [ref=e23]: a a a a a a a a
+  - paragraph [ref=e24]:
+    - text: large mono
+    - generic [ref=e25]: back
+  - generic [ref=e26]:
+    - generic [ref=e27]: "code: 13px"
+    - generic [ref=e28]: "kbd: 13px"
+    - generic [ref=e29]: "samp: 13px"
+    - generic [ref=e30]: "in-heading: 26px"
+    - generic [ref=e31]: "in-px: 40px"
+    - generic [ref=e32]: "in-em: 26px"
+    - generic [ref=e33]: "in-large: 16px"
+    - generic [ref=e34]: "in-px-em: 80px"
+    - generic [ref=e35]: "mono: 13px"
+    - generic [ref=e36]: "twice: 16px"
+    - generic [ref=e37]: "named: 16px"
+    - generic [ref=e38]: "pre: 13px"
+    - generic [ref=e39]: "pre-code: 13px"
+    - generic [ref=e40]: "pre-serif: 16px"
+    - generic [ref=e41]: "pre-px: 40px"
+    - generic [ref=e42]: "pre-px-serif: 40px"
+    - generic [ref=e43]: "font-em: 26px"
+    - generic [ref=e44]: "percent: 13px"
+    - generic [ref=e45]: "medium: 13px"
+    - generic [ref=e46]: "rem: 16px"
+    - generic [ref=e47]: "px: 16px"
+    - generic [ref=e48]: "padded: 13px 13px"
+    - generic [ref=e49]: "nested: 13px"
+    - generic [ref=e50]: "back: 16px"
+    - generic [ref=e51]: "xx-small: 9px"
+    - generic [ref=e52]: "x-small: 10px"
+    - generic [ref=e53]: "small: 12px"
+    - generic [ref=e54]: "k-large: 16px"
+    - generic [ref=e55]: "x-large: 20px"
+    - generic [ref=e56]: "xx-large: 26px"
+    - generic [ref=e57]: "smaller: 10.8333px"
+    - generic [ref=e58]: "larger: 15.6px"
+    - generic [ref=e59]: "large-mono: 16px"
+    - generic [ref=e60]: "large-back: 18px"

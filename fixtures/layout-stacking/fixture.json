@@ -1,7 +1,7 @@
 {
   "description": "z-index と重ね合わせコンテキスト: 位置指定された箱の重なりの順序(負の値、auto、入れ子のコンテキスト)、opacity。インラインの箱の z-index。",
   "pages": [
-    { "name": "z-index", "path": "/z-index.html", "a11y": "pass", "image": "pass" },
-    { "name": "inline", "path": "/inline.html", "a11y": "pass", "image": "pass" }
+    { "name": "z-index", "path": "/z-index.html", "a11y": "pass", "image": "pass", "snapshot": "pass" },
+    { "name": "inline", "path": "/inline.html", "a11y": "pass", "image": "pass", "snapshot": "pass" }
   ]
 }

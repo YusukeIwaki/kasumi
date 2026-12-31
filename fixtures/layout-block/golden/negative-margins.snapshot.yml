@@ -1,0 +1,10 @@
+- generic [active] [ref=e1]:
+  - heading "Negative margins" [level=1] [ref=e2]
+  - region "pulled over the block before" [ref=e3]
+  - region "less than a positive margin" [ref=e7]
+  - region "two negative margins" [ref=e11]
+  - region "through the top of the parent" [ref=e15]
+  - region "through the bottom of the parent" [ref=e19]
+  - region "through an empty block" [ref=e24]
+  - region "kept apart by padding" [ref=e28]
+  - paragraph [ref=e33]: After the sections.

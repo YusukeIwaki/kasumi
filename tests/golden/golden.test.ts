@@ -6,7 +6,11 @@
 
 import { afterAll, beforeAll, describe, test } from "bun:test";
 import { listFixtures, loadFixture } from "../support/fixture";
-import { expectA11yToMatchGolden, expectScreenshotToMatchGolden } from "../support/golden";
+import {
+  expectA11yToMatchGolden,
+  expectScreenshotToMatchGolden,
+  expectSnapshotToMatchGolden,
+} from "../support/golden";
 import { type Kasumi, launchWithSession } from "../support/kasumi";
 import { type FixtureServer, serveFixture } from "../support/server";
 
@@ -40,6 +44,12 @@ for (const name of listFixtures()) {
       a11yTest(`${page.name}: accessibility tree matches Chromium`, async () => {
         const context = await open(page.path);
         await expectA11yToMatchGolden(kasumi.bidi, context, name, page.name);
+      });
+
+      const snapshotTest = page.snapshot === "pass" ? test : test.failing;
+      snapshotTest(`${page.name}: snapshot for agents matches Playwright`, async () => {
+        const context = await open(page.path);
+        await expectSnapshotToMatchGolden(kasumi.bidi, context, name, page.name);
       });
 
       const imageTest = page.image === "pass" ? test : test.failing;

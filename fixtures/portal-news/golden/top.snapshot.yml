@@ -1,0 +1,130 @@
+- generic [active] [ref=e1]:
+  - banner [ref=e2]:
+    - paragraph [ref=e3]:
+      - link "かすみポータル" [ref=e4] [cursor=pointer]:
+        - /url: /
+    - list [ref=e5]:
+      - listitem [ref=e6]:
+        - link "メール" [ref=e7] [cursor=pointer]:
+          - /url: /mail
+      - listitem [ref=e8]:
+        - link "ショッピング" [ref=e9] [cursor=pointer]:
+          - /url: /shopping
+      - listitem [ref=e10]:
+        - link "ヘルプ" [ref=e11] [cursor=pointer]:
+          - /url: /help
+  - search [ref=e12]:
+    - searchbox "検索したいキーワードを入力してください" [ref=e13]
+    - button "検索" [ref=e14]
+  - generic [ref=e15]:
+    - navigation "主なサービス" [ref=e16]:
+      - heading "主なサービス" [level=2] [ref=e17]
+      - list [ref=e18]:
+        - listitem [ref=e19]:
+          - link "ニュース" [ref=e20] [cursor=pointer]:
+            - /url: /news
+        - listitem [ref=e21]:
+          - link "天気・災害" [ref=e22] [cursor=pointer]:
+            - /url: /weather
+        - listitem [ref=e23]:
+          - link "スポーツ" [ref=e24] [cursor=pointer]:
+            - /url: /sports
+        - listitem [ref=e25]:
+          - link "ファイナンス" [ref=e26] [cursor=pointer]:
+            - /url: /finance
+        - listitem [ref=e27]:
+          - link "番組表" [ref=e28] [cursor=pointer]:
+            - /url: /tv
+        - listitem [ref=e29]:
+          - link "路線情報" [ref=e30] [cursor=pointer]:
+            - /url: /transit
+        - listitem [ref=e31]:
+          - link "地図" [ref=e32] [cursor=pointer]:
+            - /url: /map
+    - main [ref=e33]:
+      - region [ref=e34]:
+        - heading "ニュース" [level=2] [ref=e35]
+        - tablist "ニュースのカテゴリ" [ref=e36]:
+          - tab [selected] [ref=e37]:
+            - link "主要" [ref=e38] [cursor=pointer]:
+              - /url: /categories/main
+          - tab [ref=e39]:
+            - link "経済" [ref=e40] [cursor=pointer]:
+              - /url: /categories/business
+          - tab [ref=e41]:
+            - link "地域" [ref=e42] [cursor=pointer]:
+              - /url: /categories/local
+        - tabpanel "主要" [ref=e43]:
+          - paragraph [ref=e44]:
+            - time [ref=e45]: 12/30(水) 19:12
+            - text: 更新
+          - list [ref=e46]:
+            - listitem [ref=e47]:
+              - article [ref=e48]:
+                - link "週末は広く晴れ 朝は冷え込み コメント数" [ref=e49] [cursor=pointer]:
+                  - /url: /news/1
+                  - heading "週末は広く晴れ 朝は冷え込み" [level=3] [ref=e50]
+                  - generic "コメント数" [ref=e51]: "78"
+            - listitem [ref=e52]:
+              - article [ref=e53]:
+                - link "港町の市場 新しい屋根が完成 コメント数" [ref=e54] [cursor=pointer]:
+                  - /url: /news/2
+                  - heading "港町の市場 新しい屋根が完成" [level=3] [ref=e55]
+                  - generic "コメント数" [ref=e56]: "253"
+            - listitem [ref=e57]:
+              - article [ref=e58]:
+                - link "図書館バス 山あいの集落へ NEW コメント数" [ref=e59] [cursor=pointer]:
+                  - /url: /news/3
+                  - heading "図書館バス 山あいの集落へ" [level=3] [ref=e60]
+                  - generic [ref=e61]: NEW
+                  - generic "コメント数" [ref=e62]: "128"
+            - listitem [ref=e63]:
+              - article [ref=e64]:
+                - link "路面電車に新型車両 来春から コメント数" [ref=e65] [cursor=pointer]:
+                  - /url: /news/4
+                  - heading "路面電車に新型車両 来春から" [level=3] [ref=e66]
+                  - generic "コメント数" [ref=e67]: "282"
+            - listitem [ref=e68]:
+              - article [ref=e69]:
+                - link "商店街の時計台 30年ぶり修理 NEW コメント数" [ref=e70] [cursor=pointer]:
+                  - /url: /news/5
+                  - heading "商店街の時計台 30年ぶり修理" [level=3] [ref=e71]
+                  - generic [ref=e72]: NEW
+                  - generic "コメント数" [ref=e73]: "47"
+            - listitem [ref=e74]:
+              - article [ref=e75]:
+                - link "高校生がつくる駅弁 発売へ コメント数" [ref=e76] [cursor=pointer]:
+                  - /url: /news/6
+                  - heading "高校生がつくる駅弁 発売へ" [level=3] [ref=e77]
+                  - generic "コメント数" [ref=e78]: "555"
+        - list [ref=e79]:
+          - listitem [ref=e80]:
+            - link "もっと見る" [ref=e81] [cursor=pointer]:
+              - /url: /topics/top-picks
+          - listitem [ref=e82]:
+            - link "トピックス一覧" [ref=e83] [cursor=pointer]:
+              - /url: /topics
+      - region [ref=e84]:
+        - heading "おすすめの記事" [level=2] [ref=e85]
+        - article [ref=e86]:
+          - link "港町の朝市に新しい屋根が完成、雨の日も営業へ みなと新報" [ref=e87] [cursor=pointer]:
+            - /url: /news/2
+            - heading "港町の朝市に新しい屋根が完成、雨の日も営業へ" [level=3] [ref=e88]
+            - generic [ref=e89]: みなと新報
+        - article [ref=e90]:
+          - link "地元の高校生が考えた駅弁、1月から発売 みなと新報" [ref=e91] [cursor=pointer]:
+            - /url: /news/6
+            - heading "地元の高校生が考えた駅弁、1月から発売" [level=3] [ref=e92]
+            - generic [ref=e93]: みなと新報
+  - contentinfo [ref=e94]:
+    - list [ref=e95]:
+      - listitem [ref=e96]:
+        - link "プライバシーポリシー" [ref=e97] [cursor=pointer]:
+          - /url: /privacy
+      - listitem [ref=e98]:
+        - link "利用規約" [ref=e99] [cursor=pointer]:
+          - /url: /terms
+      - listitem [ref=e100]:
+        - link "ご意見・ご要望" [ref=e101] [cursor=pointer]:
+          - /url: /contact
+    - paragraph [ref=e102]: © Kasumi Portal

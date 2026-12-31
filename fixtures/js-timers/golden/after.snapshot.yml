@@ -1,0 +1,12 @@
+- generic [active] [ref=e1]:
+  - heading "Timers" [level=1] [ref=e2]
+  - paragraph [ref=e3]: Finished
+  - list [ref=e4]:
+    - listitem [ref=e5]: script
+    - listitem [ref=e6]: microtask
+    - listitem [ref=e7]: promise job
+    - listitem [ref=e8]: timeout
+    - listitem [ref=e9]: tick 1
+    - listitem [ref=e10]: tick 2
+    - listitem [ref=e11]: tick 3
+    - listitem [ref=e12]: animation frame

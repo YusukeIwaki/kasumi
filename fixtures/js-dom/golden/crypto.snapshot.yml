@@ -1,0 +1,11 @@
+- list [ref=e2]:
+  - listitem [ref=e3]: "same view: true"
+  - listitem [ref=e4]: "filled only view: true"
+  - listitem [ref=e5]: "big integers: true"
+  - listitem [ref=e6]: "limit in bytes: 65536"
+  - listitem [ref=e7]: "over limit: QuotaExceededError"
+  - listitem [ref=e8]: "float: TypeMismatchError"
+  - listitem [ref=e9]: "data view: TypeMismatchError"
+  - listitem [ref=e10]: "array: TypeError"
+  - listitem [ref=e11]: "version 4: true"
+  - listitem [ref=e12]: "distinct: true"

@@ -9,7 +9,7 @@ description: kind:capability の issue(HTML パース、CSS、レイアウト、
 
 1. issue の完了条件と依存を読む。依存が閉じていなければ着手しない。`docs/features.md` でその機能の行を確かめる。行が無い、または「対象外」(➖)なら、実装せずに `needs-human`。
 2. 完了条件が指すフィクスチャのゴールデンを読む。**これが仕様**。足りなければ `fixture` スキルで先に足す。
-3. `docs/architecture.md` で、その機能がどの層・どのモジュールに入るかを確認する。置き場所が無い、または層をまたぐ必要があるなら、実装の前に `needs-human` で設計を相談する。
+3. `docs/engine.md` で、その機能がどのモジュールに入るかと、関係する節(仕組み、Chromium との違い、「あるべき形と現状の差」)を確認する。BiDi 層にも触るなら `docs/protocol.md` も。置き場所が無い、または層をまたぐ必要があるなら、実装の前に `needs-human` で設計を相談する。
 
 ## 実装
 
@@ -21,7 +21,7 @@ description: kind:capability の issue(HTML パース、CSS、レイアウト、
 
 ## 軽さ
 
-- 新しい外部クレートは入れない。圧縮の展開、文字コード、画像のデコード、Unicode データも自作する(`docs/architecture.md` の「外部クレート」)。どうしても必要なら、release バイナリの増分を添えて `needs-human`。
+- 新しい外部クレートは入れない。圧縮の展開、文字コード、画像のデコード、Unicode データも自作する(`docs/engine.md` の「自作するものと借りるもの」)。どうしても必要なら、release バイナリの増分を添えて `needs-human`。
 - ホットパスでの不要なアロケーションやコピーを避けるが、計測なしの最適化で読みにくくしない。
 - 60fps 用の仕組み(差分レイアウト、レイヤー合成、タイル)は作らない。スクリーンショットは要求されたときに全体を描けばよい。
 
@@ -30,5 +30,5 @@ description: kind:capability の issue(HTML パース、CSS、レイアウト、
 1. 完了条件のページを `fixture.json` で `pass` にする。たまたま通った他のページ(テストが「失敗するはずが通った」と言う)も `pass` にする。
 2. `bun run test`、`cargo clippy --all-targets -- -D warnings`、`cargo fmt --check`、`bun run typecheck` が通る。
 3. `docs/features.md` から、閉じる issue の番号を消し、その行の記号を直す(不足が残っていなければ ✅)。冒頭の「最終更新」も直す。残した不足は issue にして、その番号をメモに書く。
-4. 設計に影響したら `docs/architecture.md` を同じ PR で更新する。
+4. 同じ PR で `docs/engine.md`(BiDi 層に触ったなら `docs/protocol.md`)の該当する節を直す: 仕組みを変えた・足した、Chromium や仕様との違いが増えた・減った、「未対応」「未実装」と書いてあることを実装した、型や関数の名前を変えた。新しい言葉を作らず、`docs/engine.md` の「言葉」の表の名前を使う。
 5. PR 本文に、通したフィクスチャと、見つけたが対応しなかったこと(issue 番号)を書く。

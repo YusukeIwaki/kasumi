@@ -4,7 +4,7 @@ kasumi が**何を持つブラウザか**を決める文書。「何を作れば
 
 - 範囲(行があるかないか、対象外かどうか)を変えるのは人間の判断。エージェントは範囲を勝手に広げない。足りないと思ったら issue に書いて `needs-human`。
 - 状態(記号と issue 番号)は、**issue を閉じるたび・作るたびに、同じコミットで更新する**(`AGENTS.md` の「進め方」)。書いてある番号は開いている issue だけで、実装して閉じたら番号を消す。
-- ここに書くのは「何が」「どこまで」。仕組みと経緯は [architecture.md](architecture.md)。食い違ったらコードが正で、両方を直す。
+- ここに書くのは「何が」「どこまで」。仕組みと経緯は、エンジンの外が [protocol.md](protocol.md)、エンジンの中が [engine.md](engine.md)。食い違ったらコードが正で、両方を直す。
 
 最終更新: 2026-12-31
 
@@ -34,7 +34,7 @@ kasumi は、AI エージェントが大量のページを同時に読んで操�
 
 差別化の要点は 3 つで、機能の取捨はすべてここから決める。
 
-1. **Chromium と同じ木から作る、エージェント向けのスナップショット。** 土台の木は Chromium と同じロール名・同じ名前・同じ状態で、一致をテストしている。その上に、ref を振って削いだスナップショットと ref での操作を、ブラウザ自身が持つ(これから作る。#175、#176)。Chromium 向けに書かれたエージェントのプロンプトが、そのまま動く。
+1. **Chromium と同じ木から作る、エージェント向けのスナップショット。** 土台の木は Chromium と同じロール名・同じ名前・同じ状態で、一致をテストしている。その上に、ref を振って削いだスナップショット(Playwright の ARIA スナップショットと同じ形)と ref での操作を、ブラウザ自身が持つ(ref での操作はこれから作る。#176)。Chromium 向けに書かれたエージェントのプロンプトが、そのまま動く。
 2. **300 コンテキストを 1 プロセスで。** コンテキストあたりのメモリを機能と同じ重みで扱う。使われない機能は、使われるまでメモリを取らない。
 3. **小さく、組み込める。** バイナリは MB 単位。CLI にも Android(JNI)にも入る。そのために JS エンジンと TLS は OS のものを借り、残りは自作する。
 
@@ -67,10 +67,10 @@ kasumi は、AI エージェントが大量のページを同時に読んで操�
 
 | 段 | ねらい | issue |
 | --- | --- | --- |
-| 1. 開ける | 普通のサイトが、壊れずに最後まで読み込まれる。ここが無いと何も始まらない | #20(ES modules)、#22、#28、#129(Shadow DOM)、#134(CSS-in-JS)、#106、#103、#105、#107、#190、#146、#148、#128、#124、#56、#50、#96、#62、#101 ❓、#102 ❓、#123 ❓、#140 ❓、#141 ❓、#147 ❓、#184 ❓(canvas に描くアプリの起動) |
-| 2. 読める | エージェントが、少ないトークンで正しくページを読める | #175 ❓(スナップショットの形式)、#177(落ち着くまで待つ)、#53、#180 ❓(本文の取り出し)、#185 ❓(canvas に描かれた中身)、#85 ❓、#86、#139、#59、#54、#109 |
-| 3. 操作できる | エージェントが、利用者と同じことを ref でできる | #176(ref で操作)、#149(`select`)、#60(ホバー)、#144(`dialog` など)、#132 ❓(トランジションの完了)、#145、#142、#150、#154、#155、#156、#159、#160、#151、#174、#67、#136、#152 ❓、#186(iframe の中へのキー入力)、#153 ❓、#170、#171、#172、#189、#40、#41 |
-| 4. 多数を、状態を持って | 300 コンテキストを別々のログインで、止まらずに動かす | #157(ユーザーコンテキスト)、#158、#169、#125(HTTP キャッシュ)、#52、#69、#35、#126、#127、#31、#32 |
+| 1. 開ける | 普通のサイトが、壊れずに最後まで読み込まれる。ここが無いと何も始まらない | #20(ES modules)、#22、#28、#129(Shadow DOM)、#134(CSS-in-JS)、#103、#105、#190、#148、#128、#124、#50、#96、#62、#101 ❓、#102 ❓、#123 ❓、#140 ❓、#141 ❓、#147 ❓ |
+| 2. 読める | エージェントが、少ないトークンで正しくページを読める | #191・#192・#193・#194(スナップショットの残り)、#196、#177(落ち着くまで待つ)、#53、#180 ❓(本文の取り出し)、#185 ❓(canvas に描かれた中身)、#85 ❓、#86、#139、#59、#54、#109 |
+| 3. 操作できる | エージェントが、利用者と同じことを ref でできる | #176(ref で操作)、#195(`autofocus`)、#149(`select`)、#60(ホバー)、#144(`dialog` など)、#132 ❓(トランジションの完了)、#145、#142、#150、#154、#155、#156、#159、#160、#151、#174、#67、#136、#152 ❓、#186(iframe の中へのキー入力)、#153 ❓、#170、#171、#172、#189、#40、#41 |
+| 4. 多数を、状態を持って | 300 コンテキストを別々のログインで、止まらずに動かす | #157(ユーザーコンテキスト)、#158、#169、#125(HTTP キャッシュ)、#52、#69、#35、#126、#31、#32 |
 | 5. つなぐ | BiDi 以外の入口と、組み込み | #178(MCP)、#181 ❓(WebMCP)、#33、#3 ❓、#168 ❓ |
 | 6. 見た目 | スクリーンショットを撮られたときの絵を Chromium に近づける。スナップショットには現れないので後回し | #179 ❓(見られるまで読み込まない)、#15(画像)、#137、#138、#133 ❓、#131、#130、#135、#108、#173、#182、#65 ❓、#97、#64、#161 ❓ |
 | 7. 既存のクライアント | Playwright や Puppeteer が BiDi でそのまま繋がる。エージェントとは別の入口を作るので急がない | #167、#163、#164、#165、#166、#162、#34、#39、#46 |
@@ -90,7 +90,7 @@ kasumi が本当に作りたい部分。どの行もエンジンの機能とし�
 | --- | --- | --- |
 | Chromium と同じアクセシビリティツリー(土台) | ✅ | 「6. アクセシビリティツリー」。`kasumi:accessibility.getTree` |
 | ツリーのロールと名前で要素を探す | ✅ | `browsingContext.locateNodes` の `accessibility` |
-| ref を振って削いだスナップショット | ❓ | #175。Playwright の ARIA スナップショットの形に合わせる案 |
+| ref を振って削いだスナップショット | 🟡 | `kasumi:agent.snapshot`。Playwright の ARIA スナップショット(AI モード)と同じ形で、143 ページ中 125 ページが Playwright と一致。残り: 読み込んでいない画像の箱 #191、SVG と MathML の箱 #192、表の CSS などの箱 #193、iframe の中身 #194 |
 | ref で操作する(クリック、入力、選択、ホバー) | ⬜ | #176 |
 | 操作のあと、落ち着くまで待って、変わったところを返す | ⬜ | #177。今は BiDi の `load` まで。`network.*` のイベントは #53 |
 | 本文をテキスト / Markdown で取り出す | ❓ | #180 |
@@ -106,7 +106,7 @@ kasumi が本当に作りたい部分。どの行もエンジンの機能とし�
 | `http:` / `https:` の取得(HTTP/1.1、keep-alive、chunked) | ✅ | TLS は Linux(OpenSSL)と macOS / iOS(Network.framework)。Android は #33 |
 | 証明書の検証、`acceptInsecureCerts` | ✅ | |
 | リダイレクト(301 / 302 / 303 / 307 / 308) | ✅ | 20 回まで |
-| 圧縮の展開(gzip、deflate) | 🟡 | 重ねた符号化は #56。Brotli と zstd は名乗らない(困るサイトが出たら Brotli を足す) |
+| 圧縮の展開(gzip、deflate) | ✅ | 重ねた符号化にも対応。Brotli と zstd は名乗らない(困るサイトが出たら Brotli を足す) |
 | 文字コードの判定 | 🟡 | 判定はするが、読むのは UTF-8 だけ。Shift_JIS、EUC-JP などを読むかは #123 ❓ |
 | cookie(`Set-Cookie`、`SameSite`、Public Suffix List) | ✅ | partitioned cookie は対象外 |
 | `Sec-Fetch-*`、`Origin`、`Referer` | ✅ | |
@@ -114,7 +114,7 @@ kasumi が本当に作りたい部分。どの行もエンジンの機能とし�
 | URL(WHATWG URL) | 🟡 | IDNA、IPv6、認証情報つきの URL(#124) |
 | 画像の取得とデコード(PNG、JPEG) | ⬜ | #15。**スクリーンショットを撮られるときだけ取得する**(ふだんは取得しない。ページへの答え方は #179 ❓)。WebP と AVIF は対象外 |
 | HTTP キャッシュ | ⬜ | #125。300 コンテキストが同じスクリプトを取り直さないためのもの |
-| HTTP 認証(Basic)、プロキシ | ⬜ | #126(認証)、#127(プロキシ) |
+| HTTP 認証(Basic)、プロキシ | 🟡 | HTTP プロキシと HTTPS の `CONNECT` に対応。認証は #126 |
 | クライアント証明書 | ⬜ | #31 |
 | WebSocket(ページから使うもの) | ⬜ | #50 |
 | Server-Sent Events(`EventSource`) | ⬜ | #96 |
@@ -212,7 +212,7 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | アクセシブルネームの計算(AccName) | ✅ | |
 | `display` / `visibility` / `hidden` / `aria-hidden` の反映 | ✅ | |
 | 生成内容、テキストの行と空白の扱い | ✅ | |
-| フォーカスの状態 | ✅ | |
+| フォーカスの状態 | ✅ | `label` が包む見えない入力は #196 |
 | `details` / `dialog`、MathML、SVG、`canvas`、iframe | ✅ | iframe の中身は子コンテキストのツリー |
 | メディア要素のコントロール、SVG の `use` | ⬜ | #86 |
 | `haspopup` / `current` / 説明(`description`)/ `activedescendant` | ❓ | #85。ゴールデンの形式の変更 |
@@ -229,8 +229,8 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | ES modules(`type="module"`、`import`、動的 `import()`、`modulepreload`) | ⬜ | #20。Vite の SPA(#22)と Next.js の App Router(#28)の前提 |
 | イベントループ(タスク、マイクロタスク、Promise) | 🟡 | 利用者の操作などから届くイベントで、リスナーの間にマイクロタスクが走らない(#190) |
 | タイマー(`setTimeout` / `setInterval` / `requestAnimationFrame`) | ✅ | 実時間。注目していない文書は 1 秒に 1 回に間引く(#69) |
-| `requestIdleCallback`、`MessageChannel`、`queueMicrotask`、`structuredClone`、`reportError` | 🟡 | `queueMicrotask` と `MessageChannel` はある(メッセージの複製は `pushState` と同じ簡易版で、ポートは送れない)。残りは #106 |
-| 例外の報告(`error` イベント、`unhandledrejection`、スタックトレース) | 🟡 | #107 |
+| `requestIdleCallback`、`MessageChannel`、`queueMicrotask`、`structuredClone`、`reportError` | ✅ | `MessageChannel` は同じ realm 内の非同期通信に対応。ポート自体の転送は未対応。`structuredClone` は一般的な JS の値と ArrayBuffer の転送に対応。空き時間の処理は `cancelIdleCallback` で取り消せる |
+| 例外の報告(`error` イベント、`unhandledrejection`、スタックトレース) | 🟡 | 外部・インラインの `Error.stack` に URL・行・桁が出る。`reportError` は Window に `error` を送る。未捕捉の例外全般と `unhandledrejection` の自動通知には未対応。BiDi への通知は #166 |
 | `console` | 🟡 | 標準エラーに出す。BiDi の `log.entryAdded` は「13. BiDi」 |
 | Web Workers(`Worker`、`SharedWorker`) | ❓ | #140。同じスレッドの別レルムで動かす案。対象外にする案もある |
 | WebAssembly | ❓ | #141。JavaScriptCore が持っていればそのまま使える。OS ごとの差を確かめる |
@@ -240,12 +240,12 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 
 | 機能 | 状態 | メモ |
 | --- | --- | --- |
-| ノードの木の操作(`Node` / `Element` / `Document` / `DocumentFragment` / `Text` / `Comment`) | 🟡 | `compareDocumentPosition`、`getElementsByName`、`relList`(#106) |
+| ノードの木の操作(`Node` / `Element` / `Document` / `DocumentFragment` / `Text` / `Comment`) | ✅ | `compareDocumentPosition`、`getElementsByName`、`relList` に対応 |
 | 属性の名前空間(`setAttributeNS` / `getAttributeNS` / `hasAttributeNS` / `removeAttributeNS`、`attributes` の `namespaceURI`) | ✅ | |
 | 検索(`querySelector(All)`、`getElementBy*`、`closest`、`matches`) | ✅ | |
 | ライブなコレクション(`NodeList` / `HTMLCollection`) | ✅ | |
 | `classList`、`dataset`、`style`、反映属性、要素ごとのインターフェース | ✅ | 使われたときに作る |
-| イベント(`addEventListener`、伝播、`CustomEvent`、`on*` 属性) | 🟡 | `passive` オプションあり(`window`・`document`・ルート要素・`body` の `wheel` / `touchstart` / `touchmove` は既定で passive)。パーサが置いた `link` の `load` / `error`(#105) |
+| イベント(`addEventListener`、伝播、`CustomEvent`、`on*` 属性) | 🟡 | キーボード・マウス・ポインタの `getModifierState` に対応。`passive` オプションあり(`window`・`document`・ルート要素・`body` の `wheel` / `touchstart` / `touchmove` は既定で passive)。パーサが置いた `link` の `load` / `error`(#105) |
 | `MutationObserver` | 🟡 | パーサが足したノードは見えない(#103) |
 | `IntersectionObserver`、`ResizeObserver` | ✅ | 監視している対象がある文書だけ、変わったときにレイアウトして調べる |
 | レイアウトの参照(`getBoundingClientRect`、`offset*`、`getComputedStyle`) | 🟡 | 算出しているプロパティだけ。`innerText` は `textContent` と同じ(#59) |
@@ -254,7 +254,7 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | `XMLHttpRequest` | 🟡 | 同期と `responseXML` は無い |
 | Streams | 🟡 | 読む側だけ。書く側と変換は #96 |
 | `URL` / `URLSearchParams`、`TextEncoder` / `TextDecoder`、`Blob` / `File` | ✅ | `TextDecoder` は UTF-8 だけ |
-| `btoa` / `atob`、`performance.mark` など | ⬜ | #106。`performance.now()` はある |
+| `btoa` / `atob`、`performance.mark` など | ✅ | `now`、`mark`、`measure`、`getEntriesByName`、`clearMarks`、`clearMeasures` |
 | `location`、`history` | ✅ | 「10. ナビゲーションと履歴」 |
 | `navigator`、`screen`、`matchMedia`、`innerWidth` など | 🟡 | 固定値。`matchMedia` の変化の通知は無い(環境が変わらないため) |
 | `document.cookie` | ✅ | |
@@ -264,7 +264,7 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | `window` の名前付きアクセス | ⬜ | #62 |
 | `dialog` の `showModal()`、`popover`、`details` の開閉 | ⬜ | #144。a11y のロールはあるが、開閉の API と既定の動作が無い |
 | `alert` / `confirm` / `prompt` | ⬜ | #145。BiDi の `browsingContext.userPromptOpened` / `handleUserPrompt` と一緒に |
-| `crypto.getRandomValues` / `randomUUID` | ⬜ | #146 |
+| `crypto.getRandomValues` / `randomUUID` | ✅ | OS の乱数を使う。`randomUUID` は HTTPS とローカルの信頼できる URL で利用できる |
 | `crypto.subtle`、IndexedDB、Cache API | ❓ | #147。ログインや状態管理で使うサイトがある。自作すると大きい |
 | `document.fonts`、`navigator.connection`、View Transitions、Web Animations(`animate()`) | ➖ | 機能を確かめてから使われる API。持たない(原則 6)。必須にするサイトが出たら見直す |
 | ノードとラッパーの解放 | ❓ | #101。長く開いたページのメモリ |
@@ -278,7 +278,7 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | クリック(`pointerdown` → `click` の列、当たり判定、既定の動作) | ✅ | ビューポートの外もクリックできる |
 | チェックボックス、ラジオボタン、`label`、リンク、ボタン | ✅ | |
 | キー入力(イベントの列、文字の入力、カレット、Backspace / Delete / 矢印) | ✅ | 記号キーの `keyCode` は 0 |
-| フォーカスと Tab の移動 | ✅ | |
+| フォーカスと Tab の移動 | 🟡 | `autofocus` は #195 |
 | Enter / スペースの既定の動作、暗黙のフォーム送信 | 🟡 | 一部の暗黙の送信が無い |
 | `select` の操作(クリックで開く、キーで選ぶ) | ⬜ | #149。今はスクリプトで選ぶしかない |
 | ポインタの移動、ホバー、右クリック、ダブルクリック | ⬜ | #60。ホバーで開くメニューの前提 |
@@ -326,11 +326,11 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 
 ## 13. WebDriver BiDi
 
-細かい挙動(エラーコード、Chromium との違い)は [architecture.md](architecture.md) の各節。
+細かい挙動(エラーコード、Chromium との違い)は [protocol.md](protocol.md) の各節。
 
 | モジュール | コマンド・イベント | 状態 | メモ |
 | --- | --- | --- | --- |
-| `session` | `status` / `new` / `end` / `subscribe` / `unsubscribe` | ✅ | capability は `acceptInsecureCerts` だけを解釈する |
+| `session` | `status` / `new` / `end` / `subscribe` / `unsubscribe` | ✅ | capability は `acceptInsecureCerts` と `proxy` を解釈する |
 | `browser` | `close` | ✅ | |
 | `browser` | `createUserContext` / `getUserContexts` / `removeUserContext` | ⬜ | #157 |
 | `browsingContext` | `create` / `close` / `getTree` | ✅ | |
@@ -362,7 +362,7 @@ Playwright や Puppeteer など既存のクライアントからそのまま繋�
 
 | 機能 | 状態 | メモ |
 | --- | --- | --- |
-| 1 セッションで 300 コンテキスト | ✅ | `bun tools/many-contexts.ts`。数字は [architecture.md](architecture.md) の「計測」 |
+| 1 セッションで 300 コンテキスト | ✅ | `bun tools/many-contexts.ts`。数字は [engine.md](engine.md) の「計測」 |
 | コンテキスト間で JavaScriptCore の VM を共有、使われない API の遅延生成 | ✅ | 空のコンテキストで約 0.4 MB |
 | 遅いサーバーを待つコンテキストが他を止めない | ✅ | |
 | 重いスクリプトを動かすコンテキストが他を止めない(エンジンスレッドの複数化) | ⬜ | #52 |
@@ -398,9 +398,9 @@ Playwright や Puppeteer など既存のクライアントからそのまま繋�
 - **足りない点には必ず issue がある。** 🟡 / ⬜ / ❓ の行は、足りない点ごとに issue 番号をメモに書く。issue が無い不足を見つけたら、先に issue を作ってから番号を書く(「未起票」のまま残さない)。
 - **issue を閉じるとき**: 同じコミットで、その番号をこの一覧から消し(「優先順位」の表からも)、行の記号を閉じたあとの状態に直す(不足が残っていなければ ✅)。残した不足があれば、新しい issue を作ってその番号を書く。冒頭の「最終更新」を直す。
 - **issue を作るとき**: 該当する行のメモに番号を書き、「優先順位」の表のどれかの段にも入れる。行が無ければ、範囲を広げることになるので `needs-human`。
-- **❓ の行**: 人間が決めたら、✅ / ⬜ / ➖ のどれかに変えて決定の issue の番号を消し、決めた内容を [architecture.md](architecture.md) に書く。実装が要るなら、実装の issue の番号を書く。
+- **❓ の行**: 人間が決めたら、✅ / ⬜ / ➖ のどれかに変えて決定の issue の番号を消し、決めた内容を [protocol.md](protocol.md) か [engine.md](engine.md) に書く。実装が要るなら、実装の issue の番号を書く。
 - **➖ を外したくなったら**: `needs-human`。困っているサイトと、バイナリとコンテキストあたりのメモリの増分を添える。
-- 行は「利用者から見た機能」の粒度で書く。実装の細部や経緯は [architecture.md](architecture.md) に書き、ここには書かない。
+- 行は「利用者から見た機能」の粒度で書く。実装の細部や経緯は [protocol.md](protocol.md) か [engine.md](engine.md) に書き、ここには書かない。
 
 確かめ方: 一覧にある番号がすべて開いていること。
 

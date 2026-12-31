@@ -1,0 +1,15 @@
+- generic [active] [ref=e1]:
+  - heading "State pseudo-classes" [level=1] [ref=e2]
+  - generic [ref=e3]:
+    - textbox "Focused" [ref=e4]
+    - text: "a: after the focused element"
+    - textbox "Other" [ref=e5]
+    - text: "b: after an element without focus c: in a form that has the focus inside e: focus-visible on a text field i: :has(:focus)"
+    - link "link" [ref=e6] [cursor=pointer]:
+      - /url: "#target"
+    - text: "j: hover, active, visited"
+  - paragraph [ref=e7]: "d: no focus inside"
+  - paragraph [ref=e8]: target
+  - paragraph [ref=e9]: "g: not the target"
+  - paragraph [ref=e10]: "k: body has the focus inside"
+  - paragraph [ref=e11]: "l: the root has the focus inside"

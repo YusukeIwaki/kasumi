@@ -1,0 +1,14 @@
+- generic [active] [ref=e1]:
+  - paragraph [ref=e2]: Aa
+  - paragraph [ref=e3]: Bb
+  - paragraph [ref=e4]: Cc
+  - paragraph [ref=e6]: Dd
+  - paragraph [ref=e7]: Ee
+  - paragraph [ref=e8]: Ff
+  - paragraph [ref=e9]: Gg
+  - paragraph [ref=e10]: Hh
+  - paragraph [ref=e11]: Ii
+  - paragraph [ref=e12]: Jj
+  - paragraph [ref=e13]: Ll
+  - paragraph [ref=e14]: Mm
+  - paragraph [ref=e15]: "a: 40px 80px 400 80, b: 30px normal 700, c: 24px 60px 700 60, d: 40px 48px 400 48, e: 20px normal 400, f: 20px normal 400, g: 30px normal 400, h: 30px normal 400, i: 32px 32px 400 32, j: 20px 40px 400 80, l: 25px normal 700, m: 30px 45px 700 45"

@@ -1,7 +1,7 @@
 // HTTPS, against the http-basics fixture served with a self-signed certificate.
 //
 // TLS comes from the operating system: OpenSSL on Linux, Network.framework on
-// macOS. Other platforms are not hooked up yet (docs/architecture.md, "TLS").
+// macOS. Other platforms are not hooked up yet (docs/engine.md, "TLS").
 
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test as anywhere } from "bun:test";
 import { requests } from "../../fixtures/http-basics/server";

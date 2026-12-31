@@ -1,0 +1,10 @@
+- generic [ref=e1]:
+  - banner [ref=e2]:
+    - heading "Stock list" [level=1] [ref=e3]
+  - toolbar "Main" [ref=e4]:
+    - button "Bold" [ref=e5]
+  - generic [ref=e6]:
+    - textbox "Name box" [ref=e7]: B3
+    - textbox "Formula bar" [ref=e8]
+  - textbox "Cell editor" [active]
+  - generic [ref=e11]: 35 B3

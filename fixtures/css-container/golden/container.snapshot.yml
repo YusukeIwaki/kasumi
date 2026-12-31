@@ -1,0 +1,19 @@
+- generic [active] [ref=e1]:
+  - heading "Container queries" [level=1] [ref=e2]
+  - generic [ref=e3]:
+    - paragraph [ref=e4]: "wide b: max-width does not hold"
+    - paragraph [ref=e5]: "wide f: not"
+    - paragraph [ref=e6]: "wide g: or, neither"
+    - paragraph [ref=e7]: "wide j: height of an inline-size container"
+    - paragraph [ref=e8]: "wide k: named, no container of that name"
+    - paragraph [ref=e9]: "wide r: orientation"
+    - paragraph [ref=e10]: "wide t: style query"
+  - paragraph [ref=e12]: "narrow a: min-width does not hold"
+  - paragraph [ref=e14]: "padded c: not greater than 500px"
+  - paragraph [ref=e17]: "named l: another name"
+  - generic [ref=e19]:
+    - paragraph [ref=e20]: "nested a: the nearest container decides"
+    - paragraph [ref=e21]: "nested n: nested queries, different containers"
+  - paragraph [ref=e23]: "plain a: no container"
+  - generic [ref=e24]: "self: a container does not query itself"
+  - paragraph [ref=e25]: "outside a: no container at all"

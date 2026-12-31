@@ -1,0 +1,63 @@
+- generic [active] [ref=e1]:
+  - generic [ref=e3]:
+    - banner [ref=e4]:
+      - link "Kiji | 技術メモの置き場" [ref=e5] [cursor=pointer]:
+        - /url: /
+        - text: Kiji
+      - search [ref=e6]:
+        - searchbox "記事をさがす" [ref=e7]
+    - main [ref=e8]:
+      - textbox "キーワード" [ref=e10]:
+        - /placeholder: キーワードを入力...
+        - text: ios mdm
+      - paragraph [ref=e11]: 空白で区切ると、すべての語を含む記事をさがします。
+      - navigation "検索結果の種類" [ref=e12]:
+        - link "記事3" [ref=e13] [cursor=pointer]:
+          - /url: /search?q=ios+mdm
+      - generic [ref=e14]:
+        - article [ref=e15]:
+          - link [aria-hidden] [ref=e16] [cursor=pointer]:
+            - /url: /hinata/articles/ios-mdm-first-steps
+            - text: 📱
+          - generic [ref=e17]:
+            - link [ref=e18] [cursor=pointer]:
+              - /url: /hinata/articles/ios-mdm-first-steps
+              - 'heading "はじめての iOS MDM: 端末を登録するまで" [level=2] [ref=e19]'
+            - generic [ref=e20]:
+              - generic [ref=e21]: ひなた
+              - time [ref=e22]: 2026/03/02
+              - generic "いいねされた数" [ref=e23]: ♥ 12
+        - article [ref=e24]:
+          - link [aria-hidden] [ref=e25] [cursor=pointer]:
+            - /url: /sora/articles/ios-mdm-profile-design
+            - text: 🧩
+          - generic [ref=e26]:
+            - link [ref=e27] [cursor=pointer]:
+              - /url: /sora/articles/ios-mdm-profile-design
+              - heading "iOS の MDM で配る構成プロファイルの設計メモ" [level=2] [ref=e28]
+            - generic [ref=e29]:
+              - generic [ref=e30]: そら
+              - time [ref=e31]: 2026/04/18
+              - generic "いいねされた数" [ref=e32]: ♥ 34
+        - article [ref=e33]:
+          - link [aria-hidden] [ref=e34] [cursor=pointer]:
+            - /url: /nagi/articles/mdm-lost-device
+            - text: 🔒
+          - generic [ref=e35]:
+            - link [ref=e36] [cursor=pointer]:
+              - /url: /nagi/articles/mdm-lost-device
+              - heading "MDM で iOS 端末の紛失に備える" [level=2] [ref=e37]
+            - generic [ref=e38]:
+              - generic [ref=e39]: なぎ
+              - time [ref=e40]: 2026/06/07
+              - generic "いいねされた数" [ref=e41]: ♥ 5
+    - contentinfo [ref=e42]:
+      - navigation "フッター" [ref=e43]:
+        - list [ref=e44]:
+          - listitem [ref=e45]:
+            - link "トップ" [ref=e46] [cursor=pointer]:
+              - /url: /
+          - listitem [ref=e47]:
+            - link "検索" [ref=e48] [cursor=pointer]:
+              - /url: /search
+  - alert [ref=e49]

@@ -1,0 +1,8 @@
+- generic [ref=e1]:
+  - banner [ref=e2]:
+    - heading "Trip notes" [level=1] [ref=e3]
+  - toolbar "Main" [ref=e4]:
+    - button "Bold" [ref=e5]
+  - iframe [active] [ref=e8]:
+    - textbox "Document content" [active] [ref=f1e2]
+  - generic [ref=e9]: Leave on Friday morning.

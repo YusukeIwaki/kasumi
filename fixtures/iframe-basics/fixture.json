@@ -1,7 +1,7 @@
 {
   "description": "iframe を含むページ。親のツリーには Iframe ノードだけが出て、中身は子の文書として別に読まれる。iframe の中身は必要になるまで読み込まないので、outer の画像は iframe の部分が空白のままになる。",
   "pages": [
-    { "name": "outer", "path": "/", "a11y": "pass", "image": "failing" },
-    { "name": "inner", "path": "/inner.html", "a11y": "pass", "image": "pass" }
+    { "name": "outer", "path": "/", "a11y": "pass", "image": "failing", "snapshot": "failing" },
+    { "name": "inner", "path": "/inner.html", "a11y": "pass", "image": "pass", "snapshot": "pass" }
   ]
 }

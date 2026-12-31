@@ -2,94 +2,194 @@
   "description": "スクリプトから見た DOM。各ページのスクリプトが API の結果をリストに書き出すので、Chromium との差が a11y ツリーの差として現れる。",
   "pages": [
     {
+      "name": "channel",
+      "path": "/channel.html",
+      "a11y": "pass",
+      "image": "pass",
+      "snapshot": "pass"
+    },
+    {
+      "name": "walker",
+      "path": "/walker.html",
+      "a11y": "pass",
+      "image": "pass",
+      "snapshot": "pass"
+    },
+    {
+      "name": "iterator",
+      "path": "/iterator.html",
+      "a11y": "pass",
+      "image": "pass",
+      "snapshot": "pass"
+    },
+    {
+      "name": "clone",
+      "path": "/clone.html",
+      "a11y": "pass",
+      "image": "pass",
+      "snapshot": "pass"
+    },
+    {
+      "name": "report-error",
+      "path": "/report-error.html",
+      "a11y": "pass",
+      "image": "pass",
+      "snapshot": "pass"
+    },
+    {
+      "name": "idle",
+      "path": "/idle.html",
+      "a11y": "pass",
+      "image": "pass",
+      "snapshot": "pass"
+    },
+    {
+      "name": "base64",
+      "path": "/base64.html",
+      "a11y": "pass",
+      "image": "pass",
+      "snapshot": "pass"
+    },
+    {
+      "name": "modifiers",
+      "path": "/modifiers.html",
+      "a11y": "pass",
+      "image": "pass",
+      "snapshot": "pass"
+    },
+    {
+      "name": "timing",
+      "path": "/timing.html",
+      "a11y": "pass",
+      "image": "pass",
+      "snapshot": "pass"
+    },
+    {
+      "name": "position",
+      "path": "/position.html",
+      "a11y": "pass",
+      "image": "pass",
+      "snapshot": "pass"
+    },
+    {
+      "name": "by-name",
+      "path": "/by-name.html",
+      "a11y": "pass",
+      "image": "pass",
+      "snapshot": "pass"
+    },
+    {
+      "name": "rel-list",
+      "path": "/rel-list.html",
+      "a11y": "pass",
+      "image": "pass",
+      "snapshot": "pass"
+    },
+    { "name": "crypto", "path": "/crypto.html", "a11y": "pass", "image": "pass", "snapshot": "pass" },
+    {
       "name": "build",
       "path": "/build.html",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "pass"
     },
     {
       "name": "order",
       "path": "/order.html",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "pass"
     },
     {
       "name": "events",
       "path": "/events.html",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "pass"
     },
     {
       "name": "query",
       "path": "/query.html",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "pass"
     },
     {
       "name": "collections",
       "path": "/collections.html",
       "a11y": "pass",
-      "image": "failing"
+      "image": "failing",
+      "snapshot": "pass"
     },
     {
       "name": "mutation",
       "path": "/mutation.html",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "pass"
     },
     {
       "name": "handlers",
       "path": "/handlers.html",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "pass"
     },
     {
       "name": "forms",
       "path": "/forms.html",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "pass"
     },
     {
       "name": "write",
       "path": "/write.html",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "pass"
     },
     {
       "name": "geometry",
       "path": "/geometry.html",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "pass"
     },
     {
       "name": "namespaces",
       "path": "/namespaces.html",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "failing"
     },
     {
       "name": "storage",
       "path": "/storage.html",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "pass"
     },
     {
       "name": "ranges",
       "path": "/ranges.html",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "pass"
     },
     {
       "name": "selection",
       "path": "/selection.html",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "pass"
     },
     {
       "name": "traversal",
       "path": "/traversal.html",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "pass"
     }
   ]
 }

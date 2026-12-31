@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { type Kasumi, launchWithSession } from "../support/kasumi";
+import { serveFixture } from "../support/server";
 
 let kasumi: Kasumi;
 let context: string;
@@ -149,4 +150,53 @@ test("closing the context ends the wait for a promise", async () => {
   await evaluate("0");
   await kasumi.bidi.send("browsingContext.close", { context });
   await expect(awaited).rejects.toMatchObject({ code: "no such frame" });
+});
+
+test("script error stacks locate external, inline and deferred frames", async () => {
+  const server = await serveFixture("script-dynamic");
+  try {
+    await kasumi.bidi.send("browsingContext.navigate", {
+      context,
+      url: server.origin + "/stack.html",
+      wait: "complete",
+    });
+    for (const [name, frame] of [
+      ["externalStack", "externalFrame@/stack.js:2"],
+      ["inlineStack", "inlineFrame@/stack.html:7"],
+      ["deferredStack", "deferredFrame@/deferred.js:2"],
+    ] as const) {
+      const stack = (await evaluate(name)).result.value;
+      expect(stack.split("\n")[0]).toStartWith(frame.replace("@", "@" + server.origin) + ":");
+      expect(stack.split("\n")[0]).toMatch(/:[1-9]\d*$/);
+    }
+  } finally {
+    await server.stop();
+  }
+});
+
+test("MessageChannel queues cloned messages until start and supports replies", async () => {
+  const result = await kasumi.bidi.send("script.evaluate", {
+    target: { context },
+    awaitPromise: true,
+    expression: `new Promise(resolve => {
+      const { port1, port2 } = new MessageChannel();
+      const log = [];
+      const data = { value: 1 };
+      port1.postMessage(data);
+      data.value = 2;
+      port1.postMessage(data);
+      port2.addEventListener("message", event => {
+        log.push(event.data.value, event.target === port2, event instanceof MessageEvent, event.isTrusted);
+        if (event.data.value === 1) queueMicrotask(() => log.push("microtask"));
+        else port2.postMessage("reply");
+      });
+      port1.onmessage = event => {
+        port1.close();
+        port2.close();
+        resolve([...log, event.data].join(","));
+      };
+      setTimeout(() => { log.push("start"); port2.start(); }, 10);
+    })`,
+  });
+  expect(result.result.value).toBe("start,1,true,true,true,microtask,2,true,true,true,reply");
 });

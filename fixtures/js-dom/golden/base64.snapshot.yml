@@ -1,0 +1,10 @@
+- list [ref=e2]:
+  - listitem [ref=e3]: "padding: [\"\",\"YQ==\",\"YWI=\",\"YWJj\",\"AP/+\"]"
+  - listitem [ref=e4]: "bytes: true"
+  - listitem [ref=e5]: "forgiving: [\"abc\",\"a\",\"ab\",\"a\",\"\"]"
+  - listitem [ref=e6]: "unicode: InvalidCharacterError"
+  - listitem [ref=e7]: "bad character: InvalidCharacterError"
+  - listitem [ref=e8]: "bad length: InvalidCharacterError"
+  - listitem [ref=e9]: "bad padding: InvalidCharacterError"
+  - listitem [ref=e10]: "non-ASCII space: InvalidCharacterError"
+  - listitem [ref=e11]: "missing: TypeError"

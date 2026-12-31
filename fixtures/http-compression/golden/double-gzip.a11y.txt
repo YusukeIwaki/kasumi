@@ -1,0 +1,5 @@
+RootWebArea "Two layers" focused
+  heading "Two layers" level=1
+    StaticText "Two layers"
+  paragraph
+    StaticText "Gzip twice."

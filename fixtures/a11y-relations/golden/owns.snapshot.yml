@@ -1,0 +1,38 @@
+- generic [active] [ref=e1]:
+  - heading "aria-owns" [level=1] [ref=e2]
+  - list "Owner" [ref=e3]:
+    - listitem [ref=e4]: Own item
+    - listitem [ref=e5]: Moved item
+  - paragraph [ref=e6]: Between
+  - list [ref=e7]:
+    - listitem [ref=e8]: Stays
+  - group "Order" [ref=e9]:
+    - text: zero
+    - note [ref=e10]: two
+    - note [ref=e11]: one
+  - paragraph [ref=e12]
+  - group "Own child first" [ref=e13]:
+    - note [ref=e14]: before
+    - note [ref=e15]: own child
+    - note [ref=e16]: after
+  - group "Missing" [ref=e17]:
+    - note [ref=e18]: only child
+  - group "Owns its parent":
+    - group "Inner"
+  - group "Owns hidden"
+  - group "Owns text container":
+    - paragraph [ref=e19]: A paragraph that is owned
+  - listbox "Active" [ref=e20]:
+    - option "First" [ref=e21]
+    - option "Second" [selected] [ref=e22]
+  - paragraph [ref=e23]:
+    - combobox "Combo" [expanded] [ref=e24]
+  - listbox "Popup" [ref=e25]:
+    - option "Alpha" [ref=e26]
+    - option "Beta" [ref=e27]
+  - paragraph [ref=e28]:
+    - button "Described" [ref=e29]
+    - text: The description
+  - paragraph [ref=e30]:
+    - textbox "Input owner" [ref=e31]:
+      - note [ref=e32]: owned by an input

@@ -1,14 +1,14 @@
 {
   "description": "文字コードの宣言(BOM、Content-Type の charset、meta の先読み)と、UTF-8 としてのデコード。",
   "pages": [
-    { "name": "utf8-bom", "path": "/utf8-bom", "a11y": "pass", "image": "pass" },
-    { "name": "bom-over-header", "path": "/bom-over-header", "a11y": "pass", "image": "pass" },
-    { "name": "header-charset", "path": "/header-charset", "a11y": "pass", "image": "pass" },
-    { "name": "header-quoted", "path": "/header-quoted", "a11y": "pass", "image": "pass" },
-    { "name": "meta-charset", "path": "/meta-charset", "a11y": "pass", "image": "pass" },
-    { "name": "meta-http-equiv", "path": "/meta-http-equiv", "a11y": "pass", "image": "pass" },
-    { "name": "meta-after-comment", "path": "/meta-after-comment", "a11y": "pass", "image": "pass" },
-    { "name": "header-over-meta", "path": "/header-over-meta", "a11y": "pass", "image": "failing" },
-    { "name": "stylesheet-bom", "path": "/stylesheet-bom", "a11y": "pass", "image": "pass" }
+    { "name": "utf8-bom", "path": "/utf8-bom", "a11y": "pass", "image": "pass", "snapshot": "pass" },
+    { "name": "bom-over-header", "path": "/bom-over-header", "a11y": "pass", "image": "pass", "snapshot": "pass" },
+    { "name": "header-charset", "path": "/header-charset", "a11y": "pass", "image": "pass", "snapshot": "pass" },
+    { "name": "header-quoted", "path": "/header-quoted", "a11y": "pass", "image": "pass", "snapshot": "pass" },
+    { "name": "meta-charset", "path": "/meta-charset", "a11y": "pass", "image": "pass", "snapshot": "pass" },
+    { "name": "meta-http-equiv", "path": "/meta-http-equiv", "a11y": "pass", "image": "pass", "snapshot": "pass" },
+    { "name": "meta-after-comment", "path": "/meta-after-comment", "a11y": "pass", "image": "pass", "snapshot": "pass" },
+    { "name": "header-over-meta", "path": "/header-over-meta", "a11y": "pass", "image": "failing", "snapshot": "pass" },
+    { "name": "stylesheet-bom", "path": "/stylesheet-bom", "a11y": "pass", "image": "pass", "snapshot": "pass" }
   ]
 }

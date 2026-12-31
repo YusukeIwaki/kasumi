@@ -1,0 +1,8 @@
+- list [ref=e2]:
+  - listitem [ref=e3]: "keyboard: [\"Control\",\"Shift\",\"Accel\"]"
+  - listitem [ref=e4]: "mouse: [\"Alt\",\"Meta\"]"
+  - listitem [ref=e5]: "pointer: [\"Shift\"]"
+  - listitem [ref=e6]: "locks: [\"AltGraph\",\"CapsLock\",\"NumLock\",\"ScrollLock\",\"Fn\",\"Symbol\"]"
+  - listitem [ref=e7]: "mouse locks: [\"AltGraph\",\"CapsLock\",\"NumLock\",\"ScrollLock\",\"Fn\",\"Symbol\"]"
+  - listitem [ref=e8]: "default: []"
+  - listitem [ref=e9]: "missing: TypeError"

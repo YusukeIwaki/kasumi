@@ -1,0 +1,12 @@
+- list [ref=e2]:
+  - listitem [ref=e3]: "initial: [true,true,true,true,1,true]"
+  - listitem [ref=e4]: "start: [null,true,false]"
+  - listitem [ref=e5]: "change direction: [true,true]"
+  - listitem [ref=e6]: "forward: [\"P\",\"B\",\"I\",\"EM\"]"
+  - listitem [ref=e7]: "reverse: [\"EM\",\"I\"]"
+  - listitem [ref=e8]: "before removal: [\"EM\",true,\"EM\"]"
+  - listitem [ref=e9]: "after removal: [\"#text\",false]"
+  - listitem [ref=e10]: "live: STRONG"
+  - listitem [ref=e11]: "replacement: [\"#text\",null]"
+  - listitem [ref=e12]: "defaults: [4294967295,null,true]"
+  - listitem [ref=e13]: "invalid: TypeError"

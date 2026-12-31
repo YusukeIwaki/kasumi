@@ -5,7 +5,8 @@
       "name": "position",
       "path": "/position.html",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "pass"
     }
   ]
 }
