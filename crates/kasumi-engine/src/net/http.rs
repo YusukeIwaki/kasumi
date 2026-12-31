@@ -16,6 +16,11 @@ use super::url::Url;
 /// How long a request may make no progress before it fails.
 const TIMEOUT: Duration = Duration::from_secs(30);
 
+/// How long a connection is kept for reuse after its last response, unless
+/// `KASUMI_IDLE_CONNECTION_MS` says otherwise. Chromium keeps a used
+/// connection for five minutes.
+const IDLE_TIMEOUT: Duration = Duration::from_secs(300);
+
 /// Connections per host and port, as in Chromium.
 const PER_HOST: usize = 6;
 
@@ -57,6 +62,8 @@ struct Exchange {
 struct Connection {
     origin: Origin,
     exchange: Option<Exchange>,
+    /// Since when the connection has been waiting for another request.
+    idle_since: Option<Instant>,
     /// An earlier exchange completed on this connection. The server may have
     /// closed it since, which only shows when it is used again.
     reused: bool,
@@ -80,6 +87,8 @@ pub(crate) struct Client {
     done: Vec<Outcome>,
     /// Whether `https:` requests go ahead when the server's certificate cannot be trusted.
     pub accept_insecure_certificates: bool,
+    /// How long a connection is kept open for another request.
+    pub idle_timeout: Duration,
 }
 
 impl Client {
@@ -91,6 +100,7 @@ impl Client {
             next_request: 0,
             done: Vec::new(),
             accept_insecure_certificates: false,
+            idle_timeout: IDLE_TIMEOUT,
         }
     }
 
@@ -143,7 +153,13 @@ impl Client {
     /// passes, and appends the outcomes of the requests that ended to `done`.
     pub fn wait(&mut self, timeout: Option<Duration>, done: &mut Vec<Outcome>) {
         let now = Instant::now();
-        let deadline = self.exchanges().map(|exchange| exchange.deadline).min();
+        let idle_timeout = self.idle_timeout;
+        let idle_ends = self.connections.values().filter_map(|connection| connection.idle_since);
+        let deadline = self
+            .exchanges()
+            .map(|exchange| exchange.deadline)
+            .chain(idle_ends.map(|since| since + idle_timeout))
+            .min();
         let timeout = match (timeout, deadline.map(|at| at.saturating_duration_since(now))) {
             (Some(a), Some(b)) => Some(a.min(b)),
             (a, b) => a.or(b),
@@ -166,6 +182,15 @@ impl Client {
                 self.done.push(failure(&exchange, "timed out"));
             }
         }
+        let unused: Vec<ConnectionId> = self
+            .connections
+            .iter()
+            .filter(|(_, state)| state.idle_since.is_some_and(|since| since + idle_timeout <= now))
+            .map(|(connection, _)| *connection)
+            .collect();
+        for connection in unused {
+            self.discard(connection);
+        }
         done.append(&mut self.done);
     }
 
@@ -179,6 +204,7 @@ impl Client {
         if let Some(connection) = host.idle.pop() {
             if let Some(state) = self.connections.get_mut(&connection) {
                 state.exchange = Some(exchange);
+                state.idle_since = None;
             }
             // An idle connection is writable; nothing will announce that.
             self.drive(connection);
@@ -187,8 +213,10 @@ impl Client {
             let (security, host, port) = &exchange.origin;
             let connection = self.reactor.open(host, *port, *security);
             let origin = exchange.origin.clone();
-            self.connections
-                .insert(connection, Connection { origin, exchange: Some(exchange), reused: false });
+            self.connections.insert(
+                connection,
+                Connection { origin, exchange: Some(exchange), idle_since: None, reused: false },
+            );
         } else {
             host.queue.push_back(exchange);
         }
@@ -274,6 +302,7 @@ impl Client {
                 Some(next) => state.exchange = Some(next),
                 None => {
                     host.idle.push(connection);
+                    state.idle_since = Some(Instant::now());
                     return;
                 }
             }

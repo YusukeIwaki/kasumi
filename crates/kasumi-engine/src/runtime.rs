@@ -287,8 +287,14 @@ pub(crate) fn spawn() -> (Sender<Request>, Waker) {
     thread::Builder::new()
         .name("kasumi-engine".into())
         .spawn(move || {
+            let mut client = Client::new(reactor);
+            if let Some(ms) =
+                std::env::var("KASUMI_IDLE_CONNECTION_MS").ok().and_then(|ms| ms.parse().ok())
+            {
+                client.idle_timeout = Duration::from_millis(ms);
+            }
             let mut runtime = Runtime {
-                client: Client::new(reactor),
+                client,
                 contexts: Vec::new(),
                 frames: Vec::new(),
                 deferred: HashMap::new(),
