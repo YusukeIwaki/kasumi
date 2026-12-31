@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Scrolling the document</title>
+<style>
+body { margin: 0; }
+.box { width: 100px; height: 100px; background: #1c4bb8; }
+#spacer { height: 2000px; }
+#tail { height: 2000px; }
+#wide { position: absolute; left: 1900px; top: 2100px; }
+#pinned { position: fixed; left: 500px; top: 10px; width: 50px; height: 50px; background: #e03a2f; }
+#log { position: absolute; left: 300px; top: 0; margin: 0; font-size: 10px; }
+</style>
+</head>
+<body>
+<h1 style="position: absolute; left: 300px; top: -40px">Scrolling the document</h1>
+<div id="first" class="box"></div>
+<div id="spacer"></div>
+<div id="target" class="box"></div>
+<div id="tail"></div>
+<div id="wide" class="box"></div>
+<div id="pinned"><span id="pinned-child">x</span></div>
+<ol id="log"></ol>
+<script>
+const log = (label, value) => {
+  const item = document.createElement("li");
+  item.textContent = `${label}: ${typeof value === "string" ? value : JSON.stringify(value)}`;
+  document.getElementById("log").appendChild(item);
+};
+const $ = (id) => document.getElementById(id);
+const at = () => [scrollX, scrollY];
+const topOf = (id) => Math.round($(id).getBoundingClientRect().top);
+const leftOf = (id) => Math.round($(id).getBoundingClientRect().left);
+const pause = (ms = 200) => new Promise((resolve) => setTimeout(resolve, ms));
+
+globalThis.done = (async () => {
+  const root = document.documentElement;
+  log("at the start", [scrollX, scrollY, pageXOffset, pageYOffset, root.scrollTop, root.scrollLeft]);
+  log("the scrolling element", [document.scrollingElement === root, root.scrollHeight, root.scrollWidth, root.clientHeight, root.clientWidth]);
+  log("the body", [document.body.scrollTop, document.body.scrollHeight, document.body.clientHeight]);
+
+  const events = [];
+  document.addEventListener("scroll", (event) => events.push(["document", event.target === document, event.bubbles, event.cancelable, scrollY].join(" ")));
+  window.onscroll = () => events.push("onscroll");
+  addEventListener("scroll", (event) => events.push(["window", event.target === document, event.eventPhase].join(" ")));
+  root.addEventListener("scroll", () => events.push("root"));
+
+  scrollTo(0, 500);
+  log("scrollTo takes effect at once", at());
+  log("the event comes later", events.length);
+  log("boxes move up", [topOf("first"), topOf("target"), leftOf("target")]);
+  log("fixed boxes stay", [topOf("pinned"), leftOf("pinned"), topOf("pinned-child") < 60]);
+  log("offsets are of the document", [$("target").offsetTop, $("pinned").offsetTop]);
+  log("the scrolling element follows", [root.scrollTop, pageYOffset, document.body.scrollTop]);
+  await pause();
+  log("one scroll, these events", events.splice(0));
+
+  scrollTo(0, 500);
+  await pause();
+  log("no event without a move", events.splice(0).length);
+  scrollTo(0, 600);
+  scrollTo(0, 700);
+  await pause();
+  log("two moves in one go", events.splice(0).filter((event) => event.startsWith("document")));
+
+  scrollTo(0, 99999);
+  log("stops at the end", at());
+  scrollTo(99999, 0);
+  log("stops at the right edge", at());
+  scrollTo(-5, -5);
+  log("stops at the start", at());
+  scrollTo({ top: 300 });
+  log("with a dictionary", at());
+  scrollTo({ left: 40 });
+  log("one axis keeps the other", at());
+  scroll(0, 10);
+  log("scroll is scrollTo", at());
+  scrollBy(0, 50);
+  log("scrollBy", at());
+  scrollBy({ top: -20, left: 0 });
+  log("scrollBy with a dictionary", at());
+  scrollTo(0, "120");
+  log("numbers as text", at());
+  scrollTo(0, NaN);
+  log("what is no number is zero", at());
+  root.scrollTop = 700;
+  log("through scrollTop", [at(), root.scrollTop]);
+  root.scrollLeft = 30;
+  log("through scrollLeft", [at(), root.scrollLeft]);
+  document.body.scrollTop = 50;
+  log("the body does not scroll", [at(), document.body.scrollTop]);
+  $("target").scrollTop = 50;
+  log("nor does a box", [at(), $("target").scrollTop]);
+  root.scrollTo(0, 800);
+  log("scrollTo of the root element", at());
+  root.scrollBy(0, 10);
+  log("scrollBy of the root element", at());
+
+  // scrollIntoView: where the box ends up in the viewport.
+  const into = (id, from, ...args) => {
+    scrollTo(0, from);
+    $(id).scrollIntoView(...args);
+    return at();
+  };
+  log("scrollIntoView", into("target", 0));
+  log("scrollIntoView(true)", into("target", 0, true));
+  log("scrollIntoView(false)", into("target", 0, false));
+  log("block start", into("target", 0, { block: "start" }));
+  log("block center", into("target", 0, { block: "center" }));
+  log("block end", into("target", 0, { block: "end" }));
+  log("nearest from above", into("target", 0, { block: "nearest" }));
+  log("nearest from below", into("target", 3000, { block: "nearest" }));
+  log("nearest when in view", into("target", 1500, { block: "nearest" }));
+  log("nearest when half in view", into("target", 2150, { block: "nearest" }));
+  log("up to the first box", into("first", 900));
+  log("a fixed box", into("pinned", 400));
+  log("to the side too", into("wide", 0));
+  log("inline start", into("wide", 0, { inline: "start" }));
+  log("inline center", into("wide", 0, { inline: "center", block: "center" }));
+  log("inline end", into("wide", 0, { block: "nearest", inline: "end" }));
+  log("an empty dictionary", into("target", 0, {}));
+  const hidden = document.createElement("div");
+  log("a box that is not laid out", (scrollTo(0, 123), hidden.scrollIntoView(), at()));
+  await pause();
+  events.splice(0);
+
+  // The viewport of an IntersectionObserver moves along.
+  scrollTo(0, 0);
+  const seen = [];
+  const observer = new IntersectionObserver((entries) => {
+    for (const entry of entries) seen.push(`${entry.isIntersecting} ${Math.round(entry.boundingClientRect.top)}`);
+  });
+  observer.observe($("target"));
+  await pause();
+  scrollTo(0, 2000);
+  await pause();
+  scrollTo(0, 0);
+  await pause();
+  observer.disconnect();
+  log("an observer is told as its target scrolls in and out", seen);
+
+  scrollTo(0, 0);
+  await pause();
+  return document.getElementById("log").children.length;
+})();
+</script>
+</body>
+</html>

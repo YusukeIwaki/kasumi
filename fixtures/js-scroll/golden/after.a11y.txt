@@ -1,0 +1,146 @@
+RootWebArea "Scrolling the document" focused
+  heading "Scrolling the document" level=1
+    StaticText "Scrolling the document"
+  StaticText "x"
+  list
+    listitem level=1
+      ListMarker "1. "
+      StaticText "at the start: [0,0,0,0,0,0]"
+    listitem level=1
+      ListMarker "2. "
+      StaticText "the scrolling element: [true,4200,2000,1024,1280]"
+    listitem level=1
+      ListMarker "3. "
+      StaticText "the body: [0,4200,4200]"
+    listitem level=1
+      ListMarker "4. "
+      StaticText "scrollTo takes effect at once: [0,500]"
+    listitem level=1
+      ListMarker "5. "
+      StaticText "the event comes later: 0"
+    listitem level=1
+      ListMarker "6. "
+      StaticText "boxes move up: [-500,1600,0]"
+    listitem level=1
+      ListMarker "7. "
+      StaticText "fixed boxes stay: [10,500,true]"
+    listitem level=1
+      ListMarker "8. "
+      StaticText "offsets are of the document: [2100,10]"
+    listitem level=1
+      ListMarker "9. "
+      StaticText "the scrolling element follows: [500,500,0]"
+    listitem level=1
+      ListMarker "10. "
+      StaticText "one scroll, these events: [\"document true true false 500\",\"onscroll\",\"window true 3\"]"
+    listitem level=1
+      ListMarker "11. "
+      StaticText "no event without a move: 0"
+    listitem level=1
+      ListMarker "12. "
+      StaticText "two moves in one go: [\"document true true false 700\"]"
+    listitem level=1
+      ListMarker "13. "
+      StaticText "stops at the end: [0,3176]"
+    listitem level=1
+      ListMarker "14. "
+      StaticText "stops at the right edge: [720,0]"
+    listitem level=1
+      ListMarker "15. "
+      StaticText "stops at the start: [0,0]"
+    listitem level=1
+      ListMarker "16. "
+      StaticText "with a dictionary: [0,300]"
+    listitem level=1
+      ListMarker "17. "
+      StaticText "one axis keeps the other: [40,300]"
+    listitem level=1
+      ListMarker "18. "
+      StaticText "scroll is scrollTo: [0,10]"
+    listitem level=1
+      ListMarker "19. "
+      StaticText "scrollBy: [0,60]"
+    listitem level=1
+      ListMarker "20. "
+      StaticText "scrollBy with a dictionary: [0,40]"
+    listitem level=1
+      ListMarker "21. "
+      StaticText "numbers as text: [0,120]"
+    listitem level=1
+      ListMarker "22. "
+      StaticText "what is no number is zero: [0,0]"
+    listitem level=1
+      ListMarker "23. "
+      StaticText "through scrollTop: [[0,700],700]"
+    listitem level=1
+      ListMarker "24. "
+      StaticText "through scrollLeft: [[30,700],30]"
+    listitem level=1
+      ListMarker "25. "
+      StaticText "the body does not scroll: [[30,700],0]"
+    listitem level=1
+      ListMarker "26. "
+      StaticText "nor does a box: [[30,700],0]"
+    listitem level=1
+      ListMarker "27. "
+      StaticText "scrollTo of the root element: [0,800]"
+    listitem level=1
+      ListMarker "28. "
+      StaticText "scrollBy of the root element: [0,810]"
+    listitem level=1
+      ListMarker "29. "
+      StaticText "scrollIntoView: [0,2100]"
+    listitem level=1
+      ListMarker "30. "
+      StaticText "scrollIntoView(true): [0,2100]"
+    listitem level=1
+      ListMarker "31. "
+      StaticText "scrollIntoView(false): [0,1176]"
+    listitem level=1
+      ListMarker "32. "
+      StaticText "block start: [0,2100]"
+    listitem level=1
+      ListMarker "33. "
+      StaticText "block center: [0,1638]"
+    listitem level=1
+      ListMarker "34. "
+      StaticText "block end: [0,1176]"
+    listitem level=1
+      ListMarker "35. "
+      StaticText "nearest from above: [0,1176]"
+    listitem level=1
+      ListMarker "36. "
+      StaticText "nearest from below: [0,2100]"
+    listitem level=1
+      ListMarker "37. "
+      StaticText "nearest when in view: [0,1500]"
+    listitem level=1
+      ListMarker "38. "
+      StaticText "nearest when half in view: [0,2100]"
+    listitem level=1
+      ListMarker "39. "
+      StaticText "up to the first box: [0,0]"
+    listitem level=1
+      ListMarker "40. "
+      StaticText "a fixed box: [0,400]"
+    listitem level=1
+      ListMarker "41. "
+      StaticText "to the side too: [720,2100]"
+    listitem level=1
+      ListMarker "42. "
+      StaticText "inline start: [720,2100]"
+    listitem level=1
+      ListMarker "43. "
+      StaticText "inline center: [720,1638]"
+    listitem level=1
+      ListMarker "44. "
+      StaticText "inline end: [720,1176]"
+    listitem level=1
+      ListMarker "45. "
+      StaticText "an empty dictionary: [0,2100]"
+    listitem level=1
+      ListMarker "46. "
+      StaticText "a box that is not laid out: [0,123]"
+    listitem level=1
+      ListMarker "47. "
+      StaticText "an observer is told as its target scrolls in and out: [\"false 2100\",\"true 100\",\"false 2100\"]"

@@ -33,6 +33,9 @@ pub(crate) struct Rect {
     /// Not zero: only a line this wide along the edge is filled, as a border
     /// that follows rounded corners.
     pub ring: f32,
+    /// Of a `position: fixed` box or what is in it: placed in the viewport,
+    /// and not moved when the document scrolls.
+    pub fixed: bool,
     /// The stacking layer the rectangle is in: an index into the layers of
     /// the layout, plus one. Zero until a positioned ancestor claims it.
     layer: u32,
@@ -48,6 +51,7 @@ impl Rect {
         area: None,
         radius: [0.0; 4],
         ring: 0.0,
+        fixed: false,
         layer: 0,
     };
 
@@ -67,13 +71,31 @@ struct Layer {
     order: usize,
 }
 
-/// The element at a point of the viewport: of those that occupy it, the one
-/// laid out last, which is the one painted on top.
-pub(crate) fn hit(rects: &[Rect], x: f32, y: f32) -> Option<NodeId> {
+/// The element at a point of the viewport, which the document has been
+/// scrolled by `scroll` in: of those that occupy it, the one laid out last,
+/// which is the one painted on top.
+pub(crate) fn hit(rects: &[Rect], x: f32, y: f32, scroll: (f32, f32)) -> Option<NodeId> {
     let inside = |rect: &&Rect| {
+        let (x, y) = if rect.fixed { (x, y) } else { (x + scroll.0, y + scroll.1) };
         x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height
     };
     rects.iter().rev().filter(inside).find_map(|rect| rect.area)
+}
+
+/// How far the document reaches: the right and bottom edges of what scrolls
+/// with it, and at least the viewport (CSSOM View §6 scrolling area).
+pub(crate) fn extent(rects: &[Rect], viewport: (f32, f32)) -> (f32, f32) {
+    let scrolling = || rects.iter().filter(|rect| !rect.fixed);
+    let right = scrolling().map(|rect| rect.x + rect.width).fold(viewport.0, f32::max);
+    let bottom = scrolling().map(|rect| rect.y + rect.height).fold(viewport.1, f32::max);
+    (right, bottom)
+}
+
+/// Whether the box of the element is fixed in the viewport.
+pub(crate) fn is_fixed(rects: &[Rect], document: &Document, element: NodeId) -> bool {
+    let own =
+        |rect: &&Rect| rect.area.is_some_and(|node| document.is_inclusive_ancestor(element, node));
+    rects.iter().find(own).is_some_and(|rect| rect.fixed)
 }
 
 /// The boxes of an element (CSSOM View §6 `getClientRects`): its box, or for
@@ -888,7 +910,13 @@ impl Layout<'_> {
                 (None, Some(b)) => height - b - fragment.height - fragment.margin_bottom,
                 (None, None) => fragment.margin_top,
             };
+            let placed = rects.len();
             fragment.place(rects, left + x, top + y);
+            if style.position == Position::Fixed {
+                for rect in &mut rects[placed..] {
+                    rect.fixed = true;
+                }
+            }
         }
     }
 

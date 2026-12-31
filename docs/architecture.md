@@ -146,7 +146,7 @@ BiDi:
 - 仕様と違って Chromium に合わせた点: フラグメントだけの遷移でも `popstate` が(`hashchange` より先に)起きる。`pushState` の URL が空文字列なら URL を変えない。`hashchange` は、フラグメント以外が同じ URL の間を動いたときだけ起きる。
 - Chromium と違う点: POST で届いた文書に戻るときも GET で取り直す(Chromium は再送信を確かめる)。`load` より前の遷移は、利用者のクリックによるものでもエントリーを置き換える(Chromium はスクリプトが始めたものだけ)。`browsingContext.reload` の引数が不正なら、仕様どおり何もせず `invalid argument`(Chromium は再読み込みしてからエラーを返す)。
 - `pushState` の状態は文書より長生きするので、文字列にして持つ(プレリュードの `serializeState`)。JSON で書けるものに加えて `undefined`、`NaN` など、`Date`、`Map`、`Set`、`BigInt` は元どおりに戻る。循環は `DataCloneError`、それ以外のクラスのオブジェクトはただのオブジェクトになる。
-- 未対応: `pageshow` / `pagehide` / `beforeunload` / `unload`、Navigation API(`window.navigation`)、`history.scrollRestoration` の効果(スクロールが無いので覚えるだけ)、iframe の中の遷移を親の履歴に入れること(iframe は自分の履歴を持つ)。
+- 未対応: `pageshow` / `pagehide` / `beforeunload` / `unload`、Navigation API(`window.navigation`)、`history.scrollRestoration` の効果(履歴を移動してもスクロール位置は戻さず、覚えるだけ)、iframe の中の遷移を親の履歴に入れること(iframe は自分の履歴を持つ)。
 
 ## cookie
 
@@ -247,8 +247,9 @@ iframe の中身は、**必要になるまで読み込まない**(#68 の決定)
 
 - **どの要素の上か**は、押すたび・離すたびにレイアウトし直して決める(前のイベントのハンドラがページを変えているかもしれないため)。レイアウトは、塗る矩形と一緒に「この要素はここにある」という見えない矩形(`layout::Rect::area`)を出す: 要素の箱ごとに 1 つ、インライン要素は単語ごとに 1 つ。ある点を含む最後の(いちばん手前に塗られる)ものが、そこにある要素。
 - 要素の中心は、その要素(または子孫)の最初の矩形の中心。ブロックなら箱の中心、インラインなら最初の単語の中心になる。仕様は「最初の client rect の中心」なので、複数の単語にまたがるインライン要素では少し左に寄る。
-- **スクロールという概念は、当面持たない**(#61 の決定)。文書は常に先頭にあり、ビューポート(1280x1024)はスクリーンショットの窓でしかない。そのため、座標は文書の左上からのもので、ビューポートより下にある要素もそのままクリックできる。`move target out of bounds` になるのは、負の座標と、レイアウトされていない要素(`display: none` など)だけ。`scrollIntoView()` や `scrollTo()` は何もせず、`scrollY` は 0 のまま、`scroll` イベントは起きない。
-- `none` ソースの **`scrollIntoView` アクション**(#104)は受け付けるが、何も動かさない。要素は常に見えている扱いなので、パラメータ(`element`、`onlyIfNecessary`、`block`、`inline`)を検査し、要素がレイアウトされていることを確かめて成功を返す。「要素まで動かしてからクリックする」列を 1 回の `performActions` で送るクライアントのためのもの。存在しない `sharedId` は `no such node`、レイアウトされていない要素は `pointerMove` と同じ `move target out of bounds`(WebDriver の手順では `element not interactable` だが、BiDi にこのエラーコードが無いため)。chromium-bidi にまだ無いアクションなので、基準は仕様。
+- **文書はスクロールする**(#120。#61 の「持たない」を改めた)。ビューポート(1280x1024)は文書の上を動く窓で、`Page::scroll` がその左上の位置。動かすのは `scrollTo` / `scrollBy` / `scrollTop` / `scrollIntoView()` と、下の `scrollIntoView` アクションだけで、位置は文書の大きさ(`layout::extent`。固定された箱を除いた矩形の右端・下端と、ビューポートの大きい方)に収める。動いたら、イベントループが次に回るとき `document` に `scroll` イベントを 1 回送る(何回動いても 1 回。泡のように `window` まで届く)。`position: fixed` の箱とその中身は矩形に `fixed` の印が付いていて、スクロールで動かない。箱ごとのスクロール(`overflow`、#67)、`behavior: "smooth"`、`position: sticky`、ホイール入力(#121)は無い。
+- ポインタの座標は**ビューポートからのもの**(`clientX` / `clientY`。`pageX` / `pageY` はスクロール位置を足したもの)。ただし**ビューポートの外もそのままクリックできる**: 座標がビューポートをはみ出していてもよく、要素を基準にした移動(`origin` が要素)はスクロールせずにその要素の今の位置を指す。`move target out of bounds` になるのは、文書の左上より手前の点と、レイアウトされていない要素(`display: none` など)だけ。
+- `none` ソースの **`scrollIntoView` アクション**(#104)は、`Element.scrollIntoView()` と同じ計算(`Page::scroll_into_view`)でビューポートを動かす。`block`(既定 `start`)と `inline`(既定 `nearest`)は箱を置く位置で、`onlyIfNecessary: true` のときは、箱の全体がすでにビューポートに入っていれば何もせず、入っていなければ指定どおりに動かす。固定された箱は動かさない。「要素まで動かしてからクリックする」列を 1 回の `performActions` で送るクライアントのためのもの。存在しない `sharedId` は `no such node`、レイアウトされていない要素は `pointerMove` と同じ `move target out of bounds`(WebDriver の手順では `element not interactable` だが、BiDi にこのエラーコードが無いため)。chromium-bidi にまだ無いアクションなので、基準は仕様と、`Element.scrollIntoView()` の Chromium での結果(`fixtures/js-scroll`)。
 - 重なりの手前・奥は、矩形の順序(塗る順)で決まる。`z-index` はまだ塗る順に反映されていない(#49)ので、ヒットテストにも反映されていない。`overflow` で切り抜かれて見えない部分もクリックできてしまう(#67)。
 - イベントはプレリュードの `__kasumi.pointerDown` / `pointerUp` が発火する: `pointerdown` → `mousedown` →(フォーカスの移動)→ `pointerup` → `mouseup` → `click`。`click` は、押した要素と離した要素に共通するいちばん近い祖先に届く。順序と中身は Chromium で確かめたもの(`tests/bidi/input.test.ts`)。無効なフォーム部品には `pointerdown` / `pointerup` だけが届く。
 - **既定の動作**は `dispatchEvent` の中にある(DOM の activation behavior)。ユーザーのクリックでも、スクリプトの `element.click()` でも同じに働く: チェックボックスとラジオボタンの切り替え(`input` と `change` の発火、`preventDefault` での巻き戻し)、`label` から部品へのクリックの転送、リンクのナビゲーション。フォームの送信はまだ無い(#27)。
@@ -358,7 +359,7 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 
 ## レイアウトと描画
 
-`browsingContext.captureScreenshot` が呼ばれたときだけ、スタイル計算 → レイアウト → 描画 → PNG 化を最初から行う。結果は保持しない。`origin: "document"` は文書全体(幅はビューポート、高さは中身まで)を、`clip` は矩形か要素の箱で切り出した部分を返す。スクロールが無いので、ビューポートと文書の原点は同じ。
+`browsingContext.captureScreenshot` が呼ばれたときだけ、スタイル計算 → レイアウト → 描画 → PNG 化を最初から行う。結果は保持しない。`origin: "document"` は文書全体(幅はビューポート、高さは中身まで)を、`clip` は矩形か要素の箱で切り出した部分を返す。ビューポートの絵は文書がスクロールされた位置のもので、`clip` の矩形はその絵の中の座標。文書全体の絵では、固定された箱は今見えている位置(スクロール位置を足したところ)に描く。
 
 - `layout.rs`: 出力は塗りつぶす矩形の列。各ボックスは自分の枠の左上を原点に矩形を作り、親が配置する。
   - ブロックとインラインのフロー(幅の決定、余白の相殺、自動マージン、行の折り返し、`min-` / `max-` の寸法)
@@ -372,7 +373,7 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
   - フォーム部品は Chromium の既定寸法を持つ置換要素として扱い、値やチェックの有無を塗り分ける
   - 重なりの順序: 位置指定された箱(と `opacity` が 1 未満の箱)は、自分の矩形を「レイヤー」にする。`z-index` を持つものは重ね合わせコンテキストで、中のレイヤーを抱え込む。最後に `Layout::stack` が、コンテキストごとに「負の `z-index` → フローの中身 → その他を `z-index` と木の順」で矩形を並べ替える。要素の位置を記録する矩形(`Rect::area`)も一緒に並ぶので、クリックのヒットテスト(`layout::hit`)も同じ順序に従う
   - 装飾: `border-radius`(背景は角を丸めて塗り、四辺が同じ枠線は輪として塗る)、`opacity`(矩形ごとに透明度を掛ける近似)、`box-shadow`(外側の最初の影を、ぼかしの幅に広げた数枚の半透明の矩形で)、枠線の `dashed` / `dotted` / `double`(線の濃さを下げる)、下線と取り消し線
-  - スクロールと `overflow` による切り抜き(#67)は未実装
+  - 箱ごとのスクロールと `overflow` による切り抜き(#67)は未実装
 - **文字はグリフとして描かない。** 単語ごとに、文字種ごとの平均字幅(Chromium で実測した値)から幅を決め、x ハイトの帯を文字色の半透明で塗る。縮小してぼかすと、文字のある場所と濃さが Chromium とおおよそ合う。フォントファイルは読まない。
 - 画像はまだデコードしない。寸法だけ確保して灰色で塗る。デコードの方針は「外部クレート」。
 - `paint.rs`: 矩形を RGB のキャンバスに重ね、PNG にする。圧縮は固定ハフマン符号と同一バイトの連続だけの簡易な DEFLATE で、白い面の多い画面なら数十〜百 KB 程度になる。
@@ -401,8 +402,8 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 - 木の変更は、プレリュードの `insert` / `detach` / `replaceAll` / `setData` と `setAttribute` / `removeAttribute` を必ず通す。`MutationObserver` への記録、スクリプトが挿入した `script` 要素の実行、`on*` 属性の反映がここに掛かっている。**パーサが読み込み中に足すノードはここを通らないので、`MutationObserver` には見えない。**
 - イベントハンドラ: `onclick="..."` などの属性は、最初に必要になったとき(そのイベントが届いたとき、プロパティが読まれたとき)にコンパイルする。スコープは要素 → フォーム → 文書。`window.onload = fn` は、グローバルオブジェクトに定義しておかず、スクリプトが作った普通のプロパティをイベントの配送時に読む(グローバルオブジェクトのプロパティはコンテキストごとのメモリが大きいため)。そのため `"onload" in window` は、設定するまで false(Chromium は true)。要素の `on*` プロパティは、よく使われる 20 種類だけを持つ。
 - `select` の選択状態は、`option` ごとに `Element::checked` に持つ(チェックボックスと同じ欄)。どれが選ばれているかは `Document::selected_options` が決め、a11y・フォームの送信・`:checked`・スクリプトが同じものを見る。
-- レイアウトの結果は、`getBoundingClientRect`、`offset*`、`client*`、`getComputedStyle` から見える。呼ばれたときにレイアウトし、結果は文書が変わるまで `Page::layout` が保持する。インライン要素の矩形は、その要素(と子孫)の単語や箱の矩形を行ごとにまとめたもの(`layout::boxes`)で、`getClientRects` は行ごとに 1 つ、`getBoundingClientRect` はその全体を返す。高さは文字の高さではなく行の高さ。`getComputedStyle` が返すのは、エンジンが算出しているプロパティだけ(それ以外は空文字列)で、`length` と添字で列挙できるのもそのプロパティ(`prelude.js` の `COMPUTED_PROPERTIES`。`style.rs` の `resolved` に足したらここにも足す)。`scrollIntoView` は何もしない。
-- `IntersectionObserver`(#91 の決定): 交差は、ビューポート(または `root` の要素の箱)と対象の箱が実際に重なっているかで決める。Chromium は描画の機会ごとに調べるが、kasumi にはそれが無いので、イベントループがタイマーを進めるところ(`runtime.rs` の `check_observers`)で、**監視している対象がある文書が、前回調べたときから変わっていたときだけ**レイアウトして調べる。監視が無い文書は、このためにレイアウトしない。`observe()` は文書が変わっていなくても 1 回調べさせる(最初の通知は必ず来る)。`overflow` による切り抜き(#67)は見ない。Chromium に合わせた点: 比率がいちばん小さいしきい値に届かなければ `isIntersecting` は false、`rootBounds` の辺は整数に丸める。複数のオブザーバーが呼ばれる順は Chromium でも一定しないので、監視を始めた順にしてある。
+- レイアウトの結果は、`getBoundingClientRect`、`offset*`、`client*`、`getComputedStyle` から見える。呼ばれたときにレイアウトし、結果は文書が変わるまで `Page::layout` が保持する。インライン要素の矩形は、その要素(と子孫)の単語や箱の矩形を行ごとにまとめたもの(`layout::boxes`)で、`getClientRects` は行ごとに 1 つ、`getBoundingClientRect` はその全体を返す。高さは文字の高さではなく行の高さ。`getComputedStyle` が返すのは、エンジンが算出しているプロパティだけ(それ以外は空文字列)で、`length` と添字で列挙できるのもそのプロパティ(`prelude.js` の `COMPUTED_PROPERTIES`。`style.rs` の `resolved` に足したらここにも足す)。`getBoundingClientRect` と `getClientRects` はビューポートからの位置(文書のスクロール位置を引いたもの。固定された箱は引かない)、`offsetTop` などは文書の中の位置。`scrollTop` / `scrollHeight` などでスクロールするのはルート要素(`document.scrollingElement`)だけで、ほかの要素の `scrollTop` は常に 0、`scrollHeight` は `clientHeight` と同じ。
+- `IntersectionObserver`(#91 の決定): 交差は、ビューポート(または `root` の要素の箱)と対象の箱が実際に重なっているかで決める。Chromium は描画の機会ごとに調べるが、kasumi にはそれが無いので、イベントループがタイマーを進めるところ(`runtime.rs` の `check_observers`)で、**監視している対象がある文書が、前回調べたときから変わっていたか、スクロールされていたときだけ**レイアウトして調べる。監視が無い文書は、このためにレイアウトしない。`observe()` は文書が変わっていなくても 1 回調べさせる(最初の通知は必ず来る)。`overflow` による切り抜き(#67)は見ない。Chromium に合わせた点: 比率がいちばん小さいしきい値に届かなければ `isIntersecting` は false、`rootBounds` の辺は整数に丸める。複数のオブザーバーが呼ばれる順は Chromium でも一定しないので、監視を始めた順にしてある。
 - スクリプトが箱を聞く操作(`rect` / `computed`)は、計算済みのスタイルとレイアウトが今の文書のものなら、スタイルシートを読み直さずにそれを使う(`Page::laid_out_now`)。
 - `ResizeObserver` は無い(#119)。
 

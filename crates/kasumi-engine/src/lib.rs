@@ -26,6 +26,7 @@ use std::time::SystemTime;
 use kasumi_tls::Waker;
 
 pub use a11y::{AxNode, AxProperty};
+pub use js::Alignment;
 pub use kasumi_js::{Exception as JsException, Value as JsValue};
 
 /// Opaque identifier of a top-level browsing context (a "tab").
@@ -33,6 +34,16 @@ pub type ContextId = String;
 
 /// The size of the viewport every context lays out in, in CSS pixels.
 pub const VIEWPORT: (usize, usize) = (1280, 1024);
+
+/// How a node is scrolled into view.
+#[derive(Clone, Copy, Debug)]
+pub struct ScrollIntoView {
+    /// Where the box ends up in the viewport, down and across the page.
+    pub block: Alignment,
+    pub inline: Alignment,
+    /// Nothing moves if all of the box is in the viewport already.
+    pub only_if_necessary: bool,
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ContextInfo {
@@ -370,9 +381,15 @@ impl Engine {
         self.call(|reply| runtime::Request::Center(id.to_owned(), node, reply))?
     }
 
-    /// A PNG of the context's viewport, or of the whole document (`document`),
-    /// cut down to `clip` if one is given. The document does not scroll, so
-    /// both have the same origin.
+    /// Scrolls the document so that a node (given by the number scripts know
+    /// it by) is in the viewport.
+    pub fn scroll_into_view(&self, id: &str, node: u64, how: ScrollIntoView) -> Result<()> {
+        self.call(|reply| runtime::Request::ScrollIntoView(id.to_owned(), node, how, reply))?
+    }
+
+    /// A PNG of the context's viewport, where the document is scrolled to, or
+    /// of the whole document (`document`), cut down to `clip` if one is
+    /// given: a rectangle of that picture, or the box of a node.
     pub fn screenshot(&self, id: &str, document: bool, clip: Option<Clip>) -> Result<Vec<u8>> {
         self.call(|reply| runtime::Request::Screenshot(id.to_owned(), document, clip, reply))?
     }

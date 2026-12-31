@@ -98,14 +98,64 @@ pub(crate) struct Page {
     /// The inserted `link` elements whose style sheet is on its way, with
     /// the address it was requested at.
     pub awaited_sheets: Vec<(NodeId, String)>,
+    /// How far the document is scrolled: where the top left of the viewport
+    /// is in it.
+    pub scroll: (f32, f32),
+    /// The document has been scrolled, and has not been told (`scroll`).
+    pub scrolled: bool,
     /// The document has targets of an `IntersectionObserver`.
     pub observing: bool,
-    /// What the document was like when those targets were last checked.
-    pub observed: Option<StylesKey>,
+    /// What the document was like, and where it was scrolled to, when those
+    /// targets were last checked.
+    pub observed: Option<(StylesKey, (f32, f32))>,
     /// The styles computed last, and what they were computed from.
     pub computed: RefCell<Option<(StylesKey, Rc<Styles>)>>,
     /// The layout made last, and what it was made from.
     pub laid_out: RefCell<Option<(StylesKey, Rc<Vec<layout::Rect>>)>>,
+}
+
+/// Where a box that is scrolled into view ends up in the viewport.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Alignment {
+    Start,
+    Center,
+    End,
+    /// The nearer edge, and nothing if the box is in view already.
+    Nearest,
+}
+
+impl Alignment {
+    pub fn parse(name: &str) -> Option<Alignment> {
+        Some(match name {
+            "start" => Alignment::Start,
+            "center" => Alignment::Center,
+            "end" => Alignment::End,
+            "nearest" => Alignment::Nearest,
+            _ => return None,
+        })
+    }
+
+    /// The scroll position, on one axis, that puts a box from `start`,
+    /// `length` long, where this says, in a viewport `view` long that is
+    /// scrolled to `current`.
+    fn position(self, start: f32, length: f32, current: f32, view: f32) -> f32 {
+        let end = start + length;
+        match self {
+            Alignment::Start => start,
+            Alignment::Center => start + (length - view) / 2.0,
+            Alignment::End => end - view,
+            Alignment::Nearest => {
+                let before = start < current;
+                let after = end > current + view;
+                match (before, after) {
+                    // In view, or covering it.
+                    (false, false) | (true, true) => current,
+                    (true, false) => start,
+                    (false, true) => end - view,
+                }
+            }
+        }
+    }
 }
 
 /// Everything the computed styles depend on: the document, how many of its
@@ -195,6 +245,62 @@ impl Page {
                 (self.styles(&author), self.layout(&author))
             }
         }
+    }
+
+    /// Scrolls the document to this point of it, or as close as it reaches
+    /// (CSSOM View §5 "scroll to"). The `scroll` event comes from the event loop.
+    pub fn scroll_to(&mut self, x: f32, y: f32) {
+        let (_, rects) = self.laid_out_now();
+        let viewport = (crate::VIEWPORT.0 as f32, crate::VIEWPORT.1 as f32);
+        let (width, height) = layout::extent(&rects, viewport);
+        let to = (x.clamp(0.0, width - viewport.0), y.clamp(0.0, height - viewport.1));
+        if to != self.scroll {
+            self.scroll = to;
+            self.scrolled = true;
+            self.wake_at(Instant::now());
+        }
+    }
+
+    /// Whether all of the box of an element is in the viewport. An element
+    /// without a box is not.
+    pub fn in_view(&mut self, element: NodeId) -> bool {
+        let (_, rects) = self.laid_out_now();
+        let Some((x, y, width, height)) = layout::first_area(&rects, &self.document, element)
+        else {
+            return false;
+        };
+        let (left, top) = match layout::is_fixed(&rects, &self.document, element) {
+            true => (0.0, 0.0),
+            false => self.scroll,
+        };
+        let (x, y) = (x - left, y - top);
+        x >= 0.0
+            && y >= 0.0
+            && x + width <= crate::VIEWPORT.0 as f32
+            && y + height <= crate::VIEWPORT.1 as f32
+    }
+
+    /// Scrolls the box of an element into view (CSSOM View §7 "scroll an
+    /// element into view"). False if the element has no box.
+    pub fn scroll_into_view(
+        &mut self,
+        element: NodeId,
+        block: Alignment,
+        inline: Alignment,
+    ) -> bool {
+        let (_, rects) = self.laid_out_now();
+        let Some((x, y, width, height)) = layout::first_area(&rects, &self.document, element)
+        else {
+            return false;
+        };
+        // A fixed box is where it is, wherever the document is scrolled to.
+        if !layout::is_fixed(&rects, &self.document, element) {
+            let viewport = (crate::VIEWPORT.0 as f32, crate::VIEWPORT.1 as f32);
+            let to_x = inline.position(x, width, self.scroll.0, viewport.0);
+            let to_y = block.position(y, height, self.scroll.1, viewport.1);
+            self.scroll_to(to_x, to_y);
+        }
+        true
     }
 
     /// The computed styles of the document. `author` is what
@@ -679,8 +785,15 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
             let (styles, rects) = page.laid_out_now();
             // The boxes of the element, one for each line of an inline element.
             let boxes = layout::boxes(&rects, &page.document, &styles, id);
-            let texts: Vec<String> =
-                boxes.iter().map(|(x, y, w, h)| format!("{x},{y},{w},{h}")).collect();
+            // In the viewport: the document may be scrolled under it.
+            let (left, top) = match layout::is_fixed(&rects, &page.document, id) {
+                true => (0.0, 0.0),
+                false => page.scroll,
+            };
+            let texts: Vec<String> = boxes
+                .iter()
+                .map(|(x, y, w, h)| format!("{},{},{w},{h}", x - left, y - top))
+                .collect();
             JsValue::String(texts.join(";"))
         }
         // The resolved value of a property of an element, or "".
@@ -959,6 +1072,30 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
                 let context = page.cookie_context();
                 page.jar.borrow_mut().receive(url, string(0)?, false, context, cookie::now());
             }
+            JsValue::Undefined
+        }
+        // Where the document is scrolled to, and how far it reaches: "x,y".
+        "scroll" => JsValue::String(format!("{},{}", page.scroll.0, page.scroll.1)),
+        "scrollSize" => {
+            let (_, rects) = page.laid_out_now();
+            let viewport = (crate::VIEWPORT.0 as f32, crate::VIEWPORT.1 as f32);
+            let (width, height) = layout::extent(&rects, viewport);
+            JsValue::String(format!("{width},{height}"))
+        }
+        "scrollTo" => {
+            let number = |index: usize| match arguments.get(index) {
+                Some(JsValue::Number(value)) if value.is_finite() => *value as f32,
+                _ => 0.0,
+            };
+            page.scroll_to(number(0), number(1));
+            JsValue::Undefined
+        }
+        "scrollIntoView" => {
+            let alignment = |index: usize| {
+                Alignment::parse(string(index)?)
+                    .ok_or_else(|| "TypeError: not an alignment".to_owned())
+            };
+            page.scroll_into_view(node(0)?, alignment(1)?, alignment(2)?);
             JsValue::Undefined
         }
         // Whether the document has targets of an IntersectionObserver. Saying

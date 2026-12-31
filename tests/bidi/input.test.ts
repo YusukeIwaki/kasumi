@@ -206,7 +206,7 @@ test("releaseActions releases a button that is still down", async () => {
   expect(await log()).toBe("pointerup:plain mouseup:plain click:plain");
 });
 
-test("an element below the viewport can be clicked: the document does not scroll", async () => {
+test("an element below the viewport can be clicked without scrolling to it", async () => {
   await clickOn("#far");
   expect(await log()).toEndWith("click:far");
   expect(await evaluate("scrollY")).toBe(0);
@@ -253,19 +253,17 @@ const scrollAndClick = (target: Json, scroll: Json = {}) => {
 };
 
 test("scrollIntoView, then a click, reaches a button below the viewport", async () => {
-  await evaluate("globalThis.scrolls = 0; addEventListener('scroll', () => scrolls++, true); 0");
   expect(await evaluate("below.getBoundingClientRect().top > 1024")).toBe(true);
   await scrollAndClick(await node("#below"));
   expect(await log()).toEndWith("click:below");
-  // Nothing scrolls: every element is in view already.
-  expect(await evaluate("scrollY")).toBe(0);
-  expect(await evaluate("scrolls")).toBe(0);
+  // The viewport has moved to the button, and the click was where it is now.
+  expect(await evaluate("scrollY > 0")).toBe(true);
+  expect(await evaluate("below.getBoundingClientRect().bottom <= 1024")).toBe(true);
 
-  const options = { onlyIfNecessary: false, block: "center", inline: "start" };
-  await scrollAndClick(await node("#below"), options);
+  const before = await evaluate("scrollY");
+  await scrollAndClick(await node("#below"), { onlyIfNecessary: true, block: "center", inline: "start" });
   expect(await log()).toEndWith("click:below");
-  expect(await evaluate("scrollY")).toBe(0);
-  expect(await evaluate("scrolls")).toBe(0);
+  expect(await evaluate("scrollY")).toBe(before);
 });
 
 test("a malformed scrollIntoView is an invalid argument, and nothing is performed", async () => {

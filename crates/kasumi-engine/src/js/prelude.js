@@ -107,6 +107,13 @@
       for (const key of ["ctrlKey", "shiftKey", "altKey", "metaKey"]) this[key] = Boolean(init[key]);
       this.relatedTarget = init.relatedTarget ?? null;
     }
+    // Where in the document, as it is scrolled now (CSSOM View §9).
+    get pageX() {
+      return this.clientX + globalThis.scrollX;
+    }
+    get pageY() {
+      return this.clientY + globalThis.scrollY;
+    }
   }
   class KeyboardEvent extends UIEvent {
     constructor(type, init = {}) {
@@ -1061,9 +1068,9 @@
         },
       );
     }
-    // CSSOM View §6: the border box from the layout. The document does not
-    // scroll, so viewport and document coordinates are the same. An inline
-    // element has no box of its own in the layout, and reports none.
+    // CSSOM View §6: the border box from the layout, in the viewport: the
+    // host takes off how far the document is scrolled. An inline element has
+    // no box of its own in the layout, and reports none.
     getBoundingClientRect() {
       return domRect(boxOf(this) ?? [0, 0, 0, 0]);
     }
@@ -1106,7 +1113,46 @@
       const box = boxOf(this);
       return box ? Math.round(box[3] - parseFloat(resolvedStyle(this, "border-top-width")) - parseFloat(resolvedStyle(this, "border-bottom-width"))) : 0;
     }
-    scrollIntoView() {}
+    // CSSOM View §6: only the document scrolls, and the root element stands
+    // for it. Boxes do not scroll (#67): they are always at their start.
+    get scrollTop() {
+      return this === document.documentElement ? scrollPosition()[1] : 0;
+    }
+    set scrollTop(value) {
+      if (this === document.documentElement) call("scrollTo", scrollPosition()[0], scrollNumber(value));
+    }
+    get scrollLeft() {
+      return this === document.documentElement ? scrollPosition()[0] : 0;
+    }
+    set scrollLeft(value) {
+      if (this === document.documentElement) call("scrollTo", scrollNumber(value), scrollPosition()[1]);
+    }
+    get scrollWidth() {
+      return this === document.documentElement ? Math.round(numbers(call("scrollSize"))[0]) : this.clientWidth;
+    }
+    get scrollHeight() {
+      return this === document.documentElement ? Math.round(numbers(call("scrollSize"))[1]) : this.clientHeight;
+    }
+    scrollTo(...args) {
+      if (this === document.documentElement) scrollDocument(args, false);
+    }
+    scroll(...args) {
+      this.scrollTo(...args);
+    }
+    scrollBy(...args) {
+      if (this === document.documentElement) scrollDocument(args, true);
+    }
+    // CSSOM View §6 scrollIntoView: `true` and nothing are the top of the
+    // viewport, `false` is the bottom.
+    scrollIntoView(option = true) {
+      const options = option !== null && typeof option === "object" ? option : { block: option === false ? "end" : "start" };
+      const alignment = (name, value) => {
+        value = String(value);
+        if (!["start", "center", "end", "nearest"].includes(value)) throw new TypeError(`Failed to execute 'scrollIntoView' on 'Element': '${value}' is not a valid ${name}`);
+        return value;
+      };
+      call("scrollIntoView", this[ID], alignment("block", options.block ?? "start"), alignment("inline", options.inline ?? "nearest"));
+    }
     click() {
       this.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, composed: true, view: globalThis }));
     }
@@ -1121,6 +1167,32 @@
 
   // ---- What the layout and the cascade say about an element (CSSOM View, CSSOM §9) ----
   // The boxes of an element: one, or one for each line of an inline element.
+  const numbers = (text) => text.split(",").map(Number);
+  // How far the document is scrolled: [x, y].
+  const scrollPosition = () => numbers(call("scroll"));
+  // WebIDL "unrestricted double", then CSSOM View "normalize non-finite values".
+  const scrollNumber = (value) => {
+    const number = Number(value);
+    return Number.isFinite(number) ? number : 0;
+  };
+  // scrollTo / scrollBy of the window and of the root element: two numbers,
+  // or a dictionary with `left` and `top` (CSSOM View §4). The move is made
+  // at once; `behavior: "smooth"` is not.
+  const scrollDocument = (args, relative) => {
+    if (args.length === 0) return;
+    const [x, y] = scrollPosition();
+    let [left, top] = args;
+    if (args.length === 1) {
+      const options = args[0] ?? {};
+      if (typeof options !== "object") throw new TypeError("The provided value is not of type 'ScrollToOptions'.");
+      [left, top] = [options.left, options.top];
+      // An axis that is not given stays where it is.
+      if (left === undefined) left = relative ? 0 : x;
+      if (top === undefined) top = relative ? 0 : y;
+    }
+    [left, top] = [scrollNumber(left), scrollNumber(top)];
+    call("scrollTo", relative ? x + left : left, relative ? y + top : top);
+  };
   const boxesOf = (element) => {
     const boxes = call("rect", element[ID]);
     return boxes === "" ? [] : boxes.split(";").map((box) => box.split(",").map(Number));
@@ -1149,7 +1221,10 @@
   const offsetOf = (element, axis, border) => {
     const [box, parent] = [boxOf(element), element.offsetParent];
     if (!box) return 0;
-    const origin = parent ? (boxOf(parent)?.[axis] ?? 0) + (parseFloat(resolvedStyle(parent, border)) || 0) : 0;
+    // Without an offset parent, from the start of the document, or for a
+    // fixed box of the viewport.
+    const start = () => (resolvedStyle(element, "position") === "fixed" ? 0 : -scrollPosition()[axis]);
+    const origin = parent ? (boxOf(parent)?.[axis] ?? 0) + (parseFloat(resolvedStyle(parent, border)) || 0) : start();
     return Math.round(box[axis] - origin);
   };
   // The properties `resolved` in style.rs knows, in the order of CSSOM
@@ -1737,6 +1812,11 @@
   });
 
   class Document extends Node {
+    // CSSOM View §5: the element that stands for the viewport's scrolling.
+    // (In quirks mode that would be the body; documents here are not told apart.)
+    get scrollingElement() {
+      return this.documentElement;
+    }
     get documentElement() {
       return elementsOf(this)[0] ?? null;
     }
@@ -2610,6 +2690,9 @@
     call("log", level, text.join(" "));
   };
 
+  for (const [axis, names] of [["scrollX", "pageXOffset"], ["scrollY", "pageYOffset"]].entries()) {
+    for (const name of names) Object.defineProperty(globalThis, name, { configurable: true, enumerable: true, get: () => scrollPosition()[axis] });
+  }
   Object.assign(globalThis, {
     window: globalThis,
     self: globalThis,
@@ -2627,17 +2710,14 @@
     outerWidth: 1280,
     outerHeight: 1024,
     devicePixelRatio: 1,
-    scrollX: 0,
-    scrollY: 0,
-    pageXOffset: 0,
-    pageYOffset: 0,
     screen: { width: 1280, height: 1024, availWidth: 1280, availHeight: 1024, colorDepth: 24 },
     addEventListener: (...args) => windowTarget.addEventListener(...args),
     removeEventListener: (...args) => windowTarget.removeEventListener(...args),
     dispatchEvent: (event) => windowTarget.dispatchEvent(event),
     matchMedia: (query) => ({ matches: call("mediaMatches", String(query)), media: String(query), addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }),
-    scrollTo() {},
-    scroll() {},
+    scrollTo: (...args) => scrollDocument(args, false),
+    scroll: (...args) => scrollDocument(args, false),
+    scrollBy: (...args) => scrollDocument(args, true),
     getComputedStyle,
     DOMException,
     NodeList,
@@ -4443,6 +4523,9 @@
         windowTarget.dispatchEvent(new (interfaceOf("HashChangeEvent"))("hashchange", { oldURL: from, newURL: to }));
       }
     },
+    // The document has been scrolled since it was last told (CSSOM View §5
+    // "run the scroll steps"): one event, at the document, however many moves.
+    scrolled: () => document.dispatchEvent(new Event("scroll", { bubbles: true })),
     // The document has changed, and it has targets of an IntersectionObserver.
     checkIntersections: () => intersectionApi?.check(),
     // Another document has changed a storage area that this one shares.

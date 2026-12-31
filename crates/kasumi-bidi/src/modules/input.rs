@@ -3,7 +3,7 @@
 use std::thread;
 use std::time::Duration;
 
-use kasumi_engine::{ContextInfo, KeyAction, PointerAction};
+use kasumi_engine::{Alignment, ContextInfo, KeyAction, PointerAction};
 use serde_json::{Value, json};
 
 use crate::error::{BidiError, CommandResult, ErrorCode};
@@ -34,6 +34,7 @@ enum Step {
     /// Bringing a node, given by its sharedId, into view.
     ScrollIntoView {
         shared_id: String,
+        how: kasumi_engine::ScrollIntoView,
     },
 }
 
@@ -69,7 +70,7 @@ fn perform_actions(session: &mut Session, params: &Value) -> CommandResult {
                 actions.iter().map(pointer_step).collect()
             }
             "key" => actions.iter().map(key_step).collect(),
-            "wheel" => return Err(unsupported("there is no scrolling, and so no wheel input")),
+            "wheel" => return Err(unsupported("wheel input is not implemented")),
             _ => return invalid("unknown type of input source"),
         };
         sequences.push(steps?);
@@ -91,11 +92,9 @@ fn perform_actions(session: &mut Session, params: &Value) -> CommandResult {
                     session.engine.keyboard(&context.id, std::slice::from_ref(action))?;
                     continue;
                 }
-                Step::ScrollIntoView { shared_id } => {
-                    // The document does not scroll, and all of it can be
-                    // clicked: a node that is laid out is in view already.
+                Step::ScrollIntoView { shared_id, how } => {
                     let node = node_number(&context, shared_id)?;
-                    session.engine.center(&context.id, node)?;
+                    session.engine.scroll_into_view(&context.id, node, *how)?;
                     continue;
                 }
                 Step::MoveToNode { shared_id, x, y } => {
@@ -141,22 +140,28 @@ fn none_step(action: &Value) -> Result<Step, BidiError> {
     match params::string(action, "type")? {
         "pause" => Ok(Step::Pause(duration(action)?)),
         "scrollIntoView" => {
-            // Where the node should end up makes no difference without
-            // scrolling, but what says so must still be well-formed.
-            if action.get("onlyIfNecessary").is_some_and(|only| !only.is_boolean()) {
-                return invalid("\"onlyIfNecessary\" must be a boolean");
-            }
-            for key in ["block", "inline"] {
-                let alignment = action.get(key).map(Value::as_str);
-                if !matches!(alignment, None | Some(Some("start" | "center" | "end" | "nearest"))) {
-                    return invalid(
+            let only_if_necessary = match action.get("onlyIfNecessary") {
+                None => false,
+                Some(Value::Bool(only)) => *only,
+                Some(_) => return invalid("\"onlyIfNecessary\" must be a boolean"),
+            };
+            // The defaults are those of Element.scrollIntoView().
+            let alignment = |key: &str, default: Alignment| match action.get(key) {
+                None => Ok(default),
+                Some(name) => name.as_str().and_then(Alignment::parse).ok_or_else(|| {
+                    BidiError::invalid_argument(
                         "\"block\" and \"inline\" must be start, center, end or nearest",
-                    );
-                }
-            }
+                    )
+                }),
+            };
+            let how = kasumi_engine::ScrollIntoView {
+                block: alignment("block", Alignment::Start)?,
+                inline: alignment("inline", Alignment::Nearest)?,
+                only_if_necessary,
+            };
             match action.get("element").map(element_origin) {
                 Some(Some(shared_id)) => {
-                    Ok(Step::ScrollIntoView { shared_id: shared_id.to_owned() })
+                    Ok(Step::ScrollIntoView { shared_id: shared_id.to_owned(), how })
                 }
                 _ => invalid("\"element\" must be an element origin with a \"sharedId\""),
             }

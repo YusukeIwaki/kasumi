@@ -53,6 +53,7 @@ pub(crate) enum Request {
     Keyboard(ContextId, Vec<KeyAction>, Sender<Result<()>>),
     ReleaseInput(ContextId, Sender<Result<()>>),
     Center(ContextId, u64, Sender<Result<(f64, f64)>>),
+    ScrollIntoView(ContextId, u64, crate::ScrollIntoView, Sender<Result<()>>),
     CallHelper {
         context: ContextId,
         helper: &'static str,
@@ -334,6 +335,7 @@ impl Request {
             | Request::Keyboard(id, ..)
             | Request::ReleaseInput(id, _)
             | Request::Center(id, ..)
+            | Request::ScrollIntoView(id, ..)
             | Request::CallHelper { context: id, .. } => Some(id),
         }
     }
@@ -803,6 +805,15 @@ impl Runtime {
                         let (width, height) = crate::VIEWPORT;
                         let (mut rects, background) =
                             layout::layout(&page.document, &styles, width as f32, height as f32);
+                        // The viewport is where the document is scrolled to;
+                        // in a picture of the document, what is fixed in the
+                        // viewport is where it is seen now.
+                        let scroll = page.scroll;
+                        for rect in rects.iter_mut().filter(|rect| rect.fixed == whole) {
+                            let sign = if whole { 1.0 } else { -1.0 };
+                            rect.x += sign * scroll.0;
+                            rect.y += sign * scroll.1;
+                        }
                         // The document is as wide as the viewport, and as tall as what is in it.
                         let bottom = rects.iter().map(|r| r.y + r.height).fold(0.0, f32::max);
                         let page_height =
@@ -900,10 +911,40 @@ impl Runtime {
                         let (x, y, width, height) =
                             layout::first_area(&rects, &page.document, element)
                                 .ok_or(EngineError::OutOfBounds)?;
-                        Ok((f64::from(x + width / 2.0), f64::from(y + height / 2.0)))
+                        // In the viewport, which the document may be scrolled under.
+                        let (left, top) = match layout::is_fixed(&rects, &page.document, element) {
+                            true => (0.0, 0.0),
+                            false => page.scroll,
+                        };
+                        Ok((f64::from(x - left + width / 2.0), f64::from(y - top + height / 2.0)))
                     }));
                 }
                 Ok(None) => self.parked.push(Request::Center(id, node, reply)),
+                Err(error) => {
+                    let _ = reply.send(Err(error));
+                }
+            },
+            Request::ScrollIntoView(id, node, how, reply) => match self.styles(&id) {
+                Ok(Some(_)) => {
+                    let _ = reply.send(self.context(&id).and_then(|context| {
+                        let mut page = context.page.borrow_mut();
+                        let element = NodeId::from_index(node as usize);
+                        if !page.document.contains(element) {
+                            return Err(EngineError::NoSuchNode(node));
+                        }
+                        let (block, inline) = match how.only_if_necessary {
+                            // What is in view stays where it is, and what is
+                            // not comes in the way that was asked for.
+                            true if page.in_view(element) => return Ok(()),
+                            _ => (how.block, how.inline),
+                        };
+                        match page.scroll_into_view(element, block, inline) {
+                            true => Ok(()),
+                            false => Err(EngineError::OutOfBounds),
+                        }
+                    }));
+                }
+                Ok(None) => self.parked.push(Request::ScrollIntoView(id, node, how, reply)),
                 Err(error) => {
                     let _ = reply.send(Err(error));
                 }
@@ -1669,13 +1710,20 @@ impl Runtime {
     /// them again, if they have changed since they last did. This is the
     /// only place such a document is laid out without being asked.
     fn check_observers(&mut self) {
+        // A document that has been scrolled is told so first, once for all
+        // the moves since the last time.
+        for context in &mut self.contexts {
+            if std::mem::take(&mut context.page.borrow_mut().scrolled) {
+                context.evaluate("__kasumi.scrolled()");
+            }
+        }
         // What an observer is told may change the document again.
         for round in 0..4 {
             let mut checked = false;
             for context in &mut self.contexts {
                 {
                     let mut page = context.page.borrow_mut();
-                    let key = page.styles_key();
+                    let key = (page.styles_key(), page.scroll);
                     if !page.observing || page.observed == Some(key) {
                         continue;
                     }
@@ -2266,9 +2314,11 @@ impl Runtime {
                     let relative = matches!(action, PointerAction::MoveBy { .. });
                     let (from_x, from_y) = if relative { context.pointer } else { (0.0, 0.0) };
                     let (x, y) = (from_x + x, from_y + y);
-                    // There is no scrolling: the document does not move, and
-                    // any point of it can be reached, also below the viewport.
-                    if x < 0.0 || y < 0.0 {
+                    // The point is in the viewport, but need not be inside
+                    // it: any point of the document can be reached, also
+                    // below the viewport, without scrolling to it first.
+                    let scroll = context.page.borrow().scroll;
+                    if x + f64::from(scroll.0) < 0.0 || y + f64::from(scroll.1) < 0.0 {
                         return Err(EngineError::OutOfBounds);
                     }
                     context.pointer = (x, y);
@@ -2293,7 +2343,7 @@ impl Runtime {
             let author = request_stylesheets(context, &mut self.client, &mut self.fetches);
             let target = {
                 let page = context.page.borrow();
-                layout::hit(&lay_out(&page, &author), x as f32, y as f32)
+                layout::hit(&lay_out(&page, &author), x as f32, y as f32, page.scroll)
             };
             // Nothing is laid out where the pointer is: nothing to tell.
             if let Some(target) = target {
