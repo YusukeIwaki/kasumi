@@ -67,7 +67,7 @@ kasumi は、AI エージェントが大量のページを同時に読んで操�
 
 | 段 | ねらい | issue |
 | --- | --- | --- |
-| 1. 開ける | 普通のサイトが、壊れずに最後まで読み込まれる。ここが無いと何も始まらない | #20(ES modules)、#22、#28、#129(Shadow DOM)、#134(CSS-in-JS)、#106、#119、#103、#105、#107、#143、#146、#148、#128、#124、#56、#50、#96、#62、#101 ❓、#102 ❓、#123 ❓、#140 ❓、#141 ❓、#147 ❓ |
+| 1. 開ける | 普通のサイトが、壊れずに最後まで読み込まれる。ここが無いと何も始まらない | #20(ES modules)、#22、#28、#129(Shadow DOM)、#134(CSS-in-JS)、#106、#119、#103、#105、#143、#148、#128、#124、#50、#96、#62、#101 ❓、#102 ❓、#123 ❓、#140 ❓、#141 ❓、#147 ❓ |
 | 2. 読める | エージェントが、少ないトークンで正しくページを読める | #191・#192・#193・#194(スナップショットの残り)、#196、#177(落ち着くまで待つ)、#53、#180 ❓(本文の取り出し)、#85 ❓、#86、#139、#59、#54、#109 |
 | 3. 操作できる | エージェントが、利用者と同じことを ref でできる | #176(ref で操作)、#195(`autofocus`)、#149(`select`)、#60(ホバー)、#144(`dialog` など)、#132 ❓(トランジションの完了)、#145、#142、#150、#154、#155、#156、#159、#160、#151、#174、#67、#136、#152 ❓、#153 ❓、#170、#171、#172、#40、#41 |
 | 4. 多数を、状態を持って | 300 コンテキストを別々のログインで、止まらずに動かす | #157(ユーザーコンテキスト)、#158、#169、#125(HTTP キャッシュ)、#52、#69、#35、#126、#127、#31、#32 |
@@ -106,7 +106,7 @@ kasumi が本当に作りたい部分。どの行もエンジンの機能とし�
 | `http:` / `https:` の取得(HTTP/1.1、keep-alive、chunked) | ✅ | TLS は Linux(OpenSSL)と macOS / iOS(Network.framework)。Android は #33 |
 | 証明書の検証、`acceptInsecureCerts` | ✅ | |
 | リダイレクト(301 / 302 / 303 / 307 / 308) | ✅ | 20 回まで |
-| 圧縮の展開(gzip、deflate) | 🟡 | 重ねた符号化は #56。Brotli と zstd は名乗らない(困るサイトが出たら Brotli を足す) |
+| 圧縮の展開(gzip、deflate) | ✅ | 重ねた符号化にも対応。Brotli と zstd は名乗らない(困るサイトが出たら Brotli を足す) |
 | 文字コードの判定 | 🟡 | 判定はするが、読むのは UTF-8 だけ。Shift_JIS、EUC-JP などを読むかは #123 ❓ |
 | cookie(`Set-Cookie`、`SameSite`、Public Suffix List) | ✅ | partitioned cookie は対象外 |
 | `Sec-Fetch-*`、`Origin`、`Referer` | ✅ | |
@@ -230,7 +230,7 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | イベントループ(タスク、マイクロタスク、Promise) | ✅ | |
 | タイマー(`setTimeout` / `setInterval` / `requestAnimationFrame`) | ✅ | 実時間。注目していない文書は 1 秒に 1 回に間引く(#69) |
 | `requestIdleCallback`、`MessageChannel`、`queueMicrotask`、`structuredClone`、`reportError` | 🟡 | `queueMicrotask` だけある。残りは #106 |
-| 例外の報告(`error` イベント、`unhandledrejection`、スタックトレース) | 🟡 | #107 |
+| 例外の報告(`error` イベント、`unhandledrejection`、スタックトレース) | 🟡 | 外部・インラインの `Error.stack` に URL・行・桁が出る。`error` と `unhandledrejection` の通知は未対応。関連する `reportError` は #106、BiDi への通知は #166 |
 | `console` | 🟡 | 標準エラーに出す。BiDi の `log.entryAdded` は「13. BiDi」 |
 | Web Workers(`Worker`、`SharedWorker`) | ❓ | #140。同じスレッドの別レルムで動かす案。対象外にする案もある |
 | WebAssembly | ❓ | #141。JavaScriptCore が持っていればそのまま使える。OS ごとの差を確かめる |
@@ -264,7 +264,7 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | `window` の名前付きアクセス | ⬜ | #62 |
 | `dialog` の `showModal()`、`popover`、`details` の開閉 | ⬜ | #144。a11y のロールはあるが、開閉の API と既定の動作が無い |
 | `alert` / `confirm` / `prompt` | ⬜ | #145。BiDi の `browsingContext.userPromptOpened` / `handleUserPrompt` と一緒に |
-| `crypto.getRandomValues` / `randomUUID` | ⬜ | #146 |
+| `crypto.getRandomValues` / `randomUUID` | ✅ | OS の乱数を使う。`randomUUID` は HTTPS とローカルの信頼できる URL で利用できる |
 | `crypto.subtle`、IndexedDB、Cache API | ❓ | #147。ログインや状態管理で使うサイトがある。自作すると大きい |
 | `document.fonts`、`navigator.connection`、View Transitions、Web Animations(`animate()`) | ➖ | 機能を確かめてから使われる API。持たない(原則 6)。必須にするサイトが出たら見直す |
 | ノードとラッパーの解放 | ❓ | #101。長く開いたページのメモリ |

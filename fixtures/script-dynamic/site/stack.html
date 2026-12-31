@@ -1,0 +1,11 @@
+<!doctype html>
+<title>Script locations</title>
+<script src="/stack.js"></script>
+<script
+  type="text/javascript">
+function inlineFrame() {
+  throw new Error("inline");
+}
+try { inlineFrame(); } catch (error) { window.inlineStack = error.stack; }
+</script>
+<script defer src="/deferred.js"></script>

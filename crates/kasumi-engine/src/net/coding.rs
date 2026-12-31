@@ -9,7 +9,9 @@
 
 use crate::inflate::Inflater;
 
-pub(crate) struct Decoder {
+pub(crate) struct Decoder(Vec<Layer>);
+
+struct Layer {
     container: Container,
     /// Input held back until the header of the container is complete.
     header: Option<Vec<u8>>,
@@ -24,21 +26,52 @@ enum Container {
 }
 
 impl Decoder {
-    /// Returns `None` when the body is to be used as it is.
-    pub(crate) fn for_coding(content_encoding: Option<&str>) -> Result<Option<Self>, String> {
-        let coding = content_encoding.unwrap_or_default().trim().to_ascii_lowercase();
-        let container = match coding.as_str() {
-            "gzip" | "x-gzip" => Container::Gzip,
-            "deflate" => Container::Deflate,
-            _ if coding.contains(',') => {
-                return Err(format!("several content codings are not supported: {coding}"));
+    /// RFC 9110 §8.4: undo codings in reverse application order, including
+    /// across repeated fields. An unknown coding leaves the whole body alone.
+    pub(crate) fn for_headers(headers: &[(String, String)]) -> Option<Self> {
+        let mut layers = Vec::new();
+        for (_, value) in headers.iter().rev().filter(|(name, _)| name == "content-encoding") {
+            for coding in value.rsplit(',').map(str::trim) {
+                let container = match coding.to_ascii_lowercase().as_str() {
+                    "gzip" | "x-gzip" => Container::Gzip,
+                    "deflate" => Container::Deflate,
+                    _ => return None,
+                };
+                layers.push(Layer {
+                    container,
+                    header: Some(Vec::new()),
+                    inflater: Inflater::new(),
+                });
             }
-            _ => return Ok(None),
-        };
-        Ok(Some(Self { container, header: Some(Vec::new()), inflater: Inflater::new() }))
+        }
+        (!layers.is_empty()).then_some(Self(layers))
     }
 
     pub(crate) fn push(&mut self, data: &[u8]) -> Result<(), String> {
+        let mut chunk = data;
+        for layer in &mut self.0 {
+            let start = layer.inflater.output().len();
+            layer.push(chunk)?;
+            // Matches may refer to older bytes, but only pass new output on.
+            chunk = &layer.inflater.output()[start..];
+            if chunk.is_empty() {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn decoded(&self) -> &[u8] {
+        self.0.last().unwrap().inflater.output()
+    }
+
+    pub(crate) fn finish(mut self) -> Vec<u8> {
+        self.0.pop().unwrap().inflater.into_output()
+    }
+}
+
+impl Layer {
+    fn push(&mut self, data: &[u8]) -> Result<(), String> {
         let Some(mut pending) = self.header.take() else {
             return self.inflater.push(data).map_err(str::to_owned);
         };
@@ -54,15 +87,6 @@ impl Decoder {
                 Ok(())
             }
         }
-    }
-
-    /// What has been decoded so far.
-    pub(crate) fn decoded(&self) -> &[u8] {
-        self.inflater.output()
-    }
-
-    pub(crate) fn finish(self) -> Vec<u8> {
-        self.inflater.into_output()
     }
 }
 

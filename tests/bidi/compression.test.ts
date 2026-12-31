@@ -42,6 +42,8 @@ test("requests announce gzip and deflate, and nothing else", async () => {
 });
 
 test.each([
+  ["/double-gzip", "Gzip twice."],
+  ["/mixed-chunked", "Gzip then deflate."],
   ["/gzip", "The body is a gzip stream."],
   ["/x-gzip", "An old name for gzip."],
   ["/deflate-zlib", "The body is a zlib stream."],

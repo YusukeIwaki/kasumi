@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { type Kasumi, launchWithSession } from "../support/kasumi";
+import { serveFixture } from "../support/server";
 
 let kasumi: Kasumi;
 let context: string;
@@ -149,4 +150,26 @@ test("closing the context ends the wait for a promise", async () => {
   await evaluate("0");
   await kasumi.bidi.send("browsingContext.close", { context });
   await expect(awaited).rejects.toMatchObject({ code: "no such frame" });
+});
+
+test("script error stacks locate external, inline and deferred frames", async () => {
+  const server = await serveFixture("script-dynamic");
+  try {
+    await kasumi.bidi.send("browsingContext.navigate", {
+      context,
+      url: server.origin + "/stack.html",
+      wait: "complete",
+    });
+    for (const [name, frame] of [
+      ["externalStack", "externalFrame@/stack.js:2"],
+      ["inlineStack", "inlineFrame@/stack.html:7"],
+      ["deferredStack", "deferredFrame@/deferred.js:2"],
+    ] as const) {
+      const stack = (await evaluate(name)).result.value;
+      expect(stack.split("\n")[0]).toStartWith(frame.replace("@", "@" + server.origin) + ":");
+      expect(stack.split("\n")[0]).toMatch(/:[1-9]\d*$/);
+    }
+  } finally {
+    await server.stop();
+  }
 });

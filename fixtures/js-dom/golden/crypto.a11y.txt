@@ -1,0 +1,32 @@
+RootWebArea "Random values" focused
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "same view: true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "filled only view: true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "big integers: true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "limit in bytes: 65536"
+    listitem level=1
+      ListMarker "• "
+      StaticText "over limit: QuotaExceededError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "float: TypeMismatchError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "data view: TypeMismatchError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "array: TypeError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "version 4: true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "distinct: true"

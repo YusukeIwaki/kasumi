@@ -1,6 +1,7 @@
 {
   "description": "スクリプトから見た DOM。各ページのスクリプトが API の結果をリストに書き出すので、Chromium との差が a11y ツリーの差として現れる。",
   "pages": [
+    { "name": "crypto", "path": "/crypto.html", "a11y": "pass", "image": "pass", "snapshot": "pass" },
     {
       "name": "build",
       "path": "/build.html",

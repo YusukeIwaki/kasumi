@@ -15,6 +15,8 @@ pub(crate) enum Token {
 pub(crate) struct Tokenizer {
     input: Vec<char>,
     position: usize,
+    line: i32,
+    counted_until: usize,
     /// Set after a start tag whose content is not markup (§13.2.5.2 RCDATA,
     /// §13.2.5.3 RAWTEXT, §13.2.5.4 script data): the tag name, and whether
     /// character references are decoded.
@@ -34,6 +36,8 @@ impl Tokenizer {
         Tokenizer {
             input: normalized.chars().collect(),
             position: 0,
+            line: 1,
+            counted_until: 0,
             raw_text: None,
             foreign: false,
         }
@@ -44,6 +48,17 @@ impl Tokenizer {
     pub fn insert(&mut self, text: &str) {
         let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
         self.input.splice(self.position..self.position, normalized.chars());
+    }
+
+    /// Count normalized newlines only when a script needs a source location.
+    pub fn line(&mut self) -> i32 {
+        for &c in &self.input[self.counted_until..self.position] {
+            if c == '\n' {
+                self.line += 1;
+            }
+        }
+        self.counted_until = self.position;
+        self.line
     }
 
     fn peek(&self, offset: usize) -> Option<char> {

@@ -274,3 +274,9 @@ fn unknown_connection() -> io::Error {
 fn duplicate(error: &io::Error) -> io::Error {
     io::Error::new(error.kind(), error.to_string())
 }
+
+/// Fill a Web Crypto request from the OS CSPRNG on our Unix targets.
+pub fn random_bytes(bytes: &mut [u8]) -> io::Result<()> {
+    use std::io::Read;
+    std::fs::File::open("/dev/urandom")?.read_exact(bytes)
+}
