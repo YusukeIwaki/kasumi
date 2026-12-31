@@ -1144,7 +1144,12 @@
       return this.entries();
     }
     toString() {
-      const encode = (text) => encodeURIComponent(text).replace(/%20/g, "+");
+      // URL §5.2: everything but alphanumerics and *-._ is percent-encoded,
+      // which is more than encodeURIComponent does.
+      const encode = (text) =>
+        encodeURIComponent(text)
+          .replace(/[!'()~]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)
+          .replace(/%20/g, "+");
       return this.#pairs.map(([name, value]) => `${encode(name)}=${encode(value)}`).join("&");
     }
   }
@@ -1283,6 +1288,400 @@
     cancelAnimationFrame: (id) => void timers.delete(id),
     performance: { now: () => Date.now() - started, timeOrigin: started },
   });
+
+  // ---- fetch (Fetch Standard) ----
+  //
+  // Made when a script first uses any of it. This side holds what scripts
+  // see; whether a request may be made and how much of its response may be
+  // read is decided by the engine (net/fetch.rs), out of the page's reach.
+
+  let fetchApi = null;
+  const fetching = () => (fetchApi ??= makeFetch());
+  const makeFetch = () => {
+    const INTERNAL = Symbol("internal");
+    const immutable = new WeakSet();
+    const TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+
+    // Fetch §5.2
+    class Headers {
+      // Pairs of a lowercase name and a value, in the order they were added.
+      #list = [];
+      constructor(init = undefined) {
+        if (init == null) return;
+        if (init instanceof Headers) {
+          for (const [name, value] of init.#list) this.append(name, value);
+        } else if (typeof init[Symbol.iterator] === "function") {
+          for (const pair of init) {
+            const [name, value, ...rest] = pair;
+            if (value === undefined || rest.length > 0) throw new TypeError("Failed to construct 'Headers': Invalid value");
+            this.append(name, value);
+          }
+        } else {
+          for (const name of Object.keys(init)) this.append(name, init[name]);
+        }
+      }
+      #check(name, value = "") {
+        if (immutable.has(this)) throw new TypeError("Headers are immutable");
+        name = String(name);
+        if (!TOKEN.test(name)) throw new TypeError(`Invalid name`);
+        value = String(value).replace(/^[\t\n\r ]+|[\t\n\r ]+$/g, "");
+        if (/[\0\n\r]/.test(value)) throw new TypeError(`Invalid value`);
+        return [name.toLowerCase(), value];
+      }
+      append(name, value) {
+        this.#list.push(this.#check(name, value));
+      }
+      delete(name) {
+        [name] = this.#check(name);
+        this.#list = this.#list.filter(([existing]) => existing !== name);
+      }
+      get(name) {
+        name = String(name).toLowerCase();
+        if (!TOKEN.test(name)) throw new TypeError(`Invalid name`);
+        const values = this.#list.filter(([existing]) => existing === name).map(([, value]) => value);
+        return values.length === 0 ? null : values.join(", ");
+      }
+      getSetCookie() {
+        return this.#list.filter(([name]) => name === "set-cookie").map(([, value]) => value);
+      }
+      has(name) {
+        return this.get(name) !== null;
+      }
+      set(name, value) {
+        [name, value] = this.#check(name, value);
+        const first = this.#list.findIndex(([existing]) => existing === name);
+        if (first === -1) return void this.#list.push([name, value]);
+        this.#list[first][1] = value;
+        this.#list = this.#list.filter(([existing], index) => existing !== name || index === first);
+      }
+      // "sort and combine": by name, the values of one name joined.
+      *entries() {
+        const names = [...new Set(this.#list.map(([name]) => name))].sort();
+        for (const name of names) yield [name, this.get(name)];
+      }
+      *keys() {
+        for (const [name] of this.entries()) yield name;
+      }
+      *values() {
+        for (const [, value] of this.entries()) yield value;
+      }
+      [Symbol.iterator]() {
+        return this.entries();
+      }
+      forEach(callback, thisArg = undefined) {
+        for (const [name, value] of this.entries()) callback.call(thisArg, value, name, this);
+      }
+    }
+
+    // DOM §3.1, §3.2
+    class AbortSignal extends EventTarget {
+      #aborted = false;
+      #reason = undefined;
+      onabort = null;
+      constructor(key) {
+        if (key !== INTERNAL) throw new TypeError("Illegal constructor");
+        super();
+      }
+      get aborted() {
+        return this.#aborted;
+      }
+      get reason() {
+        return this.#reason;
+      }
+      throwIfAborted() {
+        if (this.#aborted) throw this.#reason;
+      }
+      [INTERNAL](reason) {
+        if (this.#aborted) return;
+        this.#aborted = true;
+        this.#reason = reason === undefined ? new DOMException("signal is aborted without reason", "AbortError") : reason;
+        const event = new Event("abort");
+        if (typeof this.onabort === "function") this.onabort(event);
+        this.dispatchEvent(event);
+      }
+      static abort(reason = undefined) {
+        const signal = new AbortSignal(INTERNAL);
+        signal[INTERNAL](reason);
+        return signal;
+      }
+      static timeout(milliseconds) {
+        const signal = new AbortSignal(INTERNAL);
+        setTimeout(() => signal[INTERNAL](new DOMException("signal timed out", "TimeoutError")), milliseconds);
+        return signal;
+      }
+    }
+    class AbortController {
+      #signal = new AbortSignal(INTERNAL);
+      get signal() {
+        return this.#signal;
+      }
+      abort(reason = undefined) {
+        this.#signal[INTERNAL](reason);
+      }
+    }
+
+    // Fetch §5.3: what a script can give as a body, as the text to send and
+    // the Content-Type it implies.
+    const extractBody = (body) => {
+      if (body == null) return { text: null, type: null };
+      if (body instanceof URLSearchParams) return { text: String(body), type: "application/x-www-form-urlencoded;charset=UTF-8" };
+      return { text: String(body), type: "text/plain;charset=UTF-8" };
+    };
+
+    // Fetch §5.3 "Body mixin", for bodies that are text.
+    class Body {
+      #text;
+      #used = false;
+      constructor(text) {
+        this.#text = text;
+      }
+      get bodyUsed() {
+        return this.#used;
+      }
+      // The text, once. Rejects like Chromium when it was read before.
+      #consume() {
+        if (this.#used) return Promise.reject(new TypeError("body stream already read"));
+        this.#used = this.#text !== null;
+        return Promise.resolve(this.#text ?? "");
+      }
+      text() {
+        return this.#consume();
+      }
+      json() {
+        return this.#consume().then(JSON.parse);
+      }
+      // Hands the body over: to the engine to send it, or to a copy.
+      [INTERNAL](keep = false) {
+        if (this.#used) throw new TypeError("Cannot construct a Request with a Request object that has already been used.");
+        if (!keep) this.#used = this.#text !== null;
+        return this.#text;
+      }
+    }
+
+    // Fetch §5.1, the "request-no-cors" guard: the headers a request to
+    // another origin may carry without that origin's consent.
+    const isSimpleHeader = (name, value) =>
+      ["accept", "accept-language", "content-language"].includes(name) ||
+      (name === "content-type" && ["application/x-www-form-urlencoded", "multipart/form-data", "text/plain"].includes(value.split(";")[0].trim().toLowerCase()));
+
+    const METHODS = ["DELETE", "GET", "HEAD", "OPTIONS", "POST", "PUT"];
+
+    // Fetch §5.4
+    class Request extends Body {
+      #url;
+      #method;
+      #headers;
+      #mode;
+      #credentials;
+      #signal;
+      constructor(input, init = {}) {
+        const from = input instanceof Request ? input : null;
+        let method = init.method !== undefined ? String(init.method) : (from?.method ?? "GET");
+        if (!TOKEN.test(method) || /^(connect|trace|track)$/i.test(method)) {
+          throw new TypeError(`'${method}' HTTP method is unsupported.`);
+        }
+        if (METHODS.includes(method.toUpperCase())) method = method.toUpperCase();
+        const mode = init.mode !== undefined ? String(init.mode) : (from?.mode ?? "cors");
+        if (!["cors", "no-cors", "same-origin"].includes(mode)) {
+          throw new TypeError(`Failed to construct 'Request': The provided value '${mode}' is not a valid enum value of type RequestMode.`);
+        }
+        if (mode === "no-cors" && !["GET", "HEAD", "POST"].includes(method)) {
+          throw new TypeError(`'${method}' is unsupported in no-cors mode.`);
+        }
+        const credentials = init.credentials !== undefined ? String(init.credentials) : (from?.credentials ?? "same-origin");
+        if (!["omit", "same-origin", "include"].includes(credentials)) {
+          throw new TypeError(`Failed to construct 'Request': The provided value '${credentials}' is not a valid enum value of type RequestCredentials.`);
+        }
+        const headers = new Headers(init.headers !== undefined ? init.headers : from?.headers);
+        if (mode === "no-cors") {
+          for (const [name, value] of [...headers]) if (!isSimpleHeader(name, value)) headers.delete(name);
+        }
+        const { text, type } = init.body != null ? extractBody(init.body) : { text: from ? from[INTERNAL]() : null, type: null };
+        if (text !== null && (method === "GET" || method === "HEAD")) {
+          throw new TypeError("Request with GET/HEAD method cannot have body.");
+        }
+        if (type !== null && !headers.has("content-type")) headers.set("content-type", type);
+        const signal = init.signal !== undefined ? init.signal : (from?.signal ?? null);
+        if (signal !== null && !(signal instanceof AbortSignal)) {
+          throw new TypeError("Failed to construct 'Request': member signal is not of type AbortSignal.");
+        }
+        let url;
+        try {
+          url = from ? from.url : call("resolve", String(input));
+        } catch {
+          throw new TypeError(`Failed to parse URL from ${input}`);
+        }
+        super(text);
+        this.#url = url;
+        this.#method = method;
+        this.#headers = headers;
+        this.#mode = mode;
+        this.#credentials = credentials;
+        // A request always has a signal of its own, which follows the given one.
+        this.#signal = new AbortSignal(INTERNAL);
+        if (signal?.aborted) this.#signal[INTERNAL](signal.reason);
+        else signal?.addEventListener("abort", () => this.#signal[INTERNAL](signal.reason));
+      }
+      get url() {
+        return this.#url;
+      }
+      get method() {
+        return this.#method;
+      }
+      get headers() {
+        return this.#headers;
+      }
+      get mode() {
+        return this.#mode;
+      }
+      get credentials() {
+        return this.#credentials;
+      }
+      get signal() {
+        return this.#signal;
+      }
+      get redirect() {
+        return "follow";
+      }
+      get cache() {
+        return "default";
+      }
+      clone() {
+        const copy = new Request(this.#url, { method: this.#method, headers: this.#headers, mode: this.#mode, credentials: this.#credentials, signal: this.#signal });
+        return this[INTERNAL](true) === null ? copy : new Request(copy, { body: this[INTERNAL](true) });
+      }
+    }
+
+    // Fetch §5.5
+    class Response extends Body {
+      #type = "default";
+      #url = "";
+      #status;
+      #statusText;
+      #headers;
+      constructor(body = null, init = {}) {
+        const internal = init[INTERNAL];
+        const status = init.status !== undefined ? Number(init.status) : 200;
+        if (!internal && !(status >= 200 && status <= 599)) {
+          throw new RangeError(`Failed to construct 'Response': The status provided (${status}) is outside the range [200, 599].`);
+        }
+        const statusText = init.statusText !== undefined ? String(init.statusText) : "";
+        const headers = new Headers(init.headers);
+        const { text, type } = extractBody(body);
+        if (text !== null && [101, 103, 204, 205, 304].includes(status)) {
+          throw new TypeError("Failed to construct 'Response': Response with null body status cannot have body");
+        }
+        if (type !== null && !headers.has("content-type")) headers.set("content-type", type);
+        super(text);
+        this.#status = status;
+        this.#statusText = statusText;
+        this.#headers = headers;
+        if (internal) {
+          this.#type = internal.type;
+          this.#url = internal.url;
+          immutable.add(headers);
+        }
+      }
+      get type() {
+        return this.#type;
+      }
+      get url() {
+        return this.#url;
+      }
+      get redirected() {
+        return false;
+      }
+      get status() {
+        return this.#status;
+      }
+      get ok() {
+        return this.#status >= 200 && this.#status <= 299;
+      }
+      get statusText() {
+        return this.#statusText;
+      }
+      get headers() {
+        return this.#headers;
+      }
+      clone() {
+        const init = { status: this.#status, statusText: this.#statusText, headers: this.#headers };
+        init[INTERNAL] = { type: this.#type, url: this.#url };
+        return new Response(this[INTERNAL](true), init);
+      }
+      static error() {
+        const init = { status: 0 };
+        init[INTERNAL] = { type: "error", url: "" };
+        return new Response(null, init);
+      }
+      static json(data, init = {}) {
+        const headers = new Headers(init.headers);
+        if (!headers.has("content-type")) headers.set("content-type", "application/json");
+        return new Response(JSON.stringify(data), { ...init, headers });
+      }
+    }
+
+    // The requests that are under way, by the number the engine knows them by.
+    const pending = new Map();
+    let lastRequest = 0;
+
+    // Fetch §5.6
+    const fetch = (input, init = undefined) =>
+      new Promise((resolve, reject) => {
+        let request;
+        try {
+          request = new Request(input, init);
+        } catch (error) {
+          if (error instanceof TypeError) error.message = `Failed to execute 'fetch' on 'Window': ${error.message}`;
+          throw error;
+        }
+        const signal = request.signal;
+        if (signal.aborted) return reject(signal.reason);
+        const id = ++lastRequest;
+        pending.set(id, { resolve, reject });
+        const headers = [...request.headers].map(([name, value]) => `${name}: ${value}\n`).join("");
+        call("fetch", id, request.method, request.url, headers, request[INTERNAL](), request.mode, request.credentials);
+        signal.addEventListener("abort", () => {
+          if (!pending.delete(id)) return;
+          call("abortFetch", id);
+          reject(signal.reason);
+        });
+      });
+
+    // The engine reports the outcome of a request.
+    const fetched = (id, type, status, statusText, url, headerLines, body) => {
+      const request = pending.get(id);
+      if (!pending.delete(id)) return;
+      if (type === "error") return request.reject(new TypeError("Failed to fetch"));
+      const headers = headerLines
+        .split("\n")
+        .filter((line) => line !== "")
+        .map((line) => [line.slice(0, line.indexOf(": ")), line.slice(line.indexOf(": ") + 2)]);
+      const init = { status, statusText, headers };
+      init[INTERNAL] = { type, url };
+      request.resolve(new Response([101, 103, 204, 205, 304].includes(status) || type === "opaque" ? null : body, init));
+    };
+
+    return { Headers, Request, Response, AbortController, AbortSignal, fetch, fetched };
+  };
+
+  Object.defineProperty(globalThis, "fetch", {
+    configurable: true,
+    writable: true,
+    value: (input, init = undefined) => fetching().fetch(input, init),
+  });
+  for (const name of ["Headers", "Request", "Response", "AbortController", "AbortSignal"]) {
+    Object.defineProperty(globalThis, name, {
+      configurable: true,
+      get() {
+        const value = fetching()[name];
+        Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
+        return value;
+      },
+      set(value) {
+        Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
+      },
+    });
+  }
 
   // ---- What the user does: focus, clicks, keys ----
   //
@@ -1672,6 +2071,8 @@
     pointerUp: (...args) => user().pointerUp(...args),
     keyDown: (...args) => user().keyDown(...args),
     keyUp: (...args) => user().keyUp(...args),
+    // A request that a script made with `fetch` has ended.
+    fetched: (...outcome) => fetching().fetched(...outcome),
     // Makes what `promise` is fulfilled with (a string) the answer of the
     // helper call that was given `token`. The helper returns undefined.
     later(token, promise) {

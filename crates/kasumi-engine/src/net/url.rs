@@ -67,6 +67,23 @@ impl Url {
         self.port.or_else(|| default_port(&self.scheme)).unwrap_or(0)
     }
 
+    pub fn scheme(&self) -> &str {
+        &self.scheme
+    }
+
+    /// The serialization of the URL's origin (HTML §7.1.1): `http://host:8080`.
+    pub fn origin(&self) -> String {
+        format!("{}://{}", self.scheme, self.authority())
+    }
+
+    /// The URL without its fragment.
+    pub fn without_fragment(&self) -> &str {
+        match &self.fragment {
+            Some(fragment) => &self.href[..self.href.len() - fragment.len() - 1],
+            None => &self.href,
+        }
+    }
+
     pub fn has_credentials(&self) -> bool {
         !self.username.is_empty() || !self.password.is_empty()
     }

@@ -2,5 +2,6 @@
 
 pub(crate) mod coding;
 pub(crate) mod encoding;
+pub(crate) mod fetch;
 pub(crate) mod http;
 pub(crate) mod url;

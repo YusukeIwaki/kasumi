@@ -117,6 +117,20 @@ BiDi:
 - `browsingContext.getTree` は iframe の子コンテキストを入れ子で返す(下の「iframe」)
 - イベント: `browsingContext.contextCreated` / `browsingContext.contextDestroyed` / `navigationStarted` / `navigationFailed` / `navigationAborted` / `domContentLoaded` / `load`
 
+## fetch と CORS
+
+スクリプトの `fetch` は 2 つに分かれている。
+
+- スクリプトから見える部分(`Headers` / `Request` / `Response` / `AbortController`)は `prelude.js`。初めて使われたときに作る。
+- **送ってよいか、応答をどこまで読ませてよいかの判定は `net/fetch.rs`(Rust)。** 同一オリジンポリシーと CORS が縛る相手はページ自身なので、ページのスクリプトが触れる側には置かない。`prelude.js` 側の検査は、Chromium と同じ例外を投げるためのもの。
+
+流れ: スクリプトが `fetch` を呼ぶと要求がページに積まれ、イベントループ(`runtime.rs` の `start_requests`)が拾う。別オリジンで、単純でないメソッドやヘッダーを含むときは、先に `OPTIONS`(preflight)を送り、許可されたら本番の要求を送る。許可は `Access-Control-Max-Age`(既定 5 秒、上限 2 時間)のあいだ覚える。応答が届くと `__kasumi.fetched` でスクリプトに渡す。失敗の理由はスクリプトには伝えず(`TypeError: Failed to fetch`)、標準エラーに `kasumi: warning: …` として出す。
+
+正しさは Chromium との一致で確かめる: `tests/bidi/fetch.cases.ts` のスクリプトを両方で走らせ、スクリプトが見た結果と、サーバーに届いた要求(メソッド、`Origin`、`Referer`、`Access-Control-Request-*` など)を比べる。Chromium 側の記録は `bun tools/fetch-capture.ts` が `fetch.chromium.json` に書く。
+
+- 仕様と違って Chromium に合わせた点: `Access-Control-Allow-Headers: *` は `Authorization` も許す。
+- 未対応: リダイレクト(ネットワークエラーにする。#27)、cookie などの資格情報(送らない。`credentials: "include"` のときの許可の判定だけは行う。#29)、`Sec-Fetch-*` ヘッダー(same-site の判定に Public Suffix List が要る)、テキスト以外の本文、`XMLHttpRequest`、ストリーミング(いずれも #21 の続き)。
+
 ## スクリプトの値の受け渡し
 
 オブジェクトやノードはレルムの外に出せないので、BiDi の RemoteValue への直列化と LocalValue からの復元は、**レルムの中で動く JavaScript**(`kasumi-bidi/src/modules/script.js`)が行う。

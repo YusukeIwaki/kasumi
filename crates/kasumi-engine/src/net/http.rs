@@ -26,6 +26,8 @@ const PER_HOST: usize = 6;
 
 pub(crate) struct Response {
     pub status: u16,
+    /// The reason phrase of the status line: `Not Found`.
+    pub status_text: String,
     /// Header names are lowercased.
     pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
@@ -104,20 +106,44 @@ impl Client {
         }
     }
 
-    /// Starts a GET request. Its outcome is delivered by [`Client::wait`].
+    /// Starts a GET request for a document or one of its resources. Its
+    /// outcome is delivered by [`Client::wait`].
     pub fn get(&mut self, url: &Url) -> RequestId {
+        let accept = ("Accept".to_owned(), "text/html,application/xhtml+xml,*/*;q=0.8".to_owned());
+        self.request("GET", url, &[accept], &[])
+    }
+
+    /// Starts a request. `headers` come after the ones every request has
+    /// (`Host`, `User-Agent`, `Accept-Encoding`); `Content-Length` is added.
+    /// The outcome is delivered by [`Client::wait`].
+    pub fn request(
+        &mut self,
+        method: &str,
+        url: &Url,
+        headers: &[(String, String)],
+        body: &[u8],
+    ) -> RequestId {
         self.next_request += 1;
         let id = RequestId(self.next_request);
-        let request = format!(
-            "GET {} HTTP/1.1\r\n\
+        let mut request = format!(
+            "{method} {} HTTP/1.1\r\n\
              Host: {}\r\n\
              User-Agent: kasumi/{}\r\n\
-             Accept: text/html,application/xhtml+xml,*/*;q=0.8\r\n\
-             Accept-Encoding: gzip, deflate\r\n\r\n",
+             Accept-Encoding: gzip, deflate\r\n",
             url.target(),
             url.authority(),
             env!("CARGO_PKG_VERSION"),
         );
+        for (name, value) in headers {
+            request.push_str(&format!("{name}: {value}\r\n"));
+        }
+        // RFC 9110 §8.6: a method that defines a body announces its length even when empty.
+        if !body.is_empty() || matches!(method, "POST" | "PUT" | "PATCH") {
+            request.push_str(&format!("Content-Length: {}\r\n", body.len()));
+        }
+        request.push_str("\r\n");
+        let mut request = request.into_bytes();
+        request.extend_from_slice(body);
         let security = if url.secure() {
             Security::Tls { verify: !self.accept_insecure_certificates }
         } else {
@@ -127,9 +153,9 @@ impl Client {
             id,
             origin: (security, url.host().to_owned(), url.port()),
             href: url.href.clone(),
-            request: request.into_bytes(),
+            request,
             sent: 0,
-            parser: Parser::default(),
+            parser: Parser { head: method == "HEAD", ..Parser::default() },
             deadline: Instant::now() + TIMEOUT,
         });
         id
@@ -280,7 +306,7 @@ impl Client {
                     // The server closed a kept-alive connection just as it was
                     // reused (RFC 9112 §9.3.1): the request is sent again.
                     exchange.sent = 0;
-                    exchange.parser = Parser::default();
+                    exchange.parser = Parser { head: exchange.parser.head, ..Parser::default() };
                     self.dispatch(exchange);
                 } else {
                     self.done.push(failure(&exchange, &reason));
@@ -328,7 +354,7 @@ impl Client {
 }
 
 fn failure(exchange: &Exchange, reason: &str) -> Outcome {
-    (exchange.id, Err(format!("GET {} failed: {reason}", exchange.href)))
+    (exchange.id, Err(format!("the request for {} failed: {reason}", exchange.href)))
 }
 
 #[derive(Default)]
@@ -358,6 +384,8 @@ struct Parser {
     decoder: Option<Decoder>,
     /// The connection can carry another exchange after this response.
     persistent: bool,
+    /// The response answers a HEAD request: it has headers and no body.
+    head: bool,
 }
 
 impl Default for Parser {
@@ -365,9 +393,15 @@ impl Default for Parser {
         Parser {
             stage: Stage::default(),
             pending: Vec::new(),
-            response: Response { status: 0, headers: Vec::new(), body: Vec::new() },
+            response: Response {
+                status: 0,
+                status_text: String::new(),
+                headers: Vec::new(),
+                body: Vec::new(),
+            },
             decoder: None,
             persistent: false,
+            head: false,
         }
     }
 }
@@ -434,6 +468,7 @@ impl Parser {
                         return Err(format!("malformed status line: {line:?}"));
                     };
                     self.response.status = status;
+                    self.response.status_text = parts.next().unwrap_or_default().to_owned();
                     self.persistent = version == "HTTP/1.1";
                     self.stage = Stage::Headers;
                 }
@@ -518,7 +553,7 @@ impl Parser {
             self.persistent = false;
         }
         self.decoder = Decoder::for_coding(self.response.header("content-encoding"))?;
-        if status == 204 || status == 304 {
+        if status == 204 || status == 304 || self.head {
             return Ok(Stage::Done);
         }
         if has_token("transfer-encoding", "chunked") {

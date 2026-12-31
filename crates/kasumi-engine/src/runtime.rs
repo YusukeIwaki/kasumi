@@ -17,6 +17,7 @@ use kasumi_tls::{Reactor, Waker};
 use crate::dom::{Document, NodeData, NodeId};
 use crate::js::{self, Page, Stylesheet};
 use crate::net::encoding;
+use crate::net::fetch::{Allowance, Exposure, Fetch};
 use crate::net::http::{Client, RequestId, Response};
 use crate::net::url::{self, Url, UrlError};
 use crate::style::AuthorStyles;
@@ -260,6 +261,11 @@ enum Purpose {
     DeferredScript(usize),
     /// The style sheet at this URL.
     Stylesheet(String),
+    /// A request of a script, which knows it by this number, asking the
+    /// other origin whether the request may be made (the CORS preflight).
+    Preflight(u64, Box<Fetch>),
+    /// A request of a script.
+    Script(u64, Box<Fetch>),
 }
 
 struct Runtime {
@@ -267,6 +273,9 @@ struct Runtime {
     contexts: Vec<BrowsingContext>,
     /// The contexts of iframes that have not been loaded.
     frames: Vec<Frame>,
+    /// What other origins have allowed in answer to a preflight, by the
+    /// origin that asked and the URL it asked about.
+    preflights: HashMap<(String, String), Allowance>,
     next_answer: u64,
     /// The helper calls that wait for an answer, by their token.
     answers: HashMap<u64, PendingAnswer>,
@@ -317,6 +326,7 @@ pub(crate) fn spawn() -> (Sender<Request>, Waker) {
                 next_context: 0,
                 next_realm: 0,
                 next_navigation: 0,
+                preflights: HashMap::new(),
                 next_answer: 0,
                 answers: HashMap::new(),
                 subscribers: Vec::new(),
@@ -340,6 +350,7 @@ pub(crate) fn spawn() -> (Sender<Request>, Waker) {
                 }
                 runtime.run_timers();
                 runtime.follow_links();
+                runtime.start_requests();
                 runtime.deliver_answers();
                 let now = Instant::now();
                 let timer = runtime
@@ -353,6 +364,7 @@ pub(crate) fn spawn() -> (Sender<Request>, Waker) {
                     runtime.receive(request, response);
                 }
                 runtime.follow_links();
+                runtime.start_requests();
                 runtime.deliver_answers();
             }
         })
@@ -503,6 +515,82 @@ impl Runtime {
                 }
             }
         }
+    }
+
+    /// Sends the requests that scripts have made since the last look, and
+    /// drops the ones they have given up on.
+    fn start_requests(&mut self) {
+        let mut started = Vec::new();
+        let mut aborted = Vec::new();
+        for context in &self.contexts {
+            let mut page = context.page.borrow_mut();
+            let (origin, referrer) = match &page.url {
+                Some(url) => (url.origin(), Some(url.clone())),
+                None => ("null".to_owned(), None),
+            };
+            for request in page.requests.drain(..) {
+                let fetch = Fetch {
+                    method: request.method,
+                    url: request.url,
+                    headers: request.headers,
+                    body: request.body,
+                    mode: request.mode,
+                    credentials: request.credentials,
+                    origin: origin.clone(),
+                    referrer: referrer.clone(),
+                };
+                started.push((context.info.id.clone(), request.id, Box::new(fetch)));
+            }
+            aborted.extend(page.aborted.drain(..).map(|script| (context.info.id.clone(), script)));
+        }
+        for (id, script, fetch) in started {
+            if let Some(reason) = fetch.refusal() {
+                self.fail_request(&id, script, &fetch, &reason);
+            } else if fetch.needs_preflight()
+                && !self
+                    .preflights
+                    .get(&(fetch.origin.clone(), fetch.url.href.clone()))
+                    .is_some_and(|allowance| allowance.covers(&fetch))
+            {
+                let request =
+                    self.client.request("OPTIONS", &fetch.url, &fetch.preflight_headers(), &[]);
+                self.fetches.insert(request, (id, Purpose::Preflight(script, fetch)));
+            } else {
+                self.send(&id, script, fetch);
+            }
+        }
+        for (id, script) in aborted {
+            let client = &mut self.client;
+            self.fetches.retain(|request, (context, purpose)| {
+                let found = *context == id
+                    && matches!(purpose, Purpose::Preflight(number, _) | Purpose::Script(number, _) if *number == script);
+                if found {
+                    client.cancel(*request);
+                }
+                !found
+            });
+        }
+    }
+
+    /// Sends a request of a script that may be sent.
+    fn send(&mut self, id: &str, script: u64, fetch: Box<Fetch>) {
+        let body = fetch.body.as_deref().unwrap_or_default();
+        let request =
+            self.client.request(&fetch.method, &fetch.url, &fetch.request_headers(), body);
+        self.fetches.insert(request, (id.to_owned(), Purpose::Script(script, fetch)));
+    }
+
+    /// Tells a script that its request failed. Like a browser, it does not
+    /// tell the script why: that goes to the log.
+    fn fail_request(&mut self, id: &str, script: u64, fetch: &Fetch, reason: &str) {
+        let Ok(context) = self.context(id) else { return };
+        // A failure of the network names the request already.
+        let failure = match reason.starts_with("the request for") {
+            true => reason.to_owned(),
+            false => format!("the request for {} failed: {reason}", fetch.url.href),
+        };
+        warn(&format!("{}: {failure}", context.info.url));
+        context.fire("fetched", &format!("{script}, \"error\", 0, \"\", \"\", \"\", \"\""));
     }
 
     /// Passes on the answers that helpers promised and that have arrived.
@@ -1009,6 +1097,45 @@ impl Runtime {
                     *slot = text(response).map_or(Deferred::Failed, Deferred::Ready);
                 }
                 self.advance(&id);
+            }
+            Purpose::Preflight(script, fetch) => {
+                let allowed = response.and_then(|response| fetch.check_preflight(&response));
+                match allowed {
+                    Ok(allowance) => {
+                        let key = (fetch.origin.clone(), fetch.url.href.clone());
+                        self.preflights.insert(key, allowance);
+                        self.send(&id, script, fetch);
+                    }
+                    Err(reason) => self.fail_request(&id, script, &fetch, &reason),
+                }
+            }
+            Purpose::Script(script, fetch) => {
+                let checked = response.and_then(|response| {
+                    fetch.check_response(&response).map(|exposure| (response, exposure))
+                });
+                let (response, exposure) = match checked {
+                    Ok(checked) => checked,
+                    Err(reason) => return self.fail_request(&id, script, &fetch, &reason),
+                };
+                let headers: String = fetch
+                    .visible_headers(&response, exposure)
+                    .iter()
+                    .map(|(name, value)| format!("{name}: {value}\n"))
+                    .collect();
+                // An opaque response shows nothing of what arrived.
+                let arguments = match exposure {
+                    Exposure::Opaque => format!("{script}, \"opaque\", 0, \"\", \"\", \"\", \"\""),
+                    _ => format!(
+                        "{script}, {}, {}, {}, {}, {}, {}",
+                        js_string(exposure.name()),
+                        response.status,
+                        js_string(&response.status_text),
+                        js_string(fetch.url.without_fragment()),
+                        js_string(&headers),
+                        js_string(&String::from_utf8_lossy(&response.body)),
+                    ),
+                };
+                context.fire("fetched", &arguments);
             }
             Purpose::Stylesheet(href) => {
                 let sheet = text(response).map_or(Stylesheet::Failed, Stylesheet::Loaded);

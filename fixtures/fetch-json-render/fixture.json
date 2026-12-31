@@ -1,0 +1,6 @@
+{
+  "description": "fetch で取った JSON から表とリストを組み立てるページ(/)と、組み立て終えた状態を最初から持つページ(/after.html)。ゴールデンは後者だけで、tests/bidi/fetch.test.ts が / の終わった状態を after のゴールデンと比べる。API は server.ts。",
+  "pages": [
+    { "name": "after", "path": "/after.html", "a11y": "pass", "image": "pass" }
+  ]
+}
