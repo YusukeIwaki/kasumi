@@ -1,0 +1,6 @@
+RootWebArea "z-index of inline boxes" focused
+  StaticText "XXXXXXXX"
+  StaticText "XXXXXXXX"
+  StaticText "XXXXXXXX"
+  StaticText "XXXXXXXX"
+  StaticText "XX"

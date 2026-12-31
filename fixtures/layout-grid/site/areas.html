@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Grid areas</title>
+<style>
+body { margin: 0 }
+.grid { display: grid; margin: 12px; gap: 12px }
+.grid > * { background: #203060; min-height: 50px }
+.grid > .b { background: #c04020 }
+.grid > .c { background: #ffd040 }
+.grid > .d { background: #40a060 }
+</style>
+</head>
+<body>
+<div class="grid" style="grid-template-columns: 240px 1fr 200px; grid-template-rows: 60px 160px 50px; grid-template-areas: 'head head head' 'side main aside' 'side foot foot'"><div class="c" style="grid-area: foot"></div><div style="grid-area: head"></div><div class="b" style="grid-area: side"></div><div class="d" style="grid-area: main"></div><div class="c" style="grid-area: aside"></div></div>
+<div class="grid" style="grid-template-columns: 1fr 1fr 1fr 1fr; grid-template-areas: 'a a . b' 'c . . b'"><div style="grid-area: a"></div><div class="b" style="grid-area: b"></div><div class="c" style="grid-area: c"></div><div class="d"></div><div class="d"></div></div>
+<div class="grid" style="grid-template-columns: [full-start] 100px [content-start] 1fr [content-end] 100px [full-end]"><div style="grid-column: full"></div><div class="b" style="grid-column: content"></div><div class="c" style="grid-column: content-start / full-end"></div><div class="d" style="grid-column: full-start / content-end"></div></div>
+<div class="grid" style="grid-template-columns: [left] 300px [middle] 300px [right] 1fr [end]; grid-template-rows: [top] 50px [bottom] 50px"><div style="grid-column: middle / end; grid-row: top"></div><div class="b" style="grid-column-start: left; grid-row: bottom"></div><div class="c" style="grid-column: right; grid-row: bottom"></div></div>
+<div class="grid" style="grid-template-columns: 200px 1fr; grid-template-areas: 'nav body'"><div class="b" style="grid-row: 1; grid-column: body-start / body-end"></div><div style="grid-row: 1; grid-column-start: nav-start; grid-column-end: nav-end"></div><div class="c" style="grid-area: 2 / 1 / 3 / 3"></div></div>
+</body>
+</html>

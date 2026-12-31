@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>z-index of inline boxes</title>
+<style>
+body { margin: 0; font-size: 120px; font-family: monospace }
+.stage { position: relative; height: 240px; margin-bottom: 10px }
+.cover { position: absolute; left: 150px; top: 30px; width: 500px; height: 150px; background: #102040 }
+span { color: #ffd040 }
+</style>
+</head>
+<body>
+<!-- The inline box is over the absolute box that comes after it when its
+     z-index is higher, under it without one or with a lower one, and behind
+     the block it is in when its z-index is negative. -->
+<div class="stage"><span style="position: relative; z-index: 2">XXXXXXXX</span><div class="cover" style="z-index: 1"></div></div>
+<div class="stage"><span style="position: relative">XXXXXXXX</span><div class="cover"></div></div>
+<div class="stage"><span style="position: relative; z-index: 1">XXXXXXXX</span><div class="cover" style="z-index: 2"></div></div>
+<div class="stage" style="width: 700px; background: #d02020; z-index: 0"><span style="position: relative; z-index: -1">XXXXXXXX</span><span style="position: relative; left: 40px; top: 60px; z-index: 1; color: #40a060">XX</span></div>
+</body>
+</html>

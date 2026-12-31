@@ -1,0 +1,12 @@
+RootWebArea "Grid sizing" focused
+  StaticText "several short words here"
+  StaticText "several short words here"
+  StaticText "several short words that go past the limit of the column"
+  StaticText "short"
+  StaticText "several short words here"
+  StaticText "several short words"
+  StaticText "one"
+  StaticText "two"
+  StaticText "three"
+  StaticText "four"
+  StaticText "end"

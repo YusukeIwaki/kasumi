@@ -156,6 +156,10 @@ enum Inline {
         /// The lines of `text-decoration`: under the text, through it, how
         /// thick, and their color.
         lines: (bool, bool, f32, Color),
+        /// The stacking layer of the positioned inline box the word is in,
+        /// or zero, and how far `position: relative` moves it.
+        layer: u32,
+        offset: (f32, f32),
     },
     Space {
         width: f32,
@@ -554,7 +558,10 @@ impl Layout<'_> {
                     self.flex(id, style, content_width, inner_height, &mut content);
             }
             Inner::Grid => {
-                (content_height, max_content) = self.grid(id, style, content_width, &mut content);
+                let inner_height =
+                    given_height.map(|height| (height - top_edge - bottom_edge).max(0.0));
+                (content_height, max_content) =
+                    self.grid(id, style, content_width, inner_height, &mut content);
             }
             Inner::Table => {
                 let auto = forced.width.is_none() && specified.is_none();
@@ -1122,7 +1129,10 @@ impl Layout<'_> {
                 };
             for (start, item) in line.drain(..) {
                 match item {
-                    Inline::Word { width, font_size, color, owner, lines, .. } => {
+                    Inline::Word {
+                        width, font_size, color, owner, lines, layer, offset, ..
+                    } => {
+                        let first = fragment.rects.len();
                         if let Some(owner) = owner {
                             let area = Rect::area(owner, shift + start, top, width, height);
                             fragment.rects.push(area);
@@ -1149,6 +1159,10 @@ impl Layout<'_> {
                                 color: line_color,
                                 ..Rect::BLANK
                             });
+                        }
+                        for rect in &mut fragment.rects[first..] {
+                            (rect.x, rect.y) = (rect.x + offset.0, rect.y + offset.1);
+                            rect.layer = layer;
                         }
                     }
                     Inline::Box { fragment: inner, align, .. } => {
@@ -1221,6 +1235,8 @@ impl Layout<'_> {
                         style.decoration_thickness.unwrap_or((style.font_size / 16.0).max(1.0)),
                         style.color,
                     ),
+                    layer: 0,
+                    offset: (0.0, 0.0),
                 });
                 word.clear();
             }
@@ -1264,8 +1280,51 @@ impl Layout<'_> {
             return;
         }
         if style.display == Display::Inline && intrinsic.is_none() {
+            let first = items.len();
+            let first_layer = self.layers.borrow().len();
+            let order = self.sequence.get();
+            self.sequence.set(order + 1);
             for child in self.children(id) {
                 self.inline_items(child, style, available, items);
+            }
+            if style.position == Position::Static {
+                return;
+            }
+            // CSS 2 §9.9.1: a positioned inline box is a layer of its own, as
+            // a positioned block is.
+            let dx = style.inset[LEFT]
+                .resolve_or(available)
+                .or(style.inset[RIGHT].resolve_or(available).map(|v| -v));
+            let dy = style.inset[TOP]
+                .resolve_or(0.0)
+                .or(style.inset[BOTTOM].resolve_or(0.0).map(|v| -v));
+            let moved = (dx.unwrap_or(0.0), dy.unwrap_or(0.0));
+            let mut layers = self.layers.borrow_mut();
+            layers.push(Layer { parent: None, z: style.z_index.unwrap_or(0), order });
+            let id = layers.len() as u32;
+            if style.z_index.is_some() {
+                for layer in &mut layers[first_layer..id as usize - 1] {
+                    layer.parent.get_or_insert(id);
+                }
+            }
+            for item in &mut items[first..] {
+                match item {
+                    Inline::Word { layer, offset, .. } => {
+                        if *layer == 0 {
+                            *layer = id;
+                        }
+                        *offset = (offset.0 + moved.0, offset.1 + moved.1);
+                    }
+                    Inline::Box { fragment, .. } => {
+                        for rect in &mut fragment.rects {
+                            (rect.x, rect.y) = (rect.x + moved.0, rect.y + moved.1);
+                            if rect.layer == 0 {
+                                rect.layer = id;
+                            }
+                        }
+                    }
+                    Inline::Space { .. } | Inline::Break => {}
+                }
             }
             return;
         }
@@ -1473,14 +1532,21 @@ impl Layout<'_> {
     /// their lines or automatically, row by row. Appends the items to
     /// `output`, relative to the content box, and returns the content height
     /// and the max-content width.
-    fn grid(&self, id: NodeId, style: &Style, width: f32, output: &mut Vec<Rect>) -> (f32, f32) {
+    fn grid(
+        &self,
+        id: NodeId,
+        style: &Style,
+        width: f32,
+        height: Option<f32>,
+        output: &mut Vec<Rect>,
+    ) -> (f32, f32) {
         let Some(grid) = self.styles.grid(id) else { return (0.0, 0.0) };
         let (row_gap, column_gap) = (style.gap[0], style.gap[1]);
         let minimum = |track: &Track| match track {
             Track::Px(px) => *px,
             Track::Fraction(fraction) => fraction * width,
             Track::Fr(_, minimum) => *minimum,
-            Track::Auto => 0.0,
+            _ => 0.0,
         };
         // §7.2.3.2: auto-fill repeats the tracks as often as they fit.
         let mut columns = grid.columns.clone();
@@ -1490,11 +1556,14 @@ impl Layout<'_> {
             let count = (((width + column_gap) / once.max(1.0)).floor() as usize).clamp(1, 1000);
             columns = columns.repeat(count);
         }
-        if columns.is_empty() {
-            columns.push(Track::Fr(1.0, 0.0));
-        }
-        let count = columns.len();
 
+        /// An item on one axis: the track it starts at, if it says, and how
+        /// many tracks it covers.
+        #[derive(Clone, Copy)]
+        struct Span {
+            start: Option<usize>,
+            tracks: usize,
+        }
         struct Item {
             node: NodeId,
             column: usize,
@@ -1502,85 +1571,177 @@ impl Layout<'_> {
             row: usize,
             rows: usize,
         }
-        // §8.3: a line counted from the end is that many lines before the last one.
-        let line = |line: i32, tracks: usize| match line {
-            line if line > 0 => (line - 1) as usize,
-            line => (tracks as i32 + 1 + line).max(0) as usize,
-        };
-        let mut items: Vec<Item> = Vec::new();
-        let mut taken: Vec<Vec<bool>> = Vec::new();
-        let mut cursor = (0usize, 0usize);
-        for node in self.children(id) {
-            let Some(item) = self.style(node) else { continue };
-            if matches!(item.position, Position::Absolute | Position::Fixed) {
-                continue;
-            }
-            let [across, down] = item.grid_area;
-            let extent = |area: crate::style::GridLine, tracks: usize| match (area.start, area.end)
-            {
-                (Some(start), Some(end)) => {
-                    let (start, end) = (line(start, tracks), line(end, tracks));
-                    (Some(start.min(end)), start.abs_diff(end).max(1))
-                }
-                (Some(start), None) => (Some(line(start, tracks)), area.span as usize),
-                (None, Some(end)) => {
-                    let end = line(end, tracks);
-                    (Some(end.saturating_sub(area.span as usize)), area.span as usize)
-                }
-                (None, None) => (None, area.span as usize),
+        // §8.3: a line counted from the end is that many lines before the
+        // last one of the template.
+        let span = |area: crate::style::GridLine, explicit: usize| {
+            let line = |line: i32| match line {
+                line if line > 0 => (line - 1) as usize,
+                line => (explicit as i32 + 1 + line).max(0) as usize,
             };
-            let (column, spanned) = extent(across, count);
-            let spanned = spanned.min(count);
-            let column = column.map(|column| column.min(count - spanned));
-            let (row, rows) = extent(down, grid.rows.len());
-            let free = |taken: &Vec<Vec<bool>>, row: usize, column: usize| {
-                (row..row + rows).all(|r| {
-                    (column..column + spanned).all(|c| {
-                        !taken.get(r).and_then(|slots| slots.get(c)).copied().unwrap_or(false)
+            let tracks = area.span as usize;
+            match (area.start, area.end) {
+                (Some(start), Some(end)) => {
+                    let (start, end) = (line(start), line(end));
+                    Span { start: Some(start.min(end)), tracks: start.abs_diff(end).max(1) }
+                }
+                (Some(start), None) => Span { start: Some(line(start)), tracks },
+                (None, Some(end)) => Span { start: Some(line(end).saturating_sub(tracks)), tracks },
+                (None, None) => Span { start: None, tracks },
+            }
+        };
+        let nodes: Vec<NodeId> = self
+            .children(id)
+            .into_iter()
+            .filter(|node| {
+                self.style(*node).is_some_and(|item| {
+                    !matches!(item.position, Position::Absolute | Position::Fixed)
+                })
+            })
+            .collect();
+        // Placement is told in terms of the flow: `minor` is the axis that
+        // automatic placement fills first (columns, unless the flow is by
+        // column), `major` the one it grows along.
+        let by_column = grid.flow_column;
+        let spans: Vec<(Span, Span)> = nodes
+            .iter()
+            .map(|node| {
+                let [across, down] =
+                    self.style(*node).map_or([crate::style::GridLine::AUTO; 2], |s| s.grid_area);
+                let (across, down) = (span(across, columns.len()), span(down, grid.rows.len()));
+                if by_column { (down, across) } else { (across, down) }
+            })
+            .collect();
+        // §8.5 step 2: the tracks of the template, and those that placed
+        // items and wide items need.
+        let explicit_minor = if by_column { grid.rows.len() } else { columns.len() };
+        let minor_count = spans
+            .iter()
+            .map(|(minor, _)| minor.start.unwrap_or(0) + minor.tracks)
+            .fold(explicit_minor.max(1), usize::max)
+            .min(1000);
+        let mut taken: Vec<Vec<bool>> = Vec::new();
+        let free = |taken: &Vec<Vec<bool>>, major: usize, minor: usize, size: (usize, usize)| {
+            minor + size.1 <= minor_count
+                && (major..major + size.0).all(|a| {
+                    (minor..minor + size.1).all(|b| {
+                        !taken.get(a).and_then(|slots| slots.get(b)).copied().unwrap_or(false)
                     })
                 })
-            };
-            // §8.5: a placed item goes where it says; the others take the
-            // next free slot after the last one that was placed automatically.
-            let (row, column) = match (row, column) {
-                (Some(row), Some(column)) => (row, column),
-                (Some(row), None) => {
-                    let column = (0..=count - spanned).find(|c| free(&taken, row, *c)).unwrap_or(0);
-                    (row, column)
+        };
+        let mut placed: Vec<Option<(usize, usize)>> = vec![None; nodes.len()];
+        let mut occupy = |taken: &mut Vec<Vec<bool>>, index: usize, major: usize, minor: usize| {
+            let (minor_span, major_span) = spans[index];
+            let minor = minor.min(minor_count.saturating_sub(minor_span.tracks));
+            let ends = (major + major_span.tracks, (minor + minor_span.tracks).min(minor_count));
+            if taken.len() < ends.0 {
+                taken.resize(ends.0, vec![false; minor_count]);
+            }
+            for slots in &mut taken[major..ends.0] {
+                slots[minor..ends.1].fill(true);
+            }
+            placed[index] = Some((major, minor));
+        };
+        // Steps 1 and 2: the items that say where they are along the major
+        // axis, first those that say both.
+        for (index, (minor, major)) in spans.iter().enumerate() {
+            if let (Some(minor), Some(major)) = (minor.start, major.start) {
+                occupy(&mut taken, index, major, minor);
+            }
+        }
+        for (index, (minor, major)) in spans.iter().enumerate() {
+            if let (None, Some(at)) = (minor.start, major.start) {
+                let (major, size) = (at, (major.tracks, minor.tracks));
+                let minor = (0..minor_count).find(|b| free(&taken, major, *b, size)).unwrap_or(0);
+                occupy(&mut taken, index, major, minor);
+            }
+        }
+        // Step 4: the others take the next free slot after the last one that
+        // was placed, or the first free slot at all when the flow is dense.
+        let mut cursor = (0usize, 0usize);
+        for (index, (minor, major)) in spans.iter().enumerate() {
+            if major.start.is_some() {
+                continue;
+            }
+            let size = (major.tracks, minor.tracks.min(minor_count));
+            if grid.dense {
+                cursor = (0, 0);
+            }
+            match minor.start {
+                Some(minor) => {
+                    if minor < cursor.1 {
+                        cursor.0 += 1;
+                    }
+                    while !free(&taken, cursor.0, minor, size) {
+                        cursor.0 += 1;
+                    }
+                    cursor.1 = minor;
                 }
-                (None, Some(column)) => {
-                    let row = (cursor.0..).find(|r| free(&taken, *r, column)).unwrap_or(0);
-                    (row, column)
-                }
-                (None, None) => {
-                    let (mut row, mut column) = cursor;
-                    while column + spanned > count || !free(&taken, row, column) {
-                        column += 1;
-                        if column + spanned > count {
-                            (row, column) = (row + 1, 0);
+                None => {
+                    while !free(&taken, cursor.0, cursor.1, size) {
+                        cursor.1 += 1;
+                        if cursor.1 + size.1 > minor_count {
+                            cursor = (cursor.0 + 1, 0);
                         }
                     }
-                    cursor = (row, column + spanned);
-                    (row, column)
                 }
-            };
-            if taken.len() < row + rows {
-                taken.resize(row + rows, vec![false; count]);
             }
-            for slots in &mut taken[row..row + rows] {
-                slots[column..column + spanned].fill(true);
-            }
-            items.push(Item { node, column, columns: spanned, row, rows });
+            occupy(&mut taken, index, cursor.0, cursor.1);
+        }
+        let major_count = taken.len();
+        let items: Vec<Item> = nodes
+            .iter()
+            .zip(&spans)
+            .zip(&placed)
+            .filter_map(|((node, (minor, major)), placed)| {
+                let (at_major, at_minor) = (*placed)?;
+                let minor_tracks = minor.tracks.min(minor_count);
+                let (column, columns, row, rows) = if by_column {
+                    (at_major, major.tracks, at_minor, minor_tracks)
+                } else {
+                    (at_minor, minor_tracks, at_major, major.tracks)
+                };
+                Some(Item { node: *node, column, columns, row, rows })
+            })
+            .collect();
+        let (column_count, row_count) =
+            if by_column { (major_count, minor_count) } else { (minor_count, major_count) };
+
+        // §7.6: the tracks past the template take the sizes of
+        // `grid-auto-columns` / `grid-auto-rows` in turn. A grid without
+        // columns has one, which takes the width there is.
+        let implicit = |tracks: &[Track], sizes: &[Track], index: usize| match sizes.len() {
+            0 => Track::Auto,
+            count => sizes[(index - tracks.len()) % count],
+        };
+        if columns.is_empty() && grid.auto_columns.is_empty() && column_count == 1 {
+            columns.push(Track::Fr(1.0, 0.0));
+        }
+        for index in columns.len()..column_count {
+            columns.push(implicit(&columns, &grid.auto_columns, index));
+        }
+        let count = columns.len();
+        if count == 0 {
+            return (0.0, 0.0);
         }
 
         // §12.3-12.7: fixed tracks, then content-sized ones, then the free
         // space is shared among the flexible tracks.
         let mut widths: Vec<f32> = columns.iter().map(minimum).collect();
         for item in items.iter().filter(|item| item.columns == 1) {
-            if columns[item.column] == Track::Auto {
-                let wanted = self.block(item.node, width, Forced::default()).max_content;
-                widths[item.column] = widths[item.column].max(wanted);
+            let track = columns[item.column];
+            if !matches!(
+                track,
+                Track::Auto | Track::MinContent | Track::MaxContent | Track::FitContent(_)
+            ) {
+                continue;
             }
+            let largest = || self.block(item.node, width, Forced::default()).max_content;
+            let wanted = match track {
+                Track::MinContent => self.min_content(item.node),
+                Track::FitContent(limit) => largest().min(limit.max(self.min_content(item.node))),
+                _ => largest(),
+            };
+            widths[item.column] = widths[item.column].max(wanted);
         }
         let gaps = column_gap * (count - 1) as f32;
         let flexible: f32 = columns
@@ -1617,35 +1778,78 @@ impl Layout<'_> {
                 + column_gap * (item.columns - 1) as f32;
             (x, across)
         };
-
-        // Rows are as tall as they are told, or as their tallest item.
-        let row_track = |row: usize| grid.rows.get(row).copied().unwrap_or(grid.auto_rows);
-        let mut heights: Vec<f32> = (0..taken.len())
-            .map(|row| match row_track(row) {
-                Track::Px(px) => px,
-                _ => 0.0,
-            })
-            .collect();
-        let natural = |item: &Item| {
-            let across = place(item).1;
-            self.block(item.node, across, Forced { width: Some(across), ..Forced::default() })
-                .height
+        // §11.3 and CSS Align §6.1: an item fills its area across unless it
+        // is aligned or has a width; then it is as wide as its content.
+        let justify = |item: &Item| {
+            let item_style = self.style(item.node);
+            let align =
+                item_style.and_then(|item| item.justify_self).unwrap_or(style.justify_items);
+            (align, item_style.is_some_and(|item| item.width != Size::Auto))
         };
+        let fragment = |item: &Item, height: Option<f32>| {
+            let across = place(item).1;
+            match justify(item) {
+                (Align::Stretch, false) => self.block(
+                    item.node,
+                    across,
+                    Forced { width: Some(across), height, center: false },
+                ),
+                _ => {
+                    let fitted = self.fit(item.node, across);
+                    match height {
+                        Some(_) => {
+                            let width = Some(fitted.width);
+                            self.block(item.node, across, Forced { width, height, center: false })
+                        }
+                        None => fitted,
+                    }
+                }
+            }
+        };
+
+        // Rows are as tall as they are told, or as their tallest item; the
+        // flexible ones share what is left of a height that is given.
+        let row_track = |row: usize| match grid.rows.get(row) {
+            Some(track) => *track,
+            None => implicit(&grid.rows, &grid.auto_rows, row),
+        };
+        let fixed = |row: usize| match (row_track(row), height) {
+            (Track::Px(px), _) => Some(px),
+            (Track::Fraction(fraction), Some(height)) => Some(fraction * height),
+            _ => None,
+        };
+        let mut heights: Vec<f32> = (0..row_count).map(|row| fixed(row).unwrap_or(0.0)).collect();
+        let flexible_row = |row: usize| matches!(row_track(row), Track::Fr(..)) && height.is_some();
+        let natural = |item: &Item| fragment(item, None).height;
         for item in items.iter().filter(|item| item.rows == 1) {
-            if !matches!(row_track(item.row), Track::Px(_)) {
+            if fixed(item.row).is_none() && !flexible_row(item.row) {
                 heights[item.row] = heights[item.row].max(natural(item));
             }
         }
         for item in items.iter().filter(|item| item.rows > 1) {
             let range = item.row..item.row + item.rows;
+            if range.clone().any(flexible_row) {
+                continue;
+            }
             let have: f32 =
                 heights[range.clone()].iter().sum::<f32>() + row_gap * (item.rows - 1) as f32;
             let missing = natural(item) - have;
-            let growable: Vec<usize> =
-                range.filter(|row| !matches!(row_track(*row), Track::Px(_))).collect();
+            let growable: Vec<usize> = range.filter(|row| fixed(*row).is_none()).collect();
             if missing > 0.0 {
                 for row in &growable {
                     heights[*row] += missing / growable.len() as f32;
+                }
+            }
+        }
+        if let Some(height) = height {
+            let shares: f32 = (0..row_count)
+                .map(|row| if let Track::Fr(share, _) = row_track(row) { share } else { 0.0 })
+                .sum();
+            let gaps = row_gap * row_count.saturating_sub(1) as f32;
+            let share = (height - gaps - heights.iter().sum::<f32>()).max(0.0) / shares.max(1.0);
+            for (row, used) in heights.iter_mut().enumerate() {
+                if let Track::Fr(shares, minimum) = row_track(row) {
+                    *used = (share * shares).max(minimum);
                 }
             }
         }
@@ -1659,18 +1863,52 @@ impl Layout<'_> {
             let align = item_style.and_then(|style| style.align_self).unwrap_or(style.align_items);
             let sized = item_style.is_some_and(|style| style.height != Size::Auto);
             let stretch = align == Align::Stretch && !sized;
-            let forced =
-                Forced { width: Some(across), height: stretch.then_some(down), center: false };
-            let fragment = self.block(item.node, across, forced);
+            let fragment = fragment(item, stretch.then_some(down));
             let offset = match align {
                 Align::Center => (down - fragment.height) / 2.0,
                 Align::End => down - fragment.height,
                 _ => 0.0,
             };
-            fragment.place(output, x, y + offset.max(0.0));
+            let inset = match justify(item).0 {
+                Align::Center => (across - fragment.width) / 2.0,
+                Align::End => across - fragment.width,
+                _ => 0.0,
+            };
+            fragment.place(output, x + inset.max(0.0), y + offset.max(0.0));
         }
         let height = heights.iter().sum::<f32>() + row_gap * heights.len().saturating_sub(1) as f32;
         (height, max_content)
+    }
+
+    /// The width of the widest word in a box, with the edges of the box: an
+    /// approximation of its min-content width (CSS Sizing §5.1).
+    fn min_content(&self, id: NodeId) -> f32 {
+        fn widest(layout: &Layout, id: NodeId, style: &Style) -> f32 {
+            let mut width = 0.0f32;
+            for child in layout.children(id) {
+                width = width.max(match (layout.text(child), layout.style(child)) {
+                    (Some(text), _) => text
+                        .split_ascii_whitespace()
+                        .map(|word| text_width(word, style))
+                        .fold(0.0, f32::max),
+                    (None, Some(style)) => match style.width {
+                        Size::Px(px) => px,
+                        _ => widest(layout, child, style),
+                    },
+                    _ => 0.0,
+                });
+            }
+            width
+        }
+        let Some(style) = self.style(id) else { return 0.0 };
+        let edges = style.border[LEFT]
+            + style.border[RIGHT]
+            + style.padding[LEFT].resolve(0.0)
+            + style.padding[RIGHT].resolve(0.0);
+        match style.width {
+            Size::Px(px) => px,
+            _ => widest(self, id, style) + edges,
+        }
     }
 
     /// A flex container (CSS Flexbox §9). Appends the items to `output`,

@@ -20,7 +20,7 @@ AI エージェントが使うための超軽量ブラウザエンジン。
 
 - **読み込み**: `http:` / `https:`(TLS は Linux と macOS)、リダイレクト、gzip / deflate、cookie。iframe は子コンテキストになり、中身は必要になるまで読み込まない
 - **HTML と CSS**: HTML のパース(`document.write` を含む)、カスケード、`@media` / `@supports` / `@layer` / `@container`、入れ子、`:has()`、`::before` / `::after` の生成内容
-- **レイアウトと描画**: ブロック、インライン、float、flex、grid(簡易版)、表、位置指定と `z-index`。文字はグリフではなく帯として描く
+- **レイアウトと描画**: ブロック、インライン、float、flex、grid、表、位置指定と `z-index`。文字はグリフではなく帯として描く
 - **スクリプト**: インライン、外部、`defer`、`async`、スクリプトが挿入したスクリプト。タイマー、Promise、`fetch`(CORS、ストリーミング)、XMLHttpRequest、履歴(`pushState`)
 - **DOM**: ノードの操作、イベント(`onclick="..."` を含む)、フォームと `select` の状態、`MutationObserver`、`getBoundingClientRect` / `getComputedStyle`
 - **BiDi**: `kasumi:accessibility.getTree`、`browsingContext.captureScreenshot`(範囲指定つき)、`script.evaluate` / `script.callFunction`、`browsingContext.locateNodes`、`input.performActions`(クリックとキー入力)、`navigate` / `reload` / `traverseHistory`、`storage`

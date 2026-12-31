@@ -270,6 +270,9 @@ pub(crate) struct Style {
     pub justify_content: Align,
     pub align_items: Align,
     pub align_self: Option<Align>,
+    /// `justify-items`, which the items of a grid container take up.
+    pub justify_items: Align,
+    pub justify_self: Option<Align>,
     /// Row gap and column gap, in pixels.
     pub gap: [f32; 2],
     pub flex_grow: f32,
@@ -332,7 +335,7 @@ pub(crate) struct GridLine {
 }
 
 impl GridLine {
-    const AUTO: GridLine = GridLine { start: None, end: None, span: 1 };
+    pub const AUTO: GridLine = GridLine { start: None, end: None, span: 1 };
 }
 
 /// What `display: grid` needs to know of its container (CSS Grid §7).
@@ -342,8 +345,27 @@ pub(crate) struct Grid {
     /// `repeat(auto-fill, ...)`: the tracks repeat as often as they fit.
     pub auto_repeat: bool,
     pub rows: Vec<Track>,
-    /// `grid-auto-rows`
-    pub auto_rows: Track,
+    /// `grid-auto-rows`: the sizes of the rows past the template, in turn.
+    pub auto_rows: Vec<Track>,
+    /// `grid-auto-columns`, likewise.
+    pub auto_columns: Vec<Track>,
+    /// `grid-auto-flow: column`: automatic placement fills columns, not rows.
+    pub flow_column: bool,
+    /// `grid-auto-flow: dense`: automatic placement goes back to fill holes.
+    pub dense: bool,
+    /// The names of the lines, with the lines counted from 0: those in the
+    /// templates, and `name-start` / `name-end` around each area of
+    /// `grid-template-areas` (CSS Grid §7.3.2). Columns, then rows.
+    names: [Vec<(String, usize)>; 2],
+}
+
+impl Grid {
+    /// The line a name stands for at the start or the end of an item (§8.3).
+    fn line(&self, axis: usize, name: &str, end: bool) -> Option<i32> {
+        let suffixed = format!("{name}{}", if end { "-end" } else { "-start" });
+        let find = |wanted: &str| self.names[axis].iter().find(|(name, _)| name == wanted);
+        find(&suffixed).or_else(|| find(name)).map(|(_, line)| *line as i32 + 1)
+    }
 }
 
 /// The size of a grid track.
@@ -355,6 +377,10 @@ pub(crate) enum Track {
     /// A share of the free space, and the minimum of `minmax(min, fr)` in pixels.
     Fr(f32, f32),
     Auto,
+    MinContent,
+    MaxContent,
+    /// `fit-content(limit)`
+    FitContent(f32),
 }
 
 impl Style {
@@ -406,6 +432,8 @@ impl Style {
         justify_content: Align::Start,
         align_items: Align::Stretch,
         align_self: None,
+        justify_items: Align::Stretch,
+        justify_self: None,
         gap: [0.0; 2],
         flex_grow: 0.0,
         flex_shrink: 1.0,
@@ -767,23 +795,55 @@ pub(crate) fn compute(
                 columns: Vec::new(),
                 auto_repeat: false,
                 rows: Vec::new(),
-                auto_rows: Track::Auto,
+                auto_rows: Vec::new(),
+                auto_columns: Vec::new(),
+                flow_column: false,
+                dense: false,
+                names: [Vec::new(), Vec::new()],
             };
+            let mut areas = Vec::new();
             for (_, declaration) in &matched {
-                let value = declaration.value.to_ascii_lowercase();
+                // Names keep their case.
+                let value = declaration.value.as_str();
+                let font_size = style.font_size;
                 match declaration.name.as_str() {
                     "grid-template-columns" => {
-                        (grid.columns, grid.auto_repeat) = tracks(&value, style.font_size);
+                        (grid.columns, grid.auto_repeat, grid.names[0]) = tracks(value, font_size);
                     }
-                    "grid-template-rows" => grid.rows = tracks(&value, style.font_size).0,
-                    "grid-auto-rows" => {
-                        let first = tracks(&value, style.font_size).0.into_iter().next();
-                        grid.auto_rows = first.unwrap_or(Track::Auto);
+                    "grid-template-rows" => {
+                        (grid.rows, _, grid.names[1]) = tracks(value, font_size);
                     }
+                    "grid-auto-rows" => grid.auto_rows = tracks(value, font_size).0,
+                    "grid-auto-columns" => grid.auto_columns = tracks(value, font_size).0,
+                    "grid-auto-flow" => {
+                        let value = value.to_ascii_lowercase();
+                        grid.flow_column = value.contains("column");
+                        grid.dense = value.contains("dense");
+                    }
+                    "grid-template-areas" => areas = grid_areas(value),
                     _ => {}
                 }
             }
+            for (name, [row, column, row_end, column_end]) in areas {
+                grid.names[0].push((format!("{name}-start"), column));
+                grid.names[0].push((format!("{name}-end"), column_end));
+                grid.names[1].push((format!("{name}-start"), row));
+                grid.names[1].push((format!("{name}-end"), row_end));
+            }
             styles.grids.insert(node.index(), grid);
+        }
+        // An item of a grid may be placed by the names of its container.
+        let mut container = document.parent_element(node);
+        while let Some(ancestor) = container.filter(|ancestor| {
+            styles.get(*ancestor).is_some_and(|style| style.display == Display::Contents)
+        }) {
+            container = document.parent_element(ancestor);
+        }
+        if let Some(grid) = container.and_then(|container| styles.grids.get(&container.index())) {
+            let placed = grid_placement(&matched, grid);
+            if let Some(style) = &mut styles.elements[node.index()] {
+                style.grid_area = placed;
+            }
         }
 
         let own = Counters::declared(&matched);
@@ -1616,17 +1676,30 @@ fn apply(style: &mut Style, declaration: &Declaration, inherited: &Style) {
             style.flex_column = value.contains("column");
             style.flex_wrap = value.split_ascii_whitespace().any(|token| token.starts_with("wrap"));
         }
-        "justify-content" | "align-items" | "align-self" => {
-            let align = match value {
-                "stretch" | "normal" => Align::Stretch,
-                "flex-start" | "start" | "left" | "baseline" => Align::Start,
-                "center" => Align::Center,
-                "flex-end" | "end" | "right" => Align::End,
-                "space-between" => Align::SpaceBetween,
-                "space-around" => Align::SpaceAround,
-                "space-evenly" => Align::SpaceEvenly,
-                _ => return,
+        "place-items" | "place-self" => {
+            let parts = tokens(value);
+            let (Some(block), Some(inline)) =
+                (parts.first().and_then(|v| alignment(v)), parts.last().and_then(|v| alignment(v)))
+            else {
+                return;
             };
+            if declaration.name == "place-items" {
+                (style.align_items, style.justify_items) = (block, inline);
+            } else {
+                (style.align_self, style.justify_self) = (Some(block), Some(inline));
+            }
+        }
+        "justify-items" | "justify-self" => {
+            // `legacy` keeps what is inherited, which is nothing here.
+            let Some(align) = alignment(value) else { return };
+            match declaration.name.as_str() {
+                "justify-items" => style.justify_items = align,
+                // `auto` is the container's `justify-items`.
+                _ => style.justify_self = (value != "auto").then_some(align),
+            }
+        }
+        "justify-content" | "align-items" | "align-self" => {
+            let Some(align) = alignment(value) else { return };
             match declaration.name.as_str() {
                 // The initial value of justify-content behaves as flex-start.
                 "justify-content" => {
@@ -1769,14 +1842,133 @@ fn list_style(value: &str, inherited: &Style) -> Option<ListStyle> {
     })
 }
 
-/// CSS Grid §7.2: a track list, and whether it repeats to fill the container.
-fn tracks(value: &str, font_size: f32) -> (Vec<Track>, bool) {
+/// The values of the alignment properties (CSS Align §4-6), as far as they
+/// are told apart.
+fn alignment(value: &str) -> Option<Align> {
+    Some(match value {
+        "stretch" | "normal" | "auto" => Align::Stretch,
+        "flex-start" | "start" | "self-start" | "left" | "baseline" => Align::Start,
+        "center" => Align::Center,
+        "flex-end" | "end" | "self-end" | "right" => Align::End,
+        "space-between" => Align::SpaceBetween,
+        "space-around" => Align::SpaceAround,
+        "space-evenly" => Align::SpaceEvenly,
+        _ => return None,
+    })
+}
+
+/// `grid-template-areas` (CSS Grid §7.3): each named area with the lines
+/// around it, counted from 0: row, column, end row, end column.
+fn grid_areas(value: &str) -> Vec<(String, [usize; 4])> {
+    let chars: Vec<char> = value.trim().chars().collect();
+    let mut areas: Vec<(String, [usize; 4])> = Vec::new();
+    let (mut position, mut row) = (0, 0);
+    while position < chars.len() {
+        if chars[position].is_whitespace() {
+            position += 1;
+            continue;
+        }
+        let Some((cells, end)) = css_string(&chars, position) else { return Vec::new() };
+        for (column, name) in cells.split_ascii_whitespace().enumerate() {
+            if name.starts_with('.') {
+                continue;
+            }
+            match areas.iter_mut().find(|(known, _)| known == name) {
+                Some((_, area)) => {
+                    area[1] = area[1].min(column);
+                    (area[2], area[3]) = (row + 1, area[3].max(column + 1));
+                }
+                None => areas.push((name.to_owned(), [row, column, row + 1, column + 1])),
+            }
+        }
+        (position, row) = (end, row + 1);
+    }
+    areas
+}
+
+/// Where an item of `grid` goes (CSS Grid §8.3): `grid-area`, `grid-column`,
+/// `grid-row` and their longhands, with names looked up in the container.
+fn grid_placement(matched: &[Matched], grid: &Grid) -> [GridLine; 2] {
+    // Column start and end, row start and end.
+    let mut declared: [&str; 4] = ["auto"; 4];
+    for (_, declaration) in matched {
+        let slots: &[usize] = match declaration.name.as_str() {
+            "grid-area" => &[2, 0, 3, 1],
+            "grid-column" => &[0, 1],
+            "grid-row" => &[2, 3],
+            "grid-column-start" => &[0],
+            "grid-column-end" => &[1],
+            "grid-row-start" => &[2],
+            "grid-row-end" => &[3],
+            _ => continue,
+        };
+        let given: Vec<&str> = declaration.value.split('/').map(str::trim).collect();
+        let is_name = |value: &str| {
+            value != "auto"
+                && !value.starts_with("span")
+                && value.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_')
+        };
+        for (index, slot) in slots.iter().enumerate() {
+            declared[*slot] = match given.get(index) {
+                Some(value) => value,
+                // §8.4: what is left out repeats a name before it. In
+                // grid-area, the column start repeats the row start, and
+                // each end its start.
+                None => {
+                    let from = match (slots.len(), index) {
+                        (4, 3) => given.get(1).or(given.first()),
+                        _ => given.first(),
+                    };
+                    from.copied().filter(|value| is_name(value)).unwrap_or("auto")
+                }
+            };
+        }
+    }
+    let line = |axis: usize| {
+        let mut line = GridLine::AUTO;
+        for (end, value) in [(false, declared[axis * 2]), (true, declared[axis * 2 + 1])] {
+            let value = value.trim();
+            if let Some(span) = value.strip_prefix("span") {
+                line.span = span.trim().parse().unwrap_or(1).max(1);
+                continue;
+            }
+            let number = match value.parse::<i32>() {
+                Ok(number) => Some(number).filter(|number| *number != 0),
+                Err(_) if value == "auto" => None,
+                Err(_) => grid.line(axis, value, end),
+            };
+            if end {
+                line.end = number;
+            } else {
+                line.start = number;
+            }
+        }
+        line
+    };
+    [line(0), line(1)]
+}
+
+/// CSS Grid §7.2: a track list, whether it repeats to fill the container,
+/// and the names of its lines, counted from 0.
+fn tracks(value: &str, font_size: f32) -> (Vec<Track>, bool, Vec<(String, usize)>) {
     fn track(token: &str, font_size: f32) -> Track {
+        let token = token.to_ascii_lowercase();
+        let token = token.as_str();
         let sized = |token: &str| match length(token, font_size) {
             Some(Size::Px(px)) => Some(Track::Px(px)),
             Some(Size::Fraction(fraction)) => Some(Track::Fraction(fraction)),
+            _ if token == "min-content" => Some(Track::MinContent),
+            _ if token == "max-content" => Some(Track::MaxContent),
             _ => None,
         };
+        if let Some(limit) =
+            token.strip_prefix("fit-content(").and_then(|rest| rest.strip_suffix(')'))
+        {
+            return match length(limit.trim(), font_size) {
+                Some(Size::Px(px)) => Track::FitContent(px),
+                _ => Track::MaxContent,
+            };
+        }
         let fr = |token: &str| token.strip_suffix("fr").and_then(|n| n.parse::<f32>().ok());
         if let Some(inner) = token.strip_prefix("minmax(").and_then(|rest| rest.strip_suffix(')')) {
             let (min, max) = inner.split_once(',').unwrap_or((inner, "auto"));
@@ -1792,10 +1984,20 @@ fn tracks(value: &str, font_size: f32) -> (Vec<Track>, bool) {
         fr(token).map(|share| Track::Fr(share, 0.0)).or_else(|| sized(token)).unwrap_or(Track::Auto)
     }
     let mut list = Vec::new();
+    let mut names = Vec::new();
     let mut auto_repeat = false;
+    let mut naming = false;
     for token in tokens(value) {
-        // Line names say nothing about sizes.
-        if token.starts_with('[') || token == "none" {
+        // `[first second]` names the line before the next track.
+        if naming || token.starts_with('[') {
+            naming = !token.ends_with(']');
+            let name = token.trim_start_matches('[').trim_end_matches(']');
+            if !name.is_empty() {
+                names.push((name.to_owned(), list.len()));
+            }
+            continue;
+        }
+        if token == "none" {
             continue;
         }
         match token.strip_prefix("repeat(").and_then(|rest| rest.strip_suffix(')')) {
@@ -1814,7 +2016,7 @@ fn tracks(value: &str, font_size: f32) -> (Vec<Track>, bool) {
             None => list.push(track(token, font_size)),
         }
     }
-    (list, auto_repeat)
+    (list, auto_repeat, names)
 }
 
 /// CSS Grid §8.3: `grid-column` / `grid-row`, as `start / end`.

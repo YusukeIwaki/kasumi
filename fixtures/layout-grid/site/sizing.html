@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Grid sizing</title>
+<style>
+body { margin: 0 }
+.grid { display: grid; margin: 12px; gap: 12px }
+.grid > * { background: #203060; min-height: 50px }
+.grid > .b { background: #c04020 }
+.grid > .c { background: #ffd040 }
+.grid > .d { background: #40a060 }
+</style>
+</head>
+<body>
+<div class="grid" style="height: 240px; grid-template-columns: 1fr 1fr; grid-template-rows: 40px 1fr 2fr"><div style="min-height: 0"></div><div class="b" style="min-height: 0"></div><div class="c" style="min-height: 0"></div><div class="d" style="min-height: 0"></div><div class="b" style="min-height: 0"></div><div style="min-height: 0"></div></div>
+<div class="grid" style="font-size: 20px; font-family: monospace; grid-template-columns: min-content max-content fit-content(300px) 1fr"><div class="c">several short words here</div><div class="c">several short words here</div><div class="c">several short words that go past the limit of the column</div><div></div></div>
+<div class="grid" style="font-size: 20px; font-family: monospace; grid-template-columns: fit-content(400px) minmax(min-content, 200px) minmax(100px, max-content) auto"><div class="c">short</div><div class="c">several short words here</div><div class="c">several short words</div><div></div></div>
+<div class="grid" style="grid-template-columns: repeat(4, 1fr); justify-items: start"><div style="width: 100px"></div><div class="b" style="width: 100px; justify-self: center"></div><div class="c" style="width: 100px; justify-self: end"></div><div class="d" style="justify-self: stretch"></div></div>
+<div class="grid" style="font-size: 20px; font-family: monospace; color: #fff; grid-template-columns: repeat(4, 1fr); grid-auto-rows: 80px; place-items: center"><div style="min-height: 0">one</div><div class="b" style="min-height: 0; place-self: start end">two</div><div class="d" style="min-height: 0; place-self: stretch">three</div><div class="b" style="min-height: 0; justify-self: end; align-self: end">four</div></div>
+<div class="grid" style="font-size: 20px; font-family: monospace; grid-template-columns: repeat(3, 1fr); justify-items: end; align-items: end; grid-auto-rows: 70px"><div class="c" style="min-height: 0">end</div><div class="c" style="min-height: 0; width: 50%"></div><div class="c" style="min-height: 0; justify-self: normal"></div></div>
+</body>
+</html>

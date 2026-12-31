@@ -350,7 +350,8 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
   - ブロックとインラインのフロー(幅の決定、余白の相殺、自動マージン、行の折り返し、`min-` / `max-` の寸法)
   - flex コンテナ(伸縮、折り返し、主軸と交差軸の揃え、`gap`、自動マージン、縦方向)
   - 表の自動レイアウト(列幅は中身から決め、幅の指定があれば比例配分。`border-collapse`、`border-spacing`、`caption`、`colspan`、`rowspan`、セルの `vertical-align`)
-  - grid コンテナの簡易版(`grid-template-columns` の px / % / fr / `repeat()` / `minmax()` / `auto-fill`、`gap`、行ごとの自動配置、`grid-column` / `grid-row` の線と `span`。行の高さは指定か中身から)。`grid-template-areas`、名前付きの線、`dense`、列方向の自動配置は無い
+  - grid コンテナ。列と行の指定(px / % / fr / `repeat()` / `minmax()` / `auto-fill`、`min-content` / `max-content` / `fit-content()`)、`gap`、自動配置(§8.5 の順。`grid-auto-flow` の `column` と `dense`)、テンプレートの外の暗黙の列と行(`grid-auto-columns` / `grid-auto-rows`)、線の番号・`span`・名前での配置(`grid-template-areas`、`[名前]`)、`justify-items` / `justify-self` / `place-items` / `place-self`。名前は、スタイル計算のときにコンテナの `Grid` を引いて線の番号に直す(`grid_placement`)ので、レイアウトは番号しか知らない。行の `fr` はコンテナの高さが決まっているときだけ分け合い、そうでなければ中身の高さ。`min-content` は一番長い単語の幅で近似する。幅が足りないときに `auto` の列を縮めること、テンプレートより前(線 1 より手前)の暗黙の列、`subgrid`、`masonry` は無い
+  - `position: relative` のインラインの箱は、その語と中の箱を 1 つの層にして `z-index` とずらしを効かせる(`inline_items`)。インラインの箱自身の背景・枠・padding は描かない(#99)
   - 行の中の縦位置: 行は「ベースラインより上」と「下」の最大から高さを決める。箱のベースラインは、中の最後の行のもの(無ければ下端)。`vertical-align` の `top` / `middle` / `bottom` / `text-top` / `text-bottom` / 長さ
   - `position: relative` / `absolute` / `fixed`
   - float は簡易版。フロートを現在位置の左右に置き(入らなければ先に終わるフロートの下へ)、横にある行を短くする。後続のブロックの中の行にも、フロートの位置を子のフローに渡して効かせる(`Layout::ambient`)。独自の整形コンテキストを持つブロック(`overflow` が `visible` でないもの、flex、grid、表)はフロートの横に幅を縮めて置く
