@@ -2310,6 +2310,23 @@ impl Runtime {
                 .find(|c| c.info.id == id)
                 .ok_or_else(|| EngineError::NoSuchContext(id.to_owned()))?;
             let (function, button) = match *action {
+                PointerAction::Wheel { x, y, delta_x, delta_y } => {
+                    let scroll = context.page.borrow().scroll;
+                    if x + f64::from(scroll.0) < 0.0 || y + f64::from(scroll.1) < 0.0 {
+                        return Err(EngineError::OutOfBounds);
+                    }
+                    let author = request_stylesheets(context, &mut self.client, &mut self.fetches);
+                    let target = {
+                        let page = context.page.borrow();
+                        layout::hit(&lay_out(&page, &author), x as f32, y as f32, page.scroll)
+                    };
+                    // Over nothing that is laid out, the wheel still turns for the document.
+                    let target = target.map_or(-1, |node| node.index() as i64);
+                    context.page.borrow_mut().user_active = true;
+                    context.fire("wheel", &format!("{target}, {x}, {y}, {delta_x}, {delta_y}"));
+                    context.page.borrow_mut().user_active = false;
+                    continue;
+                }
                 PointerAction::Move { x, y } | PointerAction::MoveBy { x, y } => {
                     let relative = matches!(action, PointerAction::MoveBy { .. });
                     let (from_x, from_y) = if relative { context.pointer } else { (0.0, 0.0) };

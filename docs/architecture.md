@@ -113,7 +113,7 @@ BiDi のコマンドごとの細部:
 
 - `session.new`: capability は `acceptInsecureCerts` だけを解釈する。
 - `browsingContext.captureScreenshot`: `origin` は `viewport` / `document`、`clip` は `box` / `element`。`format` は受け取るだけで常に PNG。撮る範囲が空なら `unable to capture screen`。
-- `input.performActions` / `input.releaseActions`: マウスとキーボード。ホイールは `unsupported operation`。下の「マウスの入力」「キーボードの入力」。
+- `input.performActions` / `input.releaseActions`: マウス、ホイール、キーボード。下の「マウスの入力」「キーボードの入力」。
 - `browsingContext.locateNodes`: `css`、`accessibility`、`innerText`。`xpath` と `context` は `unsupported operation`。
 - `browsingContext.navigate`: `http:`、`https:`(Linux と macOS / iOS)、`about:blank`。URL は WHATWG URL のパーサで読む。Chromium と同じく現在の文書を基準にはせず、相対 URL は `invalid argument`。IDNA、IPv6、`file:`、認証情報つきの URL は未対応で `unknown error`。期待値は `bun tools/url-capture.ts` で Chromium から採取する。リダイレクトは追う(下の「リダイレクト」)。gzip と deflate の応答は展開する。本文は UTF-8 の HTML として解釈する(「外部クレート」の文字コードの項)。`wait` は仕様どおりで、省略時は `none`。
 - `script.evaluate` / `script.callFunction` / `script.disown` / `script.getRealms`: 値の直列化は下の「スクリプトの値の受け渡し」。`awaitPromise: true` なら、スクリプトが作った Promise(Chromium と同じく `then` を持つもの全般)が決着するまで応答を待つ。待っているあいだも他のコマンドは処理される。文書がナビゲーションで入れ替わると `unknown error`、コンテキストが閉じられると `no such frame` で終わる。サンドボックスは未対応。
@@ -246,7 +246,8 @@ iframe の中身は、**必要になるまで読み込まない**(#68 の決定)
 
 - **どの要素の上か**は、押すたび・離すたびにレイアウトし直して決める(前のイベントのハンドラがページを変えているかもしれないため)。レイアウトは、塗る矩形と一緒に「この要素はここにある」という見えない矩形(`layout::Rect::area`)を出す: 要素の箱ごとに 1 つ、インライン要素は単語ごとに 1 つ。ある点を含む最後の(いちばん手前に塗られる)ものが、そこにある要素。
 - 要素の中心は、その要素(または子孫)の最初の矩形の中心。ブロックなら箱の中心、インラインなら最初の単語の中心になる。仕様は「最初の client rect の中心」なので、複数の単語にまたがるインライン要素では少し左に寄る。
-- **文書はスクロールする**(#120。#61 の「持たない」を改めた)。ビューポート(1280x1024)は文書の上を動く窓で、`Page::scroll` がその左上の位置。動かすのは `scrollTo` / `scrollBy` / `scrollTop` / `scrollIntoView()` と、下の `scrollIntoView` アクションだけで、位置は文書の大きさ(`layout::extent`。固定された箱を除いた矩形の右端・下端と、ビューポートの大きい方)に収める。動いたら、イベントループが次に回るとき `document` に `scroll` イベントを 1 回送る(何回動いても 1 回。泡のように `window` まで届く)。`position: fixed` の箱とその中身は矩形に `fixed` の印が付いていて、スクロールで動かない。箱ごとのスクロール(`overflow`、#67)、`behavior: "smooth"`、`position: sticky`、ホイール入力(#121)は無い。
+- **文書はスクロールする**(#120。#61 の「持たない」を改めた)。ビューポート(1280x1024)は文書の上を動く窓で、`Page::scroll` がその左上の位置。動かすのは `scrollTo` / `scrollBy` / `scrollTop` / `scrollIntoView()` と、下の `scrollIntoView` アクション、ホイールだけで、位置は文書の大きさ(`layout::extent`。固定された箱を除いた矩形の右端・下端と、ビューポートの大きい方)に収める。動いたら、イベントループが次に回るとき `document` に `scroll` イベントを 1 回送る(何回動いても 1 回。泡のように `window` まで届く)。`position: fixed` の箱とその中身は矩形に `fixed` の印が付いていて、スクロールで動かない。箱ごとのスクロール(`overflow`、#67)、`behavior: "smooth"`、`position: sticky`は無い。
+- **ホイール**(`wheel` ソースの `scroll` アクション、#121)は、ビューポートの点(または要素の中心からずらした点)にある要素に `wheel` イベント(`WheelEvent`、`deltaMode` はピクセル)を送り、キャンセルされなければ文書を `deltaX` / `deltaY` だけスクロールする(`PointerAction::Wheel`)。ポインタの位置は変わらない。`window`・`document`・ルート要素・`body` の `wheel` / `touchstart` / `touchmove` のリスナーは既定で passive(`preventDefault()` が効かない)で、`{ passive: false }` を付けたものと、ほかの要素のリスナーだけがスクロールを止められる。`origin: "pointer"` は仕様どおり `invalid argument`。ビューポートの外の点でも受け付けるのはクリックと同じ(仕様では `move target out of bounds`)。動きは 1 回で済ませ、`duration` の時間はかけない。
 - ポインタの座標は**ビューポートからのもの**(`clientX` / `clientY`。`pageX` / `pageY` はスクロール位置を足したもの)。ただし**ビューポートの外もそのままクリックできる**: 座標がビューポートをはみ出していてもよく、要素を基準にした移動(`origin` が要素)はスクロールせずにその要素の今の位置を指す。`move target out of bounds` になるのは、文書の左上より手前の点と、レイアウトされていない要素(`display: none` など)だけ。
 - `none` ソースの **`scrollIntoView` アクション**(#104)は、`Element.scrollIntoView()` と同じ計算(`Page::scroll_into_view`)でビューポートを動かす。`block`(既定 `start`)と `inline`(既定 `nearest`)は箱を置く位置で、`onlyIfNecessary: true` のときは、箱の全体がすでにビューポートに入っていれば何もせず、入っていなければ指定どおりに動かす。固定された箱は動かさない。「要素まで動かしてからクリックする」列を 1 回の `performActions` で送るクライアントのためのもの。存在しない `sharedId` は `no such node`、レイアウトされていない要素は `pointerMove` と同じ `move target out of bounds`(WebDriver の手順では `element not interactable` だが、BiDi にこのエラーコードが無いため)。chromium-bidi にまだ無いアクションなので、基準は仕様と、`Element.scrollIntoView()` の Chromium での結果(`fixtures/js-scroll`)。
 - 重なりの手前・奥は、矩形の順序(塗る順)で決まる。`z-index` はまだ塗る順に反映されていない(#49)ので、ヒットテストにも反映されていない。`overflow` で切り抜かれて見えない部分もクリックできてしまう(#67)。
@@ -361,7 +362,7 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 `browsingContext.captureScreenshot` が呼ばれたときだけ、スタイル計算 → レイアウト → 描画 → PNG 化を最初から行う。結果は保持しない。`origin: "document"` は文書全体(幅はビューポート、高さは中身まで)を、`clip` は矩形か要素の箱で切り出した部分を返す。ビューポートの絵は文書がスクロールされた位置のもので、`clip` の矩形はその絵の中の座標。文書全体の絵では、固定された箱は今見えている位置(スクロール位置を足したところ)に描く。
 
 - `layout.rs`: 出力は塗りつぶす矩形の列。各ボックスは自分の枠の左上を原点に矩形を作り、親が配置する。
-  - ブロックとインラインのフロー(幅の決定、余白の相殺、自動マージン、行の折り返し、`min-` / `max-` の寸法)
+  - ブロックとインラインのフロー(幅の決定、余白の相殺(負のマージンを含む。`Margin` が正の最大と負の最大を別々に持つ。フロート・`overflow` で切る箱・inline-block・絶対配置の箱は、子の余白を外に通さない)、自動マージン、行の折り返し、`min-` / `max-` の寸法)
   - flex コンテナ(伸縮、折り返し、主軸と交差軸の揃え、`gap`、自動マージン、縦方向)。縦方向は、高さ(`height`、または中身より大きい `min-height`)の余りを `flex-grow` の比で配る。縮める方(`flex-shrink`)と `flex-basis` は縦方向では見ていない
   - 表の自動レイアウト(列幅は中身から決め、幅の指定があれば比例配分。`border-collapse`、`border-spacing`、`caption`、`colspan`、`rowspan`、セルの `vertical-align`)
   - grid コンテナ。列と行の指定(px / % / fr / `repeat()` / `minmax()` / `auto-fill`、`min-content` / `max-content` / `fit-content()`)、`gap`、自動配置(§8.5 の順。`grid-auto-flow` の `column` と `dense`)、テンプレートの外の暗黙の列と行(`grid-auto-columns` / `grid-auto-rows`)、線の番号・`span`・名前での配置(`grid-template-areas`、`[名前]`)、`justify-items` / `justify-self` / `place-items` / `place-self`。名前は、スタイル計算のときにコンテナの `Grid` を引いて線の番号に直す(`grid_placement`)ので、レイアウトは番号しか知らない。行の `fr` はコンテナの高さが決まっているときだけ分け合い、そうでなければ中身の高さ。`min-content` は一番長い単語の幅で近似する。幅が足りないときに `auto` の列を縮めること、テンプレートより前(線 1 より手前)の暗黙の列、`subgrid`、`masonry` は無い

@@ -330,9 +330,10 @@ test("input sources that are not implemented say so", async () => {
       context,
       actions: [
         {
-          type: "wheel",
-          id: "wheel",
-          actions: [{ type: "scroll", x: 0, y: 0, deltaX: 0, deltaY: 100 }],
+          type: "pointer",
+          id: "finger",
+          parameters: { pointerType: "touch" },
+          actions: [{ type: "pointerDown", button: 0 }],
         },
       ],
     })

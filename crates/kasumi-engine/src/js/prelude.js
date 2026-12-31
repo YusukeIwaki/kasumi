@@ -64,10 +64,10 @@
       this.defaultPrevented = false;
       this.isTrusted = false;
       this.timeStamp = Date.now();
-      this[EVENT] = { stop: false, stopImmediate: false, path: [] };
+      this[EVENT] = { stop: false, stopImmediate: false, passive: false, path: [] };
     }
     preventDefault() {
-      if (this.cancelable) this.defaultPrevented = true;
+      if (this.cancelable && !this[EVENT].passive) this.defaultPrevented = true;
     }
     stopPropagation() {
       this[EVENT].stop = true;
@@ -181,15 +181,23 @@
       if (listener.once) list.splice(list.indexOf(listener), 1);
       const outer = currentEvent;
       currentEvent = event;
+      event[EVENT].passive = listener.passive;
       try {
         if (typeof listener.callback === "function") listener.callback.call(event.currentTarget, event);
         else listener.callback.handleEvent(event);
       } catch (error) {
         console.error(error?.stack ? `${error}\n${error.stack}` : String(error));
       }
+      event[EVENT].passive = false;
       currentEvent = outer;
     }
   };
+  // DOM §2.7 "default passive value": listeners of these events on the window,
+  // the document, its root element and the body cannot stop scrolling unless
+  // they say they may.
+  const PASSIVE_BY_DEFAULT = ["touchstart", "touchmove", "wheel", "mousewheel"];
+  const passiveByDefault = (target, type) =>
+    PASSIVE_BY_DEFAULT.includes(type) && (target === windowTarget || target === document || target === document.documentElement || target === document.body);
 
   class EventTarget {
     addEventListener(type, callback, options) {
@@ -200,7 +208,8 @@
       let list = byType.get(type);
       if (!list) byType.set(type, (list = []));
       if (list.some((l) => l.callback === callback && l.capture === capture)) return;
-      list.push({ callback, capture, once: Boolean(options?.once) });
+      const passive = typeof options === "object" && options?.passive != null ? Boolean(options.passive) : passiveByDefault(this, type);
+      list.push({ callback, capture, once: Boolean(options?.once), passive });
     }
     removeEventListener(type, callback, options) {
       const capture = typeof options === "boolean" ? options : Boolean(options?.capture);
@@ -1653,6 +1662,20 @@
         return intersections().IntersectionObserver;
       case "IntersectionObserverEntry":
         return intersections().IntersectionObserverEntry;
+      case "WheelEvent":
+        // UI Events §3.7
+        return Object.assign(
+          class WheelEvent extends MouseEvent {
+            constructor(type, init = {}) {
+              super(type, init);
+              this.deltaX = Number(init.deltaX ?? 0);
+              this.deltaY = Number(init.deltaY ?? 0);
+              this.deltaZ = Number(init.deltaZ ?? 0);
+              this.deltaMode = init.deltaMode ?? 0;
+            }
+          },
+          { DOM_DELTA_PIXEL: 0, DOM_DELTA_LINE: 1, DOM_DELTA_PAGE: 2 },
+        );
       case "PopStateEvent":
         return class PopStateEvent extends Event {
           constructor(type, init = {}) {
@@ -1775,6 +1798,7 @@
     "MathMLElement",
     "SubmitEvent",
     "PopStateEvent",
+    "WheelEvent",
     "StorageEvent",
     "Storage",
     "IntersectionObserver",
@@ -4372,6 +4396,14 @@
       selectionOf,
       select,
       submit,
+      // The wheel turned over the element with this id, or over nothing
+      // that is laid out (UI Events §3.7.2). Unless a listener cancels the
+      // event, the document scrolls by as much: nothing else scrolls (#67).
+      wheel(id, x, y, deltaX, deltaY) {
+        const target = id < 0 ? (document.documentElement ?? document) : wrap(id);
+        const init = { ...mouseInit(x, y, 0, false), ...modifiers, detail: 0, deltaX, deltaY };
+        if (fire(target, new (interfaceOf("WheelEvent"))("wheel", init))) scrollDocument([deltaX, deltaY], true);
+      },
       // A mouse button went down over the element with this id (HTML §6.6.4
       // Focus, UI Events §3.5 Mouse events, Pointer Events §4.2).
       pointerDown(id, x, y, button) {
@@ -4535,6 +4567,7 @@
     },
     pointerDown: (...args) => user().pointerDown(...args),
     pointerUp: (...args) => user().pointerUp(...args),
+    wheel: (...args) => user().wheel(...args),
     keyDown: (...args) => user().keyDown(...args),
     keyUp: (...args) => user().keyUp(...args),
     // A request that a script made with `fetch` has ended.

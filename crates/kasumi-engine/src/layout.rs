@@ -159,6 +159,34 @@ const ACCENT: Color = Color { r: 0, g: 117, b: 255, a: 255 };
 const CONTROL_GRAY: Color = Color { r: 118, g: 118, b: 118, a: 255 };
 const TRACK: Color = Color { r: 225, g: 225, b: 225, a: 255 };
 
+/// A vertical margin, which collapses with the margins that adjoin it (CSS 2
+/// §8.3.1): what is left is the largest of the positive ones, less the
+/// largest of the negative ones.
+#[derive(Clone, Copy, Default)]
+struct Margin {
+    positive: f32,
+    /// How far the most negative of the margins pulls, as a positive length.
+    negative: f32,
+}
+
+impl Margin {
+    fn of(length: f32) -> Margin {
+        Margin { positive: length.max(0.0), negative: (-length).max(0.0) }
+    }
+
+    /// This margin collapsed with another.
+    fn join(self, other: Margin) -> Margin {
+        Margin {
+            positive: self.positive.max(other.positive),
+            negative: self.negative.max(other.negative),
+        }
+    }
+
+    fn px(self) -> f32 {
+        self.positive - self.negative
+    }
+}
+
 /// A laid-out box. Its rectangles are relative to the top left of its border box.
 #[derive(Default)]
 struct Fragment {
@@ -171,8 +199,8 @@ struct Fragment {
     /// The width the box would like if nothing constrained it, margins included.
     max_content: f32,
     /// Margins that take part in collapsing with the surroundings.
-    margin_top: f32,
-    margin_bottom: f32,
+    margin_top: Margin,
+    margin_bottom: Margin,
     /// From the top of the border box to the baseline of the last line in
     /// it, if it has lines (CSS 2 §10.8.1).
     baseline: Option<f32>,
@@ -319,7 +347,7 @@ pub(crate) fn layout(
     };
     let root = layout.block(html, width, Forced::default());
     let mut rects = Vec::new();
-    let (root_x, root_y) = (root.x, root.margin_top);
+    let (root_x, root_y) = (root.x, root.margin_top.px());
     root.place(&mut rects, root_x, root_y);
     // The viewport is the containing block of fixed boxes, and of absolute
     // boxes without a positioned ancestor (CSS 2 §10.1).
@@ -626,8 +654,8 @@ impl Layout<'_> {
         let given_height = forced.height.or(specified_height.map(limit_height));
 
         let mut fragment = Fragment {
-            margin_top: style.margin[TOP].resolve(available),
-            margin_bottom: style.margin[BOTTOM].resolve(available),
+            margin_top: Margin::of(style.margin[TOP].resolve(available)),
+            margin_bottom: Margin::of(style.margin[BOTTOM].resolve(available)),
             ..Fragment::default()
         };
 
@@ -665,20 +693,27 @@ impl Layout<'_> {
                 }
             }
             _ => {
+                // CSS 2 §8.3.1: the margins of the first and last child
+                // adjoin those of the box, unless something is between
+                // them or the box is a formatting context of its own.
+                let own_context = style.clips
+                    || style.float != Float::None
+                    || style.display == Display::InlineBlock
+                    || matches!(style.position, Position::Absolute | Position::Fixed);
                 let flow = self.flow(
                     id,
                     style,
                     content_width,
-                    top_edge == 0.0,
-                    bottom_edge == 0.0 && given_height.is_none(),
+                    top_edge == 0.0 && !own_context,
+                    bottom_edge == 0.0 && given_height.is_none() && !own_context,
                     ambient,
                 );
                 fragment.baseline = flow.baseline.filter(|_| !style.clips);
                 content = flow.rects;
                 content_height = flow.height;
                 max_content = flow.max_content;
-                fragment.margin_top = fragment.margin_top.max(flow.margin_top);
-                fragment.margin_bottom = fragment.margin_bottom.max(flow.margin_bottom);
+                fragment.margin_top = fragment.margin_top.join(flow.margin_top);
+                fragment.margin_bottom = fragment.margin_bottom.join(flow.margin_bottom);
             }
         }
         if let Some(specified) = specified {
@@ -906,9 +941,9 @@ impl Layout<'_> {
                 (None, None) => fragment.x,
             };
             let y = match (inset[TOP], inset[BOTTOM]) {
-                (Some(t), _) => t + fragment.margin_top,
-                (None, Some(b)) => height - b - fragment.height - fragment.margin_bottom,
-                (None, None) => fragment.margin_top,
+                (Some(t), _) => t + fragment.margin_top.px(),
+                (None, Some(b)) => height - b - fragment.height - fragment.margin_bottom.px(),
+                (None, None) => fragment.margin_top.px(),
             };
             let placed = rects.len();
             fragment.place(rects, left + x, top + y);
@@ -962,7 +997,7 @@ impl Layout<'_> {
         let mut flow = Fragment::default();
         let mut cursor = 0.0f32;
         // The bottom margin of the previous block child, waiting to collapse.
-        let mut pending = 0.0f32;
+        let mut pending = Margin::default();
         let mut first = true;
         // Floats placed so far: (is left, x, width, bottom).
         // They start with the floats of the blocks around this one that reach into it.
@@ -985,7 +1020,7 @@ impl Layout<'_> {
                 // current position, next to earlier floats that are still alongside.
                 index += 1;
                 let fragment = self.fit(child, width);
-                let mut y = cursor + pending;
+                let mut y = cursor + pending.px();
                 let outer_width = fragment.max_content.min(width).max(fragment.width);
                 let left = float == Float::Left;
                 // A float that does not fit beside the earlier ones goes
@@ -1007,10 +1042,10 @@ impl Layout<'_> {
                     left,
                     x,
                     outer_width,
-                    y + fragment.margin_top + fragment.height + fragment.margin_bottom,
+                    y + fragment.margin_top.px() + fragment.height + fragment.margin_bottom.px(),
                 ));
                 flow.max_content += outer_width;
-                let top = y + fragment.margin_top;
+                let top = y + fragment.margin_top.px();
                 // CSS 2 Appendix E: floats are painted over the backgrounds
                 // of the blocks in the flow.
                 fragment.place(&mut float_rects, x, top);
@@ -1021,7 +1056,7 @@ impl Layout<'_> {
                 let end = (index..children.len())
                     .find(|i| !self.is_inline_level(children[*i]))
                     .unwrap_or(children.len());
-                let start = cursor + pending;
+                let start = cursor + pending.px();
                 let bands: Vec<Band> = floats
                     .iter()
                     .filter(|f| f.3 > start)
@@ -1033,7 +1068,7 @@ impl Layout<'_> {
                 index = end;
                 if lines.height > 0.0 {
                     cursor = start;
-                    pending = 0.0;
+                    pending = Margin::default();
                     first = false;
                     flow.max_content = flow.max_content.max(lines.max_content);
                     let height = lines.height;
@@ -1046,9 +1081,9 @@ impl Layout<'_> {
             index += 1;
             if child_style.is_some_and(|style| style.clear) {
                 let below = floats.iter().map(|f| f.3).fold(0.0, f32::max);
-                if below > cursor + pending {
+                if below > cursor + pending.px() {
                     cursor = below;
-                    pending = 0.0;
+                    pending = Margin::default();
                 }
             }
             // CSS 2 §9.5: the lines of a block beside a float are shortened,
@@ -1067,7 +1102,7 @@ impl Layout<'_> {
                         + child_style.padding[side].resolve(width)
                 };
                 let top = cursor
-                    + pending.max(child_style.margin[TOP].resolve(width))
+                    + pending.join(Margin::of(child_style.margin[TOP].resolve(width))).px()
                     + child_style.border[TOP]
                     + child_style.padding[TOP].resolve(width);
                 *self.ambient.borrow_mut() = floats
@@ -1082,7 +1117,7 @@ impl Layout<'_> {
             // CSS 2 §9.5: a block that is a formatting context of its own
             // does not overlap floats: it is narrowed to fit beside them, or
             // goes below them if it cannot.
-            let top = cursor + pending;
+            let top = cursor + pending.px();
             let beside = (inset(&floats, true, top), inset(&floats, false, top));
             let own_context = child_style
                 .is_some_and(|child_style| child_style.clips || child_style.inner != Inner::Flow);
@@ -1096,7 +1131,7 @@ impl Layout<'_> {
                     fragment = Some(narrowed);
                 } else {
                     cursor = floats.iter().map(|f| f.3).fold(cursor, f32::max);
-                    pending = 0.0;
+                    pending = Margin::default();
                 }
             }
             let fragment = fragment.unwrap_or_else(|| self.block(child, width, Forced::default()));
@@ -1116,22 +1151,29 @@ impl Layout<'_> {
                             == 0.0
                 });
             if through {
-                let own = fragment.margin_top.max(fragment.margin_bottom);
+                let before = pending;
+                let own = fragment.margin_top.join(fragment.margin_bottom);
                 if first && open_top {
-                    flow.margin_top = flow.margin_top.max(own);
+                    flow.margin_top = flow.margin_top.join(own);
                 } else {
-                    pending = pending.max(own);
+                    pending = pending.join(own);
                 }
                 flow.max_content = flow.max_content.max(fragment.max_content);
+                // It is where it would be with a border below it: after
+                // the margins before it and its own top margin.
+                let before = match first && open_top {
+                    true => 0.0,
+                    false => before.join(fragment.margin_top).px(),
+                };
                 let x = fragment.x + offset;
-                fragment.place(&mut flow.rects, x, cursor);
+                fragment.place(&mut flow.rects, x, cursor + before);
                 continue;
             }
-            // Adjoining vertical margins collapse to the larger one.
+            // Adjoining vertical margins collapse into one.
             if first && open_top {
-                flow.margin_top = flow.margin_top.max(fragment.margin_top);
+                flow.margin_top = flow.margin_top.join(fragment.margin_top);
             } else {
-                cursor += pending.max(fragment.margin_top);
+                cursor += pending.join(fragment.margin_top).px();
             }
             first = false;
             pending = fragment.margin_bottom;
@@ -1147,7 +1189,7 @@ impl Layout<'_> {
         if open_bottom && !first {
             flow.margin_bottom = pending;
         } else {
-            cursor += pending;
+            cursor += pending.px();
         }
         // A box that establishes a formatting context grows to contain its floats (CSS 2 §10.6.7).
         let contains_floats = style.clips
@@ -1209,8 +1251,8 @@ impl Layout<'_> {
             };
             // The margin-box height of an atomic box and where its baseline is in it.
             let extent = |inner: &Fragment| {
-                let outer = inner.height + inner.margin_top + inner.margin_bottom;
-                (outer, inner.baseline.map_or(outer, |baseline| baseline + inner.margin_top))
+                let outer = inner.height + inner.margin_top.px() + inner.margin_bottom.px();
+                (outer, inner.baseline.map_or(outer, |baseline| baseline + inner.margin_top.px()))
             };
             let (mut ascent, mut descent) = text(line_height(container), strut);
             let mut tallest = 0.0f32;
@@ -1385,7 +1427,7 @@ impl Layout<'_> {
                             VerticalAlign::Top => top,
                             VerticalAlign::Bottom => top + height - outer,
                         };
-                        let (x, y) = (shift + start + inner.x, margin_top + inner.margin_top);
+                        let (x, y) = (shift + start + inner.x, margin_top + inner.margin_top.px());
                         inner.place(&mut fragment.rects, x, y);
                     }
                     Inline::Space { .. } | Inline::Break => {}
@@ -2313,7 +2355,7 @@ impl Layout<'_> {
                 })
                 .collect();
             let outer_height = |fragment: &Fragment| {
-                fragment.height + fragment.margin_top + fragment.margin_bottom
+                fragment.height + fragment.margin_top.px() + fragment.margin_bottom.px()
             };
             let natural =
                 fragments.iter().map(|(fragment, _)| outer_height(fragment)).fold(0.0, f32::max);
@@ -2327,7 +2369,9 @@ impl Layout<'_> {
                 if *stretch && outer_height(fragment) < line_height - 0.5 {
                     let forced = Forced {
                         width: Some(item.used),
-                        height: Some(line_height - fragment.margin_top - fragment.margin_bottom),
+                        height: Some(
+                            line_height - fragment.margin_top.px() - fragment.margin_bottom.px(),
+                        ),
                         center: false,
                     };
                     fragments[index].0 = self.block(item.node, item.used + item.margins, forced);
@@ -2366,7 +2410,7 @@ impl Layout<'_> {
                     Align::End => spare,
                     _ => 0.0,
                 };
-                let (dx, dy) = (x + fragment.x, y + offset.max(0.0) + fragment.margin_top);
+                let (dx, dy) = (x + fragment.x, y + offset.max(0.0) + fragment.margin_top.px());
                 fragment.place(output, dx, dy);
                 x += item.used + item.margins + column_gap + between;
                 if item.auto_right {
@@ -2412,9 +2456,11 @@ impl Layout<'_> {
             fragments.push((fragment, align));
         }
         let gaps = style.gap[0] * fragments.len().saturating_sub(1) as f32;
-        let total: f32 =
-            fragments.iter().map(|(f, _)| f.height + f.margin_top + f.margin_bottom).sum::<f32>()
-                + gaps;
+        let total: f32 = fragments
+            .iter()
+            .map(|(f, _)| f.height + f.margin_top.px() + f.margin_bottom.px())
+            .sum::<f32>()
+            + gaps;
         let mut free = height.map_or(0.0, |height| (height - total).max(0.0));
         // CSS Flexbox §9.7: the free space goes to the items that grow, in
         // proportion to their factors (all of it once they add up to 1).
@@ -2448,8 +2494,8 @@ impl Layout<'_> {
                 Align::End => spare,
                 _ => fragment.x,
             };
-            y += fragment.margin_top;
-            let (height, margin_bottom) = (fragment.height, fragment.margin_bottom);
+            y += fragment.margin_top.px();
+            let (height, margin_bottom) = (fragment.height, fragment.margin_bottom.px());
             fragment.place(output, x, y);
             y += height + margin_bottom + style.gap[0] + between;
         }

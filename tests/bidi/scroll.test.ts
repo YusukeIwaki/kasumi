@@ -197,3 +197,124 @@ test("a new document starts at the top", async () => {
   await kasumi.bidi.send("browsingContext.navigate", { context, url: `${server.origin}/after.html`, wait: "complete" });
   expect(await evaluate("scrollX + ' ' + scrollY")).toBe("0 0");
 });
+
+// ---- The wheel. What is expected is what Chromium 159 does with the same
+// input (a mouse wheel event from CDP) on the same page.
+
+const wheel = (action: Json) =>
+  kasumi.bidi.send("input.performActions", {
+    context,
+    actions: [{ type: "wheel", id: "wheel", actions: [{ type: "scroll", ...action }] }],
+  });
+
+const WATCH_WHEEL = `globalThis.mode = "";
+  addEventListener("wheel", (e) => seen.push(["wheel", e.target.id || e.target.localName, e.deltaX, e.deltaY, e.deltaZ, e.deltaMode, e.clientX, e.clientY, e.pageY, e.bubbles, e.cancelable, e.composed, e.isTrusted, e.buttons, e.constructor.name, e instanceof MouseEvent].join(" ")));
+  const prevent = (name) => (e) => { if (mode === name) { e.preventDefault(); seen.push("prevented " + e.defaultPrevented); } };
+  document.getElementById("first").addEventListener("wheel", prevent("element"));
+  document.addEventListener("wheel", prevent("document"));
+  document.addEventListener("wheel", prevent("active"), { passive: false });
+  0`;
+
+/** Turns the wheel, and says what the page saw and where it is scrolled to. */
+async function turn(x: number, y: number, deltaX: number, deltaY: number, mode = "") {
+  await evaluate(`mode = ${JSON.stringify(mode)}; seen.splice(0); 0`);
+  await wheel({ x, y, deltaX, deltaY });
+  await settle();
+  return [await seen(), await at()];
+}
+
+test("the wheel scrolls the document, after a wheel event where it turned", async () => {
+  await evaluate(WATCH_WHEEL);
+  expect(await turn(50, 50, 0, 300)).toEqual([
+    "wheel first 0 300 0 0 50 50 50 true true true true 0 WheelEvent true,scroll 300",
+    "0 300",
+  ]);
+  expect(await turn(50, 50, 0, 250)).toEqual([
+    "wheel spacer 0 250 0 0 50 50 350 true true true true 0 WheelEvent true,scroll 550",
+    "0 550",
+  ]);
+  expect(await turn(600, 400, 0, -100)).toEqual([
+    "wheel spacer 0 -100 0 0 600 400 950 true true true true 0 WheelEvent true,scroll 450",
+    "0 450",
+  ]);
+  expect((await turn(600, 400, 200, 0))[1]).toBe("200 450");
+  expect((await turn(600, 400, -50, 40))[1]).toBe("150 490");
+  // At the end of the document the wheel turns, and nothing moves.
+  expect((await turn(600, 400, 0, 99999))[1]).toBe("150 3176");
+  expect(await turn(600, 400, 0, 100)).toEqual([
+    "wheel tail 0 100 0 0 600 400 3576 true true true true 0 WheelEvent true",
+    "150 3176",
+  ]);
+  expect(await turn(600, 400, 0, 0)).toEqual([
+    "wheel tail 0 0 0 0 600 400 3576 true true true true 0 WheelEvent true",
+    "150 3176",
+  ]);
+});
+
+test("a wheel event that is cancelled does not scroll, unless its listener is passive", async () => {
+  await evaluate(WATCH_WHEEL);
+  expect(await turn(50, 50, 0, 300, "element")).toEqual([
+    "prevented true,wheel first 0 300 0 0 50 50 50 true true true true 0 WheelEvent true",
+    "0 0",
+  ]);
+  // Listeners on the document are passive unless they say otherwise.
+  expect(await turn(50, 50, 0, 300, "document")).toEqual([
+    "prevented false,wheel first 0 300 0 0 50 50 50 true true true true 0 WheelEvent true,scroll 300",
+    "0 300",
+  ]);
+  expect(await turn(50, 50, 0, 300, "active")).toEqual([
+    "prevented true,wheel spacer 0 300 0 0 50 50 350 true true true true 0 WheelEvent true",
+    "0 300",
+  ]);
+});
+
+test("the wheel turns over an element, wherever that is", async () => {
+  await evaluate(WATCH_WHEEL);
+  const origin = { type: "element", element: { sharedId: (await node("#target")).sharedId } };
+  await wheel({ x: 10, y: -20, deltaX: 0, deltaY: 120, origin });
+  await settle();
+  expect(await seen()).toBe("wheel target 0 120 0 0 60 2130 2130 true true true true 0 WheelEvent true,scroll 120");
+  // Over what is fixed in the viewport, it is the document that scrolls.
+  await evaluate("scrollTo(0, 3000)");
+  await settle();
+  await seen();
+  await wheel({ x: 540, y: 50, deltaX: 0, deltaY: 100, origin: "viewport" });
+  await settle();
+  expect(await seen()).toStartWith("wheel pinned 0 100 0 0 540 50 3050 ");
+  expect(await at()).toBe("0 3100");
+  // The pointer has not moved.
+  await kasumi.bidi.send("input.performActions", {
+    context,
+    actions: [{ type: "pointer", id: "mouse", actions: [{ type: "pointerMove", x: 5, y: 5, origin: "pointer" }, { type: "pointerDown", button: 0 }, { type: "pointerUp", button: 0 }] }],
+  });
+  expect(await seen()).toEndWith(" 5 5 5 3105");
+  await kasumi.bidi.send("input.releaseActions", { context });
+});
+
+test("a malformed scroll action is an invalid argument", async () => {
+  const good = { x: 0, y: 0, deltaX: 0, deltaY: 10 };
+  for (const action of [
+    { ...good, x: undefined },
+    { ...good, y: 1.5 },
+    { ...good, deltaX: "1" },
+    { ...good, deltaY: undefined },
+    { ...good, duration: -1 },
+    { ...good, origin: "pointer" },
+    { ...good, origin: { type: "element", element: {} } },
+    { ...good, type: "pointerMove" },
+  ]) {
+    const error = await wheel(action).catch((e) => e);
+    expect(error.code).toBe("invalid argument");
+  }
+  expect(await at()).toBe("0 0");
+  const unknown = await wheel({ ...good, origin: { type: "element", element: { sharedId: "x" } } }).catch((e) => e);
+  expect(unknown.code).toBe("no such node");
+  // Before the start of the document there is nothing to turn the wheel over.
+  const outside = await wheel({ ...good, x: -1 }).catch((e) => e);
+  expect(outside.code).toBe("move target out of bounds");
+  // A wheel can pause like any other source.
+  await kasumi.bidi.send("input.performActions", {
+    context,
+    actions: [{ type: "wheel", id: "wheel", actions: [{ type: "pause", duration: 1 }] }],
+  });
+});
