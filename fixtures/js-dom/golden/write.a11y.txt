@@ -1,0 +1,53 @@
+RootWebArea "document.write and currentScript" focused
+  heading "document.write and currentScript" level=1
+    StaticText "document.write and currentScript"
+  paragraph
+    StaticText "Before "
+    StaticText "written"
+    StaticText " and "
+    StaticText "more"
+    StaticText " after"
+  paragraph
+    StaticText "split across calls"
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "one"
+    listitem level=1
+      ListMarker "• "
+      StaticText "two"
+  paragraph
+    StaticText "line"
+  paragraph
+    StaticText "nested write"
+  paragraph
+    StaticText "after nested"
+  LayoutTable
+    LayoutTableRow
+      LayoutTableCell "in a cell"
+        StaticText "in a cell"
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "currentScript: [\"head\",\"inline\",\"script\",true,\"body\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "written: [\"first\",\"Before document.write(\\\"<b id=written>written</b> and <i>more</i>\\\");var inlineScript = document.currentScript;written and more after\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "order: [\"h1\",\"first\",\"script\",\"split\",\"script\",\"made\",\"p\",\"script\",\"script\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "list: 2"
+    listitem level=1
+      ListMarker "• "
+      StaticText "in a function called by the script: true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "currentScript of an inserted script: true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "restored: true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "currentScript in a listener: null"

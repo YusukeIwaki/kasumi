@@ -300,6 +300,14 @@ impl BrowsingContext {
         }
     }
 
+    /// Runs the code of a script element (HTML §4.12.1.1 execute the script
+    /// element): while it runs, it is the document's current script.
+    fn run_script(&mut self, script: NodeId, code: &str) {
+        self.fire("setCurrentScript", &script.index().to_string());
+        self.evaluate(code);
+        self.fire("setCurrentScript", "null");
+    }
+
     /// Calls a function of the prelude's engine interface.
     fn fire(&mut self, function: &str, arguments: &str) {
         self.evaluate(&format!("__kasumi.{function}({arguments})"));
@@ -368,8 +376,9 @@ enum Stage {
 
 /// A script that runs once parsing is over.
 enum Deferred {
-    Loading,
-    Ready(String),
+    /// The script element.
+    Loading(NodeId),
+    Ready(NodeId, String),
     Failed,
 }
 
@@ -379,7 +388,7 @@ enum Purpose {
     /// the navigation sends along, if one did.
     Document(Option<Box<Sent>>),
     /// The script the parser is waiting for.
-    BlockingScript,
+    BlockingScript(NodeId),
     /// The deferred script at this position in the document's list.
     DeferredScript(usize),
     /// The style sheet at this URL.
@@ -1485,9 +1494,9 @@ impl Runtime {
                     self.settled(&id);
                 }
             },
-            Purpose::BlockingScript => {
+            Purpose::BlockingScript(script) => {
                 if let Some(code) = text(response) {
-                    context.evaluate(&code);
+                    context.run_script(script, &code);
                 }
                 if let Some(Navigation { stage: Stage::Parsing { blocked, .. }, .. }) =
                     &mut context.navigation
@@ -1498,8 +1507,10 @@ impl Runtime {
             }
             Purpose::DeferredScript(index) => {
                 if let Some(slot) = self.deferred.get_mut(&id).and_then(|list| list.get_mut(index))
+                    && let Deferred::Loading(script) = *slot
                 {
-                    *slot = text(response).map_or(Deferred::Failed, Deferred::Ready);
+                    let ready = |code| Deferred::Ready(script, code);
+                    *slot = text(response).map_or(Deferred::Failed, ready);
                 }
                 self.advance(&id);
             }
@@ -1616,6 +1627,11 @@ impl Runtime {
         while let Stage::Parsing { parser, blocked: false } = &mut navigation.stage {
             let script = {
                 let page = &mut *context.page.borrow_mut();
+                // What the last script wrote comes before the rest of the input.
+                let written = std::mem::take(&mut page.written);
+                if !written.is_empty() {
+                    parser.write(&written);
+                }
                 std::mem::swap(parser.document_mut(), &mut page.document);
                 let script = parser.run();
                 std::mem::swap(parser.document_mut(), &mut page.document);
@@ -1630,7 +1646,7 @@ impl Runtime {
             match prepared {
                 None => {}
                 Some(Script::Inline(code)) => {
-                    context.evaluate(&code);
+                    context.run_script(script, &code);
                     if context.page.borrow().follow.is_some() {
                         // The script navigates away: the rest of the document
                         // is not needed. `follow_links` takes it from here.
@@ -1640,7 +1656,7 @@ impl Runtime {
                 }
                 Some(Script::External { url, defer: false }) => {
                     let request = self.client.get(&url);
-                    let load = Load::new(id.to_owned(), Purpose::BlockingScript, url);
+                    let load = Load::new(id.to_owned(), Purpose::BlockingScript(script), url);
                     self.fetches.insert(request, load);
                     navigation.stage = match navigation.stage {
                         Stage::Parsing { parser, .. } => Stage::Parsing { parser, blocked: true },
@@ -1652,22 +1668,21 @@ impl Runtime {
                     let request = self.client.get(&url);
                     let purpose = Purpose::DeferredScript(list.len());
                     self.fetches.insert(request, Load::new(id.to_owned(), purpose, url));
-                    list.push(Deferred::Loading);
+                    list.push(Deferred::Loading(script));
                 }
             }
         }
         request_stylesheets(context, &mut self.client, &mut self.fetches);
 
         if matches!(navigation.stage, Stage::Parsed) {
-            let pending = self
-                .deferred
-                .get(id)
-                .is_some_and(|list| list.iter().any(|script| matches!(script, Deferred::Loading)));
+            let pending = self.deferred.get(id).is_some_and(|list| {
+                list.iter().any(|script| matches!(script, Deferred::Loading(_)))
+            });
             if !pending {
                 // Deferred scripts run before DOMContentLoaded.
                 for script in self.deferred.remove(id).unwrap_or_default() {
-                    if let Deferred::Ready(code) = script {
-                        context.evaluate(&code);
+                    if let Deferred::Ready(script, code) = script {
+                        context.run_script(script, &code);
                     }
                 }
                 context.fire("fire", "\"document\", \"DOMContentLoaded\", true");
@@ -1976,10 +1991,8 @@ fn js_string(text: &str) -> String {
 }
 
 /// Lays out the page for the viewport and returns its rectangles.
-fn lay_out(page: &Page, author: &AuthorStyles) -> Vec<layout::Rect> {
-    let styles = page.styles(author);
-    let (width, height) = crate::VIEWPORT;
-    layout::layout(&page.document, &styles, width as f32, height as f32).0
+fn lay_out(page: &Page, author: &AuthorStyles) -> Rc<Vec<layout::Rect>> {
+    page.layout(author)
 }
 
 fn parse_without_scripts(source: &str) -> Document {

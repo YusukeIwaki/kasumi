@@ -39,6 +39,13 @@ impl Tokenizer {
         }
     }
 
+    /// Puts `text` into the input where the tokenizer is: what
+    /// `document.write` does while the document is parsed (HTML §8.4.3).
+    pub fn insert(&mut self, text: &str) {
+        let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
+        self.input.splice(self.position..self.position, normalized.chars());
+    }
+
     fn peek(&self, offset: usize) -> Option<char> {
         self.input.get(self.position + offset).copied()
     }

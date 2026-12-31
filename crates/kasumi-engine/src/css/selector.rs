@@ -362,8 +362,7 @@ impl Simple {
                 matches!(element.name.as_str(), "a" | "area") && element.attribute("href").is_some()
             }
             Simple::Checked => {
-                element.is_checked()
-                    || (element.name == "option" && element.attribute("selected").is_some())
+                element.is_checked() || (element.name == "option" && element.is_selected())
             }
             Simple::Disabled => element.attribute("disabled").is_some(),
             Simple::Enabled => {

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Collections</title></head>
+<body>
+<h1>Collections</h1>
+<div id="box"><p id="one" class="p">one</p>text<p id="two" name="second" class="p">two</p><!-- comment --></div>
+<form id="f" name="search"><input name="q"><img name="pic" id="logo" src="pixel.png" alt=""></form>
+<ul id="log"></ul>
+<script src="/log.js"></script>
+<script>
+const box = document.getElementById("box");
+const tag = (value) => Object.prototype.toString.call(value);
+const names = (nodes) => Array.from(nodes, (node) => node.id || node.nodeName);
+const children = box.children, childNodes = box.childNodes;
+const byTag = document.getElementsByTagName("p"), byClass = box.getElementsByClassName("p");
+const all = box.querySelectorAll("p");
+log("types", [tag(children), tag(childNodes), tag(byTag), tag(byClass), tag(all)]);
+log("instanceof", [children instanceof HTMLCollection, childNodes instanceof NodeList, all instanceof NodeList, byTag instanceof HTMLCollection, Array.isArray(children)]);
+log("no array methods", [typeof children.map, typeof childNodes.map, typeof all.map, typeof all.forEach, typeof children.forEach, typeof childNodes.forEach]);
+log("lengths before", [children.length, childNodes.length, byTag.length, byClass.length, all.length]);
+log("same object", [box.children === children, box.childNodes === childNodes, box.querySelectorAll("p") === all]);
+log("item", [children.item(0).id, children[1].id, children.item(5), children[5] === undefined, childNodes[1].nodeName, childNodes.item(9)]);
+log("namedItem", [children.namedItem("two").id, children.namedItem("second").id, children.namedItem("nope"), children.two.id, children.second.id]);
+log("spread and iteration", [names([...children]), names(childNodes), names(all)]);
+const seen = [];
+all.forEach((node, index, list) => seen.push(`${index}:${node.id}:${list === all}`));
+log("forEach", seen);
+log("entries, keys, values", [[...all.keys()], [...all.entries()].map(([i, node]) => i + node.id), names(all.values())]);
+log("in operator", [0 in children, 2 in children, "length" in children, "two" in children, "item" in all]);
+log("Object.keys", [Object.keys(children), Object.keys(all)]);
+const extra = document.createElement("p");
+extra.id = "three";
+extra.className = "p";
+box.appendChild(extra);
+log("lengths after append", [children.length, childNodes.length, byTag.length, byClass.length, all.length]);
+log("live last", [children[children.length - 1].id, byClass[2].id, all[2] === undefined]);
+extra.className = "";
+log("class change", [byClass.length, children.length]);
+box.removeChild(box.firstChild);
+log("after remove", [names(children), names(byTag), names(all)]);
+let count = 0;
+for (let i = 0; i < children.length; i++) count++;
+log("index loop", count);
+while (box.firstChild) box.removeChild(box.firstChild);
+log("emptied", [children.length, childNodes.length, byTag.length, all.length]);
+children.length = 5;
+children[0] = "x";
+log("read only", [children.length, children[0] === undefined]);
+log("document collections", [tag(document.forms), tag(document.images), tag(document.links), tag(document.scripts), document.forms.length, document.forms.search.id, document.forms[0].id, document.images.logo.id]);
+log("form elements", [tag(document.forms[0].elements), document.forms[0].elements.length, document.forms[0].elements.q.name, document.forms[0].length]);
+log("childNodes of text", tag(document.createTextNode("x").childNodes));
+attempt("constructor", () => new NodeList());
+log("static NodeList of fragment", document.createDocumentFragment().querySelectorAll("*").length);
+</script>
+</body>
+</html>

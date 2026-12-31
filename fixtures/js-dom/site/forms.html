@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Form state</title></head>
+<body>
+<h1>Form state</h1>
+<form id="form" name="main">
+<select id="single" name="single"><option value="a">Alpha</option><option value="b" selected>Beta</option><option>Gamma</option></select>
+<select id="multi" name="multi" multiple size="3"><option value="1" selected>One</option><option value="2">Two</option><option value="3" selected>Three</option></select>
+<select id="empty" name="empty"></select>
+<select id="grouped"><optgroup label="G"><option value="x">X</option></optgroup><option value="y" disabled>Y</option><option value="z">Z</option></select>
+<input id="text" name="text" value="initial"> <input id="check" name="check" type="checkbox" checked> <textarea id="area" name="area">start</textarea>
+<input type="radio" name="r" value="1"> <input type="radio" name="r" value="2" checked>
+<fieldset id="set" name="set"><input name="inside"></fieldset>
+<button id="go" name="go" type="button">Go</button> <input type="image" alt="img" src="pixel.png">
+</form>
+<input id="outside" form="form" name="outside">
+<ul id="log"></ul>
+<script src="/log.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const single = $("single"), multi = $("multi"), form = $("form");
+const texts = (options) => Array.from(options, (option) => option.text);
+log("single", [single.value, single.selectedIndex, single.length, single.type, single.options.length, texts(single.selectedOptions)]);
+log("multi", [multi.value, multi.selectedIndex, multi.type, texts(multi.selectedOptions)]);
+log("empty", [$("empty").value, $("empty").selectedIndex, $("empty").options.length]);
+log("option", [single.options[2].value, single.options[2].text, single.options[2].index, single.options[1].selected, single.options[1].defaultSelected, single.options[0].form === form, single.options[0].label]);
+single.value = "a";
+log("set value", [single.value, single.selectedIndex, single.options[1].selected, single.options[1].hasAttribute("selected"), single.options[1].defaultSelected]);
+single.selectedIndex = 2;
+log("set selectedIndex", [single.value, texts(single.selectedOptions)]);
+single.options[1].selected = true;
+log("set option.selected", [single.value, single.options[2].selected]);
+single.value = "nope";
+log("unknown value", [single.value, single.selectedIndex]);
+single.selectedIndex = 0;
+multi.options[1].selected = true;
+multi.options[0].selected = false;
+log("multi toggles", texts(multi.selectedOptions));
+multi.value = "1";
+log("multi set value", texts(multi.selectedOptions));
+log("grouped", [$("grouped").options.length, $("grouped").value, $("grouped").options[1].disabled, $("grouped").item(2).value, $("grouped").namedItem("nope")]);
+const added = new Option("Delta", "d", false, true);
+single.add(added);
+log("add", [single.length, single.value, added.index, added.defaultSelected]);
+single.remove(3);
+log("remove", [single.length, single.value, single.selectedIndex]);
+single.options.length = 2;
+log("options.length", [single.length, texts(single.options)]);
+single.length = 0;
+log("emptied select", [single.value, single.selectedIndex]);
+single.innerHTML = "<option>First<option selected>Second";
+log("reparsed", [single.value, single.selectedIndex]);
+log("elements", Array.from(form.elements, (control) => control.name || control.type));
+log("elements by name", [form.elements.text.id, form.elements.r.length, form.elements.r.value, Object.prototype.toString.call(form.elements.r), form.elements.namedItem("check").id, form.text.id, form.length, form.elements.outside.id]);
+log("form owner", [$("text").form === form, $("outside").form === form, $("go").form.id, single.form.name, document.createElement("input").form]);
+$("text").value = "changed";
+$("check").checked = false;
+$("area").value = "changed";
+form.elements.r[0].checked = true;
+single.selectedIndex = 0;
+multi.options[2].selected = true;
+let resets = 0;
+form.addEventListener("reset", () => resets++);
+form.reset();
+log("reset", [$("text").value, $("check").checked, $("area").value, form.elements.r.value, single.value, texts(multi.selectedOptions), resets]);
+form.addEventListener("reset", (event) => event.preventDefault());
+$("text").value = "kept";
+form.reset();
+log("reset prevented", $("text").value);
+log("defaults", [$("text").defaultValue, $("check").defaultChecked, $("area").defaultValue]);
+single.value = "First";
+multi.options[1].selected = true;
+</script>
+</body>
+</html>

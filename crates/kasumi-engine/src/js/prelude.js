@@ -141,11 +141,27 @@
     }
   }
 
+  // `window.event`: the event whose listeners are running.
+  let currentEvent;
   const invoke = (target, event, phase) => {
-    const list = listeners.get(target)?.get(event.type);
-    if (!list) return;
+    if (target === windowTarget || target instanceof Element) materialize(target, event.type);
     event.currentTarget = target === windowTarget ? globalThis : target;
     event.eventPhase = phase;
+    // `window.onload = fn`: see where these properties are made. It runs
+    // before the listeners, and instead of the handler in an attribute of body.
+    const direct = target === windowTarget && phase !== 1 ? globalThis[`on${event.type}`] : null;
+    if (typeof direct === "function") {
+      const outer = currentEvent;
+      currentEvent = event;
+      try {
+        if (direct.call(globalThis, event) === false) event.preventDefault();
+      } catch (error) {
+        console.error(error?.stack ? `${error}\n${error.stack}` : String(error));
+      }
+      currentEvent = outer;
+    }
+    const list = listeners.get(target)?.get(event.type);
+    if (!list) return;
     // Listeners added during dispatch do not run for this event (DOM §2.10).
     for (const listener of [...list]) {
       if (event[EVENT].stopImmediate) break;
@@ -153,12 +169,15 @@
       if (phase === 1 && !listener.capture) continue;
       if (phase === 3 && listener.capture) continue;
       if (listener.once) list.splice(list.indexOf(listener), 1);
+      const outer = currentEvent;
+      currentEvent = event;
       try {
         if (typeof listener.callback === "function") listener.callback.call(event.currentTarget, event);
         else listener.callback.handleEvent(event);
       } catch (error) {
         console.error(error?.stack ? `${error}\n${error.stack}` : String(error));
       }
+      currentEvent = outer;
     }
   };
 
@@ -208,19 +227,94 @@
     }
   }
 
-  // Event handler IDL attributes (HTML §8.1.8.1): `target.onclick = fn`.
+  // Event handlers (HTML §8.1.8.1): `target.onclick = fn` and the content
+  // attribute `onclick="..."`. A handler has one place among the listeners
+  // of its target, from when it is first set, whatever it is changed to later.
   const HANDLERS = Symbol("handlers");
-  for (const type of ["click", "load", "error", "input", "change", "submit", "keydown", "keyup", "focus", "blur", "DOMContentLoaded", "popstate", "hashchange"]) {
-    Object.defineProperty(EventTarget.prototype, `on${type.toLowerCase()}`, {
+  // On body, these are the handlers of the window (HTML §8.1.8.2).
+  const WINDOW_HANDLERS = ["load", "error", "resize", "scroll", "focus", "blur", "hashchange", "popstate", "beforeunload", "unload", "pageshow", "pagehide", "message", "online", "offline", "storage"];
+  const handlerSlot = (target, type, front) => {
+    const slots = (target[HANDLERS] ??= {});
+    if (slots[type]) return slots[type];
+    // `source`: the text of the attribute, until it is compiled.
+    const slot = (slots[type] = { handler: null, source: null });
+    const listener = {
+      capture: false,
+      once: false,
+      callback(event) {
+        if (target === windowTarget && typeof globalThis[`on${type}`] === "function") return;
+        const handler = currentHandler(target, type);
+        // HTML §8.1.8.1 the event handler processing algorithm: false cancels.
+        if (handler && handler.call(this, event) === false) event.preventDefault();
+      },
+    };
+    let byType = listeners.get(target);
+    if (!byType) listeners.set(target, (byType = new Map()));
+    let list = byType.get(type);
+    if (!list) byType.set(type, (list = []));
+    if (front) list.unshift(listener);
+    else list.push(listener);
+    return slot;
+  };
+  // Where the attribute of the handlers of `target` is written.
+  const handlerElement = (target) => (target === windowTarget ? document.body : target instanceof Element ? target : null);
+  // Looks at the content attribute, the first time the handler is of interest.
+  const materialize = (target, type) => {
+    const slots = (target[HANDLERS] ??= {});
+    if (type in slots) return;
+    const element = handlerElement(target);
+    const reflected = element instanceof Element && element.localName === "body" && WINDOW_HANDLERS.includes(type);
+    const source = element && reflected === (target === windowTarget) ? element.getAttribute(`on${type}`) : null;
+    if (source === null) slots[type] = undefined;
+    // It was there before any listener a script has added.
+    else handlerSlot(target, type, true).source = source;
+  };
+  // HTML §8.1.8.1 getting the current value of the event handler: the
+  // attribute is compiled when first needed, with the element, its form and
+  // the document in scope.
+  const currentHandler = (target, type) => {
+    materialize(target, type);
+    const slot = target[HANDLERS][type];
+    if (!slot) return null;
+    if (slot.source !== null) {
+      const element = handlerElement(target);
+      const form = element.form ?? element.closest?.("form") ?? {};
+      try {
+        const make = Function("__d", "__f", "__e", `with(__d){with(__f){with(__e){return function on${type}(event) {\n${slot.source}\n}}}}`);
+        slot.handler = make(document, form, element);
+      } catch (error) {
+        slot.handler = null;
+        console.error(String(error));
+      }
+      slot.source = null;
+    }
+    return slot.handler;
+  };
+  // A script has written or removed the attribute `on<type>` of `element`.
+  const handlerAttributeChanged = (element, type) => {
+    const target = element.localName === "body" && WINDOW_HANDLERS.includes(type) ? windowTarget : element;
+    const source = element.getAttribute(`on${type}`);
+    const slots = (target[HANDLERS] ??= {});
+    if (source === null && !slots[type]) return void (slots[type] = undefined);
+    Object.assign(handlerSlot(target, type, false), { handler: null, source });
+  };
+  // One accessor for each type on the prototype costs every realm memory:
+  // these are the types pages use, not all that HTML defines.
+  const HANDLER_TYPES = [
+    "click", "dblclick", "mousedown", "mouseup", "mousemove", "mouseover", "mouseout", "contextmenu",
+    "keydown", "keyup", "keypress", "input", "change", "submit", "reset", "focus", "blur", "load", "error", "scroll",
+  ];
+  for (const type of HANDLER_TYPES) {
+    Object.defineProperty(EventTarget.prototype, `on${type}`, {
       configurable: true,
+      enumerable: true,
       get() {
-        return this[HANDLERS]?.[type] ?? null;
+        return currentHandler(this, type);
       },
       set(handler) {
-        const handlers = (this[HANDLERS] ??= {});
-        if (handlers[type]) this.removeEventListener(type, handlers[type]);
-        handlers[type] = typeof handler === "function" ? handler : null;
-        if (handlers[type]) this.addEventListener(type, handlers[type]);
+        materialize(this, type);
+        if (typeof handler !== "function" && !this[HANDLERS][type]) return;
+        Object.assign(handlerSlot(this, type, false), { handler: typeof handler === "function" ? handler : null, source: null });
       },
     });
   }
@@ -250,20 +344,22 @@
       return parent instanceof Element ? parent : null;
     }
     get childNodes() {
-      return nodeList(ids(call("children", this[ID])).map(wrap));
+      return kept(this, "childNodes", () => liveNodes(() => childrenOf(this)));
     }
     get firstChild() {
-      return this.childNodes[0] ?? null;
+      return childrenOf(this)[0] ?? null;
     }
     get lastChild() {
-      return this.childNodes.at(-1) ?? null;
+      return childrenOf(this).at(-1) ?? null;
     }
     get nextSibling() {
-      const siblings = this.parentNode?.childNodes ?? [];
+      const parent = this.parentNode;
+      const siblings = parent ? childrenOf(parent) : [];
       return siblings[siblings.indexOf(this) + 1] ?? null;
     }
     get previousSibling() {
-      const siblings = this.parentNode?.childNodes ?? [];
+      const parent = this.parentNode;
+      const siblings = parent ? childrenOf(parent) : [];
       return siblings[siblings.indexOf(this) - 1] ?? null;
     }
     get isConnected() {
@@ -273,20 +369,19 @@
       return call("data", this[ID]);
     }
     set nodeValue(value) {
-      call("setData", this[ID], String(value ?? ""));
+      setData(this, String(value ?? ""));
     }
     get textContent() {
       const type = this.nodeType;
       if (type === 3 || type === 8) return call("data", this[ID]);
       if (type === 9 || type === 10) return null;
-      return this.childNodes.map((child) => (child.nodeType === 8 ? "" : child.textContent)).join("");
+      return childrenOf(this).map((child) => (child.nodeType === 8 ? "" : child.textContent)).join("");
     }
     set textContent(value) {
       const type = this.nodeType;
-      if (type === 3 || type === 8) return void call("setData", this[ID], String(value ?? ""));
-      for (const child of this.childNodes) call("remove", child[ID]);
+      if (type === 3 || type === 8) return void setData(this, String(value ?? ""));
       const text = String(value ?? "");
-      if (text !== "") this.appendChild(document.createTextNode(text));
+      replaceAll(this, text === "" ? null : document.createTextNode(text));
     }
     hasChildNodes() {
       return call("children", this[ID]) !== "";
@@ -299,14 +394,14 @@
       return this.insertBefore(child, null);
     }
     insertBefore(child, reference) {
-      call("insertBefore", this[ID], idOf(child), reference == null ? null : idOf(reference));
+      insert(this, child, reference ?? null);
       return child;
     }
     removeChild(child) {
       if (idOf(child) == null || child.parentNode !== this) {
         throw new DOMException("The node to be removed is not a child of this node.", "NotFoundError");
       }
-      call("remove", child[ID]);
+      detach(child);
       return child;
     }
     replaceChild(child, old) {
@@ -314,7 +409,7 @@
         throw new DOMException("The node to be replaced is not a child of this node.", "NotFoundError");
       }
       this.insertBefore(child, old);
-      call("remove", old[ID]);
+      detach(old);
       return old;
     }
     cloneNode(deep = false) {
@@ -330,7 +425,7 @@
     }
     // ChildNode
     remove() {
-      call("remove", this[ID]);
+      detach(this);
     }
     before(...nodes) {
       this.parentNode?.insertBefore(toFragment(nodes), this);
@@ -342,17 +437,286 @@
       const parent = this.parentNode;
       if (!parent) return;
       const next = this.nextSibling;
-      call("remove", this[ID]);
+      detach(this);
       parent.insertBefore(toFragment(nodes), next);
     }
   }
   Object.assign(Node, { ELEMENT_NODE: 1, TEXT_NODE: 3, COMMENT_NODE: 8, DOCUMENT_NODE: 9, DOCUMENT_TYPE_NODE: 10, DOCUMENT_FRAGMENT_NODE: 11 });
   Object.assign(Node.prototype, { ELEMENT_NODE: 1, TEXT_NODE: 3, COMMENT_NODE: 8, DOCUMENT_NODE: 9, DOCUMENT_TYPE_NODE: 10, DOCUMENT_FRAGMENT_NODE: 11 });
 
-  // Collections are static arrays; live collections are not implemented.
-  const nodeList = (nodes) => {
-    nodes.item = (index) => nodes[index] ?? null;
-    return nodes;
+  // ---- Collections (DOM §4.2.10) ----
+  //
+  // Inside this file, lists of nodes are arrays: `childrenOf`, `elementsOf`
+  // and `queryAll`. Scripts get NodeList and HTMLCollection objects, which
+  // read their nodes anew when the document has changed since they last did.
+  const childrenOf = (node) => ids(call("children", node[ID])).map(wrap);
+  const elementsOf = (node) => childrenOf(node).filter((child) => child instanceof Element);
+  const queryAll = (node, selector) => ids(call("query", node[ID], String(selector), true)).map(wrap);
+
+  const NODES = Symbol("nodes");
+  const SET_LENGTH = Symbol("set length");
+  const isIndex = (key) => typeof key === "string" && /^(0|[1-9]\d*)$/.test(key);
+  // Indexed (and for HTMLCollection, named) properties need a proxy.
+  const collectionHandler = {
+    get(target, key, receiver) {
+      if (isIndex(key)) return target[NODES]()[key];
+      if (typeof key === "symbol" || key in target) return Reflect.get(target, key, target);
+      return target.namedItem?.(key) ?? undefined;
+    },
+    has(target, key) {
+      if (isIndex(key)) return Number(key) < target[NODES]().length;
+      return key in target || (typeof key === "string" && Boolean(target.namedItem?.(key)));
+    },
+    set(target, key, value) {
+      if (key === "length") target[SET_LENGTH]?.(Number(value));
+      return true;
+    },
+    defineProperty: () => false,
+    deleteProperty: () => false,
+    ownKeys: (target) => target[NODES]().map((_, index) => String(index)),
+    getOwnPropertyDescriptor(target, key) {
+      const nodes = target[NODES]();
+      if (isIndex(key) && Number(key) < nodes.length) {
+        return { value: nodes[key], enumerable: true, configurable: true, writable: false };
+      }
+      return undefined;
+    },
+  };
+  // `read`: the nodes now. `live`: whether to read again after a change.
+  const collection = (type, read, live, setLength) => {
+    const list = Object.create(type.prototype);
+    list[SET_LENGTH] = setLength;
+    let nodes = null;
+    let revision = -1;
+    list[NODES] = () => {
+      if (nodes === null || live) {
+        const current = live ? call("revision") : 0;
+        if (nodes === null || current !== revision) nodes = read();
+        revision = current;
+      }
+      return nodes;
+    };
+    return new Proxy(list, collectionHandler);
+  };
+  class NodeList {
+    constructor() {
+      throw new TypeError("Illegal constructor");
+    }
+    get length() {
+      return this[NODES]().length;
+    }
+    item(index) {
+      return this[NODES]()[index] ?? null;
+    }
+    forEach(callback, thisArg) {
+      this[NODES]().forEach((node, index) => callback.call(thisArg, node, index, this));
+    }
+    keys() {
+      return this[NODES]().keys();
+    }
+    values() {
+      return this[NODES]().values();
+    }
+    entries() {
+      return this[NODES]().entries();
+    }
+    [Symbol.iterator]() {
+      return this[NODES]().values();
+    }
+    get [Symbol.toStringTag]() {
+      return "NodeList";
+    }
+  }
+  class HTMLCollection {
+    constructor() {
+      throw new TypeError("Illegal constructor");
+    }
+    get length() {
+      return this[NODES]().length;
+    }
+    item(index) {
+      return this[NODES]()[index] ?? null;
+    }
+    // DOM §4.2.10.2: the first element with that id or, for HTML elements, name.
+    namedItem(name) {
+      if (name === "") return null;
+      return this[NODES]().find((e) => e.getAttribute("id") === name || (e instanceof HTMLElement && e.getAttribute("name") === name)) ?? null;
+    }
+    [Symbol.iterator]() {
+      return this[NODES]().values();
+    }
+    get [Symbol.toStringTag]() {
+      return "HTMLCollection";
+    }
+  }
+  const nodeList = (nodes) => collection(NodeList, () => nodes, false);
+  const liveNodes = (read) => collection(NodeList, read, true);
+  const liveElements = (read, setLength) => collection(HTMLCollection, read, true, setLength);
+  // The collections of a node that are the same object each time they are asked for.
+  const KEPT = Symbol("collections");
+  const kept = (node, name, make) => ((node[KEPT] ??= {})[name] ??= make());
+
+  // ---- Changing the tree, and telling the mutation observers (DOM §4.3) ----
+  //
+  // Every change a script makes goes through the functions here. What the
+  // parser adds while the document loads does not, and is not observed.
+
+  // The observers are made when a script first names MutationObserver:
+  // until then nothing is observed, and the functions in here do not exist.
+  let observers = null;
+  const observing = () => observers !== null && observers.registrations.length > 0;
+  const queueRecord = (target, record) => observers.queueRecord(target, record);
+  const keepObserving = (parent, removed) => observers.keepObserving(parent, removed);
+  const makeObservers = () => {
+    // Registrations: { observer, node, options, transient }.
+    const registrations = [];
+    let delivering = false;
+    // DOM §4.3.2 queue a mutation record: for the observers of the target, and
+    // of its ancestors when they asked for the subtree.
+    const queueRecord = (target, record) => {
+      const interested = new Map();
+      let ancestor = target;
+      for (let depth = 0; ancestor; ancestor = ancestor.parentNode, depth++) {
+        for (const { observer, node, options } of registrations) {
+          if (node !== ancestor || (depth > 0 && !options.subtree)) continue;
+          if (record.type === "attributes" && (!options.attributes || (options.attributeFilter && !options.attributeFilter.includes(record.attributeName)))) continue;
+          if (record.type === "characterData" && !options.characterData) continue;
+          if (record.type === "childList" && !options.childList) continue;
+          const wantsOld = record.type === "attributes" ? options.attributeOldValue : options.characterDataOldValue;
+          interested.set(observer, interested.get(observer) || Boolean(wantsOld));
+        }
+      }
+      for (const [observer, wantsOld] of interested) {
+        observer[RECORDS].push(
+          Object.assign(Object.create(mutationRecordPrototype), {
+            type: record.type,
+            target,
+            addedNodes: nodeList(record.addedNodes ?? []),
+            removedNodes: nodeList(record.removedNodes ?? []),
+            previousSibling: record.previousSibling ?? null,
+            nextSibling: record.nextSibling ?? null,
+            attributeName: record.attributeName ?? null,
+            attributeNamespace: null,
+            oldValue: wantsOld ? (record.oldValue ?? null) : null,
+          }),
+        );
+      }
+      if (interested.size && !delivering) {
+        delivering = true;
+        Promise.resolve().then(notifyObservers);
+      }
+    };
+    const RECORDS = Symbol("records");
+    const mutationRecordPrototype = { get [Symbol.toStringTag]() { return "MutationRecord"; } };
+    // DOM §4.3.1 notify mutation observers.
+    const notifyObservers = () => {
+      delivering = false;
+      for (const observer of new Set(registrations.map((registration) => registration.observer))) {
+        const records = observer[RECORDS].splice(0);
+        // Transient registrations last until the observer has been told.
+        for (let i = registrations.length - 1; i >= 0; i--) {
+          if (registrations[i].observer === observer && registrations[i].transient) registrations.splice(i, 1);
+        }
+        if (records.length === 0) continue;
+        try {
+          observer[CALLBACK].call(observer, records, observer);
+        } catch (error) {
+          console.error(error?.stack ? `${error}\n${error.stack}` : String(error));
+        }
+      }
+    };
+    const CALLBACK = Symbol("callback");
+    // DOM §4.2.3 remove, step 15: who watched the subtree of `parent` goes on
+    // watching the removed node until told about it.
+    const keepObserving = (parent, removed) => {
+      for (let ancestor = parent; ancestor; ancestor = ancestor.parentNode) {
+        for (const { observer, node, options } of [...registrations]) {
+          if (node === ancestor && options.subtree) registrations.push({ observer, node: removed, options, transient: true });
+        }
+      }
+    };
+    class MutationObserver {
+      constructor(callback) {
+        if (typeof callback !== "function") throw new TypeError("parameter 1 is not of type 'Function'");
+        this[CALLBACK] = callback;
+        this[RECORDS] = [];
+      }
+      observe(target, options = {}) {
+        if (!(target instanceof Node)) throw new TypeError("parameter 1 is not of type 'Node'");
+        const given = { ...options };
+        // DOM §4.3.1: asking for old values or a filter implies the kind of change.
+        if (given.attributes === undefined && (given.attributeOldValue !== undefined || given.attributeFilter !== undefined)) given.attributes = true;
+        if (given.characterData === undefined && given.characterDataOldValue !== undefined) given.characterData = true;
+        if (!given.childList && !given.attributes && !given.characterData) {
+          throw new TypeError("The options object must set at least one of 'attributes', 'characterData', or 'childList' to true.");
+        }
+        if (given.attributeFilter) given.attributeFilter = [...given.attributeFilter].map(String);
+        const existing = registrations.find((r) => r.observer === this && r.node === target && !r.transient);
+        if (existing) existing.options = given;
+        else registrations.push({ observer: this, node: target, options: given, transient: false });
+      }
+      disconnect() {
+        for (let i = registrations.length - 1; i >= 0; i--) if (registrations[i].observer === this) registrations.splice(i, 1);
+        this[RECORDS].length = 0;
+      }
+      takeRecords() {
+        return this[RECORDS].splice(0);
+      }
+      get [Symbol.toStringTag]() {
+        return "MutationObserver";
+      }
+    }
+    return { registrations, queueRecord, keepObserving, MutationObserver };
+  };
+
+  const attributeChanged = (element, name, oldValue) => {
+    if (name.startsWith("on")) handlerAttributeChanged(element, name.slice(2));
+    if (observing()) queueRecord(element, { type: "attributes", attributeName: name, oldValue });
+  };
+  const setData = (node, data) => {
+    const oldValue = observing() ? call("data", node[ID]) : null;
+    call("setData", node[ID], data);
+    if (observing()) queueRecord(node, { type: "characterData", oldValue });
+  };
+  // Takes `node` out of its parent.
+  const detach = (node) => {
+    if (!observing()) return void call("remove", node[ID]);
+    const parent = node.parentNode;
+    const [previousSibling, nextSibling] = [node.previousSibling, node.nextSibling];
+    call("remove", node[ID]);
+    if (!parent) return;
+    queueRecord(parent, { type: "childList", removedNodes: [node], previousSibling, nextSibling });
+    keepObserving(parent, node);
+  };
+  // DOM §4.2.3 insert `node` (or the children of a fragment) into `parent` before `reference`.
+  const insert = (parent, node, reference) => {
+    const [parentId, nodeId, referenceId] = [parent[ID], idOf(node), reference === null ? null : idOf(reference)];
+    const added = node instanceof DocumentFragment ? childrenOf(node) : [node];
+    if (!observing()) {
+      call("insertBefore", parentId, nodeId, referenceId);
+      return runInserted(added);
+    }
+    // A node that moves is first removed from where it is.
+    if (node instanceof DocumentFragment) {
+      if (added.length) queueRecord(node, { type: "childList", removedNodes: added });
+    } else if (node.parentNode && node !== reference) {
+      detach(node);
+    }
+    call("insertBefore", parentId, nodeId, referenceId);
+    if (added.length === 0) return;
+    queueRecord(parent, { type: "childList", addedNodes: added, previousSibling: added[0].previousSibling, nextSibling: added.at(-1).nextSibling });
+    runInserted(added);
+  };
+  // DOM §4.2.3 replace all the children of `parent` with `node` (null: with nothing).
+  const replaceAll = (parent, node) => {
+    const removed = childrenOf(parent);
+    for (const child of removed) call("remove", child[ID]);
+    const added = node === null ? [] : node instanceof DocumentFragment ? childrenOf(node) : [node];
+    if (node !== null) call("insertBefore", parent[ID], idOf(node), null);
+    if (observing() && (removed.length || added.length)) {
+      queueRecord(parent, { type: "childList", addedNodes: added, removedNodes: removed });
+      for (const child of removed) keepObserving(parent, child);
+    }
   };
 
   class CharacterData extends Node {
@@ -360,7 +724,7 @@
       return call("data", this[ID]);
     }
     set data(value) {
-      call("setData", this[ID], String(value ?? ""));
+      setData(this, String(value ?? ""));
     }
     get length() {
       return this.data.length;
@@ -382,22 +746,22 @@
   const ParentNode = {
     children: {
       get() {
-        return nodeList(this.childNodes.filter((node) => node instanceof Element));
+        return kept(this, "children", () => liveElements(() => elementsOf(this)));
       },
     },
     firstElementChild: {
       get() {
-        return this.children[0] ?? null;
+        return elementsOf(this)[0] ?? null;
       },
     },
     lastElementChild: {
       get() {
-        return this.children.at(-1) ?? null;
+        return elementsOf(this).at(-1) ?? null;
       },
     },
     childElementCount: {
       get() {
-        return this.children.length;
+        return elementsOf(this).length;
       },
     },
     querySelector: {
@@ -407,18 +771,23 @@
     },
     querySelectorAll: {
       value(selector) {
-        return nodeList(ids(call("query", this[ID], String(selector), true)).map(wrap));
+        return nodeList(queryAll(this, selector));
       },
     },
     getElementsByTagName: {
       value(name) {
-        return this.querySelectorAll(name === "*" ? "*" : String(name).toLowerCase());
+        const selector = name === "*" ? "*" : String(name).toLowerCase();
+        return liveElements(() => queryAll(this, selector));
       },
     },
     getElementsByClassName: {
       value(names) {
         const classes = String(names).split(/\s+/).filter(Boolean);
-        return nodeList(this.querySelectorAll("*").filter((e) => classes.every((c) => e.classList.contains(c))));
+        const has = (element) => {
+          const own = (element.getAttribute("class") ?? "").split(/\s+/);
+          return classes.length > 0 && classes.every((name) => own.includes(name));
+        };
+        return liveElements(() => queryAll(this, "*").filter(has));
       },
     },
     append: {
@@ -433,15 +802,14 @@
     },
     replaceChildren: {
       value(...nodes) {
-        for (const child of this.childNodes) call("remove", child[ID]);
-        if (nodes.length) this.appendChild(toFragment(nodes));
+        replaceAll(this, nodes.length ? toFragment(nodes) : null);
       },
     },
   };
 
   class DocumentFragment extends Node {
     getElementById(id) {
-      return this.querySelectorAll("*").find((element) => element.id === id) ?? null;
+      return queryAll(this, "*").find((element) => element.id === id) ?? null;
     }
   }
   Object.defineProperties(DocumentFragment.prototype, ParentNode);
@@ -469,10 +837,17 @@
       return call("getAttribute", this[ID], String(name));
     }
     setAttribute(name, value) {
-      call("setAttribute", this[ID], String(name), String(value));
+      name = String(name);
+      const old = observing() ? this.getAttribute(name) : null;
+      call("setAttribute", this[ID], name, String(value));
+      attributeChanged(this, name, old);
     }
     removeAttribute(name) {
-      call("removeAttribute", this[ID], String(name));
+      name = String(name);
+      const old = this.getAttribute(name);
+      if (old === null) return;
+      call("removeAttribute", this[ID], name);
+      attributeChanged(this, name, old);
     }
     hasAttribute(name) {
       return this.getAttribute(name) !== null;
@@ -524,7 +899,12 @@
       return call("innerHTML", this[ID]);
     }
     set innerHTML(markup) {
+      const removed = observing() ? childrenOf(this) : [];
       call("setInnerHTML", this[ID], String(markup ?? ""));
+      if (observing() && (removed.length || this.hasChildNodes())) {
+        queueRecord(this, { type: "childList", addedNodes: childrenOf(this), removedNodes: removed });
+        for (const node of removed) keepObserving(this, node);
+      }
     }
     get outerHTML() {
       return call("outerHTML", this[ID]);
@@ -532,7 +912,7 @@
     insertAdjacentHTML(position, markup) {
       const container = document.createElement("div");
       container.innerHTML = markup;
-      this.insertAdjacentElement(position, toFragment(container.childNodes));
+      this.insertAdjacentElement(position, toFragment(childrenOf(container)));
     }
     insertAdjacentElement(position, node) {
       switch (String(position).toLowerCase()) {
@@ -566,11 +946,13 @@
       return null;
     }
     get nextElementSibling() {
-      const siblings = this.parentNode?.children ?? [];
+      const parent = this.parentNode;
+      const siblings = parent ? elementsOf(parent) : [];
       return siblings[siblings.indexOf(this) + 1] ?? null;
     }
     get previousElementSibling() {
-      const siblings = this.parentNode?.children ?? [];
+      const parent = this.parentNode;
+      const siblings = parent ? elementsOf(parent) : [];
       return siblings[siblings.indexOf(this) - 1] ?? null;
     }
     // CSSOM: the style attribute seen as an object, e.g. `element.style.display = "none"`.
@@ -627,12 +1009,51 @@
         },
       );
     }
-    // The layout only runs for screenshots; its boxes do not reach scripts yet.
+    // CSSOM View §6: the border box from the layout. The document does not
+    // scroll, so viewport and document coordinates are the same. An inline
+    // element has no box of its own in the layout, and reports none.
     getBoundingClientRect() {
-      return { x: 0, y: 0, width: 0, height: 0, top: 0, right: 0, bottom: 0, left: 0 };
+      return domRect(boxOf(this) ?? [0, 0, 0, 0]);
     }
     getClientRects() {
-      return [];
+      const box = boxOf(this);
+      return box ? [domRect(box)] : [];
+    }
+    get offsetParent() {
+      if (!boxOf(this) || ["body", "html"].includes(this.localName) || resolvedStyle(this, "position") === "fixed") return null;
+      for (let parent = this.parentElement; parent; parent = parent.parentElement) {
+        if (parent.localName === "body" || resolvedStyle(parent, "position") !== "static") return parent;
+      }
+      return null;
+    }
+    get offsetLeft() {
+      return offsetOf(this, 0, "border-left-width");
+    }
+    get offsetTop() {
+      return offsetOf(this, 1, "border-top-width");
+    }
+    get offsetWidth() {
+      return Math.round(boxOf(this)?.[2] ?? 0);
+    }
+    get offsetHeight() {
+      return Math.round(boxOf(this)?.[3] ?? 0);
+    }
+    get clientLeft() {
+      return Math.round(parseFloat(resolvedStyle(this, "border-left-width")) || 0);
+    }
+    get clientTop() {
+      return Math.round(parseFloat(resolvedStyle(this, "border-top-width")) || 0);
+    }
+    // The padding box. For the root element, the viewport (CSSOM View §6.3).
+    get clientWidth() {
+      if (this.localName === "html") return 1280;
+      const box = boxOf(this);
+      return box ? Math.round(box[2] - parseFloat(resolvedStyle(this, "border-left-width")) - parseFloat(resolvedStyle(this, "border-right-width"))) : 0;
+    }
+    get clientHeight() {
+      if (this.localName === "html") return 1024;
+      const box = boxOf(this);
+      return box ? Math.round(box[3] - parseFloat(resolvedStyle(this, "border-top-width")) - parseFloat(resolvedStyle(this, "border-bottom-width"))) : 0;
     }
     scrollIntoView() {}
     click() {
@@ -646,6 +1067,44 @@
     }
   }
   Object.defineProperties(Element.prototype, ParentNode);
+
+  // ---- What the layout and the cascade say about an element (CSSOM View, CSSOM §9) ----
+  const boxOf = (element) => {
+    const box = call("rect", element[ID]);
+    return box === "" ? null : box.split(",").map(Number);
+  };
+  const resolvedStyle = (element, property) => call("computed", element[ID], property);
+  const domRect = ([x, y, width, height]) => ({
+    x, y, width, height, left: x, top: y, right: x + width, bottom: y + height,
+    toJSON() {
+      return { x, y, width, height, top: y, right: x + width, bottom: y + height, left: x };
+    },
+    get [Symbol.toStringTag]() {
+      return "DOMRect";
+    },
+  });
+  // CSSOM View §7: from the padding edge of the offset parent.
+  const offsetOf = (element, axis, border) => {
+    const [box, parent] = [boxOf(element), element.offsetParent];
+    if (!box) return 0;
+    const origin = parent ? (boxOf(parent)?.[axis] ?? 0) + (parseFloat(resolvedStyle(parent, border)) || 0) : 0;
+    return Math.round(box[axis] - origin);
+  };
+  const getComputedStyle = (element) => {
+    if (!(element instanceof Element)) throw new TypeError("parameter 1 is not of type 'Element'");
+    const api = {
+      getPropertyValue: (name) => resolvedStyle(element, String(name)),
+      // The properties are not enumerated: only the ones asked for are computed.
+      length: 0,
+      cssText: "",
+      get [Symbol.toStringTag]() {
+        return "CSSStyleDeclaration";
+      },
+    };
+    return new Proxy(api, {
+      get: (target, key) => (typeof key === "symbol" || key in target ? target[key] : resolvedStyle(element, camelToKebab(key))),
+    });
+  };
 
   // Reflecting content attributes in IDL attributes (HTML §2.6.1).
   const reflect = (type, properties) => {
@@ -709,6 +1168,8 @@
         return "HTMLButtonElement";
       case "select":
         return "HTMLSelectElement";
+      case "fieldset":
+        return "HTMLFieldSetElement";
       case "option":
         return "HTMLOptionElement";
       case "textarea":
@@ -789,26 +1250,110 @@
         select: { configurable: true, writable: true, value() { user().select(this, 0, call("value", this[ID]).length); } },
       });
     };
+    // HTML §4.10.18.3: the form a control belongs to: the one its `form`
+    // attribute names, else the nearest one around it.
+    const formOwner = {
+      configurable: true,
+      get() {
+        const named = this.getAttribute("form");
+        if (named !== null) {
+          const form = this.isConnected ? document.getElementById(named) : null;
+          return form?.localName === "form" ? form : null;
+        }
+        return this.parentNode?.closest?.("form") ?? null;
+      },
+    };
+    const owned = (type) => (Object.defineProperty(type.prototype, "form", formOwner), type);
     switch (name) {
       case "HTMLInputElement": {
         const type = htmlElement(name, [...control, ["value"], ["type"], ["defaultValue", "string", "value"], ["defaultChecked", "boolean", "checked"], ["placeholder"], ["readOnly", "boolean"], ["min"], ["max"], ["step"]]);
         stateful(type, "value", "value", "setValue", (value) => String(value ?? ""));
         stateful(type, "checked", "checked", "setChecked", Boolean);
         selectable(type);
-        return type;
+        return owned(type);
       }
       case "HTMLTextAreaElement": {
         const type = htmlElement(name, [...control, ["placeholder"], ["readOnly", "boolean"]]);
         stateful(type, "value", "value", "setValue", (value) => String(value ?? ""));
+        Object.defineProperty(type.prototype, "defaultValue", { configurable: true, get() { return this.textContent; }, set(value) { this.textContent = value; } });
+        Object.defineProperty(type.prototype, "type", { configurable: true, get: () => "textarea" });
         selectable(type);
-        return type;
+        return owned(type);
       }
       case "HTMLButtonElement":
-        return htmlElement(name, [...control, ["value"], ["type"]]);
-      case "HTMLSelectElement":
-        return htmlElement(name, [...control, ["value"], ["multiple", "boolean"]]);
-      default:
-        return htmlElement(name, [["value"], ["selected", "boolean"], ["disabled", "boolean"], ["label"]]);
+        return owned(htmlElement(name, [...control, ["value"], ["type"]]));
+      case "HTMLFieldSetElement":
+        return owned(htmlElement(name, [["name"], ["disabled", "boolean"]]));
+      case "HTMLSelectElement": {
+        // HTML §4.10.7
+        const type = htmlElement(name, [...control, ["multiple", "boolean"], ["size", "number"]]);
+        const optionsOf = (select) => queryAll(select, "option");
+        const chosen = (select) => ids(call("selectedOptions", select[ID])).map(wrap);
+        const choose = (select, picked) => {
+          for (const option of optionsOf(select)) call("setSelected", option[ID], option === picked);
+        };
+        const setLength = (select, length) => {
+          const options = optionsOf(select);
+          for (const option of options.slice(length)) option.remove();
+          for (let i = options.length; i < length; i++) select.appendChild(document.createElement("option"));
+        };
+        const removeSelf = Node.prototype.remove;
+        Object.defineProperties(type.prototype, {
+          type: { configurable: true, get() { return this.multiple ? "select-multiple" : "select-one"; } },
+          options: {
+            configurable: true,
+            get() {
+              return kept(this, "options", () => liveElements(() => optionsOf(this), (length) => setLength(this, length)));
+            },
+          },
+          selectedOptions: { configurable: true, get() { return kept(this, "selectedOptions", () => liveElements(() => chosen(this))); } },
+          length: { configurable: true, get() { return optionsOf(this).length; }, set(length) { setLength(this, Number(length)); } },
+          value: {
+            configurable: true,
+            get() { return chosen(this)[0]?.value ?? ""; },
+            set(value) { choose(this, optionsOf(this).find((option) => option.value === String(value)) ?? null); },
+          },
+          selectedIndex: {
+            configurable: true,
+            get() { return optionsOf(this).indexOf(chosen(this)[0]); },
+            set(index) { choose(this, optionsOf(this)[Number(index)] ?? null); },
+          },
+          item: { configurable: true, writable: true, value(index) { return optionsOf(this)[index] ?? null; } },
+          namedItem: { configurable: true, writable: true, value(name) { return this.options.namedItem(name); } },
+          add: { configurable: true, writable: true, value(option, before = null) { (typeof before === "number" ? this : before?.parentNode ?? this).insertBefore(option, typeof before === "number" ? (optionsOf(this)[before] ?? null) : before); } },
+          // With an index, this removes an option; without, the select itself.
+          remove: { configurable: true, writable: true, value(...index) { index.length ? optionsOf(this)[Number(index[0])]?.remove() : removeSelf.call(this); } },
+        });
+        return owned(type);
+      }
+      default: {
+        // HTML §4.10.10 the option element
+        const type = htmlElement(name, [["defaultSelected", "boolean", "selected"], ["disabled", "boolean"]]);
+        const selectOf = (option) => option.closest("select");
+        const textOf = (option) => option.textContent.replace(/\s+/g, " ").trim();
+        Object.defineProperties(type.prototype, {
+          text: { configurable: true, get() { return textOf(this); }, set(text) { this.textContent = text; } },
+          value: { configurable: true, get() { return this.getAttribute("value") ?? textOf(this); }, set(value) { this.setAttribute("value", String(value)); } },
+          label: { configurable: true, get() { return this.getAttribute("label") ?? textOf(this); }, set(label) { this.setAttribute("label", String(label)); } },
+          index: { configurable: true, get() { const select = selectOf(this); return select ? queryAll(select, "option").indexOf(this) : 0; } },
+          form: { configurable: true, get() { return selectOf(this)?.form ?? null; } },
+          selected: {
+            configurable: true,
+            get() {
+              const select = selectOf(this);
+              return select ? ids(call("selectedOptions", select[ID])).includes(this[ID]) : call("checked", this[ID]) || this.hasAttribute("selected");
+            },
+            set(selected) {
+              const select = selectOf(this);
+              const single = select && !select.multiple;
+              // Every option of a drop-down is told: only one of them is selected.
+              if (single && selected) for (const other of queryAll(select, "option")) call("setSelected", other[ID], other === this);
+              else call("setSelected", this[ID], Boolean(selected));
+            },
+          },
+        });
+        return type;
+      }
     }
   };
 
@@ -821,22 +1366,24 @@
     const type = htmlElement(name, name === "HTMLTableCellElement" ? [["colSpan", "number"], ["rowSpan", "number"], ["scope"], ["headers"]] : []);
     if (name === "HTMLTableElement") {
       Object.defineProperties(type.prototype, {
-        tHead: { get() { return this.children.find((e) => e.localName === "thead") ?? null; } },
-        tFoot: { get() { return this.children.find((e) => e.localName === "tfoot") ?? null; } },
-        caption: { get() { return this.children.find((e) => e.localName === "caption") ?? null; } },
-        tBodies: { get() { return nodeList(this.children.filter((e) => e.localName === "tbody")); } },
+        tHead: { get() { return elementsOf(this).find((e) => e.localName === "thead") ?? null; } },
+        tFoot: { get() { return elementsOf(this).find((e) => e.localName === "tfoot") ?? null; } },
+        caption: { get() { return elementsOf(this).find((e) => e.localName === "caption") ?? null; } },
+        tBodies: { get() { return liveElements(() => elementsOf(this).filter((e) => e.localName === "tbody")); } },
         rows: {
           get() {
-            const sections = this.children.filter((e) => ["thead", "tbody", "tfoot"].includes(e.localName));
-            const direct = this.children.filter((e) => e.localName === "tr");
-            return nodeList([...sections.flatMap((section) => section.children.filter((e) => e.localName === "tr")), ...direct]);
+            return liveElements(() => {
+              const sections = elementsOf(this).filter((e) => ["thead", "tbody", "tfoot"].includes(e.localName));
+              const direct = elementsOf(this).filter((e) => e.localName === "tr");
+              return [...sections.flatMap((section) => elementsOf(section).filter((e) => e.localName === "tr")), ...direct];
+            });
           },
         },
         insertRow: {
           value(index = -1) {
-            const rows = this.rows;
+            const rows = [...this.rows];
             if (rows.length === 0) {
-              const body = this.tBodies.at(-1) ?? this.appendChild(document.createElement("tbody"));
+              const body = [...this.tBodies].at(-1) ?? this.appendChild(document.createElement("tbody"));
               return body.appendChild(document.createElement("tr"));
             }
             const parent = (index === -1 || index === rows.length ? rows.at(-1) : rows[index])?.parentNode ?? this;
@@ -846,15 +1393,15 @@
       });
     } else if (name === "HTMLTableSectionElement") {
       Object.defineProperties(type.prototype, {
-        rows: { get() { return nodeList(this.children.filter((e) => e.localName === "tr")); } },
-        insertRow: { value(index = -1) { return insertAt(this, this.rows, index, document.createElement("tr")); } },
-        deleteRow: { value(index) { this.rows.at(index)?.remove(); } },
+        rows: { get() { return liveElements(() => elementsOf(this).filter((e) => e.localName === "tr")); } },
+        insertRow: { value(index = -1) { return insertAt(this, [...this.rows], index, document.createElement("tr")); } },
+        deleteRow: { value(index) { [...this.rows].at(index)?.remove(); } },
       });
     } else if (name === "HTMLTableRowElement") {
       Object.defineProperties(type.prototype, {
-        cells: { get() { return nodeList(this.children.filter((e) => e.localName === "td" || e.localName === "th")); } },
-        insertCell: { value(index = -1) { return insertAt(this, this.cells, index, document.createElement("td")); } },
-        rowIndex: { get() { return this.closest("table")?.rows.indexOf(this) ?? -1; } },
+        cells: { get() { return liveElements(() => elementsOf(this).filter((e) => e.localName === "td" || e.localName === "th")); } },
+        insertCell: { value(index = -1) { return insertAt(this, [...this.cells], index, document.createElement("td")); } },
+        rowIndex: { get() { return [...(this.closest("table")?.rows ?? [])].indexOf(this); } },
       });
     }
     return type;
@@ -873,8 +1420,22 @@
       case "HTMLStyleElement":
         return htmlElement(name, [["media"], ["type"]]);
       case "HTMLFormElement": {
-        const type = htmlElement(name, [["action", "url"], ["method"], ["name"]]);
+        const type = htmlElement(name, [["action", "url"], ["method"], ["name"], ["noValidate", "boolean"], ["target"], ["enctype"]]);
         Object.defineProperties(type.prototype, {
+          elements: { configurable: true, get() { return kept(this, "elements", () => formControls(this)); } },
+          length: { configurable: true, get() { return this.elements.length; } },
+          // HTML §4.10.21.5: a reset event, then every control back to its defaults.
+          reset: {
+            configurable: true,
+            writable: true,
+            value() {
+              if (!this.dispatchEvent(new Event("reset", { bubbles: true, cancelable: true }))) return;
+              for (const control of this.elements) {
+                if (control.localName === "select") for (const option of queryAll(control, "option")) call("setSelected", option[ID], null);
+                else call("resetControl", control[ID]);
+              }
+            },
+          },
           // HTML §4.10.3: submit() sends the form without a submit event.
           submit: { configurable: true, writable: true, value() { if (this.isConnected) call("submit", this[ID], null); } },
           requestSubmit: { configurable: true, writable: true, value(submitter = null) { user().submit(this, submitter); } },
@@ -888,6 +1449,7 @@
       case "HTMLSelectElement":
       case "HTMLOptionElement":
       case "HTMLTextAreaElement":
+      case "HTMLFieldSetElement":
         return makeControl(name);
       case "HTMLTableElement":
       case "HTMLTableSectionElement":
@@ -938,6 +1500,51 @@
     }
   };
 
+  // HTML §4.10.3 form.elements: the listed elements the form owns, in tree order.
+  const formControls = (form) => {
+    class HTMLFormControlsCollection extends HTMLCollection {
+      // HTML §2.6.4.2: several controls of one name come as a list.
+      namedItem(name) {
+        if (name === "") return null;
+        const named = this[NODES]().filter((e) => e.getAttribute("id") === name || e.getAttribute("name") === name);
+        if (named.length < 2) return named[0] ?? null;
+        class RadioNodeList extends NodeList {
+          get value() {
+            return named.find((e) => e.localName === "input" && e.getAttribute("type")?.toLowerCase() === "radio" && e.checked)?.value ?? "";
+          }
+          get [Symbol.toStringTag]() {
+            return "RadioNodeList";
+          }
+        }
+        return collection(RadioNodeList, () => named, false);
+      }
+      get [Symbol.toStringTag]() {
+        return "HTMLFormControlsCollection";
+      }
+    }
+    const listed = "button, fieldset, input, object, output, select, textarea";
+    const read = () =>
+      queryAll(document, listed).filter((control) => {
+        if (control.localName === "input" && control.getAttribute("type")?.toLowerCase() === "image") return false;
+        const named = control.getAttribute("form");
+        return named !== null ? named !== "" && document.getElementById(named) === form : form.contains(control);
+      });
+    return collection(HTMLFormControlsCollection, read, true);
+  };
+  // HTML §4.10.3: a form has its controls as properties, by name and by index.
+  const formHandler = {
+    get(target, key, receiver) {
+      if (typeof key === "symbol" || key in target) return Reflect.get(target, key, receiver);
+      const elements = wrap(target[ID]).elements;
+      return isIndex(key) ? elements[key] : (elements.namedItem(key) ?? undefined);
+    },
+    has(target, key) {
+      if (key in target || typeof key !== "string") return key in target;
+      const elements = wrap(target[ID]).elements;
+      return isIndex(key) ? Number(key) < elements.length : elements.namedItem(key) !== null;
+    },
+  };
+
   const interfaces = new Map();
   const interfaceOf = (name) => {
     let type = interfaces.get(name);
@@ -956,6 +1563,7 @@
     "HTMLButtonElement",
     "HTMLSelectElement",
     "HTMLOptionElement",
+    "HTMLFieldSetElement",
     "HTMLTextAreaElement",
     "HTMLDivElement",
     "HTMLSpanElement",
@@ -994,15 +1602,29 @@
     });
   }
 
+  // HTML §4.10.10: `new Option(text, value, defaultSelected, selected)`.
+  Object.defineProperty(globalThis, "Option", {
+    configurable: true,
+    writable: true,
+    value: function Option(text = "", value, defaultSelected = false, selected = false) {
+      const option = document.createElement("option");
+      if (text !== "") option.textContent = text;
+      if (value !== undefined) option.setAttribute("value", String(value));
+      if (defaultSelected) option.setAttribute("selected", "");
+      call("setSelected", option[ID], Boolean(selected));
+      return option;
+    },
+  });
+
   class Document extends Node {
     get documentElement() {
-      return this.children[0] ?? null;
+      return elementsOf(this)[0] ?? null;
     }
     get head() {
-      return this.documentElement?.children.find((e) => e.localName === "head") ?? null;
+      return elementsOf(this.documentElement ?? this).find((e) => e.localName === "head") ?? null;
     }
     get body() {
-      return this.documentElement?.children.find((e) => e.localName === "body") ?? null;
+      return elementsOf(this.documentElement ?? this).find((e) => e.localName === "body") ?? null;
     }
     get title() {
       return (this.querySelector("title")?.textContent ?? "").replace(/\s+/g, " ").trim();
@@ -1049,16 +1671,16 @@
     }
     set cookie(_) {}
     get scripts() {
-      return this.querySelectorAll("script");
+      return kept(this, "scripts", () => liveElements(() => queryAll(this, "script")));
     }
     get forms() {
-      return this.querySelectorAll("form");
+      return kept(this, "forms", () => liveElements(() => queryAll(this, "form")));
     }
     get images() {
-      return this.querySelectorAll("img");
+      return kept(this, "images", () => liveElements(() => queryAll(this, "img")));
     }
     get links() {
-      return this.querySelectorAll("a[href], area[href]");
+      return kept(this, "links", () => liveElements(() => queryAll(this, "a[href], area[href]")));
     }
     getElementById(id) {
       return wrap(call("getElementById", String(id)));
@@ -1086,6 +1708,18 @@
     hasFocus() {
       return true;
     }
+    // HTML §8.4.3: while the document is parsed, what is written is parsed
+    // next. It is parsed once the script that wrote it has ended, not
+    // during the call: the script itself does not see what it wrote.
+    write(...text) {
+      call("write", text.join(""));
+    }
+    writeln(...text) {
+      call("write", `${text.join("")}\n`);
+    }
+    get currentScript() {
+      return internals.currentScript ?? null;
+    }
   }
   Object.defineProperties(Document.prototype, ParentNode);
 
@@ -1096,7 +1730,8 @@
           return new (interfaceOf(call("namespace", id).endsWith("svg") ? "SVGElement" : "MathMLElement"))(KEY, id);
         }
         const name = elementInterface(call("name", id));
-        return new (name ? interfaceOf(name) : HTMLElement)(KEY, id);
+        const element = new (name ? interfaceOf(name) : HTMLElement)(KEY, id);
+        return name === "HTMLFormElement" ? new Proxy(element, formHandler) : element;
       }
       case 3:
         return new Text(KEY, id);
@@ -1424,6 +2059,22 @@
       call("go", Math.trunc(Number(delta)) || 0);
     }
   }
+  Object.defineProperty(globalThis, "MutationObserver", {
+    configurable: true,
+    get() {
+      const value = (observers ??= makeObservers()).MutationObserver;
+      Object.defineProperty(globalThis, "MutationObserver", { configurable: true, writable: true, value });
+      return value;
+    },
+    set(value) {
+      Object.defineProperty(globalThis, "MutationObserver", { configurable: true, writable: true, value });
+    },
+  });
+  Object.defineProperty(globalThis, "event", { configurable: true, get: () => currentEvent, set(value) { Object.defineProperty(globalThis, "event", { configurable: true, writable: true, value }); } });
+  // The handlers of the window (`window.onload = fn`) are plain properties
+  // that scripts make on the global object, read when an event is dispatched.
+  // They are not defined beforehand, because properties on the global object
+  // cost every realm memory: `"onload" in window` is false until one is set.
 
   const print = (level) => (...values) => {
     const text = values.map((value) => (typeof value === "string" ? value : value instanceof Error ? String(value) : (JSON.stringify(value) ?? String(value))));
@@ -1458,7 +2109,10 @@
     matchMedia: (query) => ({ matches: call("mediaMatches", String(query)), media: String(query), addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }),
     scrollTo() {},
     scroll() {},
+    getComputedStyle,
     DOMException,
+    NodeList,
+    HTMLCollection,
     Event,
     CustomEvent,
     UIEvent,
@@ -2274,7 +2928,34 @@
   };
 
   // What the engine calls into.
+  // HTML §4.12.1.1: a script element a script puts into the document runs
+  // then, once. (Only inline ones: external ones are not fetched yet.)
+  const STARTED = Symbol("already started");
+  const runInserted = (nodes) => {
+    for (const node of nodes) {
+      if (!(node instanceof Element)) continue;
+      for (const script of ids(call("scripts", node[ID])).map(wrap)) {
+        const type = (script.getAttribute("type") ?? "").trim().toLowerCase();
+        const classic = ["", "text/javascript", "application/javascript", "module"].includes(type) && type !== "module";
+        if (script[STARTED] || !classic || script.hasAttribute("src") || script.textContent === "") continue;
+        script[STARTED] = true;
+        const outer = internals.currentScript;
+        internals.currentScript = script;
+        try {
+          (0, eval)(script.textContent);
+        } catch (error) {
+          console.error(error?.stack ? `${error}\n${error.stack}` : String(error));
+        }
+        internals.currentScript = outer;
+      }
+    }
+  };
+
   const engine = {
+    setCurrentScript(id) {
+      internals.currentScript = id === null ? null : wrap(id);
+      if (id !== null) internals.currentScript[STARTED] = true;
+    },
     setReadyState(state) {
       internals.readyState = state;
       document.dispatchEvent(new Event("readystatechange"));

@@ -99,6 +99,19 @@ test("the window is serialized with its context", async () => {
   expect((await evaluate("window")).result).toEqual({ type: "window", value: { context } });
 });
 
+test("collections of nodes are serialized as nodelist and htmlcollection", async () => {
+  await evaluate("document.body.innerHTML = '<p>one</p><p>two</p>'");
+  const list = (await evaluate("document.querySelectorAll('p')")).result;
+  expect(list.type).toBe("nodelist");
+  expect(list.value.map((node: Json) => node.type)).toEqual(["node", "node"]);
+  const live = (await evaluate("document.body.childNodes")).result;
+  expect([live.type, live.value.length]).toEqual(["nodelist", 2]);
+  const children = (await evaluate("document.body.children")).result;
+  expect([children.type, children.value.length]).toEqual(["htmlcollection", 2]);
+  const byTag = (await evaluate("document.getElementsByTagName('p')")).result;
+  expect(byTag.type).toBe("htmlcollection");
+});
+
 test("a node is serialized with a sharedId and its own properties", async () => {
   await evaluate('document.body.innerHTML = \'<p id="x" class="a b">hi<br></p>\'');
   const { result } = await evaluate("document.querySelector('p')");

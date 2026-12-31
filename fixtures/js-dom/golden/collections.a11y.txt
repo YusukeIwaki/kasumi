@@ -1,0 +1,78 @@
+RootWebArea "Collections" focused
+  heading "Collections" level=1
+    StaticText "Collections"
+  form
+    textbox
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "types: [\"[object HTMLCollection]\",\"[object NodeList]\",\"[object HTMLCollection]\",\"[object HTMLCollection]\",\"[object NodeList]\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "instanceof: [true,true,true,true,false]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "no array methods: [\"undefined\",\"undefined\",\"undefined\",\"function\",\"undefined\",\"function\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "lengths before: [2,4,2,2,2]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "same object: [true,true,false]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "item: [\"one\",\"two\",null,true,\"#text\",null]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "namedItem: [\"two\",\"two\",null,\"two\",\"two\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "spread and iteration: [[\"one\",\"two\"],[\"one\",\"#text\",\"two\",\"#comment\"],[\"one\",\"two\"]]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "forEach: [\"0:one:true\",\"1:two:true\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "entries, keys, values: [[0,1],[\"0one\",\"1two\"],[\"one\",\"two\"]]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "in operator: [true,false,true,true,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "Object.keys: [[\"0\",\"1\"],[\"0\",\"1\"]]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "lengths after append: [3,5,3,3,2]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "live last: [\"three\",\"three\",true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "class change: [2,3]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "after remove: [[\"two\",\"three\"],[\"two\",\"three\"],[\"one\",\"two\"]]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "index loop: 2"
+    listitem level=1
+      ListMarker "• "
+      StaticText "emptied: [0,0,0,2]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "read only: [0,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "document collections: [\"[object HTMLCollection]\",\"[object HTMLCollection]\",\"[object HTMLCollection]\",\"[object HTMLCollection]\",1,\"f\",\"f\",\"logo\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "form elements: [\"[object HTMLFormControlsCollection]\",1,\"q\",1]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "childNodes of text: [object NodeList]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "constructor: TypeError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "static NodeList of fragment: 0"

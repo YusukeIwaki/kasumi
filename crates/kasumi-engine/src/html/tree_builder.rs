@@ -234,6 +234,12 @@ impl Parser {
         None
     }
 
+    /// What a script has written with `document.write`: it is parsed next,
+    /// before the rest of the input.
+    pub fn write(&mut self, text: &str) {
+        self.tokens.insert(text);
+    }
+
     /// The document under construction. It may be swapped out while a script runs.
     pub fn document_mut(&mut self) -> &mut Document {
         &mut self.builder.document
