@@ -218,3 +218,21 @@ test("a child context can be navigated like any other", async () => {
   expect(await evaluate("document.title", frames[2]!.context)).toBe("Inner document");
   expect((await children())[2]!.url).toBe(`${server.origin}/inner.html`);
 });
+
+test("getTree with an iframe as its root names the parent; maxDepth limits the levels", async () => {
+  const [first] = await children();
+  const child = first!.context as string;
+  const below = await kasumi.bidi.send("browsingContext.getTree", { root: child });
+  expect(below.contexts).toHaveLength(1);
+  expect(below.contexts[0]).toMatchObject({ context: child, parent: context });
+
+  const shallow = await kasumi.bidi.send("browsingContext.getTree", { root: context, maxDepth: 0 });
+  expect(shallow.contexts[0]).toMatchObject({ context, parent: null, children: null });
+
+  const one = await kasumi.bidi.send("browsingContext.getTree", { root: context, maxDepth: 1 });
+  const listed = one.contexts[0].children as Json[];
+  expect(listed.length).toBeGreaterThan(0);
+  // The children are listed, without a parent of their own and without theirs.
+  expect(listed[0]).toMatchObject({ context: child, children: null });
+  expect("parent" in (listed[0] as object)).toBe(false);
+});

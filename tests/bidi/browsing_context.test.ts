@@ -75,3 +75,31 @@ test("session.subscribe rejects unknown events", async () => {
     .catch((e) => e);
   expect(error.code).toBe("invalid argument");
 });
+
+test("browsingContext.getTree with a root returns only that context", async () => {
+  const first = (await kasumi.bidi.send("browsingContext.create", { type: "tab" })).context;
+  const second = (await kasumi.bidi.send("browsingContext.create", { type: "tab" })).context;
+  const tree = await kasumi.bidi.send("browsingContext.getTree", { root: second });
+  expect(tree.contexts).toHaveLength(1);
+  expect(tree.contexts[0]).toMatchObject({ context: second, parent: null, children: [] });
+  expect((await kasumi.bidi.send("browsingContext.getTree", { root: first })).contexts[0].context).toBe(first);
+});
+
+test("browsingContext.getTree rejects a root that does not exist and parameters of the wrong type", async () => {
+  await kasumi.bidi.send("browsingContext.create", { type: "tab" });
+  const fails = (params: Record<string, unknown>) =>
+    kasumi.bidi.send("browsingContext.getTree", params).catch((error) => error.code);
+  expect(await fails({ root: "no-such-context" })).toBe("no such frame");
+  expect(await fails({ root: 5 })).toBe("invalid argument");
+  expect(await fails({ root: null })).toBe("invalid argument");
+  expect(await fails({ maxDepth: -1 })).toBe("invalid argument");
+  expect(await fails({ maxDepth: 1.5 })).toBe("invalid argument");
+  expect(await fails({ maxDepth: "1" })).toBe("invalid argument");
+});
+
+test("browsingContext.getTree with maxDepth 0 does not tell the children", async () => {
+  await kasumi.bidi.send("browsingContext.create", { type: "tab" });
+  await kasumi.bidi.send("browsingContext.create", { type: "tab" });
+  const { contexts } = await kasumi.bidi.send("browsingContext.getTree", { maxDepth: 0 });
+  expect(contexts.map((context: { children: unknown }) => context.children)).toEqual([null, null]);
+});

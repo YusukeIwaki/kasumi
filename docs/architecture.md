@@ -117,7 +117,7 @@ BiDi:
 - `browsingContext.locateNodes`(`css`、`accessibility`、`innerText`。`xpath` と `context` は `unsupported operation`)
 - `browsingContext.navigate`(`http:`、`https:`(Linux と macOS / iOS)、`about:blank`。URL は WHATWG URL のパーサで読む。Chromium と同じく現在の文書を基準にはせず、相対 URL は `invalid argument`。IDNA、IPv6、`file:`、認証情報つきの URL は未対応で `unknown error`。期待値は `bun tools/url-capture.ts` で Chromium から採取する。リダイレクトは追う(下の「リダイレクト」)。gzip と deflate の応答は展開する。本文は UTF-8 の HTML として解釈する(「外部クレート」の文字コードの項)。`wait` は仕様どおりで、省略時は `none`)
 - `script.evaluate` / `script.callFunction` / `script.disown` / `script.getRealms`(値の直列化は下の「スクリプトの値の受け渡し」。`awaitPromise: true` なら、スクリプトが作った Promise(Chromium と同じく `then` を持つもの全般)が決着するまで応答を待つ。待っているあいだも他のコマンドは処理される。文書がナビゲーションで入れ替わると `unknown error`、コンテキストが閉じられると `no such frame` で終わる。サンドボックスは未対応)
-- `browsingContext.getTree` は iframe の子コンテキストを入れ子で返す(下の「iframe」)
+- `browsingContext.getTree` は iframe の子コンテキストを入れ子で返す(下の「iframe」)。`root` があればそのコンテキスト(iframe でもよい)を根にした木だけを返し、根には親の id が付く。無い id は `no such frame`。`maxDepth` より深い子は `children: null` になる
 - `storage.getCookies` / `storage.setCookie` / `storage.deleteCookies`(下の「cookie」)
 - `browsingContext.reload`(`ignoreCache` は受け取るだけ: キャッシュが無いので常に取り直す) / `browsingContext.traverseHistory`(下の「履歴」)
 - イベント: `browsingContext.contextCreated` / `browsingContext.contextDestroyed` / `navigationStarted` / `navigationCommitted` / `fragmentNavigated` / `historyUpdated` / `navigationFailed` / `navigationAborted` / `domContentLoaded` / `load`

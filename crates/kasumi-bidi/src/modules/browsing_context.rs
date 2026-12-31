@@ -18,12 +18,39 @@ pub fn dispatch(session: &mut Session, command: &str, params: &Value) -> Command
             Ok(json!({ "context": context.id }))
         }
         "getTree" => {
+            let max_depth = match params.get("maxDepth") {
+                None => None,
+                Some(depth) => match depth.as_u64() {
+                    Some(depth) => Some(depth),
+                    None => {
+                        return Err(BidiError::invalid_argument(
+                            "\"maxDepth\" must be a non-negative integer",
+                        ));
+                    }
+                },
+            };
+            let root = match params.get("root") {
+                None => None,
+                Some(_) => Some(params::string(params, "root")?),
+            };
             let contexts = session.engine.contexts()?;
-            let tops = contexts.iter().filter(|context| context.parent.is_none());
+            // The trees of every tab, or the one tree below `root`, which
+            // may be an iframe.
+            let tops: Vec<&ContextInfo> = match root {
+                None => contexts.iter().filter(|context| context.parent.is_none()).collect(),
+                Some(root) => match contexts.iter().find(|context| context.id == root) {
+                    Some(context) => vec![context],
+                    None => {
+                        let message = format!("no browsing context with id \"{root}\"");
+                        return Err(BidiError::new(ErrorCode::NoSuchFrame, message));
+                    }
+                },
+            };
             let tree: Vec<Value> = tops
+                .into_iter()
                 .map(|top| {
-                    let mut info = subtree(top, &contexts);
-                    info["parent"] = Value::Null;
+                    let mut info = subtree(top, &contexts, max_depth);
+                    info["parent"] = json!(top.parent);
                     info
                 })
                 .collect();
@@ -232,13 +259,15 @@ pub fn info(context: &ContextInfo) -> Value {
 }
 
 /// `browsingContext.Info` for a context and, nested, the contexts of the
-/// iframes below it. Only the top of a tree names its parent.
-fn subtree(context: &ContextInfo, all: &[ContextInfo]) -> Value {
-    let children: Vec<Value> = all
-        .iter()
-        .filter(|child| child.parent.as_deref() == Some(context.id.as_str()))
-        .map(|child| subtree(child, all))
-        .collect();
+/// iframes below it, `depth` levels deep: past that, the children are not
+/// told (null). Only the top of a tree names its parent.
+fn subtree(context: &ContextInfo, all: &[ContextInfo], depth: Option<u64>) -> Value {
+    let children: Option<Vec<Value>> = (depth != Some(0)).then(|| {
+        all.iter()
+            .filter(|child| child.parent.as_deref() == Some(context.id.as_str()))
+            .map(|child| subtree(child, all, depth.map(|depth| depth - 1)))
+            .collect()
+    });
     json!({
         "context": context.id,
         "url": context.url,
