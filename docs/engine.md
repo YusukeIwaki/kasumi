@@ -86,7 +86,7 @@ Engine (ブラウザ)
 目標は、1 つのセッションで 300 の BrowsingContext を並列に動かすこと。そのために決めてあること(#4):
 
 - **エンジンスレッドは複数にできる形にする。** BrowsingContext はどれか 1 本のエンジンスレッドに属し、そのスレッドがイベントループ、DOM、スクリプトを持つ。スレッドをまたぐ共有状態は持たない。`Engine` はそのスレッドへのチャネルを包んだハンドル(`Clone + Send`)。未実装: 今は 1 本だけ(#52)。
-- **エンジンスレッドは止まらない。** 1 周は「届いている要求を処理 → タイマー → Window が残した用事(リンクとフォーム、`fetch`、`IntersectionObserver`、`storage` イベント、ヘルパーの答え)→ 眠る → 届いた応答を処理」。眠るのは `kasumi-tls` の `Reactor::wait` で、要求、通信の進展、いちばん早いタイマーの期限のどれかで起きる。通信を待つ処理は、要求を出してループに戻り、応答が届いたときに続きを進める。
+- **エンジンスレッドは止まらない。** 1 周は「届いている要求を処理 → タイマー → Window が残した用事(リンクとフォーム、`fetch`、`IntersectionObserver` と `ResizeObserver`、`storage` イベント、ヘルパーの答え)→ 眠る → 届いた応答を処理」。眠るのは `kasumi-tls` の `Reactor::wait` で、要求、通信の進展、いちばん早いタイマーの期限のどれかで起きる。通信を待つ処理は、要求を出してループに戻り、応答が届いたときに続きを進める。
 - **Window はイベントループに用事を残す。** ホスト操作の中からはナビゲーションも通信も始めない。行き先や要求を Window に書き残し(`Page::follow`、`requests`、`moves` など)、ループが次に拾う。スクリプトの実行中に Window を借りないための決まりでもある。
 - **時間は実時間で進める。** タイマーを先送りする仮想時計は使わない。ポーリングするページが、待ち時間なしでサーバーを叩き続けることになるため。
 - **スタイルが要る要求は、スタイルシートが届くまで保留する**(a11y ツリー、スナップショット、スクリーンショット。`Runtime::parked`)。エンジンスレッドは止めない。
@@ -327,7 +327,7 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 - `compareDocumentPosition` は両ノードから親をたどり、共通の祖先の子の順序を比べる。別々の木にあるノードの順序はそれぞれの根の id で決める。仕様上、この順序は実装に任されている。
 - `classList` と `relList` は同じ `DOMTokenList` の実装を使う。最初の参照時に作り、読み出すたびに属性の値から重複を除いたトークンを得る。変更は `setAttribute` を通す。`relList.supports()` は Chromium で確認したリンク種別を要素ごとに判定する。`prefetch` などに対して真を返しても、リソースの先読みは行わない。
 - 属性は修飾名(`xlink:href`)と値の組で持つ。名前空間を持つ属性(SVG の中にパーサが置いた `xlink:*` / `xml:*` / `xmlns`、スクリプトが `setAttributeNS` で置いたもの)だけ、`Element::attribute_namespaces` に修飾名ごとの名前空間を別に持つ。
-- DOM の変更は、プレリュードの `insert` / `detach` / `replaceAll` / `setData` と `setAttribute` / `removeAttribute` を必ず通す。`MutationObserver` への記録、スクリプトが挿入した `script` 要素の実行、`on*` 属性の反映がここに掛かっている。**パーサが読み込み中に足すノードはここを通らないので、`MutationObserver` には見えない。**
+- スクリプトによる DOM の変更は、プレリュードの `insert` / `detach` / `replaceAll` / `setData` と `setAttribute` / `removeAttribute` を必ず通す。`MutationObserver` への記録、スクリプトが挿入した `script` 要素の実行、`on*` 属性の反映がここに掛かっている。読み込み中に `childList` の監視が始まると、パーサの実行中だけ `Document` が追加時点の親、子、前後のきょうだいを記録する。次のスクリプトの実行前とパース終了時に `parserAdded` が記録を取り出し、スクリプトによる変更と同じ通知処理に渡す。
 - Rust 側で DOM を変える経路は `Document` の `&mut self` メソッドだけにする(改訂番号がスタイルのキャッシュの鍵になる)。
 - イベントハンドラ: `onclick="..."` などの属性は、最初に必要になったとき(そのイベントが届いたとき、プロパティが読まれたとき)にコンパイルする。スコープは要素 → フォーム → Document。`window.onload = fn` は、グローバルオブジェクトに定義しておかず、スクリプトが作った普通のプロパティをイベントの配送時に読む(グローバルオブジェクトのプロパティは realm ごとのメモリが大きいため)。そのため `"onload" in window` は、設定するまで false(Chromium は true)。要素の `on*` プロパティは、よく使われる 20 種類だけを持つ。
 - `select` の選択状態は、`option` ごとに `Element::checked` に持つ(チェックボックスと同じ欄)。どれが選ばれているかは `Document::selected_options` が決め、a11y・フォームの送信・`:checked`・スクリプトが同じものを見る。
@@ -341,7 +341,7 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 - `getComputedStyle` が返すのは、エンジンが算出しているプロパティだけ(それ以外は空文字列)で、`length` と添字で列挙できるのもそのプロパティ(プレリュードの `COMPUTED_PROPERTIES`。`style.rs` の `resolved` に足したらここにも足す)。
 - `getBoundingClientRect` と `getClientRects` はビューポートからの位置、`offsetTop` などは Document の中の位置。
 - `IntersectionObserver`(#91 の決定): 交差は、ビューポート(または `root` の要素の箱)と対象の箱が実際に重なっているかで決める。Chromium は描画の機会ごとに調べるが、kasumi にはそれが無いので、イベントループ(`check_observers`)で、**監視している対象がある Window が、前回調べたときから変わっていたか、スクロールされていたときだけ**レイアウトして調べる。監視が無い Window は、このためにレイアウトしない。`observe()` は Document が変わっていなくても 1 回調べさせる(最初の通知は必ず来る)。Chromium に合わせた点: 比率がいちばん小さいしきい値に届かなければ `isIntersecting` は false、`rootBounds` の辺は整数に丸める。複数のオブザーバーが呼ばれる順は Chromium でも一定しないので、監視を始めた順にしてある。
-- `ResizeObserver` は無い(#119)。
+- `ResizeObserver` は `IntersectionObserver` と監視の有無とレイアウトを共有する。初回と、指定した箱の幅か高さが変わったときに通知する。最初の大きさが縦横とも 0 のときは変化するまで待つ。描画された境界ボックスから枠とパディングを引いて内容ボックスを求める。通知先がさらにサイズを変えたらイベントループで再確認する。
 
 ### HTML パーサ
 
@@ -359,6 +359,7 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 `Engine::accessibility_tree` は、スタイルを計算し(`style::compute`)、DOM と算出値から `AxNode` の木を作る(`a11y::build`)。**レイアウトは使わない。** ロールは Chromium の内部ロール名。Chromium の a11y ツリーについて実験で分かった規則は [chromium-a11y.md](chromium-a11y.md)。
 
 - `inert` の部分木は表示したまま a11y ツリーから除く。閉じた `popover` は UA スタイルシートで非表示にする。`contenteditable` の編集モードは子孫に引き継ぎ、`false` で解除する。`editable` は `richtext` または `plaintext`。編集可能な `textbox` は `aria-multiline="false"` がなければ `multiline` になる。
+- `innerText` は a11y ツリーと同じ空白処理と文字変換を使い、ブロックの境界で 1 行、段落で 2 行の改行を要求する。隣り合う要求は大きい方を採り、`br` は 1 個ずつ改行にする。文書から外れた要素や `display: none` の部分木を直接読むときは `textContent` を返す。描画用テキストは最初の参照時に作り、スタイルのキャッシュと同じ鍵で再利用する。
 - テキストの行は `display` から近似している(`a11y/text.rs`)。ブロックレベルの箱の開始と終了を行の区切りとみなし、空白の畳み込みと行頭・行末の空白の除去を行う。
 - 算出しているのは、a11y とレイアウトが使うプロパティだけ。
 - **算出結果は Window がキャッシュする**(`Page::computed`)。鍵は、Document の改訂番号、届いたスタイルシートの数、フォーカスと `:target`。
@@ -381,7 +382,7 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 
 ## レイアウトと描画
 
-レイアウトは、見られる瞬間にだけ走る: スクリーンショット、入力のヒットテスト、レイアウトを聞く API、`IntersectionObserver`、`@container`。`Engine::screenshot` は、スタイル計算 → レイアウト → 描画 → PNG 化を行う。`document` なら Document 全体(幅はビューポート、高さは中身まで)を、`clip` は矩形か要素の箱で切り出した部分を返す。ビューポートの絵は Document がスクロールされた位置のもので、`clip` の矩形はその絵の中の座標。Document 全体の絵では、固定された箱は今見えている位置(スクロール位置を足したところ)に描く。縮小とぼかしは比較する側が行う。
+レイアウトは、見られる瞬間にだけ走る: スクリーンショット、入力のヒットテスト、レイアウトを聞く API、`IntersectionObserver`、`ResizeObserver`、`@container`。`Engine::screenshot` は、スタイル計算 → レイアウト → 描画 → PNG 化を行う。`document` なら Document 全体(幅はビューポート、高さは中身まで)を、`clip` は矩形か要素の箱で切り出した部分を返す。ビューポートの絵は Document がスクロールされた位置のもので、`clip` の矩形はその絵の中の座標。Document 全体の絵では、固定された箱は今見えている位置(スクロール位置を足したところ)に描く。縮小とぼかしは比較する側が行う。
 
 - `layout.rs`: 出力は塗りつぶす矩形の列。各ボックスは自分の枠の左上を原点に矩形を作り、親が配置する。塗る矩形と一緒に「この要素はここにある」という見えない矩形(`Rect::area`)を出す: 要素の箱ごとに 1 つ、インライン要素は単語ごとに 1 つ。ヒットテスト(`layout::hit`)はこれを引く。
   - ブロックとインラインのフロー(幅の決定、余白の相殺(負のマージンを含む。`Margin` が正の最大と負の最大を別々に持つ。フロート・`overflow` で切る箱・inline-block・絶対配置の箱は、子の余白を外に通さない)、自動マージン、行の折り返し、`min-` / `max-` の寸法)

@@ -127,7 +127,7 @@
 
 `browsingContext.locateNodes` も同じ関数の中で探す。
 
-- `css` は `querySelectorAll`、`innerText` は仕様の手順どおり(文字を含むいちばん深い要素)。`innerText` の `matchType` の既定が `full` であることは Chromium に合わせてある。エンジンの `innerText` がまだ `textContent` と同じ(#59)なので、このロケータもそれに従う。
+- `css` は `querySelectorAll`、`innerText` は仕様の手順どおり(文字を含むいちばん深い要素)。`innerText` の `matchType` の既定が `full` であることは Chromium に合わせてある。ロケータは `innerText` と同じ描画用テキストを検索する。表示されていない要素を直接指定したときも、DOM のゲッターが代わりに返す `textContent` は検索しない。
 - `accessibility` はエンジンに聞く(`__kasumi.accessible`): a11y ツリーを作り、ロールと名前が一致するノードの元の要素を返す。ロールと名前は `kasumi:accessibility.getTree` に出るものと比べるので、エージェントがツリーで見たロールと名前を、そのまま指定できる(#24)。ツリーに出ない要素は見つからず、ロールは `image` のように Chromium の内部名になる(ARIA の `img` ではない)。Chromium の BiDi も同じ(実機で確認済み)。
 - 未実装: 要素を探すことはブラウザの振る舞いなので、探す手順はエンジンに置き、BiDi 層はロケータの形を直して結果を直列化するだけにする。今は `css` と `innerText` の手順が `script.js` にある(#200)。
 

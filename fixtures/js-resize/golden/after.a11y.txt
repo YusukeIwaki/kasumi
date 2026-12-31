@@ -1,0 +1,14 @@
+RootWebArea "ResizeObserver" focused
+  list
+    listitem level=1
+      ListMarker "1. "
+      StaticText "[1,true,true,true,[8,4,100,50],[100,50],[120,62]]"
+    listitem level=1
+      ListMarker "2. "
+      StaticText "[1,true,true,true,[8,4,140,50],[140,50],[160,62]]"
+    listitem level=1
+      ListMarker "3. "
+      StaticText "[1,true,true,true,[0,0,0,0],[0,0],[0,0]]"
+    listitem level=1
+      ListMarker "4. "
+      StaticText "[1,true,true,true,[8,4,140,50],[140,50],[160,62]]"

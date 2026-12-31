@@ -38,6 +38,13 @@ pub(crate) const PRELUDE: &str = include_str!("prelude.js");
 /// it from the global object, so page scripts cannot call it.
 pub(crate) const HOST_FUNCTION: &str = "__kasumi_host";
 
+/// Text and the exact style snapshot used to render it.
+pub(crate) struct TextCache {
+    key: StylesKey,
+    styles: Rc<Styles>,
+    text: a11y::RenderedText,
+}
+
 /// The state of one document that scripts can reach.
 #[derive(Default)]
 pub(crate) struct Page {
@@ -103,13 +110,17 @@ pub(crate) struct Page {
     pub scroll: (f32, f32),
     /// The document has been scrolled, and has not been told (`scroll`).
     pub scrolled: bool,
-    /// The document has targets of an `IntersectionObserver`.
+    /// A child-list observer registered while the parser was running.
+    pub observe_parser: bool,
+    /// The document has targets of a resize or intersection observer.
     pub observing: bool,
     /// What the document was like, and where it was scrolled to, when those
     /// targets were last checked.
     pub observed: Option<(StylesKey, (f32, f32))>,
     /// The styles computed last, and what they were computed from.
     pub computed: RefCell<Option<(StylesKey, Rc<Styles>)>>,
+    /// Built lazily for innerText and reused while computed styles are current.
+    pub rendered_text: Option<Box<TextCache>>,
     /// The layout made last, and what it was made from.
     pub laid_out: RefCell<Option<(StylesKey, Rc<Vec<layout::Rect>>)>>,
     /// The refs the snapshots of the document have given to its elements.
@@ -802,6 +813,43 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
             });
             node_list(scripts)
         }
+        "innerText" => {
+            let id = node(0)?;
+            if !page.document.is_inclusive_ancestor(Document::ROOT, id) {
+                return Ok(JsValue::Null);
+            }
+            let key = page.styles_key();
+            let cached: &TextCache = match &page.rendered_text {
+                Some(previous) if previous.key == key => previous.as_ref(),
+                _ => {
+                    let author = author_styles(page, &mut Vec::new());
+                    let styles = page.styles(&author);
+                    let text = a11y::RenderedText::for_document(&page.document, &styles);
+                    page.rendered_text.insert(Box::new(TextCache { key, styles, text }))
+                }
+            };
+            cached
+                .text
+                .inner_text(&page.document, &cached.styles, id)
+                .map_or(JsValue::Null, JsValue::String)
+        }
+        // Resize Observer: content rectangle followed by border-box size.
+        "resizeBox" => {
+            let id = node(0)?;
+            let (styles, rects) = page.laid_out_now();
+            let area = rects.iter().find(|rect| rect.area == Some(id));
+            if let (Some(style), Some(area)) = (styles.get(id), area)
+                && style.display != style::Display::Inline
+            {
+                let (w, h) = (area.width, area.height);
+                let (cw, ch) = style.content_box(w, h);
+                let x = style.padding[style::LEFT].resolve(w);
+                let y = style.padding[style::TOP].resolve(w);
+                JsValue::String(format!("{x},{y},{cw},{ch},{w},{h}"))
+            } else {
+                JsValue::String("0,0,0,0,0,0".into())
+            }
+        }
         // The border box of an element in the layout, as "x,y,width,height",
         // or "" if it has none.
         "rect" => {
@@ -1142,7 +1190,23 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
             page.scroll_into_view(node(0)?, alignment(1)?, alignment(2)?);
             JsValue::Undefined
         }
-        // Whether the document has targets of an IntersectionObserver. Saying
+        "observeParser" => {
+            page.observe_parser = flag(0);
+            JsValue::Undefined
+        }
+        "parserAdditions" => {
+            // Node zero (the document) cannot be a sibling.
+            let records = page.document.insertions.take().unwrap_or_default();
+            node_list(records.into_iter().flat_map(|r| {
+                [
+                    r.parent,
+                    r.child,
+                    r.previous.unwrap_or(Document::ROOT),
+                    r.next.unwrap_or(Document::ROOT),
+                ]
+            }))
+        }
+        // Whether the document has targets of a resize or intersection observer. Saying
         // so again asks for a check: there is a new target.
         "observing" => {
             page.observing = flag(0);

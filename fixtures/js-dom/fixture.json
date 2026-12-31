@@ -176,6 +176,13 @@
       "a11y": "pass",
       "image": "pass",
       "snapshot": "pass"
+    },
+    {
+      "name": "inner-text",
+      "path": "/inner-text.html",
+      "a11y": "pass",
+      "image": "pass",
+      "snapshot": "pass"
     }
   ]
 }

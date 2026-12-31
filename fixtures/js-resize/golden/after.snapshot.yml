@@ -1,0 +1,5 @@
+- list [ref=e3]:
+  - listitem [ref=e4]: "[1,true,true,true,[8,4,100,50],[100,50],[120,62]]"
+  - listitem [ref=e5]: "[1,true,true,true,[8,4,140,50],[140,50],[160,62]]"
+  - listitem [ref=e6]: "[1,true,true,true,[0,0,0,0],[0,0],[0,0]]"
+  - listitem [ref=e7]: "[1,true,true,true,[8,4,140,50],[140,50],[160,62]]"

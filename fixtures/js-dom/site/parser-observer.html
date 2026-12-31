@@ -1,0 +1,12 @@
+<!doctype html>
+<html><head><title>Parser mutations</title><script>
+const seen = [];
+const observer = new MutationObserver(records => {
+  for (const record of records) {
+    const node = record.addedNodes[0];
+    if (node.nodeType === 3 && !node.data.trim()) continue;
+    seen.push([record.target.nodeName, node.nodeName, record.previousSibling?.nodeName, record.nextSibling?.nodeName]);
+  }
+});
+observer.observe(document.documentElement, { childList: true, subtree: true });
+</script></head><body><main><b>First</b><i>Second</i></main><script>const before = seen.length;</script><footer>End</footer></body></html>

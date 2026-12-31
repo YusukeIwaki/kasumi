@@ -155,7 +155,17 @@ pub(crate) struct Node {
     pub data: NodeData,
 }
 
+/// An insertion as it happened, before later siblings were parsed.
+pub(crate) struct Insertion {
+    pub parent: NodeId,
+    pub child: NodeId,
+    pub previous: Option<NodeId>,
+    pub next: Option<NodeId>,
+}
+
 pub(crate) struct Document {
+    /// Present only during a parser run with child-list observers.
+    pub insertions: Option<Vec<Insertion>>,
     nodes: Vec<Node>,
     /// Changes with every change to the document. What is derived from a
     /// document (its styles) is still valid as long as this is the same.
@@ -180,6 +190,7 @@ impl Document {
 
     pub fn new() -> Self {
         Document {
+            insertions: None,
             nodes: vec![Node { parent: None, children: Vec::new(), data: NodeData::Document }],
             revision: next_revision(),
         }
@@ -219,6 +230,14 @@ impl Document {
         self.revision = next_revision();
         let id = NodeId(self.nodes.len());
         self.nodes.push(Node { parent: Some(parent), children: Vec::new(), data });
+        if let Some(records) = &mut self.insertions {
+            records.push(Insertion {
+                parent,
+                child: id,
+                previous: self.nodes[parent.0].children.last().copied(),
+                next: None,
+            });
+        }
         self.nodes[parent.0].children.push(id);
         id
     }
@@ -312,6 +331,16 @@ impl Document {
             .unwrap_or(siblings.len());
         for (offset, child) in moved.into_iter().enumerate() {
             self.nodes[child.0].parent = Some(parent);
+            if let Some(records) = &mut self.insertions {
+                let siblings = &self.nodes[parent.0].children;
+                let at = index + offset;
+                records.push(Insertion {
+                    parent,
+                    child,
+                    previous: siblings[..at].last().copied(),
+                    next: siblings.get(at).copied(),
+                });
+            }
             self.nodes[parent.0].children.insert(index + offset, child);
         }
     }

@@ -1,0 +1,20 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Rendered text</title>
+<div id="source">   hello   <span>  world </span><span hidden>secret</span><div>next<br>line</div><div> last  </div></div>
+<div id="paragraphs">start<p>one</p><p>two</p>end<br><br></div>
+<div id="styles"><span style="text-transform:uppercase">Mixed</span><span style="visibility:hidden">missing</span><pre>a   b
+c</pre></div>
+<ul id="log"></ul>
+<script src="/log.js"></script>
+<script>
+for (const id of ["source", "paragraphs", "styles"]) {
+  log(id, JSON.stringify(document.getElementById(id).innerText));
+}
+log("hidden directly", document.querySelector("[hidden]").innerText);
+const detached = document.createElement("div");
+detached.textContent = "  detached  ";
+log("detached", JSON.stringify(detached.innerText));
+document.getElementById("source").firstElementChild.style.display = "none";
+log("changed", JSON.stringify(document.getElementById("source").innerText));
+</script>

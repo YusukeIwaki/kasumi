@@ -1,0 +1,35 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>ResizeObserver</title>
+<style>
+#box { width: 100px; height: 50px; padding: 4px 8px; border: 2px solid; }
+</style>
+<div id="box"></div>
+<ol id="log"></ol>
+<script>
+const target = document.getElementById("box");
+const list = document.getElementById("log");
+const done = new Promise(resolve => {
+  const observer = new ResizeObserver(function (entries, source) {
+    const item = document.createElement("li");
+    const [entry] = entries;
+    const { x, y, width, height } = entry.contentRect;
+    const size = ([box]) => [box.inlineSize, box.blockSize];
+    item.textContent = JSON.stringify([
+      entries.length, entry.target === target, this === source, entry instanceof ResizeObserverEntry,
+      [x, y, width, height], size(entry.contentBoxSize), size(entry.borderBoxSize)
+    ]);
+    list.append(item);
+    switch (list.children.length) {
+      case 1: target.style.width = "140px"; break;
+      case 2: target.style.display = "none"; break;
+      case 3: target.style.display = "block"; break;
+      default:
+        observer.disconnect();
+        resolve(list.children.length);
+    }
+  });
+  observer.observe(target);
+  observer.observe(target);
+});
+</script>

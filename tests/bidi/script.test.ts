@@ -226,3 +226,28 @@ test("autofocus skips hidden and disabled controls and respects prior focus", as
     await server.stop();
   }
 });
+
+// Recorded in Chromium. The parser pauses for the second script, then resumes.
+test("MutationObserver sees parser additions before the next script and at EOF", async () => {
+  const server = await serveFixture("js-dom");
+  try {
+    await kasumi.bidi.send("browsingContext.navigate", {
+      context, url: server.origin + "/parser-observer.html", wait: "complete",
+    });
+    expect((await evaluate("before")).result.value).toBe(8);
+    expect(JSON.parse((await evaluate("JSON.stringify(seen)")).result.value)).toEqual([
+      ["HTML", "BODY", "HEAD", null],
+      ["BODY", "MAIN", null, null],
+      ["MAIN", "B", null, null],
+      ["B", "#text", null, null],
+      ["MAIN", "I", "B", null],
+      ["I", "#text", null, null],
+      ["BODY", "SCRIPT", "MAIN", null],
+      ["SCRIPT", "#text", null, null],
+      ["BODY", "FOOTER", "SCRIPT", null],
+      ["FOOTER", "#text", null, null],
+    ]);
+  } finally {
+    await server.stop();
+  }
+});

@@ -666,6 +666,9 @@
   const makeObservers = () => {
     // Registrations: { observer, node, options, transient }.
     const registrations = [];
+    const observeParser = () => {
+      if (internals.readyState === "loading") call("observeParser", registrations.some(r => r.options.childList));
+    };
     let delivering = false;
     // DOM §4.3.2 queue a mutation record: for the observers of the target, and
     // of its ancestors when they asked for the subtree.
@@ -750,10 +753,12 @@
         const existing = registrations.find((r) => r.observer === this && r.node === target && !r.transient);
         if (existing) existing.options = given;
         else registrations.push({ observer: this, node: target, options: given, transient: false });
+        observeParser();
       }
       disconnect() {
         for (let i = registrations.length - 1; i >= 0; i--) if (registrations[i].observer === this) registrations.splice(i, 1);
         this[RECORDS].length = 0;
+        observeParser();
       }
       takeRecords() {
         return this[RECORDS].splice(0);
@@ -1378,7 +1383,7 @@
 
   class HTMLElement extends Element {
     get innerText() {
-      return this.textContent;
+      return call("innerText", this[ID]) ?? this.textContent;
     }
     set innerText(value) {
       this.textContent = value;
@@ -2113,10 +2118,12 @@
         };
       case "Storage":
         return storages().Storage;
+      case "ResizeObserver":
+      case "ResizeObserverEntry":
+      case "ResizeObserverSize":
       case "IntersectionObserver":
-        return intersections().IntersectionObserver;
       case "IntersectionObserverEntry":
-        return intersections().IntersectionObserverEntry;
+        return layoutObservers()[name];
       case "WheelEvent":
         // UI Events §3.7
         return Object.assign(
@@ -2287,6 +2294,9 @@
     "WheelEvent",
     "StorageEvent",
     "Storage",
+    "ResizeObserver",
+    "ResizeObserverEntry",
+    "ResizeObserverSize",
     "IntersectionObserver",
     "IntersectionObserverEntry",
     "HashChangeEvent",
@@ -3064,19 +3074,84 @@
       call("go", Math.trunc(Number(delta)) || 0);
     }
   }
-  // ---- IntersectionObserver ----
+  // ---- IntersectionObserver and ResizeObserver ----
   //
   // Made when a script first names it. The engine asks for a check
-  // (`__kasumi.checkIntersections`) when a document with observed targets has
+  // (`__kasumi.checkObservers`) when a document with observed targets has
   // changed; a document without them is not laid out for this.
-  let intersectionApi = null;
-  const intersections = () => (intersectionApi ??= makeIntersections());
-  const makeIntersections = () => {
+  let layoutObserverApi = null;
+  const layoutObservers = () => (layoutObserverApi ??= makeLayoutObservers());
+  const makeLayoutObservers = () => {
     // The observers with targets, in the order they began to observe.
     const observing = [];
     const NOTHING = [0, 0, 0, 0];
     const CHECK = Symbol("check");
     const NOTIFY = Symbol("notify");
+    // Resize Observer §3: gather changes before delivering callbacks. Both
+    // kinds of observer keep the same document layout check alive.
+    class ResizeObserverSize {
+      constructor(key, inlineSize, blockSize) {
+        if (key !== KEY) throw new TypeError("Illegal constructor");
+        this.inlineSize = inlineSize;
+        this.blockSize = blockSize;
+        Object.freeze(this);
+      }
+    }
+    class ResizeObserverEntry {
+      constructor(key, target, [x, y, width, height, outerWidth, outerHeight]) {
+        if (key !== KEY) throw new TypeError("Illegal constructor");
+        const size = (w, h) => Object.freeze([new ResizeObserverSize(KEY, w, h)]);
+        this.target = target;
+        this.contentRect = Object.freeze(domRect([x, y, width, height]));
+        this.contentBoxSize = size(width, height);
+        this.borderBoxSize = size(outerWidth, outerHeight);
+        this.devicePixelContentBoxSize = size(Math.round(width), Math.round(height));
+      }
+    }
+    class ResizeObserver {
+      #callback;
+      #targets = new Map();
+      #entries = [];
+      constructor(callback) {
+        if (typeof callback !== "function") throw new TypeError("Expected a callback");
+        this.#callback = callback;
+      }
+      observe(target, options) {
+        if (!(target instanceof Element)) throw new TypeError("Expected an Element");
+        const box = options?.box ?? "content-box";
+        if (!["content-box", "border-box", "device-pixel-content-box"].includes(box)) throw new TypeError("Invalid box");
+        if (this.#targets.get(target)?.box === box) return;
+        this.#targets.set(target, { box, width: 0, height: 0 });
+        if (!observing.includes(this)) observing.push(this);
+        call("observing", true);
+      }
+      unobserve(target) {
+        if (!(target instanceof Element)) throw new TypeError("Expected an Element");
+        if (this.#targets.delete(target) && !this.#targets.size) this.disconnect();
+      }
+      disconnect() {
+        this.#targets.clear();
+        this.#entries = [];
+        if (observing.includes(this)) observing.splice(observing.indexOf(this), 1);
+        if (!observing.length) call("observing", false);
+      }
+      [CHECK]() {
+        for (const [target, last] of this.#targets) {
+          const sizes = numbers(call("resizeBox", target[ID]));
+          const offset = last.box === "border-box" ? 4 : 2;
+          const unit = n => last.box === "device-pixel-content-box" ? Math.round(n) : n;
+          const width = unit(sizes[offset]);
+          const height = unit(sizes[offset + 1]);
+          if (width === last.width && height === last.height) continue;
+          last.width = width;
+          last.height = height;
+          this.#entries.push(new ResizeObserverEntry(KEY, target, sizes));
+        }
+      }
+      [NOTIFY]() {
+        if (this.#entries.length) this.#callback.call(this, this.#entries.splice(0), this);
+      }
+    }
     class IntersectionObserverEntry {
       constructor(init) {
         Object.assign(this, init);
@@ -3207,7 +3282,7 @@
         }
       }
     };
-    return { IntersectionObserver, IntersectionObserverEntry, check };
+    return { IntersectionObserver, IntersectionObserverEntry, ResizeObserver, ResizeObserverSize, ResizeObserverEntry, check };
   };
 
   // ---- Web storage (HTML §12.2) ----
@@ -5303,6 +5378,18 @@
     sheetLoaded(id, ok) {
       wrap(id).dispatchEvent(new Event(ok ? "load" : "error"));
     },
+    parserAdded() {
+      const records = ids(call("parserAdditions"));
+      if (!records.length) return;
+      syncWindowNames();
+      for (let i = 0; i < records.length; i += 4) {
+        queueRecord(wrap(records[i]), {
+          type: "childList", addedNodes: [wrap(records[i + 1])],
+          previousSibling: records[i + 2] ? wrap(records[i + 2]) : null,
+          nextSibling: records[i + 3] ? wrap(records[i + 3]) : null,
+        });
+      }
+    },
     setCurrentScript(id) {
       if (id !== null) syncWindowNames();
       internals.currentScript = id === null ? null : wrap(id);
@@ -5372,8 +5459,8 @@
     // The document has been scrolled since it was last told (CSSOM View §5
     // "run the scroll steps"): one event, at the document, however many moves.
     scrolled: () => document.dispatchEvent(new Event("scroll", { bubbles: true })),
-    // The document has changed, and it has targets of an IntersectionObserver.
-    checkIntersections: () => intersectionApi?.check(),
+    // A document with layout observers has changed.
+    checkObservers: () => layoutObserverApi?.check(),
     // Another document has changed a storage area that this one shares.
     storageChanged(session, key, oldValue, newValue, url) {
       const storageArea = session ? globalThis.sessionStorage : globalThis.localStorage;
@@ -5401,6 +5488,8 @@
     nodeId(value) {
       return value instanceof Node ? value[ID] : undefined;
     },
+    // Text locators skip elements with no rendering, including hidden roots.
+    renderedText: node => node instanceof HTMLElement ? call("innerText", node[ID]) : null,
     // The elements among `starts` and their descendants that the accessibility
     // tree shows with this role and name (null: any), in tree order.
     accessible(starts, role, name) {

@@ -1,0 +1,6 @@
+{
+  "description": "ResizeObserver の初回通知とサイズ変更による通知。/ の通知が終わった状態を Chromium で保存した after.html と比べる。",
+  "pages": [
+    { "name": "after", "path": "/after.html", "a11y": "pass", "image": "pass", "snapshot": "pass" }
+  ]
+}

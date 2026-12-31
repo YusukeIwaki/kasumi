@@ -203,3 +203,9 @@ test("locators that are not implemented say so", async () => {
   const error = await locate({ type: "xpath", value: "//a" }).catch((e) => e);
   expect(error.code).toBe("unsupported operation");
 });
+
+test("an innerText locator ignores unrendered text even from a hidden start node", async () => {
+  expect(await locate(innerText("Hidden"))).toEqual([]);
+  const [hidden] = await locate(css("#hidden"));
+  expect(await locate(innerText("Hidden"), { startNodes: [{ sharedId: hidden!.sharedId }] })).toEqual([]);
+});

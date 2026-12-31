@@ -1730,7 +1730,7 @@ impl Runtime {
         }
     }
 
-    /// Has the documents with targets of an `IntersectionObserver` look at
+    /// Has the documents with targets of a resize or intersection observer look at
     /// them again, if they have changed since they last did. This is the
     /// only place such a document is laid out without being asked.
     fn check_observers(&mut self) {
@@ -1759,7 +1759,7 @@ impl Runtime {
                     page.observed = Some(key);
                 }
                 checked = true;
-                context.evaluate("__kasumi.checkIntersections()");
+                context.evaluate("__kasumi.checkObservers()");
             }
             if !checked {
                 break;
@@ -2225,7 +2225,7 @@ impl Runtime {
         let Some(mut navigation) = context.navigation.take() else { return };
 
         while let Stage::Parsing { parser, blocked: false } = &mut navigation.stage {
-            let script = {
+            let (script, recorded) = {
                 let page = &mut *context.page.borrow_mut();
                 // What the last script wrote comes before the rest of the input.
                 let written = std::mem::take(&mut page.written);
@@ -2233,10 +2233,17 @@ impl Runtime {
                     parser.write(&written);
                 }
                 std::mem::swap(parser.document_mut(), &mut page.document);
+                if page.observe_parser {
+                    parser.document_mut().insertions = Some(Vec::new());
+                }
                 let script = parser.run();
                 std::mem::swap(parser.document_mut(), &mut page.document);
-                script
+                (script, page.observe_parser)
             };
+            // Deliver at the microtask checkpoint before running the script.
+            if recorded {
+                context.fire("parserAdded", "");
+            }
             let Some((script, line)) = script else {
                 navigation.stage = Stage::Parsed;
                 context.fire("setReadyState", "\"interactive\"");

@@ -10,6 +10,7 @@ mod name;
 mod roles;
 mod svg;
 mod text;
+pub(crate) use text::RenderedText;
 
 use std::collections::{HashMap, HashSet};
 
