@@ -72,7 +72,7 @@ kasumi は、AI エージェントが大量のページを同時に読んで操�
 | 3. 操作できる | エージェントが、利用者と同じことを ref でできる | #176(ref で操作)、#149(`select`)、#60(ホバー)、#144(`dialog` など)、#132 ❓(トランジションの完了)、#145、#142、#150、#154、#155、#156、#159、#160、#151、#174、#67、#136、#152 ❓、#153 ❓、#170、#171、#172、#40、#41 |
 | 4. 多数を、状態を持って | 300 コンテキストを別々のログインで、止まらずに動かす | #157(ユーザーコンテキスト)、#158、#169、#125(HTTP キャッシュ)、#52、#69、#35、#126、#127、#31、#32 |
 | 5. つなぐ | BiDi 以外の入口と、組み込み | #178(MCP)、#181 ❓(WebMCP)、#33、#3 ❓、#168 ❓ |
-| 6. 見た目 | スクリーンショットを撮られたときの絵を Chromium に近づける。スナップショットには現れないので後回し | #179 ❓(見られるまで読み込まない)、#15(画像)、#137、#138、#133 ❓、#131、#130、#135、#108、#173、#65 ❓、#97、#64、#161 ❓ |
+| 6. 見た目 | スクリーンショットを撮られたときの絵を Chromium に近づける。スナップショットには現れないので後回し | #179 ❓(見られるまで読み込まない)、#15(画像)、#137、#138、#133 ❓、#131、#130、#135、#108、#173、#182、#65 ❓、#97、#64、#161 ❓ |
 | 7. 既存のクライアント | Playwright や Puppeteer が BiDi でそのまま繋がる。エージェントとは別の入口を作るので急がない | #167、#163、#164、#165、#166、#162、#34、#39、#46 |
 
 段を決めた考え方:
@@ -167,7 +167,7 @@ kasumi が本当に作りたい部分。どの行もエンジンの機能とし�
 
 | 機能 | 状態 | メモ |
 | --- | --- | --- |
-| ブロックとインライン(余白の相殺、折り返し、`white-space`、`vertical-align`) | ✅ | |
+| ブロックとインライン(余白の相殺、折り返し、`white-space`、`vertical-align`) | 🟡 | `line-height: normal` の行の高さの丸め(16px で 18.4px、Chromium は 18px。#182) |
 | float、`clear` | 🟡 | 簡易版 |
 | 位置指定(`relative` / `absolute` / `fixed`)、`z-index` と重なりの順序 | ✅ | |
 | `position: sticky` | 🟡 | `relative` として扱う。スクロールしても張り付かない(#173) |
@@ -178,7 +178,7 @@ kasumi が本当に作りたい部分。どの行もエンジンの機能とし�
 | 文字の幅 | ✅ | 文字種ごとの平均字幅(Chromium の実測)。フォントファイルは読まない |
 | 行の折り返しの規則 | 🟡 | 空白で折る、日本語は文字間で折る。禁則や UAX 14 は対象外 |
 | `overflow` による切り抜き | ⬜ | #67 |
-| スクロール(ビューポートの移動) | ✅ | `scrollTo` / `scrollIntoView` / `scroll` イベント。ビューポートの外も、スクロールせずにクリックできる。スムーズスクロールは無い(すぐ動く) |
+| スクロール(ビューポートの移動) | ✅ | `scrollTo` / `scrollBy` / `scrollTop` / `scrollIntoView` / ホイール、`scroll` イベント。`position: fixed` はビューポートに付く。ビューポートの外も、スクロールせずにクリックできる。スムーズスクロールは無い(すぐ動く) |
 | 要素の中のスクロール(`overflow: auto` の箱) | ⬜ | #136(#67 のあと) |
 | 多段組(`columns`)、縦書き(`writing-mode`)、右から左(`direction`) | ➖ | 困るサイトが出たら見直す |
 | 差分レイアウト、レイヤー合成 | ➖ | 必要なときに全体を計算する |
@@ -206,6 +206,7 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | 機能 | 状態 | メモ |
 | --- | --- | --- |
 | セマンティック要素のロール(ランドマーク、見出し、リスト、表、画像、リンク) | ✅ | |
+| CSS の表(`display: table` など)のロール(`LayoutTable` / `LayoutTableRow` / `LayoutTableCell`) | ✅ | |
 | フォーム部品のロール・名前・値・状態(`input` の各 type、`select`、`textarea`、検証) | ✅ | |
 | ARIA のロールと属性(`role`、`aria-*` の状態と関係、`aria-owns`) | ✅ | |
 | アクセシブルネームの計算(AccName) | ✅ | |
@@ -240,10 +241,11 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | 機能 | 状態 | メモ |
 | --- | --- | --- |
 | ノードの木の操作(`Node` / `Element` / `Document` / `DocumentFragment` / `Text` / `Comment`) | 🟡 | `compareDocumentPosition`、`getElementsByName`、`relList`(#106) |
+| 属性の名前空間(`setAttributeNS` / `getAttributeNS` / `hasAttributeNS` / `removeAttributeNS`、`attributes` の `namespaceURI`) | ✅ | |
 | 検索(`querySelector(All)`、`getElementBy*`、`closest`、`matches`) | ✅ | |
 | ライブなコレクション(`NodeList` / `HTMLCollection`) | ✅ | |
 | `classList`、`dataset`、`style`、反映属性、要素ごとのインターフェース | ✅ | 使われたときに作る |
-| イベント(`addEventListener`、伝播、`CustomEvent`、`on*` 属性) | 🟡 | パーサが置いた `link` の `load` / `error`(#105) |
+| イベント(`addEventListener`、伝播、`CustomEvent`、`on*` 属性) | 🟡 | `passive` オプションあり(`window`・`document`・ルート要素・`body` の `wheel` / `touchstart` / `touchmove` は既定で passive)。パーサが置いた `link` の `load` / `error`(#105) |
 | `MutationObserver` | 🟡 | パーサが足したノードは見えない(#103) |
 | `IntersectionObserver`、`ResizeObserver` | 🟡 | `IntersectionObserver` はある。`ResizeObserver` は #119 |
 | レイアウトの参照(`getBoundingClientRect`、`offset*`、`getComputedStyle`) | 🟡 | 算出しているプロパティだけ。`innerText` は `textContent` と同じ(#59) |
@@ -280,7 +282,7 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | Enter / スペースの既定の動作、暗黙のフォーム送信 | 🟡 | 一部の暗黙の送信が無い |
 | `select` の操作(クリックで開く、キーで選ぶ) | ⬜ | #149。今はスクリプトで選ぶしかない |
 | ポインタの移動、ホバー、右クリック、ダブルクリック | ⬜ | #60。ホバーで開くメニューの前提 |
-| ホイール | ✅ | 文書をスクロールする |
+| ホイール | ✅ | `wheel` イベントを送り、キャンセルされなければ文書をスクロールする。ビューポートの外の点でも受け付ける(クリックと同じ) |
 | ファイルの選択(`input.setFiles`) | ⬜ | #150 |
 | 範囲選択、コピーと貼り付け | ⬜ | #151 |
 | `contenteditable` への入力 | ❓ | #152。リッチテキストのエディタ。どこまで追うか |
