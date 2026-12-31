@@ -1,0 +1,42 @@
+RootWebArea "Inline boxes" focused
+  paragraph
+    StaticText "plain "
+    StaticText "background"
+    StaticText " text "
+    StaticText "padded"
+    StaticText " end"
+  paragraph
+    StaticText "before "
+    StaticText "tall"
+    StaticText " "
+    StaticText "border"
+    StaticText " "
+    StaticText "margin"
+    StaticText " after"
+  paragraph
+    StaticText "badge"
+    StaticText " and "
+    StaticText "underline border"
+    StaticText " and "
+    mark
+      StaticText "mark"
+  paragraph
+    StaticText "one "
+    StaticText "a box that wraps over several lines of text"
+    StaticText " end"
+  paragraph
+    StaticText "two "
+    StaticText "a border that wraps too"
+    StaticText " end"
+  paragraph
+    StaticText "outer "
+    StaticText "inner"
+    StaticText " outer"
+    StaticText " "
+    StaticText "left edge"
+    StaticText " "
+    StaticText "last"
+  paragraph
+    StaticText " "
+    link "link"
+      StaticText "link"

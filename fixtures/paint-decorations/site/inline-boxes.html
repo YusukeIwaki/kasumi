@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Inline boxes</title>
+<style>
+body { margin: 10px; font: 40px/60px monospace; color: #203060 }
+p { margin: 0 0 10px }
+.bg { background: #ffd040 }
+.pad { background: #ffd040; padding: 0 30px }
+.tall { background: #c04020; color: #fff; padding: 20px 10px }
+.border { border: 6px solid #c04020; padding: 0 12px }
+.margin { background: #40a060; margin: 0 50px }
+.round { background: #203060; color: #fff; padding: 4px 24px; border-radius: 30px }
+.under { border-bottom: 8px solid #40a060 }
+.narrow { width: 500px }
+.nest { background: #ffd040 }
+.nest b { background: #203060; color: #ffd040; padding: 0 10px }
+.left { border-left: 20px solid #c04020; padding-left: 10px; background: #eee }
+</style>
+</head>
+<body>
+<p>plain <span class="bg">background</span> text <span class="pad">padded</span> end</p>
+<p>before <span class="tall">tall</span> <span class="border">border</span> <span class="margin">margin</span> after</p>
+<p><span class="round">badge</span> and <span class="under">underline border</span> and <mark>mark</mark></p>
+<p class="narrow">one <span class="pad">a box that wraps over several lines of text</span> end</p>
+<p class="narrow">two <span class="border">a border that wraps too</span> end</p>
+<p><span class="nest">outer <b>inner</b> outer</span> <span class="left">left edge</span> <span class="bg">last</span></p>
+<p><span class="bg" style="visibility: hidden">hidden</span> <span class="bg"></span><a href="#x" class="pad">link</a></p>
+</body>
+</html>

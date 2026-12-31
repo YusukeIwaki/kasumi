@@ -208,6 +208,33 @@ enum Inline {
         align: VerticalAlign,
     },
     Break,
+    /// Where an inline box with something to paint or with edges starts:
+    /// `width` is its left margin, border and padding.
+    Start {
+        width: f32,
+        paint: BoxPaint,
+    },
+    /// Where it ends: its right padding, border and margin.
+    End {
+        width: f32,
+    },
+}
+
+/// What is painted of an inline box (CSS 2 §9.4.2, §10.6.1): the background
+/// and the borders around its content area, in each line it is on.
+#[derive(Clone, Copy)]
+struct BoxPaint {
+    background: Color,
+    /// Border widths and colors: top, right, bottom, left.
+    border: [f32; 4],
+    border_color: [Color; 4],
+    /// Padding, likewise.
+    padding: [f32; 4],
+    margin_left: f32,
+    radius: f32,
+    font_size: f32,
+    layer: u32,
+    offset: (f32, f32),
 }
 
 /// A float beside which lines are shortened: (bottom edge, left inset, right inset).
@@ -1102,9 +1129,13 @@ impl Layout<'_> {
         let mut fragment = Fragment::default();
         let mut line: Vec<(f32, Inline)> = Vec::new();
         let mut line_width = 0.0f32;
-        let finish = |line: &mut Vec<(f32, Inline)>,
-                      line_width: &mut f32,
-                      fragment: &mut Fragment| {
+        // The inline boxes that are open where a line starts: what to paint,
+        // where the content starts in the line, and whether the box starts
+        // in this line.
+        let mut open: Vec<(BoxPaint, f32, bool)> = Vec::new();
+        let mut finish = |line: &mut Vec<(f32, Inline)>,
+                          line_width: &mut f32,
+                          fragment: &mut Fragment| {
             while matches!(line.last(), Some((_, Inline::Space { .. }))) {
                 if let Some((start, _)) = line.pop() {
                     *line_width = start;
@@ -1153,7 +1184,7 @@ impl Layout<'_> {
                         }
                     }
                     Inline::Space { line_height, .. } => text(*line_height, strut),
-                    Inline::Break => continue,
+                    Inline::Break | Inline::Start { .. } | Inline::End { .. } => continue,
                 };
                 ascent = ascent.max(above);
                 descent = descent.max(below);
@@ -1170,8 +1201,89 @@ impl Layout<'_> {
                     TextAlign::Center => ((room - *line_width) / 2.0).max(0.0),
                     TextAlign::End => (room - *line_width).max(0.0),
                 };
+            // The inline boxes of the line go under its text. A box that is
+            // open at the end of the line goes on in the next one.
+            let line_end = line.last().map_or(0.0, |(start, item)| {
+                start
+                    + match item {
+                        Inline::Word { width, .. }
+                        | Inline::Box { width, .. }
+                        | Inline::Start { width, .. }
+                        | Inline::End { width, .. } => *width,
+                        Inline::Space { .. } | Inline::Break => 0.0,
+                    }
+            });
+            let paint = |open: &(BoxPaint, f32, bool),
+                         end: f32,
+                         closed: bool,
+                         rects: &mut Vec<Rect>| {
+                // `left`: the left edge of the border box in this line.
+                let (paint, left, first) = *open;
+                let right =
+                    end + if closed { paint.padding[RIGHT] + paint.border[RIGHT] } else { 0.0 };
+                let top = baseline - paint.font_size * 0.9 - paint.padding[TOP] - paint.border[TOP];
+                let height = paint.font_size * 1.15
+                    + paint.padding[TOP]
+                    + paint.padding[BOTTOM]
+                    + paint.border[TOP]
+                    + paint.border[BOTTOM];
+                let (x, y) = (shift + left + paint.offset.0, top + paint.offset.1);
+                let width = right - left;
+                if width <= 0.0 {
+                    return;
+                }
+                let mut push =
+                    |x: f32, y: f32, width: f32, height: f32, color: Color, radius: f32| {
+                        if color.a > 0 && width > 0.0 && height > 0.0 {
+                            rects.push(Rect {
+                                x,
+                                y,
+                                width,
+                                height,
+                                color,
+                                radius: [radius; 4],
+                                layer: paint.layer,
+                                ..Rect::BLANK
+                            });
+                        }
+                    };
+                push(x, y, width, height, paint.background, paint.radius.min(height / 2.0));
+                let [top_w, right_w, bottom_w, left_w] = paint.border;
+                push(x, y, width, top_w, paint.border_color[TOP], 0.0);
+                push(x, y + height - bottom_w, width, bottom_w, paint.border_color[BOTTOM], 0.0);
+                if first {
+                    push(x, y, left_w, height, paint.border_color[LEFT], 0.0);
+                }
+                if closed {
+                    push(x + width - right_w, y, right_w, height, paint.border_color[RIGHT], 0.0);
+                }
+            };
+            // A box is painted before the boxes in it, whichever ends first.
+            let mut painted: Vec<Vec<Rect>> = open.iter().map(|_| Vec::new()).collect();
+            let mut slots: Vec<usize> = (0..open.len()).collect();
+            for (start, item) in line.iter() {
+                match item {
+                    Inline::Start { paint: started, .. } => {
+                        open.push((*started, start + started.margin_left, true));
+                        slots.push(painted.len());
+                        painted.push(Vec::new());
+                    }
+                    Inline::End { .. } => {
+                        if let (Some(closing), Some(slot)) = (open.pop(), slots.pop()) {
+                            paint(&closing, *start, true, &mut painted[slot]);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            for (still, slot) in open.iter_mut().zip(&slots) {
+                paint(still, line_end, false, &mut painted[*slot]);
+                (still.1, still.2) = (0.0, false);
+            }
+            fragment.rects.extend(painted.into_iter().flatten());
             for (start, item) in line.drain(..) {
                 match item {
+                    Inline::Start { .. } | Inline::End { .. } => {}
                     Inline::Word {
                         width, font_size, color, owner, lines, layer, offset, ..
                     } => {
@@ -1234,6 +1346,8 @@ impl Layout<'_> {
             let item_width = match &item {
                 Inline::Word { width, .. }
                 | Inline::Space { width, .. }
+                | Inline::Start { width, .. }
+                | Inline::End { width, .. }
                 | Inline::Box { width, .. } => *width,
                 Inline::Break => {
                     if line.is_empty() {
@@ -1246,9 +1360,28 @@ impl Layout<'_> {
             };
             let is_space = matches!(item, Inline::Space { .. });
             let (left, right) = insets(fragment.height);
-            if !is_space && line_width + item_width > width - left - right + 0.5 && !line.is_empty()
+            let is_end = matches!(item, Inline::End { .. });
+            if !is_space
+                && !is_end
+                && line_width + item_width > width - left - right + 0.5
+                && !line.is_empty()
             {
+                // The start of an inline box stays with what follows it.
+                let mut starts = Vec::new();
+                while matches!(line.last(), Some((_, Inline::Start { .. }))) {
+                    starts.extend(line.pop());
+                }
+                if let Some((start, _)) = starts.last() {
+                    line_width = *start;
+                }
                 finish(&mut line, &mut line_width, &mut fragment);
+                for (_, start) in starts.into_iter().rev() {
+                    if let Inline::Start { width, .. } = &start {
+                        let width = *width;
+                        line.push((line_width, start));
+                        line_width += width;
+                    }
+                }
             }
             if is_space && line.is_empty() {
                 continue;
@@ -1327,8 +1460,40 @@ impl Layout<'_> {
             let first_layer = self.layers.borrow().len();
             let order = self.sequence.get();
             self.sequence.set(order + 1);
+            // The box itself: its edges take room in the line, and its
+            // background and borders are painted in each line it is on.
+            let edge = |side: usize| {
+                style.margin[side].resolve(available)
+                    + style.border[side]
+                    + style.padding[side].resolve(available)
+            };
+            let painted = style.visible
+                && (style.background.a > 0 || style.border.iter().any(|width| *width > 0.0));
+            let boxed = painted || edge(LEFT) != 0.0 || edge(RIGHT) != 0.0;
+            if boxed {
+                let side = |side: usize| {
+                    let color = style.border_color[side].unwrap_or(style.color);
+                    Color { a: (f32::from(color.a) * style.border_ink[side]) as u8, ..color }
+                };
+                let paint = BoxPaint {
+                    background: if painted { style.background } else { Color::TRANSPARENT },
+                    border: if painted { style.border } else { [0.0; 4] },
+                    border_color: [side(TOP), side(RIGHT), side(BOTTOM), side(LEFT)],
+                    padding: [TOP, RIGHT, BOTTOM, LEFT]
+                        .map(|side| style.padding[side].resolve(available)),
+                    margin_left: style.margin[LEFT].resolve(available),
+                    radius: style.radius[0].resolve(available),
+                    font_size: style.font_size,
+                    layer: 0,
+                    offset: (0.0, 0.0),
+                };
+                items.push(Inline::Start { width: edge(LEFT), paint });
+            }
             for child in self.children(id) {
                 self.inline_items(child, style, available, items);
+            }
+            if boxed {
+                items.push(Inline::End { width: edge(RIGHT) });
             }
             if style.position == Position::Static {
                 return;
@@ -1366,7 +1531,13 @@ impl Layout<'_> {
                             }
                         }
                     }
-                    Inline::Space { .. } | Inline::Break => {}
+                    Inline::Start { paint, .. } => {
+                        if paint.layer == 0 {
+                            paint.layer = id;
+                        }
+                        paint.offset = (paint.offset.0 + moved.0, paint.offset.1 + moved.1);
+                    }
+                    Inline::Space { .. } | Inline::Break | Inline::End { .. } => {}
                 }
             }
             return;
