@@ -31,6 +31,14 @@ enum Step {
         x: f64,
         y: f64,
     },
+    /// Turning the wheel over a node, as far from its centre.
+    WheelAtNode {
+        shared_id: String,
+        x: f64,
+        y: f64,
+        delta_x: f64,
+        delta_y: f64,
+    },
     /// Bringing a node, given by its sharedId, into view.
     ScrollIntoView {
         shared_id: String,
@@ -70,7 +78,7 @@ fn perform_actions(session: &mut Session, params: &Value) -> CommandResult {
                 actions.iter().map(pointer_step).collect()
             }
             "key" => actions.iter().map(key_step).collect(),
-            "wheel" => return Err(unsupported("wheel input is not implemented")),
+            "wheel" => actions.iter().map(wheel_step).collect(),
             _ => return invalid("unknown type of input source"),
         };
         sequences.push(steps?);
@@ -96,6 +104,12 @@ fn perform_actions(session: &mut Session, params: &Value) -> CommandResult {
                     let node = node_number(&context, shared_id)?;
                     session.engine.scroll_into_view(&context.id, node, *how)?;
                     continue;
+                }
+                Step::WheelAtNode { shared_id, x, y, delta_x, delta_y } => {
+                    let node = node_number(&context, shared_id)?;
+                    let (center_x, center_y) = session.engine.center(&context.id, node)?;
+                    let (x, y) = (center_x + x, center_y + y);
+                    PointerAction::Wheel { x, y, delta_x: *delta_x, delta_y: *delta_y }
                 }
                 Step::MoveToNode { shared_id, x, y } => {
                     let node = node_number(&context, shared_id)?;
@@ -257,6 +271,42 @@ fn key_of(character: char) -> (String, String) {
             };
             (character.to_string(), code)
         }
+    }
+}
+
+/// input.WheelSourceAction: a pause, or a turn of the wheel over a point.
+fn wheel_step(action: &Value) -> Result<Step, BidiError> {
+    match params::string(action, "type")? {
+        "pause" => Ok(Step::Pause(duration(action)?)),
+        "scroll" => {
+            // The document jumps; the time a scroll should take is not spent.
+            duration(action)?;
+            let integer = |key: &str| match action.get(key).and_then(Value::as_i64) {
+                Some(value) => Ok(value as f64),
+                None => invalid("\"x\", \"y\", \"deltaX\" and \"deltaY\" must be integers"),
+            };
+            let (x, y) = (integer("x")?, integer("y")?);
+            let (delta_x, delta_y) = (integer("deltaX")?, integer("deltaY")?);
+            match action.get("origin") {
+                None => Ok(Step::Pointer(PointerAction::Wheel { x, y, delta_x, delta_y })),
+                Some(Value::String(origin)) if origin == "viewport" => {
+                    Ok(Step::Pointer(PointerAction::Wheel { x, y, delta_x, delta_y }))
+                }
+                Some(origin) => match element_origin(origin) {
+                    Some(shared_id) => Ok(Step::WheelAtNode {
+                        shared_id: shared_id.to_owned(),
+                        x,
+                        y,
+                        delta_x,
+                        delta_y,
+                    }),
+                    None => {
+                        invalid("the \"origin\" of a scroll must be \"viewport\" or an element")
+                    }
+                },
+            }
+        }
+        _ => invalid("unknown wheel action"),
     }
 }
 

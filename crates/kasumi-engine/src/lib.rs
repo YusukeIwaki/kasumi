@@ -116,9 +116,9 @@ pub struct HistoryInfo {
 /// Something the user does with the mouse.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum PointerAction {
-    /// Moves the pointer to a point of the document, in CSS pixels from its
-    /// top left. The document does not scroll, so this is also the point of
-    /// the viewport as long as it is within it.
+    /// Moves the pointer to a point of the viewport, in CSS pixels from its
+    /// top left. The point need not be inside the viewport: what is in the
+    /// document there is reached without scrolling to it.
     Move { x: f64, y: f64 },
     /// Moves the pointer by this much from where it is.
     MoveBy { x: f64, y: f64 },
@@ -126,6 +126,9 @@ pub enum PointerAction {
     Down { button: u8 },
     /// Releases a button.
     Up { button: u8 },
+    /// Turns the wheel by this many pixels over a point of the viewport. The
+    /// pointer stays where it is.
+    Wheel { x: f64, y: f64, delta_x: f64, delta_y: f64 },
 }
 
 /// Something the user does with the keyboard. `key` and `code` are the values
