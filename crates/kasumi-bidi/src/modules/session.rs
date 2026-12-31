@@ -41,7 +41,7 @@ fn new(session: &mut Session, params: &Value) -> CommandResult {
             "browserVersion": env!("CARGO_PKG_VERSION"),
             "platformName": std::env::consts::OS,
             "setWindowRect": false,
-            "userAgent": concat!("kasumi/", env!("CARGO_PKG_VERSION")),
+            "userAgent": kasumi_engine::user_agent(),
         },
     });
     if let Some(proxy) = requested {

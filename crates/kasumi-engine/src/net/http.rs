@@ -12,6 +12,7 @@ use kasumi_tls::{ConnectionId, Reactor, Security};
 
 use super::coding::Decoder;
 use super::url::Url;
+use crate::user_agent;
 
 /// For as good as ever: the "deadline" of a response that is streamed.
 const UNHURRIED: Duration = Duration::from_secs(10 * 365 * 24 * 60 * 60);
@@ -237,12 +238,23 @@ impl Client {
         let mut request = format!(
             "{method} {} HTTP/1.1\r\n\
              Host: {}\r\n\
-             User-Agent: kasumi/{}\r\n\
+             User-Agent: {}\r\n\
              Accept-Encoding: gzip, deflate\r\n",
             target,
             url.authority(),
-            env!("CARGO_PKG_VERSION"),
+            user_agent::user_agent(),
         );
+        // UA Client Hints §4.1: the low-entropy hints go with every request
+        // to a trustworthy origin. The others would have to be asked for
+        // with `Accept-CH`, which is not followed.
+        if url.trustworthy() {
+            request.push_str(&format!(
+                "Sec-CH-UA: {}\r\nSec-CH-UA-Mobile: {}\r\nSec-CH-UA-Platform: \"{}\"\r\n",
+                user_agent::sec_ch_ua(),
+                if user_agent::MOBILE { "?1" } else { "?0" },
+                user_agent::PLATFORM,
+            ));
+        }
         for (name, value) in headers {
             request.push_str(&format!("{name}: {value}\r\n"));
         }

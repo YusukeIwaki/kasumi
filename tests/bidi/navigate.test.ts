@@ -39,7 +39,7 @@ test("navigate sends a well-formed GET request", async () => {
   expect(requests).toHaveLength(1);
   expect(requests[0]!.target).toBe("/length?q=1");
   expect(requests[0]!.headers.host).toBe(new URL(server.origin).host);
-  expect(requests[0]!.headers["user-agent"]).toStartWith("kasumi/");
+  expect(requests[0]!.headers["user-agent"]).toContain(" kasumi/");
   expect(await currentUrl()).toBe(`${server.origin}/length?q=1#section`);
 });
 

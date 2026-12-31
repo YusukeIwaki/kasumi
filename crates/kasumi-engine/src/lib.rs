@@ -21,6 +21,8 @@ mod paint;
 mod runtime;
 mod snapshot;
 mod style;
+mod user_agent;
+pub use user_agent::user_agent;
 
 use std::sync::{Arc, mpsc};
 use std::time::SystemTime;

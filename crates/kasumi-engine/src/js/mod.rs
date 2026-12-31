@@ -22,7 +22,7 @@ use crate::net::fetch::{Credentials, Mode, Redirect};
 use crate::net::site;
 use crate::net::url::{self, Url};
 use crate::style::{self, AuthorStyles, Styles};
-use crate::{JsException, JsValue, a11y, html, layout};
+use crate::{JsException, JsValue, a11y, html, layout, user_agent};
 pub(crate) use form::{Post, Submission};
 pub(crate) use history::{HistoryView, Move};
 
@@ -797,6 +797,24 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
                 .map(|(x, y, w, h)| format!("{},{},{w},{h}", x - left, y - top))
                 .collect();
             JsValue::String(texts.join(";"))
+        }
+        // What `navigator` says the browser is, one value on each line:
+        // the User-Agent string, `navigator.platform`, the platform, the
+        // architecture and the bitness of the client hints, whether it is
+        // mobile, and the brands as "brand<tab>major".
+        "userAgent" => {
+            let mut lines = vec![
+                user_agent::user_agent(),
+                user_agent::NAVIGATOR_PLATFORM.to_owned(),
+                user_agent::PLATFORM.to_owned(),
+                user_agent::ARCHITECTURE.to_owned(),
+                user_agent::BITNESS.to_owned(),
+                user_agent::MOBILE.to_string(),
+            ];
+            lines.extend(
+                user_agent::brands().iter().map(|(brand, major)| format!("{brand}\t{major}")),
+            );
+            JsValue::String(lines.join("\n"))
         }
         // The advance width of a text that a canvas measures, by the same
         // approximation as the layout: text, font size, bold, serif, monospace.

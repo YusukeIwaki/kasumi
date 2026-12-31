@@ -2128,6 +2128,8 @@
         return intersections().IntersectionObserverEntry;
       case "ResizeObserver":
         return resizes().ResizeObserver;
+      case "NavigatorUAData":
+        return (uaData ??= makeUAData()).NavigatorUAData;
       case "CanvasRenderingContext2D":
       case "Path2D":
       case "CanvasGradient":
@@ -2317,6 +2319,7 @@
     "IntersectionObserverEntry",
     "ResizeObserver",
     "ResizeObserverEntry",
+    "NavigatorUAData",
     "CanvasRenderingContext2D",
     "Path2D",
     "CanvasGradient",
@@ -4374,6 +4377,93 @@
     },
   });
 
+  // ---- navigator (HTML §8.10.1, UA Client Hints §5) ----
+  //
+  // What the browser says it is comes from the engine (`user_agent.rs`),
+  // when a script first asks.
+  let identity = null;
+  const identify = () => {
+    if (identity) return identity;
+    const [userAgent, platform, hintPlatform, architecture, bitness, mobile, ...brands] = call("userAgent").split("\n");
+    return (identity = { userAgent, platform, hintPlatform, architecture, bitness, mobile: mobile === "true", brands: brands.map((brand) => brand.split("\t")) });
+  };
+  // Made when a script first reads `navigator.userAgentData` or names the interface.
+  let uaData = null;
+  const makeUAData = () => {
+    const KEY = Symbol("made by the engine");
+    const brandList = (full) => identify().brands.map(([brand, version]) => ({ brand, version: full ? `${version}.0.0.0` : version }));
+    const low = () => ({ brands: brandList(false), mobile: identify().mobile, platform: identify().hintPlatform });
+    // UA Client Hints §5.5: the hints that have to be asked for. Like the
+    // User-Agent string, they hold no device model and no version of the
+    // operating system, and only the major version of the browser.
+    const high = {
+      architecture: () => identify().architecture,
+      bitness: () => identify().bitness,
+      formFactors: () => [identify().mobile ? "Mobile" : "Desktop"],
+      fullVersionList: () => brandList(true),
+      model: () => "",
+      platformVersion: () => "",
+      uaFullVersion: () => `${identify().brands[0][1]}.0.0.0`,
+      wow64: () => false,
+    };
+    class NavigatorUAData {
+      constructor(key) {
+        if (key !== KEY) throw new TypeError("Illegal constructor");
+      }
+      get brands() {
+        return Object.freeze(brandList(false).map(Object.freeze));
+      }
+      get mobile() {
+        return identify().mobile;
+      }
+      get platform() {
+        return identify().hintPlatform;
+      }
+      getHighEntropyValues(hints) {
+        try {
+          const values = low();
+          for (const hint of [...hints].map(String).sort()) if (Object.hasOwn(high, hint)) values[hint] = high[hint]();
+          return Promise.resolve(Object.fromEntries(Object.entries(values).sort(([a], [b]) => (a < b ? -1 : 1))));
+        } catch (error) {
+          return Promise.reject(error);
+        }
+      }
+      toJSON() {
+        return low();
+      }
+    }
+    Object.defineProperty(NavigatorUAData.prototype, Symbol.toStringTag, { configurable: true, value: "NavigatorUAData" });
+    return { NavigatorUAData, data: new NavigatorUAData(KEY) };
+  };
+  // Secure Contexts §3.1: `https:`, or this machine.
+  const trustworthy = () => locationObject.protocol === "https:" || /^(localhost|.*\.localhost|127(\.\d+){3}|\[::1\])$/.test(locationObject.hostname);
+  const navigator = {
+    get userAgent() {
+      return identify().userAgent;
+    },
+    // HTML §8.10.1.1: what follows "Mozilla/".
+    get appVersion() {
+      return identify().userAgent.slice("Mozilla/".length);
+    },
+    get platform() {
+      return identify().platform;
+    },
+    // Only where Chromium has it: in a secure context.
+    get userAgentData() {
+      return trustworthy() ? (uaData ??= makeUAData()).data : undefined;
+    },
+    appCodeName: "Mozilla",
+    appName: "Netscape",
+    product: "Gecko",
+    productSub: "20030107",
+    vendor: "Google Inc.",
+    vendorSub: "",
+    language: "en-US",
+    languages: ["en-US"],
+    onLine: true,
+    cookieEnabled: true,
+  };
+
   const print = (level) => (...values) => {
     const text = values.map((value) => (typeof value === "string" ? value : value instanceof Error ? `${value}\n${value.stack}` : (JSON.stringify(value) ?? String(value))));
     call("log", level, text.join(" "));
@@ -4393,7 +4483,7 @@
     Location,
     History,
     console: { log: print("log"), info: print("info"), warn: print("warn"), error: print("error"), debug: print("debug") },
-    navigator: { userAgent: "kasumi", language: "en-US", languages: ["en-US"], onLine: true, cookieEnabled: true, platform: "" },
+    navigator,
     innerWidth: VIEWPORT_WIDTH,
     innerHeight: VIEWPORT_HEIGHT,
     outerWidth: 1280,

@@ -67,7 +67,7 @@ kasumi は、AI エージェントが大量のページを同時に読んで操�
 
 | 段 | ねらい | issue |
 | --- | --- | --- |
-| 1. 開ける | 普通のサイトが、壊れずに最後まで読み込まれる。ここが無いと何も始まらない | #20(ES modules)、#22、#28、#129(Shadow DOM)、#134(CSS-in-JS)、#103、#105、#190、#203、#204、#205 ❓、#148、#128、#124、#50、#96、#62、#101 ❓、#102 ❓、#123 ❓、#140 ❓、#141 ❓、#147 ❓ |
+| 1. 開ける | 普通のサイトが、壊れずに最後まで読み込まれる。ここが無いと何も始まらない | #20(ES modules)、#22、#28、#129(Shadow DOM)、#134(CSS-in-JS)、#103、#105、#190、#203、#204、#206、#148、#128、#124、#50、#96、#62、#101 ❓、#102 ❓、#123 ❓、#140 ❓、#141 ❓、#147 ❓ |
 | 2. 読める | エージェントが、少ないトークンで正しくページを読める | #191・#192・#193・#194(スナップショットの残り)、#196、#177(落ち着くまで待つ)、#53、#180 ❓(本文の取り出し)、#185 ❓(canvas に描かれた中身)、#85 ❓、#86、#139、#59、#54、#109 |
 | 3. 操作できる | エージェントが、利用者と同じことを ref でできる | #176(ref で操作)、#195(`autofocus`)、#149(`select`)、#60(ホバー)、#144(`dialog` など)、#132 ❓(トランジションの完了)、#145、#142、#150、#154、#155、#156、#159、#160、#151、#174、#67、#136、#152 ❓、#186(iframe の中へのキー入力)、#153 ❓、#170、#171、#172、#189、#40、#41 |
 | 4. 多数を、状態を持って | 300 コンテキストを別々のログインで、止まらずに動かす | #157(ユーザーコンテキスト)、#158、#169、#125(HTTP キャッシュ)、#52、#69、#35、#126、#31、#32 |
@@ -256,7 +256,7 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | `URL` / `URLSearchParams`、`TextEncoder` / `TextDecoder`、`Blob` / `File` | ✅ | `TextDecoder` は UTF-8 だけ |
 | `btoa` / `atob`、`performance.mark` など | ✅ | `now`、`mark`、`measure`、`getEntriesByName`、`clearMarks`、`clearMeasures` |
 | `location`、`history` | ✅ | 「10. ナビゲーションと履歴」 |
-| `navigator`、`screen`、`matchMedia`、`innerWidth` など | 🟡 | 固定値。User-Agent に何を名乗るかは #205 ❓。`matchMedia` の変化の通知は無い(環境が変わらないため) |
+| `navigator`、`screen`、`matchMedia`、`innerWidth` など | 🟡 | 固定値。User-Agent は、その OS の Chromium の(削減された)文字列の末尾に `kasumi/<版>` を足したもの。User-Agent Client Hints は、`navigator.userAgentData` と、求められなくても送る 3 つのヘッダ(`Sec-CH-UA` / `-Mobile` / `-Platform`)。`Accept-CH` で求められたヒントのヘッダは #206。`matchMedia` の変化の通知は無い(環境が変わらないため) |
 | `document.cookie` | ✅ | |
 | `localStorage` / `sessionStorage` | ✅ | 「11. ストレージと状態」 |
 | Shadow DOM(`attachShadow`、スロット)、カスタム要素(`customElements`) | ⬜ | #129。Web Components で作られたサイトの前提 |

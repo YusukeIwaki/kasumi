@@ -57,6 +57,17 @@ impl Url {
         self.scheme == "https"
     }
 
+    /// Whether the origin is potentially trustworthy (Secure Contexts
+    /// §3.1): `https:`, or `http:` to this machine.
+    pub fn trustworthy(&self) -> bool {
+        let host = self.host();
+        self.secure()
+            || host == "localhost"
+            || host.ends_with(".localhost")
+            || host.starts_with("127.")
+            || host == "[::1]"
+    }
+
     /// Empty for URLs without a host.
     pub fn host(&self) -> &str {
         self.host.as_deref().unwrap_or("")
