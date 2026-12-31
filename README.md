@@ -21,9 +21,9 @@ AI エージェントが使うための超軽量ブラウザエンジン。
 
 そのため、React / Next.js のサイトはまだ操作できない。対応している BiDi のコマンドと細かい制限は [docs/architecture.md](docs/architecture.md) の「現在の実装範囲」。
 
-## canary ビルド
+## nightly ビルド
 
-main が変わるたびに、release ビルドを [`canary` プレリリース](https://github.com/YusukeIwaki/kasumi/releases/tag/canary)に置き直している(`.github/workflows/canary.yml`)。その環境で全テストを通したものだけを置く。例外は `kasumi-macos-arm64` で、Intel のランナーでクロスコンパイルしており、実行しての確認はしていない(同じソースの `amd64` 版でテストしている)。macOS でテストが落ちている間は、Linux のものだけが置き直される。
+1 日 1 回(日本時間の早朝)、main が変わっていれば release ビルドを作り、[`nightly` プレリリース](https://github.com/YusukeIwaki/kasumi/releases/tag/nightly)を置き換えている(`.github/workflows/nightly.yml`)。その環境で全テストを通したものだけを置く。例外は `kasumi-macos-arm64` で、Intel のランナーでクロスコンパイルしており、実行しての確認はしていない(同じソースの `amd64` 版でテストしている)。macOS でテストが落ちた日は、Linux のものだけになる。すぐに欲しいときは、ワークフローを手で実行する。
 
 | ファイル | 動く環境 | 実行時に必要なパッケージ |
 | --- | --- | --- |
@@ -39,7 +39,7 @@ ARG TARGETARCH
 RUN apt-get update \
  && apt-get install -y --no-install-recommends libjavascriptcoregtk-4.1-0 ca-certificates \
  && rm -rf /var/lib/apt/lists/*
-ADD https://github.com/YusukeIwaki/kasumi/releases/download/canary/kasumi-linux-${TARGETARCH}-gnu.tar.gz /tmp/kasumi.tar.gz
+ADD https://github.com/YusukeIwaki/kasumi/releases/download/nightly/kasumi-linux-${TARGETARCH}-gnu.tar.gz /tmp/kasumi.tar.gz
 RUN tar -xzf /tmp/kasumi.tar.gz -C /usr/local/bin && rm /tmp/kasumi.tar.gz
 EXPOSE 9222
 CMD ["kasumi", "--host", "0.0.0.0", "--port", "9222"]
@@ -48,7 +48,7 @@ CMD ["kasumi", "--host", "0.0.0.0", "--port", "9222"]
 Alpine なら、`FROM alpine:3.22`、`RUN apk add --no-cache webkit2gtk-4.1`、ファイル名の `gnu` を `musl` に替える。macOS では次のとおり。
 
 ```sh
-curl -fsSL https://github.com/YusukeIwaki/kasumi/releases/download/canary/kasumi-macos-arm64.tar.gz | tar -xz
+curl -fsSL https://github.com/YusukeIwaki/kasumi/releases/download/nightly/kasumi-macos-arm64.tar.gz | tar -xz
 ./kasumi --port 9222   # BiDi listening on ws://127.0.0.1:9222/session
 ```
 
