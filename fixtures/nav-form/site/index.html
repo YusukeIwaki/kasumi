@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Forms</title>
+</head>
+<body>
+<h1>Forms</h1>
+
+<form id="get" action="/echo?replaced=1#kept">
+  <input name="q" value="a b&c=d">
+  <input name="empty">
+  <input value="no name">
+  <button id="get-submit">Search</button>
+</form>
+
+<form id="post" action="/echo" method="post">
+  <input name="user" value="霞">
+  <input type="password" name="password" value="p@ss word">
+  <input type="hidden" name="token" value="t-1">
+  <input type="hidden" name="_charset_">
+  <button id="post-submit" name="go" value="in">Log in</button>
+  <button id="post-other" name="go" value="other">Other</button>
+</form>
+
+<form id="controls" action="/echo" method="POST">
+  <input type="checkbox" name="checked" checked>
+  <input type="checkbox" name="with-value" value="yes" checked>
+  <input type="checkbox" name="unchecked">
+  <input type="radio" name="size" value="s">
+  <input type="radio" name="size" value="m" checked>
+  <select name="fruit"><option>Apple<option value="b" selected>Banana<option>Cherry</select>
+  <select name="first"><option>  The   first </option><option>Second</select>
+  <select name="many" multiple><option selected>One<option>Two<option selected value="3">Three</select>
+  <select name="none" multiple><option>One</select>
+  <textarea name="note">Line one
+Line two</textarea>
+  <input name="disabled" value="x" disabled>
+  <fieldset disabled><legend><input name="in-legend" value="sent"></legend><input name="in-fieldset" value="x"></fieldset>
+  <input type="file" name="upload">
+  <input type="button" name="plain-button" value="x">
+  <input type="reset" name="reset" value="x">
+  <input type="submit" id="controls-submit" name="send" value="Send it">
+</form>
+
+<form id="multipart" action="/echo" method="post" enctype="multipart/form-data">
+  <input name="title" value="Report &quot;Q1&quot;">
+  <textarea name="body">two
+lines</textarea>
+  <button id="multipart-submit">Upload</button>
+</form>
+
+<form id="plain" action="/echo" method="post" enctype="text/plain">
+  <input name="a" value="1 = 2">
+  <input name="b" value="x&y">
+  <button id="plain-submit">Send</button>
+</form>
+
+<form id="overrides" action="/nowhere" method="get">
+  <input name="k" value="v w">
+  <input name="m" value="1&2">
+  <button id="overrides-submit" formaction="/echo?by=button" formmethod="post" formenctype="text/plain">Send</button>
+</form>
+
+<form id="override-encodings" action="/echo" method="post" enctype="text/plain">
+  <input name="k" value="v w">
+  <input name="m" value="1&2">
+  <button id="override-to-multipart" formenctype="multipart/form-data">As multipart</button>
+  <button id="override-to-urlencoded" formenctype="application/x-www-form-urlencoded">As urlencoded</button>
+</form>
+
+<form id="no-action" method="get">
+  <input name="here" value="1">
+  <button id="no-action-submit">Stay</button>
+</form>
+
+<form id="see-other" action="/see-other" method="post">
+  <input name="k" value="v">
+  <button id="see-other-submit">Save</button>
+</form>
+
+<form id="keep-method" action="/keep-method" method="post">
+  <input name="k" value="v">
+  <button id="keep-method-submit">Save</button>
+</form>
+
+<form id="cancelled" action="/echo">
+  <input name="k" value="v">
+  <button id="cancelled-submit">Never sent</button>
+</form>
+
+<form id="scripted" action="/echo" method="post">
+  <input name="k" value="by script">
+</form>
+
+<form id="dialog" action="/echo" method="dialog">
+  <input name="k" value="v">
+  <button id="dialog-submit">Close</button>
+</form>
+<script>
+  document.getElementById("cancelled").addEventListener("submit", (event) => event.preventDefault());
+</script>
+</body>
+</html>

@@ -58,6 +58,42 @@ pub(crate) enum Request {
 
 type HelperReply = Box<dyn FnOnce(Result<HelperCall>) + Send>;
 
+/// What goes with the request for a document when a link or a form of
+/// another document leads there.
+struct Sent {
+    /// The origin of that document, serialized.
+    origin: String,
+    /// Its URL.
+    referrer: Url,
+    /// The form's data, if it is posted.
+    post: Option<js::Post>,
+}
+
+impl Sent {
+    /// The request for `url`: its method, headers and body.
+    fn request(&self, url: &Url) -> (&'static str, Vec<(String, String)>, &[u8]) {
+        let mut headers = vec![("Accept".to_owned(), DOCUMENT_ACCEPT.to_owned())];
+        if let Some(post) = &self.post {
+            headers.push(("Content-Type".to_owned(), post.content_type.clone()));
+            headers.push(("Origin".to_owned(), self.origin.clone()));
+        }
+        // The default policy, strict-origin-when-cross-origin.
+        if !self.referrer.secure() || url.secure() {
+            let referer = match url.origin() == self.referrer.origin() {
+                true => self.referrer.without_fragment().to_owned(),
+                false => format!("{}/", self.referrer.origin()),
+            };
+            headers.push(("Referer".to_owned(), referer));
+        }
+        match &self.post {
+            Some(post) => ("POST", headers, &post.body),
+            None => ("GET", headers, &[]),
+        }
+    }
+}
+
+const DOCUMENT_ACCEPT: &str = "text/html,application/xhtml+xml,*/*;q=0.8";
+
 /// A request that is under way.
 struct Load {
     context: ContextId,
@@ -176,6 +212,8 @@ impl FrameSource {
 /// Where a navigation leads.
 enum Target {
     Fetch(Url),
+    /// A link or a form of the context's document leads to the URL.
+    Follow(Url, Box<Sent>),
     /// A document that is at hand: `about:blank`, or an iframe's `srcdoc`.
     /// `base`: what its relative URLs are resolved against.
     Inline {
@@ -273,7 +311,9 @@ enum Deferred {
 
 /// What a response is for.
 enum Purpose {
-    Document,
+    /// The document of a navigation. With what the document that started
+    /// the navigation sends along, if one did.
+    Document(Option<Box<Sent>>),
     /// The script the parser is waiting for.
     BlockingScript,
     /// The deferred script at this position in the document's list.
@@ -656,14 +696,25 @@ impl Runtime {
                 }
                 next.inherit_fragment(&load.url);
                 // A navigation is to where the redirects lead.
-                if matches!(load.purpose, Purpose::Document)
+                if matches!(load.purpose, Purpose::Document(_))
                     && let Ok(context) = self.context(&id)
                     && let Some(navigation) = &mut context.navigation
                 {
                     navigation.url = next.href.clone();
                     navigation.stage = Stage::Requested(Some(next.clone()));
                 }
-                let request = self.client.get(&next);
+                let request = match &mut load.purpose {
+                    Purpose::Document(Some(sent)) => {
+                        // Only 307 and 308 send the form again; the others
+                        // go on with a GET (Fetch §4.4 step 12).
+                        if !matches!(redirect.status, 307 | 308) {
+                            sent.post = None;
+                        }
+                        let (method, headers, body) = sent.request(&next);
+                        self.client.request(method, &next, &headers, body)
+                    }
+                    _ => self.client.get(&next),
+                };
                 load.url = next;
                 load.redirects += 1;
                 self.fetches.insert(request, load);
@@ -1081,7 +1132,7 @@ impl Runtime {
         let mut navigation = Navigation {
             id: format!("navigation-{}", self.next_navigation),
             url: match &target {
-                Target::Fetch(url) => url.href.clone(),
+                Target::Fetch(url) | Target::Follow(url, _) => url.href.clone(),
                 Target::Inline { url, .. } => url.clone(),
             },
             waiting: Some((wait, reply)),
@@ -1094,7 +1145,17 @@ impl Runtime {
         match target {
             Target::Fetch(target) => {
                 let request = self.client.get(&target);
-                let load = Load::new(id.to_owned(), Purpose::Document, target.clone());
+                let load = Load::new(id.to_owned(), Purpose::Document(None), target.clone());
+                self.fetches.insert(request, load);
+                navigation.stage = Stage::Requested(Some(target));
+                if let Ok(context) = self.context(id) {
+                    context.navigation = Some(navigation);
+                }
+            }
+            Target::Follow(target, sent) => {
+                let (method, headers, body) = sent.request(&target);
+                let request = self.client.request(method, &target, &headers, body);
+                let load = Load::new(id.to_owned(), Purpose::Document(Some(sent)), target.clone());
                 self.fetches.insert(request, load);
                 navigation.stage = Stage::Requested(Some(target));
                 if let Ok(context) = self.context(id) {
@@ -1170,7 +1231,7 @@ impl Runtime {
             Some(text)
         };
         match purpose {
-            Purpose::Document => match response {
+            Purpose::Document(_) => match response {
                 Ok(response) => {
                     let content_type = response.header("content-type");
                     let declared = encoding::declared_by_document(content_type, &response.body);
@@ -1420,16 +1481,26 @@ impl Runtime {
 
     /// Starts the navigations that links asked for.
     fn follow_links(&mut self) {
-        let followed: Vec<(ContextId, String)> = self
+        let followed: Vec<(ContextId, Target)> = self
             .contexts
             .iter()
             .filter_map(|context| {
-                let url = context.page.borrow_mut().follow.take()?;
-                Some((context.info.id.clone(), url))
+                let mut page = context.page.borrow_mut();
+                let submission = page.follow.take()?;
+                // A document without a URL of its own says nothing about itself.
+                let target = match &page.url {
+                    Some(referrer) => {
+                        let (origin, referrer) = (referrer.origin(), referrer.clone());
+                        let sent = Sent { origin, referrer, post: submission.post };
+                        Target::Follow(submission.url, Box::new(sent))
+                    }
+                    None => Target::Fetch(submission.url),
+                };
+                Some((context.info.id.clone(), target))
             })
             .collect();
-        for (id, url) in followed {
-            self.navigate(&id, &url, NavigationWait::Started, Box::new(|_| {}));
+        for (id, target) in followed {
+            self.start_navigation(&id, target, NavigationWait::Started, Box::new(|_| {}));
         }
     }
 

@@ -1,0 +1,4 @@
+{
+  "description": "いろいろな form(GET / POST、urlencoded / multipart / text/plain、各種のコントロール、ボタンによる上書き、303 と 307)。送信は操作なので、tests/bidi/form.test.ts が Chromium の記録と比べる。ゴールデンは送信前のページだけ。",
+  "pages": [{ "name": "index", "path": "/", "a11y": "failing", "image": "pass" }]
+}

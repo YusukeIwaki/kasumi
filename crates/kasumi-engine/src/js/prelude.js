@@ -872,8 +872,15 @@
         return htmlElement(name, [["src", "url"], ["type"], ["async", "boolean"], ["defer", "boolean"]]);
       case "HTMLStyleElement":
         return htmlElement(name, [["media"], ["type"]]);
-      case "HTMLFormElement":
-        return htmlElement(name, [["action", "url"], ["method"], ["name"]]);
+      case "HTMLFormElement": {
+        const type = htmlElement(name, [["action", "url"], ["method"], ["name"]]);
+        Object.defineProperties(type.prototype, {
+          // HTML §4.10.3: submit() sends the form without a submit event.
+          submit: { configurable: true, writable: true, value() { if (this.isConnected) call("submit", this[ID], null); } },
+          requestSubmit: { configurable: true, writable: true, value(submitter = null) { user().submit(this, submitter); } },
+        });
+        return type;
+      }
       case "HTMLLabelElement":
         return htmlElement(name, [["htmlFor", "string", "for"]]);
       case "HTMLInputElement":
@@ -1808,11 +1815,13 @@
       while (node && node.localName !== "form") node = node.parentNode;
       return node ?? null;
     };
-    // HTML §4.10.21.3 Form submission algorithm, as far as the submit event.
-    // Sending the form and navigating are not implemented yet.
+    // HTML §4.10.21.3 Form submission algorithm: the submit event, and
+    // unless a listener cancels it, the engine sends the form and navigates
+    // (js/form.rs). The controls are not validated first.
     const submit = (form, submitter) => {
       if (!form || !form.isConnected) return;
-      fire(form, new (interfaceOf("SubmitEvent"))("submit", { bubbles: true, cancelable: true, submitter }));
+      const event = new (interfaceOf("SubmitEvent"))("submit", { bubbles: true, cancelable: true, submitter });
+      if (fire(form, event)) call("submit", form[ID], submitter?.[ID] ?? null);
     };
 
     const radioGroup = (radio) => {
@@ -1983,6 +1992,7 @@
       activation,
       selectionOf,
       select,
+      submit,
       // A mouse button went down over the element with this id (HTML §6.6.4
       // Focus, UI Events §3.5 Mouse events, Pointer Events §4.2).
       pointerDown(id, x, y, button) {

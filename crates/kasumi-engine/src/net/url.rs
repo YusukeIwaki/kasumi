@@ -84,6 +84,14 @@ impl Url {
         }
     }
 
+    /// This URL with `query` in place of its query.
+    pub fn with_query(&self, query: &str) -> Url {
+        let mut url = self.clone();
+        url.query = Some(query.to_owned());
+        url.href = url.serialize();
+        url
+    }
+
     /// Fetch §4.4 step 15: a redirect to a URL without a fragment keeps the
     /// fragment of the URL that was asked for.
     pub fn inherit_fragment(&mut self, from: &Url) {

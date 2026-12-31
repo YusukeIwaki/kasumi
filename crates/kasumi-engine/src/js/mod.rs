@@ -7,6 +7,8 @@
 //! the FFI surface to one function and the API shape out of Rust.
 
 use std::cell::RefCell;
+pub(crate) mod form;
+
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -17,6 +19,7 @@ use crate::net::fetch::{Credentials, Mode, Redirect};
 use crate::net::url::{self, Url};
 use crate::style::{self, AuthorStyles, Styles};
 use crate::{JsException, JsValue, a11y, html};
+pub(crate) use form::{Post, Submission};
 
 /// Evaluated in every new realm, before any page script.
 pub(crate) const PRELUDE: &str = include_str!("prelude.js");
@@ -37,9 +40,9 @@ pub(crate) struct Page {
     pub timer: Option<Instant>,
     /// The element that has the focus, if one has.
     pub focused: Option<NodeId>,
-    /// Where a link that was followed leads. The event loop picks it up and
-    /// starts the navigation.
-    pub follow: Option<String>,
+    /// Where a link that was followed or a form that was submitted leads.
+    /// The event loop picks it up and starts the navigation.
+    pub follow: Option<Submission>,
     /// The requests scripts have made (`fetch`) since the event loop last
     /// looked. It sends them.
     pub requests: Vec<ScriptRequest>,
@@ -458,6 +461,14 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
             page.wake_at(Instant::now() + delay);
             JsValue::Undefined
         }
+        // A form is submitted, by the element that is argument 1 if any.
+        "submit" => {
+            let submission = form::submit(page, node(0)?, optional(1)?);
+            if submission.is_some() {
+                page.follow = submission;
+            }
+            JsValue::Undefined
+        }
         // The URL a script gave, made absolute against the document's.
         "resolve" => match url::parse(string(0)?, page.url.as_ref()) {
             Ok(url) => JsValue::String(url.href),
@@ -594,7 +605,7 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
                 let fragment_only = target.href.contains('#')
                     && page.url.as_ref().is_some_and(|url| strip(&url.href) == strip(&target.href));
                 if !fragment_only {
-                    page.follow = Some(target.href);
+                    page.follow = Some(Submission { url: target, post: None });
                 }
             }
             JsValue::Undefined

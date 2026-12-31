@@ -1,0 +1,275 @@
+{
+  "chromium": "Chrome/159.0.8154.112/@320e043c27115e490236803d38a3bac84239eff5",
+  "cases": [
+    {
+      "name": "GET: the data replaces the query of the action",
+      "title": "Received",
+      "url": "{origin}/echo?q=a+b%26c%3Dd&empty=#kept",
+      "requests": [
+        {
+          "method": "GET",
+          "target": "/echo?q=a+b%26c%3Dd&empty=",
+          "headers": {
+            "referer": "{origin}/"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "POST: urlencoded, with the button that was used",
+      "title": "Received",
+      "url": "{origin}/echo",
+      "requests": [
+        {
+          "method": "POST",
+          "target": "/echo",
+          "headers": {
+            "content-type": "application/x-www-form-urlencoded",
+            "origin": "{origin}",
+            "referer": "{origin}/"
+          },
+          "body": "user=%E9%9C%9E&password=p%40ss+word&token=t-1&_charset_=UTF-8&go=in"
+        }
+      ]
+    },
+    {
+      "name": "POST: another button of the same form",
+      "title": "Received",
+      "url": "{origin}/echo",
+      "requests": [
+        {
+          "method": "POST",
+          "target": "/echo",
+          "headers": {
+            "content-type": "application/x-www-form-urlencoded",
+            "origin": "{origin}",
+            "referer": "{origin}/"
+          },
+          "body": "user=%E9%9C%9E&password=p%40ss+word&token=t-1&_charset_=UTF-8&go=other"
+        }
+      ]
+    },
+    {
+      "name": "controls: which ones are sent, and with what",
+      "title": "Received",
+      "url": "{origin}/echo",
+      "requests": [
+        {
+          "method": "POST",
+          "target": "/echo",
+          "headers": {
+            "content-type": "application/x-www-form-urlencoded",
+            "origin": "{origin}",
+            "referer": "{origin}/"
+          },
+          "body": "checked=on&with-value=yes&size=m&fruit=b&first=The+first&many=One&many=3&note=Line+one%0D%0ALine+two&in-legend=sent&upload=&send=Send+it"
+        }
+      ]
+    },
+    {
+      "name": "multipart/form-data",
+      "title": "Received",
+      "url": "{origin}/echo",
+      "requests": [
+        {
+          "method": "POST",
+          "target": "/echo",
+          "headers": {
+            "content-type": "multipart/form-data; boundary={boundary}",
+            "origin": "{origin}",
+            "referer": "{origin}/"
+          },
+          "body": "--{boundary}\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\nReport \"Q1\"\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"body\"\r\n\r\ntwo\r\nlines\r\n--{boundary}--\r\n"
+        }
+      ]
+    },
+    {
+      "name": "text/plain",
+      "title": "Received",
+      "url": "{origin}/echo",
+      "requests": [
+        {
+          "method": "POST",
+          "target": "/echo",
+          "headers": {
+            "content-type": "text/plain",
+            "origin": "{origin}",
+            "referer": "{origin}/"
+          },
+          "body": "a=1 = 2\r\nb=x&y\r\n"
+        }
+      ]
+    },
+    {
+      "name": "the button's formaction, formmethod and formenctype win",
+      "title": "Received",
+      "url": "{origin}/echo?by=button",
+      "requests": [
+        {
+          "method": "POST",
+          "target": "/echo?by=button",
+          "headers": {
+            "content-type": "text/plain",
+            "origin": "{origin}",
+            "referer": "{origin}/"
+          },
+          "body": "k=v+w&m=1%262"
+        }
+      ]
+    },
+    {
+      "name": "the button's formenctype: multipart",
+      "title": "Received",
+      "url": "{origin}/echo",
+      "requests": [
+        {
+          "method": "POST",
+          "target": "/echo",
+          "headers": {
+            "content-type": "multipart/form-data; boundary={boundary}",
+            "origin": "{origin}",
+            "referer": "{origin}/"
+          },
+          "body": "--{boundary}\r\nContent-Disposition: form-data; name=\"k\"\r\n\r\nv w\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"m\"\r\n\r\n1&2\r\n--{boundary}--\r\n"
+        }
+      ]
+    },
+    {
+      "name": "the button's formenctype: urlencoded on a text/plain form",
+      "title": "Received",
+      "url": "{origin}/echo",
+      "requests": [
+        {
+          "method": "POST",
+          "target": "/echo",
+          "headers": {
+            "content-type": "application/x-www-form-urlencoded",
+            "origin": "{origin}",
+            "referer": "{origin}/"
+          },
+          "body": "k=v+w&m=1%262"
+        }
+      ]
+    },
+    {
+      "name": "no action: the document's own URL",
+      "title": "Forms",
+      "url": "{origin}/?here=1",
+      "requests": []
+    },
+    {
+      "name": "303 after a POST: the next request is a GET",
+      "title": "Received",
+      "url": "{origin}/echo?after=see-other",
+      "requests": [
+        {
+          "method": "POST",
+          "target": "/see-other",
+          "headers": {
+            "content-type": "application/x-www-form-urlencoded",
+            "origin": "{origin}",
+            "referer": "{origin}/"
+          },
+          "body": "k=v"
+        },
+        {
+          "method": "GET",
+          "target": "/echo?after=see-other",
+          "headers": {
+            "referer": "{origin}/"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "307 after a POST: the form is sent again",
+      "title": "Received",
+      "url": "{origin}/echo?after=keep-method",
+      "requests": [
+        {
+          "method": "POST",
+          "target": "/keep-method",
+          "headers": {
+            "content-type": "application/x-www-form-urlencoded",
+            "origin": "{origin}",
+            "referer": "{origin}/"
+          },
+          "body": "k=v"
+        },
+        {
+          "method": "POST",
+          "target": "/echo?after=keep-method",
+          "headers": {
+            "content-type": "application/x-www-form-urlencoded",
+            "origin": "{origin}",
+            "referer": "{origin}/"
+          },
+          "body": "k=v"
+        }
+      ]
+    },
+    {
+      "name": "a cancelled submit event sends nothing",
+      "title": "Forms",
+      "url": "{origin}/",
+      "requests": []
+    },
+    {
+      "name": "method=\"dialog\" sends nothing",
+      "title": "Forms",
+      "url": "{origin}/",
+      "requests": []
+    },
+    {
+      "name": "form.submit()",
+      "title": "Received",
+      "url": "{origin}/echo",
+      "requests": [
+        {
+          "method": "POST",
+          "target": "/echo",
+          "headers": {
+            "content-type": "application/x-www-form-urlencoded",
+            "origin": "{origin}",
+            "referer": "{origin}/"
+          },
+          "body": "k=by+script"
+        }
+      ]
+    },
+    {
+      "name": "form.requestSubmit(button)",
+      "title": "Received",
+      "url": "{origin}/echo",
+      "requests": [
+        {
+          "method": "POST",
+          "target": "/echo",
+          "headers": {
+            "content-type": "application/x-www-form-urlencoded",
+            "origin": "{origin}",
+            "referer": "{origin}/"
+          },
+          "body": "user=%E9%9C%9E&password=p%40ss+word&token=t-1&_charset_=UTF-8&go=other"
+        }
+      ]
+    },
+    {
+      "name": "form.submit() is not stopped by a submit listener",
+      "title": "Received",
+      "url": "{origin}/echo?k=v",
+      "requests": [
+        {
+          "method": "GET",
+          "target": "/echo?k=v",
+          "headers": {
+            "referer": "{origin}/"
+          },
+          "body": ""
+        }
+      ]
+    }
+  ]
+}

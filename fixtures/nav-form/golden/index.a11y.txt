@@ -1,0 +1,118 @@
+RootWebArea "Forms" focused
+  heading "Forms" level=1
+    StaticText "Forms"
+  form
+    textbox value="a b&c=d"
+      StaticText "a b&c=d"
+    textbox
+    textbox value="no name"
+      StaticText "no name"
+    button "Search"
+      StaticText "Search"
+  form
+    textbox value="霞"
+      StaticText "霞"
+    textbox value="•••••••••"
+      StaticText "•••••••••"
+    button "Log in"
+      StaticText "Log in"
+    button "Other"
+      StaticText "Other"
+  form
+    checkbox checked
+    checkbox checked
+    checkbox
+    radio
+    radio checked
+    combobox value="Banana"
+      MenuListPopup
+        option "Apple"
+        option "Banana" selected
+        option "Cherry"
+    combobox value="The first"
+      MenuListPopup
+        option "The first" selected
+        option "Second"
+    listbox multiselectable
+      option "One" selected
+      option "Two"
+      option "Three" selected
+    listbox multiselectable
+      option "One"
+    textbox value="Line one\nLine two" multiline
+      StaticText "Line one"
+      StaticText "Line two"
+    textbox value="x" disabled
+      StaticText "x"
+    group "sent"
+      Legend
+        textbox value="sent"
+          StaticText "sent"
+      textbox value="x" disabled
+        StaticText "x"
+    button "Choose File" value="No file chosen"
+    button "x"
+      StaticText "x"
+    button "x"
+      StaticText "x"
+    button "Send it"
+      StaticText "Send it"
+  form
+    textbox value="Report \"Q1\""
+      StaticText "Report \"Q1\""
+    textbox value="two\nlines" multiline
+      StaticText "two"
+      StaticText "lines"
+    button "Upload"
+      StaticText "Upload"
+  form
+    textbox value="1 = 2"
+      StaticText "1 = 2"
+    textbox value="x&y"
+      StaticText "x&y"
+    button "Send"
+      StaticText "Send"
+  form
+    textbox value="v w"
+      StaticText "v w"
+    textbox value="1&2"
+      StaticText "1&2"
+    button "Send"
+      StaticText "Send"
+  form
+    textbox value="v w"
+      StaticText "v w"
+    textbox value="1&2"
+      StaticText "1&2"
+    button "As multipart"
+      StaticText "As multipart"
+    button "As urlencoded"
+      StaticText "As urlencoded"
+  form
+    textbox value="1"
+      StaticText "1"
+    button "Stay"
+      StaticText "Stay"
+  form
+    textbox value="v"
+      StaticText "v"
+    button "Save"
+      StaticText "Save"
+  form
+    textbox value="v"
+      StaticText "v"
+    button "Save"
+      StaticText "Save"
+  form
+    textbox value="v"
+      StaticText "v"
+    button "Never sent"
+      StaticText "Never sent"
+  form
+    textbox value="by script"
+      StaticText "by script"
+  form
+    textbox value="v"
+      StaticText "v"
+    button "Close"
+      StaticText "Close"

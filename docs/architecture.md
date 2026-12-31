@@ -117,6 +117,15 @@ BiDi:
 - `browsingContext.getTree` は iframe の子コンテキストを入れ子で返す(下の「iframe」)
 - イベント: `browsingContext.contextCreated` / `browsingContext.contextDestroyed` / `navigationStarted` / `navigationFailed` / `navigationAborted` / `domContentLoaded` / `load`
 
+## form の送信
+
+`submit` イベントがキャンセルされなければ、エンジンがフォームを送ってナビゲーションする(`js/form.rs`)。何を送るか(コントロールの選別、`select` や `textarea` の値、改行の CRLF 化)と、3 つの符号化(urlencoded / multipart / text/plain)、ボタンの `formaction` / `formmethod` / `formenctype` による上書きを行う。要求には、送信元の文書の `Origin`(POST のとき)と `Referer` が付く。リンクをたどるときも `Referer` が付く。POST のあとのリダイレクトは、307 / 308 だけがフォームを送り直し、それ以外は GET になる。
+
+正しさは Chromium との一致で確かめる: `fixtures/nav-form` のフォームを両方で送信し、サーバーに届いた要求と行き着いた URL を比べる(`tests/bidi/form.cases.ts`、記録は `bun tools/form-capture.ts`)。
+
+- 仕様と違って Chromium に合わせた点: ボタンの `formenctype` は `Content-Type` を決めるが、本文が text/plain の形になるのは form 自身の `enctype` も text/plain のときだけで、それ以外は urlencoded になる(multipart は別で、ボタンの指定どおり)。
+- 未対応: 送信前の入力の検証(`required` など)、`target`(常に同じコンテキストで開く)、ファイル、画像ボタンのクリック位置(0 を送る)、Enter キーなどによる暗黙の送信の一部。
+
 ## リダイレクト
 
 HTTP のリダイレクト(301 / 302 / 303 / 307 / 308 で `Location` があるもの)は、応答を受け取る 1 か所(`runtime.rs` の `redirected`)で追う。文書、スクリプト、スタイルシートは 20 回まで追い、それを超えるか、行き先が http(s) でなければ失敗にする。`Location` にフラグメントが無ければ、もとの URL のフラグメントを引き継ぐ。ナビゲーションの結果の URL と、以後の `load` などのイベントの URL は行き着いた先になる(`navigationStarted` だけは頼まれた URL)。`fetch` のリダイレクトは、CORS の規則があるので `net/fetch.rs` の `follow` が決める。
