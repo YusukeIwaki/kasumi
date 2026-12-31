@@ -128,6 +128,8 @@ pub enum EngineError {
     /// A point outside the document, or an element that is not laid out.
     OutOfBounds,
     /// The engine thread is gone.
+    /// The document a script command was waiting in has been replaced by a navigation.
+    DocumentUnloaded,
     Stopped,
 }
 
@@ -140,6 +142,9 @@ impl std::fmt::Display for EngineError {
             EngineError::NavigationAborted => f.write_str("navigation aborted"),
             EngineError::NoSuchNode(node) => write!(f, "no such node: {node}"),
             EngineError::OutOfBounds => f.write_str("the target is outside the document"),
+            EngineError::DocumentUnloaded => {
+                f.write_str("the document was unloaded before the script finished")
+            }
             EngineError::Stopped => f.write_str("engine has stopped"),
         }
     }
@@ -275,10 +280,10 @@ impl Engine {
     ///
     /// `helper` is a script whose completion value is the function. It is
     /// evaluated once per realm, so the function can keep state there. It is
-    /// called with the realm's number (as a string) and `argument`. With
-    /// `script`, that classic script is evaluated first, and the function gets
-    /// two more arguments: the script's completion value, or what it threw,
-    /// and whether it threw.
+    /// called with the realm's number (as a string), `argument` and an empty
+    /// string. With `script`, that classic script is evaluated first, and the
+    /// function gets two more arguments: the script's completion value, or
+    /// what it threw, and whether it threw.
     pub fn call_helper(
         &self,
         id: &str,
@@ -291,8 +296,42 @@ impl Engine {
             helper,
             argument: argument.to_owned(),
             script: script.map(str::to_owned),
-            reply,
+            later: false,
+            reply: Box::new(move |outcome| {
+                let _ = reply.send(outcome);
+            }),
         })?
+    }
+
+    /// Like [`Engine::call_helper`], for a helper whose answer may depend on
+    /// something that has not happened yet, such as a promise of the page.
+    /// Returns at once; `done` is called on the engine thread, and must not
+    /// block.
+    ///
+    /// In place of the empty string, the helper gets a token. It either
+    /// answers by returning, as always, or returns `undefined` after calling
+    /// `__kasumi.later(token, promise)`: its answer is then what the promise
+    /// is fulfilled with. If the document is replaced or the context closed
+    /// first, the outcome is an error.
+    pub fn call_helper_later(
+        &self,
+        id: &str,
+        helper: &'static str,
+        argument: &str,
+        script: Option<&str>,
+        done: impl FnOnce(Result<HelperCall>) + Send + 'static,
+    ) {
+        let request = runtime::Request::CallHelper {
+            context: id.to_owned(),
+            helper,
+            argument: argument.to_owned(),
+            script: script.map(str::to_owned),
+            later: true,
+            reply: Box::new(done),
+        };
+        if let Err(runtime::Request::CallHelper { reply, .. }) = self.send(request) {
+            reply(Err(EngineError::Stopped));
+        }
     }
 
     /// Hands a request to the engine thread, or gives it back if the thread is gone.

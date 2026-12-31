@@ -49,8 +49,19 @@ pub(crate) enum Request {
         helper: &'static str,
         argument: String,
         script: Option<String>,
-        reply: Sender<Result<HelperCall>>,
+        /// Whether the helper may answer later (`Engine::call_helper_later`).
+        later: bool,
+        reply: HelperReply,
     },
+}
+
+type HelperReply = Box<dyn FnOnce(Result<HelperCall>) + Send>;
+
+/// A helper call whose answer is still to come.
+struct PendingAnswer {
+    context: ContextId,
+    realm: u64,
+    reply: HelperReply,
 }
 
 /// How to name one context.
@@ -256,6 +267,9 @@ struct Runtime {
     contexts: Vec<BrowsingContext>,
     /// The contexts of iframes that have not been loaded.
     frames: Vec<Frame>,
+    next_answer: u64,
+    /// The helper calls that wait for an answer, by their token.
+    answers: HashMap<u64, PendingAnswer>,
     /// The deferred scripts of each context's document, in document order.
     deferred: HashMap<ContextId, Vec<Deferred>>,
     /// The requests under way: which context they belong to, and what for.
@@ -303,6 +317,8 @@ pub(crate) fn spawn() -> (Sender<Request>, Waker) {
                 next_context: 0,
                 next_realm: 0,
                 next_navigation: 0,
+                next_answer: 0,
+                answers: HashMap::new(),
                 subscribers: Vec::new(),
                 attention: std::env::var("KASUMI_ATTENTION_MS")
                     .ok()
@@ -324,6 +340,7 @@ pub(crate) fn spawn() -> (Sender<Request>, Waker) {
                 }
                 runtime.run_timers();
                 runtime.follow_links();
+                runtime.deliver_answers();
                 let now = Instant::now();
                 let timer = runtime
                     .contexts
@@ -336,6 +353,7 @@ pub(crate) fn spawn() -> (Sender<Request>, Waker) {
                     runtime.receive(request, response);
                 }
                 runtime.follow_links();
+                runtime.deliver_answers();
             }
         })
         .expect("failed to spawn the engine thread");
@@ -463,13 +481,61 @@ impl Runtime {
                     let _ = reply.send(Err(error));
                 }
             },
-            Request::CallHelper { context, helper, argument, script, reply } => {
-                let _ = reply.send(self.context(&context).map(|context| {
-                    let realm = context.info.realm.unwrap_or_default();
-                    let arguments = [JsValue::String(realm.to_string()), JsValue::String(argument)];
-                    let outcome = context.js.call_helper(helper, &arguments, script.as_deref());
-                    HelperCall { realm, outcome }
-                }));
+            Request::CallHelper { context: id, helper, argument, script, later, reply } => {
+                self.next_answer += 1;
+                let token = self.next_answer;
+                let context = match self.context(&id) {
+                    Ok(context) => context,
+                    Err(error) => return reply(Err(error)),
+                };
+                let realm = context.info.realm.unwrap_or_default();
+                let arguments = [
+                    JsValue::String(realm.to_string()),
+                    JsValue::String(argument),
+                    JsValue::String(if later { token.to_string() } else { String::new() }),
+                ];
+                let outcome = context.js.call_helper(helper, &arguments, script.as_deref());
+                if later && outcome == Ok(JsValue::Undefined) {
+                    // The helper has handed its answer to `__kasumi.later`.
+                    self.answers.insert(token, PendingAnswer { context: id, realm, reply });
+                } else {
+                    reply(Ok(HelperCall { realm, outcome }));
+                }
+            }
+        }
+    }
+
+    /// Passes on the answers that helpers promised and that have arrived.
+    fn deliver_answers(&mut self) {
+        if self.answers.is_empty() {
+            return;
+        }
+        let arrived: Vec<_> = self
+            .contexts
+            .iter()
+            .flat_map(|context| std::mem::take(&mut context.page.borrow_mut().answers))
+            .collect();
+        for (token, outcome) in arrived {
+            if let Some(PendingAnswer { realm, reply, .. }) = self.answers.remove(&token) {
+                let outcome =
+                    outcome.map(JsValue::String).map_err(|text| crate::JsException { text });
+                reply(Ok(HelperCall { realm, outcome }));
+            }
+        }
+    }
+
+    /// Fails the helper calls that wait for an answer from the document of
+    /// the context: it is gone.
+    fn abandon_answers(&mut self, id: &str, error: impl Fn() -> EngineError) {
+        let gone: Vec<u64> = self
+            .answers
+            .iter()
+            .filter(|(_, pending)| pending.context == id)
+            .map(|(token, _)| *token)
+            .collect();
+        for token in gone {
+            if let Some(pending) = self.answers.remove(&token) {
+                (pending.reply)(Err(error()));
             }
         }
     }
@@ -662,6 +728,7 @@ impl Runtime {
             return;
         };
         self.cancel_fetches(id);
+        self.abandon_answers(id, || EngineError::NoSuchContext(id.to_owned()));
         let closed = self.contexts.remove(index);
         if let Some((_, reply)) = closed.navigation.and_then(|navigation| navigation.waiting) {
             reply(Err(EngineError::NavigationAborted));
@@ -959,6 +1026,7 @@ impl Runtime {
         // and neither are the contexts of its iframes.
         self.cancel_fetches(id);
         self.destroy_children(id);
+        self.abandon_answers(id, || EngineError::DocumentUnloaded);
         self.next_realm += 1;
         let realm_id = self.next_realm;
         let Ok(context) = self.context(id) else { return };

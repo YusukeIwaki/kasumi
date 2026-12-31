@@ -141,6 +141,14 @@ impl Session {
             let answer = self.answer_later(id);
             return modules::browsing_context::navigate(self, params, answer).map(|()| None);
         }
+        if method == "script.evaluate" || method == "script.callFunction" {
+            let answer = Box::new(self.answer_later(id));
+            return match name {
+                "evaluate" => modules::script::evaluate(self, params, answer),
+                _ => modules::script::call_function(self, params, answer),
+            }
+            .map(|()| None);
+        }
         match module {
             "session" => modules::session::dispatch(self, name, params),
             "browser" => modules::browser::dispatch(self, name, params),

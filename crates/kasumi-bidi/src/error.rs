@@ -54,6 +54,7 @@ impl From<kasumi_engine::EngineError> for BidiError {
         let code = match error {
             kasumi_engine::EngineError::NoSuchContext(_) => ErrorCode::NoSuchFrame,
             kasumi_engine::EngineError::InvalidUrl(_) => ErrorCode::InvalidArgument,
+            kasumi_engine::EngineError::DocumentUnloaded => ErrorCode::UnknownError,
             kasumi_engine::EngineError::NoSuchNode(_) => ErrorCode::NoSuchNode,
             kasumi_engine::EngineError::OutOfBounds => ErrorCode::MoveTargetOutOfBounds,
             kasumi_engine::EngineError::NavigationFailed(_)

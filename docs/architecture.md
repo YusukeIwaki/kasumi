@@ -113,7 +113,7 @@ BiDi:
 - `input.performActions` / `input.releaseActions`(マウスとキーボード。ホイールは `unsupported operation`。下の「マウスの入力」「キーボードの入力」)
 - `browsingContext.locateNodes`(`css`、`accessibility`、`innerText`。`xpath` と `context` は `unsupported operation`)
 - `browsingContext.navigate`(`http:`、`https:`(Linux と macOS / iOS)、`about:blank`。URL は WHATWG URL のパーサで読む。Chromium と同じく現在の文書を基準にはせず、相対 URL は `invalid argument`。IDNA、IPv6、`file:`、認証情報つきの URL は未対応で `unknown error`。期待値は `bun tools/url-capture.ts` で Chromium から採取する。リダイレクト、cookie は未対応。gzip と deflate の応答は展開する。本文は UTF-8 の HTML として解釈する(「外部クレート」の文字コードの項)。`wait` は仕様どおりで、省略時は `none`)
-- `script.evaluate` / `script.callFunction` / `script.disown` / `script.getRealms`(値の直列化は下の「スクリプトの値の受け渡し」。`awaitPromise` は受け取るだけで、Promise を待たない。サンドボックスは未対応)
+- `script.evaluate` / `script.callFunction` / `script.disown` / `script.getRealms`(値の直列化は下の「スクリプトの値の受け渡し」。`awaitPromise: true` なら、スクリプトが作った Promise(Chromium と同じく `then` を持つもの全般)が決着するまで応答を待つ。待っているあいだも他のコマンドは処理される。文書がナビゲーションで入れ替わると `unknown error`、コンテキストが閉じられると `no such frame` で終わる。サンドボックスは未対応)
 - `browsingContext.getTree` は iframe の子コンテキストを入れ子で返す(下の「iframe」)
 - イベント: `browsingContext.contextCreated` / `browsingContext.contextDestroyed` / `navigationStarted` / `navigationFailed` / `navigationAborted` / `domContentLoaded` / `load`
 
@@ -130,6 +130,8 @@ BiDi:
 - `browsingContext.locateNodes` も同じ関数の中で探す。`css` は `querySelectorAll`、`innerText` は仕様の手順どおり(文字を含むいちばん深い要素)。`accessibility` だけはエンジンに聞く(`__kasumi.accessible`): a11y ツリーを作り、ロールと名前が一致するノードの元の要素を返す。ロールと名前は `kasumi:accessibility.getTree` に出るものと比べる。エージェントがツリーで見たロールと名前を、そのまま指定できる(#24)。ツリーに出ない要素は見つからず、ロールは `image` のように Chromium の内部名になる(ARIA の `img` ではない)。Chromium の BiDi も同じ(実機で確認済み)。`innerText` の `matchType` の既定が `full` であることも Chromium に合わせてある。
 - `innerText` はまだ `textContent` と同じ(描画されない文字も含む)なので、`innerText` ロケータもそれに従う。
 - まだ Chromium と違うところ: `querySelectorAll` などの結果はただの配列なので、`nodelist` / `htmlcollection` ではなく `array` になる(#47)。Proxy は見分けられないので `object` になる。
+
+後から答えるコマンド(`awaitPromise`)は `Engine::call_helper_later` を使う。ヘルパーはトークンを受け取り、すぐ答える代わりに `__kasumi.later(token, promise)` を呼んで `undefined` を返せる。Promise が決着すると、その値がヘルパーの答えとしてエンジンスレッドから届く(`runtime.rs` の `deliver_answers`)。エンジンは Promise の中身を知らない: 直列化はこれまでどおりヘルパーが realm の中で行う。
 
 ## iframe
 

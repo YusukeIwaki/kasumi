@@ -1,0 +1,30 @@
+RootWebArea "Timers" focused
+  heading "Timers" level=1
+    StaticText "Timers"
+  paragraph
+    StaticText "Finished"
+  list
+    listitem level=1
+      ListMarker "1. "
+      StaticText "script"
+    listitem level=1
+      ListMarker "2. "
+      StaticText "microtask"
+    listitem level=1
+      ListMarker "3. "
+      StaticText "promise job"
+    listitem level=1
+      ListMarker "4. "
+      StaticText "timeout"
+    listitem level=1
+      ListMarker "5. "
+      StaticText "tick 1"
+    listitem level=1
+      ListMarker "6. "
+      StaticText "tick 2"
+    listitem level=1
+      ListMarker "7. "
+      StaticText "tick 3"
+    listitem level=1
+      ListMarker "8. "
+      StaticText "animation frame"

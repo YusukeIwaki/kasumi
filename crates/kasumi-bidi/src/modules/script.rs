@@ -1,7 +1,7 @@
 //! The `script` module. Values never leave the realm as such: a helper script
 //! (`script.js`) serializes them there, and keeps the objects the client owns.
 
-use kasumi_engine::{ContextInfo, JsValue};
+use kasumi_engine::{ContextInfo, HelperCall, JsValue};
 use serde_json::{Value, json};
 
 use crate::error::{BidiError, CommandResult, ErrorCode};
@@ -12,26 +12,36 @@ const HELPER: &str = include_str!("script.js");
 
 pub fn dispatch(session: &mut Session, command: &str, params: &Value) -> CommandResult {
     match command {
-        "evaluate" => evaluate(session, params),
-        "callFunction" => call_function(session, params),
         "disown" => disown(session, params),
         "getRealms" => get_realms(session, params),
         _ => Err(BidiError::new(ErrorCode::UnknownCommand, format!("script.{command}"))),
     }
 }
 
-fn evaluate(session: &mut Session, params: &Value) -> CommandResult {
+/// What answers a command whose result may take a while.
+pub type Answer = Box<dyn FnOnce(CommandResult) + Send>;
+
+/// `script.evaluate`. With `awaitPromise`, the answer waits for the promise
+/// the script produced; other commands are handled in the meantime.
+pub fn evaluate(session: &mut Session, params: &Value, answer: Answer) -> Result<(), BidiError> {
     let expression = params::string(params, "expression")?;
-    params::boolean(params, "awaitPromise")?;
+    let await_promise = params::boolean(params, "awaitPromise")?;
     let context = target(session, params)?;
     let mut request = result_options(params)?;
     request["op"] = json!("evaluate");
-    run(session, &context, request, Some(expression))
+    request["awaitPromise"] = json!(await_promise);
+    run_later(session, &context, request, Some(expression), answer);
+    Ok(())
 }
 
-fn call_function(session: &mut Session, params: &Value) -> CommandResult {
+/// `script.callFunction`. Waits like `script.evaluate`.
+pub fn call_function(
+    session: &mut Session,
+    params: &Value,
+    answer: Answer,
+) -> Result<(), BidiError> {
     let declaration = params::string(params, "functionDeclaration")?;
-    params::boolean(params, "awaitPromise")?;
+    let await_promise = params::boolean(params, "awaitPromise")?;
     let context = target(session, params)?;
     let arguments = match params.get("arguments") {
         None => json!([]),
@@ -45,7 +55,9 @@ fn call_function(session: &mut Session, params: &Value) -> CommandResult {
     if let Some(this) = params.get("this") {
         request["this"] = this.clone();
     }
-    run(session, &context, request, None)
+    request["awaitPromise"] = json!(await_promise);
+    run_later(session, &context, request, None, answer);
+    Ok(())
 }
 
 fn disown(session: &mut Session, params: &Value) -> CommandResult {
@@ -178,7 +190,29 @@ pub(crate) fn run(
     script: Option<&str>,
 ) -> CommandResult {
     request["context"] = json!(context.id);
-    let call = session.engine.call_helper(&context.id, HELPER, &request.to_string(), script)?;
+    result(session.engine.call_helper(&context.id, HELPER, &request.to_string(), script)?)
+}
+
+/// Like [`run`], for an operation whose answer may come later.
+fn run_later(
+    session: &Session,
+    context: &ContextInfo,
+    mut request: Value,
+    script: Option<&str>,
+    answer: Answer,
+) {
+    request["context"] = json!(context.id);
+    session.engine.call_helper_later(
+        &context.id,
+        HELPER,
+        &request.to_string(),
+        script,
+        move |call| answer(call.map_err(BidiError::from).and_then(result)),
+    );
+}
+
+/// The result of a command from what the helper answered.
+fn result(call: HelperCall) -> CommandResult {
     let internal = |reason: String| BidiError::new(ErrorCode::UnknownError, reason);
     let answer = match call.outcome {
         Ok(JsValue::String(answer)) => answer,

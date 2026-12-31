@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { expectA11yToMatchGolden } from "../support/golden";
 import { type Kasumi, launchWithSession } from "../support/kasumi";
+import { serveFixture } from "../support/server";
 
 let kasumi: Kasumi;
 let context: string;
@@ -76,4 +78,27 @@ test("timers of one context do not leak into another", async () => {
   await Bun.sleep(100);
   expect(await evaluate("fired")).toBe(true);
   expect(await evaluate("fired", other.context)).toBe(false);
+});
+
+// A page that changes over time is not compared with a golden of its own:
+// what it looks like depends on when one looks. Its final state is compared
+// with the golden of a page that is in that state from the start.
+test("a page that timers, microtasks and animation frames write to ends up like Chromium's", async () => {
+  const server = await serveFixture("js-timers");
+  try {
+    await kasumi.bidi.send("browsingContext.navigate", {
+      context,
+      url: `${server.origin}/`,
+      wait: "complete",
+    });
+    const finished = await kasumi.bidi.send("script.evaluate", {
+      expression: "done",
+      target: { context },
+      awaitPromise: true,
+    });
+    expect(finished.result).toEqual({ type: "number", value: 8 });
+    await expectA11yToMatchGolden(kasumi.bidi, context, "js-timers", "after");
+  } finally {
+    await server.stop();
+  }
 });

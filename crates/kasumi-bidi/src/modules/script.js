@@ -291,10 +291,32 @@
     return fail("unknown error", `unknown locator: ${locator.type}`);
   };
 
-  const handle = (realm, request, value, threw) => {
+  // The outcome of a script, once the promise it produced has settled if the
+  // command asked to wait for it. Like Chromium, this waits for anything with
+  // a `then` method. `undefined`: the answer comes later.
+  const settled = (value, threw, request, realm, later) => {
+    let awaited = false;
+    try {
+      const thenable = value !== null && ["object", "function"].includes(typeof value);
+      awaited = request.awaitPromise && !threw && thenable && typeof value.then === "function";
+    } catch (error) {
+      return outcome(error, true, request, realm);
+    }
+    if (!awaited) return outcome(value, threw, request, realm);
+    kasumi.later(
+      later,
+      Promise.resolve(value).then(
+        (result) => JSON.stringify(outcome(result, false, request, realm)),
+        (reason) => JSON.stringify(outcome(reason, true, request, realm)),
+      ),
+    );
+    return undefined;
+  };
+
+  const handle = (realm, request, later, value, threw) => {
     switch (request.op) {
       case "evaluate":
-        return outcome(value, threw, request, realm);
+        return settled(value, threw, request, realm, later);
       case "call": {
         const args = request.arguments.map((argument) => deserialize(argument, realm));
         const self = request.this === undefined ? undefined : deserialize(request.this, realm);
@@ -305,7 +327,7 @@
         } catch (error) {
           return outcome(error, true, request, realm);
         }
-        return outcome(result, false, request, realm);
+        return settled(result, false, request, realm, later);
       }
       case "locate": {
         const starts = request.startNodes
@@ -322,9 +344,10 @@
     return fail("unknown error", `unknown operation: ${request.op}`);
   };
 
-  return (realm, request, value, threw) => {
+  return (realm, request, later, value, threw) => {
     try {
-      return JSON.stringify(handle(realm, JSON.parse(request), value, threw));
+      const answer = handle(realm, JSON.parse(request), later, value, threw);
+      return answer === undefined ? undefined : JSON.stringify(answer);
     } catch (error) {
       if (error && error.bidi) return JSON.stringify(error.bidi);
       throw error;

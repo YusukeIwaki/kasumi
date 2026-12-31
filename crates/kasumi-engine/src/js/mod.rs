@@ -37,6 +37,10 @@ pub(crate) struct Page {
     /// Where a link that was followed leads. The event loop picks it up and
     /// starts the navigation.
     pub follow: Option<String>,
+    /// The answers of helper calls that have arrived since the event loop
+    /// last looked: the token of the call, and the answer or what the promise
+    /// was rejected with.
+    pub answers: Vec<(u64, Result<String, String>)>,
 }
 
 /// An external style sheet of a page.
@@ -393,6 +397,16 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
                 _ => Duration::ZERO,
             };
             page.wake_at(Instant::now() + delay);
+            JsValue::Undefined
+        }
+        // `__kasumi.later`: the promise of a helper call has settled.
+        "answer" => {
+            let token = string(0)?.parse().map_err(|_| "TypeError: not a token".to_owned())?;
+            let answer = match arguments.get(2) {
+                Some(JsValue::String(reason)) => Err(reason.clone()),
+                _ => Ok(string(1)?.to_owned()),
+            };
+            page.answers.push((token, answer));
             JsValue::Undefined
         }
         "accessible" => {

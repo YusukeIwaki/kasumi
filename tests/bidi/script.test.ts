@@ -62,3 +62,91 @@ test("script.evaluate requires awaitPromise", async () => {
     .catch((e) => e);
   expect(error.code).toBe("invalid argument");
 });
+
+// awaitPromise. What Chromium answers was recorded with it over BiDi.
+
+function evaluateAwaiting(expression: string, target: string = context) {
+  return kasumi.bidi.send("script.evaluate", {
+    expression,
+    target: { context: target },
+    awaitPromise: true,
+  });
+}
+
+test.each([
+  ["Promise.resolve(42)", { type: "number", value: 42 }],
+  ["new Promise((resolve) => setTimeout(() => resolve('late'), 50))", { type: "string", value: "late" }],
+  ["Promise.resolve(Promise.resolve({ a: 1 }))", { type: "object", value: [["a", { type: "number", value: 1 }]] }],
+  // Not a promise: there is nothing to wait for.
+  ["7", { type: "number", value: 7 }],
+  // Anything with a then method is waited for.
+  ["({ then(resolve) { resolve(5); } })", { type: "number", value: 5 }],
+])("with awaitPromise, script.evaluate(%p) answers with what the promise is fulfilled with", async (expression, expected) => {
+  const result = await evaluateAwaiting(expression);
+  expect(result.type).toBe("success");
+  expect(result.result).toEqual(expected);
+});
+
+test("without awaitPromise, a promise is the result", async () => {
+  expect((await evaluate("Promise.resolve(1)")).result).toEqual({ type: "promise" });
+});
+
+test.each([
+  ["Promise.reject(new TypeError('nope'))", "TypeError: nope", { type: "error" }],
+  ["Promise.reject('plain')", "plain", { type: "string", value: "plain" }],
+  ["(() => { throw new RangeError('sync'); })()", "RangeError: sync", { type: "error" }],
+])("with awaitPromise, script.evaluate(%p) answers with an exception", async (expression, text, exception) => {
+  const result = await evaluateAwaiting(expression);
+  expect(result.type).toBe("exception");
+  expect(result.exceptionDetails.text).toBe(text);
+  expect(result.exceptionDetails.exception).toEqual(exception);
+});
+
+test("script.callFunction waits for the promise of an async function", async () => {
+  const call = (functionDeclaration: string) =>
+    kasumi.bidi.send("script.callFunction", {
+      functionDeclaration,
+      arguments: [{ type: "number", value: 21 }],
+      target: { context },
+      awaitPromise: true,
+    });
+  const doubled = await call("async (a) => { await null; return a * 2; }");
+  expect(doubled.result).toEqual({ type: "number", value: 42 });
+
+  const thrown = await call("async () => { throw new Error('boom'); }");
+  expect(thrown.type).toBe("exception");
+  expect(thrown.exceptionDetails.text).toBe("Error: boom");
+});
+
+test("other commands are answered while a promise is awaited", async () => {
+  const awaited = evaluateAwaiting("new Promise((resolve) => (globalThis.release = resolve))");
+  // The second command settles the promise the first one waits for.
+  expect((await evaluate("release('released'); 1 + 1")).result).toEqual({ type: "number", value: 2 });
+  expect((await awaited).result).toEqual({ type: "string", value: "released" });
+});
+
+test("several commands can wait at once, and are answered as their promises settle", async () => {
+  const order: string[] = [];
+  const wait = (ms: number) =>
+    evaluateAwaiting(`new Promise((resolve) => setTimeout(() => resolve(${ms}), ${ms}))`).then(
+      (result) => order.push(`${result.result.value} ms`),
+    );
+  await Promise.all([wait(120), wait(20), wait(70)]);
+  expect(order).toEqual(["20 ms", "70 ms", "120 ms"]);
+});
+
+test("a navigation ends the wait for a promise of the old document", async () => {
+  const awaited = evaluateAwaiting("new Promise(() => {})");
+  awaited.catch(() => {});
+  await evaluate("0");
+  await kasumi.bidi.send("browsingContext.navigate", { context, url: "about:blank", wait: "complete" });
+  await expect(awaited).rejects.toMatchObject({ code: "unknown error" });
+});
+
+test("closing the context ends the wait for a promise", async () => {
+  const awaited = evaluateAwaiting("new Promise(() => {})");
+  awaited.catch(() => {});
+  await evaluate("0");
+  await kasumi.bidi.send("browsingContext.close", { context });
+  await expect(awaited).rejects.toMatchObject({ code: "no such frame" });
+});

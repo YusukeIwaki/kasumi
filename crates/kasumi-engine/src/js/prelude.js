@@ -1672,6 +1672,14 @@
     pointerUp: (...args) => user().pointerUp(...args),
     keyDown: (...args) => user().keyDown(...args),
     keyUp: (...args) => user().keyUp(...args),
+    // Makes what `promise` is fulfilled with (a string) the answer of the
+    // helper call that was given `token`. The helper returns undefined.
+    later(token, promise) {
+      promise.then(
+        (answer) => call("answer", token, String(answer)),
+        (reason) => call("answer", token, "", String(reason)),
+      );
+    },
     // The engine's id of a node, or undefined for anything else. With `node`,
     // this lets helpers of the embedder refer to nodes from outside the realm.
     nodeId(value) {
