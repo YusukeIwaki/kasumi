@@ -1,0 +1,28 @@
+<!doctype html>
+<title>Document position</title>
+<ul id="log"></ul>
+<script src="/log.js"></script>
+<script>
+const parentNode = document.createElement("div");
+const left = document.createElement("span");
+const right = document.createTextNode("text");
+parentNode.append(left, right);
+document.body.append(parentNode);
+const compare = (a, b) => [a.compareDocumentPosition(b), b.compareDocumentPosition(a)];
+log("same", left.compareDocumentPosition(left));
+log("parent", compare(parentNode, left));
+log("document", compare(document, right));
+log("siblings", compare(left, right));
+log("branches", compare(document.head.firstChild, right));
+parentNode.append(left);
+log("moved", compare(left, right));
+parentNode.remove();
+log("detached siblings", compare(left, right));
+const [one, two] = compare(left, document);
+log("disconnected", [one & Node.DOCUMENT_POSITION_DISCONNECTED,
+  one & left.DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC, one ^ two,
+  one === left.compareDocumentPosition(document)]);
+log("flags", [Node.DOCUMENT_POSITION_PRECEDING, Node.DOCUMENT_POSITION_FOLLOWING,
+  Node.DOCUMENT_POSITION_CONTAINS, Node.DOCUMENT_POSITION_CONTAINED_BY]);
+attempt("invalid", () => left.compareDocumentPosition(null));
+</script>

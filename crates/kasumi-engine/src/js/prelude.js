@@ -405,6 +405,34 @@
     hasChildNodes() {
       return call("children", this[ID]) !== "";
     }
+    // DOM §4.4 compareDocumentPosition: compare the two paths from the root.
+    compareDocumentPosition(other) {
+      if (!(other instanceof Node)) throw new TypeError("Expected a Node");
+      if (this === other) return 0;
+      const path = (node) => {
+        const result = [];
+        for (; node; node = node.parentNode) result.push(node);
+        return result;
+      };
+      const before = Node.DOCUMENT_POSITION_PRECEDING;
+      const after = Node.DOCUMENT_POSITION_FOLLOWING;
+      const a = path(this);
+      const b = path(other);
+      if (a.at(-1) !== b.at(-1)) {
+        // The order of distinct trees is implementation-defined but stable.
+        return Node.DOCUMENT_POSITION_DISCONNECTED | Node.DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC |
+          (a.at(-1)[ID] < b.at(-1)[ID] ? after : before);
+      }
+      let parent;
+      while (a.length && b.length && a.at(-1) === b.at(-1)) {
+        parent = a.pop();
+        b.pop();
+      }
+      if (!a.length) return Node.DOCUMENT_POSITION_CONTAINED_BY | after;
+      if (!b.length) return Node.DOCUMENT_POSITION_CONTAINS | before;
+      const siblings = ids(call("children", parent[ID]));
+      return siblings.indexOf(a.at(-1)[ID]) < siblings.indexOf(b.at(-1)[ID]) ? after : before;
+    }
     contains(other) {
       for (let node = other; node; node = node.parentNode) if (node === this) return true;
       return false;
@@ -478,8 +506,13 @@
       parent.insertBefore(toFragment(nodes), next);
     }
   }
-  Object.assign(Node, { ELEMENT_NODE: 1, TEXT_NODE: 3, COMMENT_NODE: 8, DOCUMENT_NODE: 9, DOCUMENT_TYPE_NODE: 10, DOCUMENT_FRAGMENT_NODE: 11 });
-  Object.assign(Node.prototype, { ELEMENT_NODE: 1, TEXT_NODE: 3, COMMENT_NODE: 8, DOCUMENT_NODE: 9, DOCUMENT_TYPE_NODE: 10, DOCUMENT_FRAGMENT_NODE: 11 });
+  for (const target of [Node, Node.prototype]) {
+    Object.assign(target, {
+      ELEMENT_NODE: 1, TEXT_NODE: 3, COMMENT_NODE: 8, DOCUMENT_NODE: 9, DOCUMENT_TYPE_NODE: 10, DOCUMENT_FRAGMENT_NODE: 11,
+      DOCUMENT_POSITION_DISCONNECTED: 1, DOCUMENT_POSITION_PRECEDING: 2, DOCUMENT_POSITION_FOLLOWING: 4,
+      DOCUMENT_POSITION_CONTAINS: 8, DOCUMENT_POSITION_CONTAINED_BY: 16, DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC: 32,
+    });
+  }
 
   // ---- Collections (DOM §4.2.10) ----
   //
@@ -934,35 +967,9 @@
       attributeChanged(this, String(localName), old);
     }
     get classList() {
-      const element = this;
-      const tokens = () => (element.getAttribute("class") ?? "").split(/\s+/).filter(Boolean);
-      const write = (list) => element.setAttribute("class", list.join(" "));
-      return {
-        get length() {
-          return tokens().length;
-        },
-        get value() {
-          return element.getAttribute("class") ?? "";
-        },
-        item: (index) => tokens()[index] ?? null,
-        contains: (token) => tokens().includes(token),
-        add: (...added) => write([...new Set([...tokens(), ...added])]),
-        remove: (...removed) => write(tokens().filter((token) => !removed.includes(token))),
-        toggle(token, force) {
-          const on = force ?? !tokens().includes(token);
-          on ? this.add(token) : this.remove(token);
-          return on;
-        },
-        replace(old, token) {
-          if (!tokens().includes(old)) return false;
-          write(tokens().map((t) => (t === old ? token : t)));
-          return true;
-        },
-        forEach: (callback) => tokens().forEach(callback),
-        [Symbol.iterator]: () => tokens()[Symbol.iterator](),
-        toString: () => element.getAttribute("class") ?? "",
-      };
+      return kept(this, "classList", () => new (interfaceOf("DOMTokenList"))(KEY, this, "class"));
     }
+    set classList(value) { this.classList.value = value; }
     get innerHTML() {
       return call("innerHTML", this[ID]);
     }
@@ -1316,6 +1323,8 @@
     switch (tag) {
       case "a":
         return "HTMLAnchorElement";
+      case "area":
+        return "HTMLAreaElement";
       case "img":
         return "HTMLImageElement";
       case "iframe":
@@ -1390,6 +1399,13 @@
   const htmlElement = (name, properties = []) => {
     const type = { [name]: class extends HTMLElement {} }[name];
     reflect(type, properties);
+    if (properties.some(([property]) => property === "rel")) {
+      Object.defineProperty(type.prototype, "relList", {
+        configurable: true, enumerable: true,
+        get() { return kept(this, "relList", () => new (interfaceOf("DOMTokenList"))(KEY, this, "rel")); },
+        set(value) { this.relList.value = value; },
+      });
+    }
     return type;
   };
 
@@ -1575,8 +1591,96 @@
     return type;
   };
 
+  // DOM §7.1. Read the reflected attribute on every access, including changes
+  // made through setAttribute. The ordered set discards duplicate tokens.
+  const makeTokenList = () => {
+    const element = Symbol("element");
+    const attribute = Symbol("attribute");
+    const space = /[\t\n\f\r ]/;
+    const check = (tokens) => {
+      for (const token of tokens) {
+        if (!token) throw new DOMException("Empty token", "SyntaxError");
+        if (space.test(token)) throw new DOMException("Whitespace in token", "InvalidCharacterError");
+      }
+    };
+    const write = (list, tokens) => {
+      if (tokens.length || list[element].hasAttribute(list[attribute])) list.value = tokens.join(" ");
+    };
+    const handler = {
+      ...collectionHandler,
+      set(target, key, value) {
+        if (key === "value") target.value = value;
+        return true;
+      },
+    };
+    // Link types recognized by Chromium, independent of the current rel.
+    const linkTypes = new Set([
+      "alternate", "canonical", "dns-prefetch", "icon", "manifest", "modulepreload", "next",
+      "preconnect", "prefetch", "preload", "prerender", "stylesheet", "apple-touch-icon",
+      "apple-touch-icon-precomposed", "compression-dictionary",
+    ]);
+    return class DOMTokenList {
+      constructor(key, node, name) {
+        if (key !== KEY) throw new TypeError("Illegal constructor");
+        this[element] = node;
+        this[attribute] = name;
+        return new Proxy(this, handler);
+      }
+      get value() { return this[element].getAttribute(this[attribute]) ?? ""; }
+      set value(value) { this[element].setAttribute(this[attribute], value); }
+      [NODES]() { return [...new Set(this.value.split(space).filter(Boolean))]; }
+      get length() { return this[NODES]().length; }
+      item(index) { return this[NODES]()[index >>> 0] ?? null; }
+      contains(token) { return this[NODES]().includes(String(token)); }
+      supports(token) {
+        if (this[attribute] !== "rel") throw new TypeError("No supported tokens");
+        const name = String(token).toLowerCase();
+        return this[element].localName === "link" ? linkTypes.has(name) : ["noopener", "noreferrer", "opener"].includes(name);
+      }
+      add(...tokens) {
+        const added = tokens.map(String);
+        check(added);
+        write(this, [...new Set([...this, ...added])]);
+      }
+      remove(...tokens) {
+        const removed = tokens.map(String);
+        check(removed);
+        write(this, this[NODES]().filter((t) => !removed.includes(t)));
+      }
+      toggle(token, force) {
+        token = String(token);
+        check([token]);
+        const present = this.contains(token);
+        const on = force === undefined ? !present : Boolean(force);
+        if (on !== present) on ? this.add(token) : this.remove(token);
+        return on;
+      }
+      replace(old, token) {
+        old = String(old);
+        token = String(token);
+        check([old, token]);
+        const tokens = this[NODES]();
+        if (!tokens.includes(old)) return false;
+        write(this, [...new Set(tokens.map((t) => t === old ? token : t))]);
+        return true;
+      }
+      forEach(callback, thisArg) {
+        this[NODES]().forEach((token, index) => callback.call(thisArg, token, index, this));
+      }
+      keys() { return this[NODES]().keys(); }
+      values() { return this[NODES]().values(); }
+      entries() { return this[NODES]().entries(); }
+      [Symbol.iterator]() { return this.values(); }
+      get [Symbol.toStringTag]() { return "DOMTokenList"; }
+      toString() { return this.value; }
+    };
+  };
+
   const makeInterface = (name) => {
     switch (name) {
+      case "DOMTokenList":
+        return makeTokenList();
+      case "HTMLAreaElement":
       case "HTMLAnchorElement":
         return htmlElement(name, [["href", "url"], ["target"], ["rel"], ["download"]]);
       case "HTMLImageElement":
@@ -1592,7 +1696,7 @@
       case "HTMLStyleElement":
         return htmlElement(name, [["media"], ["type"]]);
       case "HTMLFormElement": {
-        const type = htmlElement(name, [["action", "url"], ["method"], ["name"], ["noValidate", "boolean"], ["target"], ["enctype"]]);
+        const type = htmlElement(name, [["action", "url"], ["rel"], ["method"], ["name"], ["noValidate", "boolean"], ["target"], ["enctype"]]);
         Object.defineProperties(type.prototype, {
           elements: { configurable: true, get() { return kept(this, "elements", () => formControls(this)); } },
           length: { configurable: true, get() { return this.elements.length; } },
@@ -1764,6 +1868,8 @@
     return type;
   };
   for (const name of [
+    "DOMTokenList",
+    "HTMLAreaElement",
     "HTMLAnchorElement",
     "HTMLImageElement",
     "HTMLIFrameElement",
@@ -1836,6 +1942,14 @@
   });
 
   class Document extends Node {
+    // HTML §3.1.4: match the literal name on HTML elements only.
+    getElementsByName(name) {
+      if (!arguments.length) throw new TypeError("Expected a name");
+      const value = String(name);
+      return liveNodes(() => queryAll(this, "[name]").filter(
+        (element) => element.namespaceURI === HTML_NAMESPACE && element.getAttribute("name") === value,
+      ));
+    }
     // CSSOM View §5: the element that stands for the viewport's scrolling.
     // (In quirks mode that would be the body; documents here are not told apart.)
     get scrollingElement() {

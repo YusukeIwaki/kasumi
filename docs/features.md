@@ -240,7 +240,7 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 
 | 機能 | 状態 | メモ |
 | --- | --- | --- |
-| ノードの木の操作(`Node` / `Element` / `Document` / `DocumentFragment` / `Text` / `Comment`) | 🟡 | `compareDocumentPosition`、`getElementsByName`、`relList`(#106) |
+| ノードの木の操作(`Node` / `Element` / `Document` / `DocumentFragment` / `Text` / `Comment`) | ✅ | `compareDocumentPosition`、`getElementsByName`、`relList` に対応 |
 | 属性の名前空間(`setAttributeNS` / `getAttributeNS` / `hasAttributeNS` / `removeAttributeNS`、`attributes` の `namespaceURI`) | ✅ | |
 | 検索(`querySelector(All)`、`getElementBy*`、`closest`、`matches`) | ✅ | |
 | ライブなコレクション(`NodeList` / `HTMLCollection`) | ✅ | |

@@ -1,0 +1,26 @@
+<!doctype html>
+<title>Elements by name</title>
+<div name="key" id="a"></div><input name="key" id="b"><span name="KEY" id="c"></span>
+<svg name="key" style="display:none"></svg><i id="key"></i><div name=""></div>
+<ul id="log"></ul>
+<script src="/log.js"></script>
+<script>
+const list = document.getElementsByName("key");
+const names = () => Array.from(list, node => node.id);
+log("NodeList", list instanceof NodeList);
+log("initial", names());
+log("empty", document.getElementsByName("").length);
+log("case", document.getElementsByName("KEY").item(0).id);
+const extra = document.createElement("div");
+extra.id = "d";
+extra.setAttribute("name", "key");
+document.body.prepend(extra);
+log("insert", names());
+extra.setAttribute("name", 'x"]');
+log("literal", document.getElementsByName('x"]')[0].id);
+list[0].removeAttribute("name");
+log("rename", names());
+list[0].remove();
+log("remove", list.item(0));
+attempt("missing", () => document.getElementsByName());
+</script>

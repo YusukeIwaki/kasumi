@@ -1,0 +1,32 @@
+RootWebArea "Document position" focused
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "same: 0"
+    listitem level=1
+      ListMarker "• "
+      StaticText "parent: [20,10]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "document: [20,10]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "siblings: [4,2]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "branches: [4,2]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "moved: [2,4]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "detached siblings: [2,4]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "disconnected: [1,32,6,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "flags: [2,4,8,16]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "invalid: TypeError"
