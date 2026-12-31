@@ -362,7 +362,7 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 `browsingContext.captureScreenshot` が呼ばれたときだけ、スタイル計算 → レイアウト → 描画 → PNG 化を最初から行う。結果は保持しない。`origin: "document"` は文書全体(幅はビューポート、高さは中身まで)を、`clip` は矩形か要素の箱で切り出した部分を返す。ビューポートの絵は文書がスクロールされた位置のもので、`clip` の矩形はその絵の中の座標。文書全体の絵では、固定された箱は今見えている位置(スクロール位置を足したところ)に描く。
 
 - `layout.rs`: 出力は塗りつぶす矩形の列。各ボックスは自分の枠の左上を原点に矩形を作り、親が配置する。
-  - ブロックとインラインのフロー(幅の決定、余白の相殺、自動マージン、行の折り返し、`min-` / `max-` の寸法)
+  - ブロックとインラインのフロー(幅の決定、余白の相殺(負のマージンを含む。`Margin` が正の最大と負の最大を別々に持つ。フロート・`overflow` で切る箱・inline-block・絶対配置の箱は、子の余白を外に通さない)、自動マージン、行の折り返し、`min-` / `max-` の寸法)
   - flex コンテナ(伸縮、折り返し、主軸と交差軸の揃え、`gap`、自動マージン、縦方向)。縦方向は、高さ(`height`、または中身より大きい `min-height`)の余りを `flex-grow` の比で配る。縮める方(`flex-shrink`)と `flex-basis` は縦方向では見ていない
   - 表の自動レイアウト(列幅は中身から決め、幅の指定があれば比例配分。`border-collapse`、`border-spacing`、`caption`、`colspan`、`rowspan`、セルの `vertical-align`)
   - grid コンテナ。列と行の指定(px / % / fr / `repeat()` / `minmax()` / `auto-fill`、`min-content` / `max-content` / `fit-content()`)、`gap`、自動配置(§8.5 の順。`grid-auto-flow` の `column` と `dense`)、テンプレートの外の暗黙の列と行(`grid-auto-columns` / `grid-auto-rows`)、線の番号・`span`・名前での配置(`grid-template-areas`、`[名前]`)、`justify-items` / `justify-self` / `place-items` / `place-self`。名前は、スタイル計算のときにコンテナの `Grid` を引いて線の番号に直す(`grid_placement`)ので、レイアウトは番号しか知らない。行の `fr` はコンテナの高さが決まっているときだけ分け合い、そうでなければ中身の高さ。`min-content` は一番長い単語の幅で近似する。幅が足りないときに `auto` の列を縮めること、テンプレートより前(線 1 より手前)の暗黙の列、`subgrid`、`masonry` は無い

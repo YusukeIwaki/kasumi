@@ -1,0 +1,12 @@
+RootWebArea "Negative margins" focused
+  heading "Negative margins" level=1
+    StaticText "Negative margins"
+  region "pulled over the block before"
+  region "less than a positive margin"
+  region "two negative margins"
+  region "through the top of the parent"
+  region "through the bottom of the parent"
+  region "through an empty block"
+  region "kept apart by padding"
+  paragraph
+    StaticText "After the sections."

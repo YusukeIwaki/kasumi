@@ -1,5 +1,5 @@
 {
-  "description": "ブロックとインラインのレイアウト: 幅、余白、枠線、余白の相殺、自動マージン、行の折り返し、文字の大きさと色。",
+  "description": "ブロックとインラインのレイアウト: 幅、余白、枠線、余白の相殺、自動マージン、行の折り返し、文字の大きさと色、負のマージン。",
   "pages": [
     {
       "name": "boxes",
@@ -10,6 +10,12 @@
     {
       "name": "text",
       "path": "/text.html",
+      "a11y": "pass",
+      "image": "pass"
+    },
+    {
+      "name": "negative-margins",
+      "path": "/negative-margins.html",
       "a11y": "pass",
       "image": "pass"
     }
