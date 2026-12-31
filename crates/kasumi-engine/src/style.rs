@@ -356,6 +356,17 @@ pub(crate) enum Track {
 }
 
 impl Style {
+    /// The size of the content box of a box with this border-box size.
+    pub fn content_box(&self, width: f32, height: f32) -> (f32, f32) {
+        let edges = |a: usize, b: usize| {
+            self.padding[a].resolve(width)
+                + self.padding[b].resolve(width)
+                + self.border[a]
+                + self.border[b]
+        };
+        ((width - edges(LEFT, RIGHT)).max(0.0), (height - edges(TOP, BOTTOM)).max(0.0))
+    }
+
     const INITIAL: Style = Style {
         display: Display::Inline,
         visible: true,
@@ -447,10 +458,23 @@ pub(crate) struct AuthorStyles {
 /// The computed style of every element, indexed by [`NodeId::index`], and
 /// the content their pseudo-elements generate.
 pub(crate) struct Styles {
+    /// The query containers (CSS Containment 3 §2), by [`NodeId::index`].
+    containers: HashMap<usize, Container>,
     grids: HashMap<usize, Grid>,
     elements: Vec<Option<Style>>,
     generated: HashMap<(usize, PseudoElement), Generated>,
 }
+
+/// What `container-type` and `container-name` make of an element.
+struct Container {
+    names: Vec<String>,
+    /// `container-type: size`: the height can be queried too.
+    both_axes: bool,
+}
+
+/// The content-box sizes of the query containers, by [`NodeId::index`]:
+/// what container queries are evaluated against.
+pub(crate) type ContainerSizes = HashMap<usize, (f32, f32)>;
 
 /// A `::before`, `::after` or `::marker` that has content (CSS Content §2).
 pub(crate) struct Generated {
@@ -470,6 +494,11 @@ impl Styles {
     /// The style of an element. Other nodes have no style of their own.
     pub fn get(&self, node: NodeId) -> Option<&Style> {
         self.elements.get(node.index()).and_then(Option::as_ref)
+    }
+
+    /// The query containers of the document.
+    pub fn containers(&self) -> impl Iterator<Item = NodeId> + '_ {
+        self.containers.keys().map(|index| NodeId::from_index(*index))
     }
 
     /// The tracks of a grid container.
@@ -559,7 +588,21 @@ enum Content {
     Counter(String),
 }
 
-pub(crate) fn compute(document: &Document, author: &AuthorStyles, state: State) -> Styles {
+impl AuthorStyles {
+    /// Whether any rule is in an `@container` rule.
+    pub fn queries_containers(&self) -> bool {
+        self.rules.iter().any(|rule| !rule.container.is_empty())
+    }
+}
+
+/// `sizes`: the sizes of the query containers, from a layout made with the
+/// styles of a first pass. Without them, rules in `@container` do not apply.
+pub(crate) fn compute(
+    document: &Document,
+    author: &AuthorStyles,
+    state: State,
+    sizes: Option<&ContainerSizes>,
+) -> Styles {
     let user_agent = Index::new(user_agent_rules());
     let author_index = Index::new(&author.rules);
     let ranks = author.layers.ranks();
@@ -567,6 +610,7 @@ pub(crate) fn compute(document: &Document, author: &AuthorStyles, state: State) 
     // and for important declarations the order of the layers is reversed.
     const UNLAYERED: u32 = u32::MAX / 2;
     let mut styles = Styles {
+        containers: HashMap::new(),
         grids: HashMap::new(),
         elements: vec![None; document.len()],
         generated: HashMap::new(),
@@ -601,6 +645,28 @@ pub(crate) fn compute(document: &Document, author: &AuthorStyles, state: State) 
                 if !selector.matches(document, state, node) {
                     return;
                 }
+                // CSS Containment 3 §3.1: each query is answered by the
+                // nearest ancestor that is a container it can ask.
+                let holds = |query: &css::ContainerQuery| {
+                    let mut ancestor = document.parent_element(node);
+                    while let Some(candidate) = ancestor {
+                        let container = styles.containers.get(&candidate.index());
+                        let fits = container.is_some_and(|container| {
+                            query.name.as_ref().is_none_or(|name| container.names.contains(name))
+                                && (container.both_axes || !query.needs_height())
+                        });
+                        if fits {
+                            let size = sizes.and_then(|sizes| sizes.get(&candidate.index()));
+                            return size
+                                .is_some_and(|(width, height)| query.holds(*width, *height));
+                        }
+                        ancestor = document.parent_element(candidate);
+                    }
+                    false
+                };
+                if !rule.container.iter().all(holds) {
+                    return;
+                }
                 let layer = rule.layer.map_or(UNLAYERED, |layer| ranks[layer]);
                 for declaration in &rule.declarations {
                     let key = match declaration.important {
@@ -623,6 +689,43 @@ pub(crate) fn compute(document: &Document, author: &AuthorStyles, state: State) 
         let inherited = parent.unwrap_or(Style::INITIAL);
         let style = cascade(&mut matched, &inherited);
         styles.elements[node.index()] = Some(style);
+
+        let mut container = Container { names: Vec::new(), both_axes: false };
+        let mut is_container = false;
+        for (_, declaration) in &matched {
+            let value = declaration.value.trim();
+            let kind = |kind: &str| match kind.trim().to_ascii_lowercase().as_str() {
+                "size" => Some((true, true)),
+                "inline-size" => Some((true, false)),
+                "normal" => Some((false, false)),
+                _ => None,
+            };
+            let names = |names: &str| -> Vec<String> {
+                names
+                    .split_ascii_whitespace()
+                    .filter(|name| *name != "none")
+                    .map(str::to_owned)
+                    .collect()
+            };
+            match declaration.name.as_str() {
+                "container-type" => {
+                    if let Some(kind) = kind(value) {
+                        (is_container, container.both_axes) = kind;
+                    }
+                }
+                "container-name" => container.names = names(value),
+                // The shorthand: `name / type`.
+                "container" => {
+                    let (name, type_) = value.split_once('/').unwrap_or((value, "normal"));
+                    container.names = names(name);
+                    (is_container, container.both_axes) = kind(type_).unwrap_or((false, false));
+                }
+                _ => {}
+            }
+        }
+        if is_container {
+            styles.containers.insert(node.index(), container);
+        }
 
         if style.inner == Inner::Grid {
             let mut grid = Grid {
@@ -1526,6 +1629,31 @@ fn edge_length(value: &str, font_size: f32) -> Option<Size> {
 
 /// CSS Backgrounds §3: `border` and its longhands and per-side shorthands.
 fn border(style: &mut Style, name: &str, value: &str) {
+    // `border-width` with a value for each side (CSS Backgrounds §4.3).
+    if name == "border-width" {
+        let widths: Option<Vec<f32>> = tokens(value)
+            .into_iter()
+            .map(|token| match (token, length(token, style.font_size)) {
+                ("thin", _) => Some(1.0),
+                ("medium", _) => Some(3.0),
+                ("thick", _) => Some(5.0),
+                (_, Some(Size::Px(px))) => Some(px),
+                _ => None,
+            })
+            .collect();
+        let sides: [usize; 4] = match widths.as_deref().map(<[f32]>::len) {
+            Some(1) => [0, 0, 0, 0],
+            Some(2) => [0, 1, 0, 1],
+            Some(3) => [0, 1, 2, 1],
+            Some(4) => [0, 1, 2, 3],
+            _ => return,
+        };
+        let widths = widths.unwrap_or_default();
+        for (side, index) in sides.into_iter().enumerate() {
+            style.border[side] = widths[index];
+        }
+        return;
+    }
     // `border-color` with a value for each side (CSS Backgrounds §4.1).
     if name == "border-color" {
         let colors: Option<Vec<Color>> =

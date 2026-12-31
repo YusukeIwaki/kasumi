@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Container queries</title>
+<style>
+body { margin: 0 }
+.wide { width: 800px; container-type: inline-size }
+.narrow { width: 300px; container-type: inline-size }
+.padded { width: 500px; padding: 0 60px; border: 0 solid; border-width: 0 20px; container-type: inline-size }
+.sized { width: 600px; height: 200px; container-type: size }
+.named { width: 700px; container: sidebar / inline-size }
+.two-names { width: 700px; container-name: main card; container-type: inline-size }
+.plain { width: 800px }
+.pct { width: 50%; container-type: inline-size }
+p { margin: 0 }
+
+@container (min-width: 500px) { .a { display: none } }
+@container (max-width: 400px) { .b { display: none } }
+@container (width > 500px) { .c { display: none } }
+@container (width >= 300px) and (width < 400px) { .d { display: none } }
+@container (400px <= width <= 900px) { .e { display: none } }
+@container not (min-width: 500px) { .f { display: none } }
+@container (min-width: 1000px) or (max-width: 350px) { .g { display: none } }
+@container (inline-size >= 800px) { .h { display: none } }
+@container (min-width: 450px) { .i { display: none } }
+@container (min-height: 100px) { .j { display: none } }
+@container sidebar (min-width: 600px) { .k { display: none } }
+@container other (min-width: 100px) { .l { display: none } }
+@container card (min-width: 600px) { .m { display: none } }
+@container (min-width: 500px) { @container (max-width: 400px) { .n { display: none } } }
+@container (min-width: 30em) { .o { display: none } }
+@container (min-width: 600px) { @media (min-width: 100px) { .p { display: none } } }
+@container (width = 640px) { .q { display: none } }
+@container (orientation: landscape) { .r { display: none } }
+@container (min-width: 100px) { .wide.self { display: none } }
+@CONTAINER (MIN-WIDTH: 500PX) { .s { display: none } }
+@container style(--x: 1) { .t { display: none } }
+.u { @container (min-width: 500px) { display: none } }
+</style>
+</head>
+<body>
+<h1>Container queries</h1>
+<div class="wide">
+<p class="a">wide a: min-width holds</p>
+<p class="b">wide b: max-width does not hold</p>
+<p class="c">wide c: range, greater</p>
+<p class="e">wide e: range with two bounds</p>
+<p class="f">wide f: not</p>
+<p class="g">wide g: or, neither</p>
+<p class="h">wide h: inline-size</p>
+<p class="j">wide j: height of an inline-size container</p>
+<p class="k">wide k: named, no container of that name</p>
+<p class="o">wide o: em</p>
+<p class="p">wide p: @media inside</p>
+<p class="r">wide r: orientation</p>
+<p class="s">wide s: upper case</p>
+<p class="t">wide t: style query</p>
+<p class="u">wide u: nested in a rule</p>
+</div>
+<div class="narrow">
+<p class="a">narrow a: min-width does not hold</p>
+<p class="b">narrow b: max-width holds</p>
+<p class="d">narrow d: and</p>
+<p class="f">narrow f: not</p>
+<p class="g">narrow g: or, one holds</p>
+</div>
+<div class="padded"><p class="i">padded i: the content box is 500px</p><p class="c">padded c: not greater than 500px</p></div>
+<div class="sized"><p class="j">sized j: height of a size container</p><p class="a">sized a: width too</p></div>
+<div class="named"><p class="k">named k: by name</p><p class="l">named l: another name</p><p class="a">named a: unnamed query</p></div>
+<div class="two-names"><p class="m">two names m: second name</p></div>
+<div class="wide"><div class="narrow"><p class="a">nested a: the nearest container decides</p><p class="n">nested n: nested queries, different containers</p><div class="named"><p class="k">nested k: named skips to its container</p></div></div></div>
+<div class="plain"><p class="a">plain a: no container</p></div>
+<div class="wide self">self: a container does not query itself</div>
+<div class="pct"><p class="q">pct q: half of the viewport</p><p class="a">pct a: percentage width</p></div>
+<p class="a">outside a: no container at all</p>
+</body>
+</html>

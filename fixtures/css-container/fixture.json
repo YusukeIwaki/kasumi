@@ -1,0 +1,4 @@
+{
+  "description": "コンテナクエリ(@container): コンテナの幅・高さによる条件、名前付きのコンテナ、入れ子、範囲の書き方、条件の and / or / not。規則が効いたかどうかは display: none で消えた項目で確かめる。",
+  "pages": [{ "name": "container", "path": "/container.html", "a11y": "pass", "image": "pass" }]
+}

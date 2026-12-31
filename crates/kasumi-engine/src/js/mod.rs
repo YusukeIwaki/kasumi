@@ -165,7 +165,29 @@ impl Page {
         match &*computed {
             Some((known, styles)) if *known == key => styles.clone(),
             _ => {
-                let styles = Rc::new(style::compute(&self.document, author, state));
+                let mut styles = style::compute(&self.document, author, state, None);
+                // CSS Containment 3: container queries ask for the sizes of
+                // boxes. The document is laid out with the styles so far, and
+                // the styles are computed again with those sizes at hand. One
+                // round: a container whose own size depends on a query that
+                // changes it is not followed up.
+                if author.queries_containers() && styles.containers().next().is_some() {
+                    let (width, height) = crate::VIEWPORT;
+                    let rects =
+                        layout::layout(&self.document, &styles, width as f32, height as f32).0;
+                    let mut sizes = style::ContainerSizes::new();
+                    for container in styles.containers() {
+                        let area = rects.iter().find(|rect| rect.area == Some(container));
+                        if let (Some(area), Some(style)) = (area, styles.get(container)) {
+                            sizes.insert(
+                                container.index(),
+                                style.content_box(area.width, area.height),
+                            );
+                        }
+                    }
+                    styles = style::compute(&self.document, author, state, Some(&sizes));
+                }
+                let styles = Rc::new(styles);
                 *computed = Some((key, styles.clone()));
                 styles
             }

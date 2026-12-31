@@ -1,10 +1,12 @@
 //! CSS parsing: style sheets, declarations, selectors and media queries.
 //! Property values stay as text; `style` interprets the ones it knows.
 
+mod container;
 mod media;
 mod selector;
 mod supports;
 
+pub(crate) use container::ContainerQuery;
 pub(crate) use selector::{Key, PseudoElement, Selector, State};
 
 pub(crate) struct Declaration {
@@ -19,6 +21,9 @@ pub(crate) struct Rule {
     pub declarations: Vec<Declaration>,
     /// The cascade layer the rule is in: an index into [`Layers`].
     pub layer: Option<usize>,
+    /// The `@container` rules around the rule: it applies to an element
+    /// when each of them holds for the element's container.
+    pub container: Vec<ContainerQuery>,
 }
 
 #[derive(Default)]
@@ -93,7 +98,7 @@ pub(crate) use media::matches as media_matches;
 
 pub(crate) fn parse_stylesheet(source: &str, layers: &mut Layers) -> Stylesheet {
     let source = strip_comments(source);
-    let mut parser = Parser { sheet: Stylesheet::default(), layers };
+    let mut parser = Parser { sheet: Stylesheet::default(), layers, containers: Vec::new() };
     parser.rules(&source, None, None);
     parser.sheet
 }
@@ -141,6 +146,8 @@ fn strip_comments(source: &str) -> String {
 struct Parser<'a> {
     sheet: Stylesheet,
     layers: &'a mut Layers,
+    /// The `@container` rules the parser is inside of.
+    containers: Vec<ContainerQuery>,
 }
 
 impl Parser<'_> {
@@ -191,7 +198,13 @@ impl Parser<'_> {
                             self.rules(block, Some(layer), None);
                         }
                     }
-                    // Not supported: @container needs sizes, which come from the layout.
+                    "container" => {
+                        if let Some(query) = ContainerQuery::parse(condition) {
+                            self.containers.push(query);
+                            self.rules(block, layer, parent);
+                            self.containers.pop();
+                        }
+                    }
                     _ => {}
                 }
                 continue;
@@ -238,7 +251,8 @@ impl Parser<'_> {
         let selectors: Option<Vec<Selector>> =
             split_top_level(selectors, ',').into_iter().map(Selector::parse).collect();
         if let Some(selectors) = selectors.filter(|selectors| !selectors.is_empty()) {
-            self.sheet.rules.push(Rule { selectors, declarations, layer });
+            let container = self.containers.clone();
+            self.sheet.rules.push(Rule { selectors, declarations, layer, container });
         }
     }
 }

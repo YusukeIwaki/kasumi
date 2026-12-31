@@ -1,0 +1,32 @@
+RootWebArea "Container queries" focused
+  heading "Container queries" level=1
+    StaticText "Container queries"
+  paragraph
+    StaticText "wide b: max-width does not hold"
+  paragraph
+    StaticText "wide f: not"
+  paragraph
+    StaticText "wide g: or, neither"
+  paragraph
+    StaticText "wide j: height of an inline-size container"
+  paragraph
+    StaticText "wide k: named, no container of that name"
+  paragraph
+    StaticText "wide r: orientation"
+  paragraph
+    StaticText "wide t: style query"
+  paragraph
+    StaticText "narrow a: min-width does not hold"
+  paragraph
+    StaticText "padded c: not greater than 500px"
+  paragraph
+    StaticText "named l: another name"
+  paragraph
+    StaticText "nested a: the nearest container decides"
+  paragraph
+    StaticText "nested n: nested queries, different containers"
+  paragraph
+    StaticText "plain a: no container"
+  StaticText "self: a container does not query itself"
+  paragraph
+    StaticText "outside a: no container at all"
