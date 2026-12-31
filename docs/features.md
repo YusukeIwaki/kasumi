@@ -67,7 +67,7 @@ kasumi は、AI エージェントが大量のページを同時に読んで操�
 
 | 段 | ねらい | issue |
 | --- | --- | --- |
-| 1. 開ける | 普通のサイトが、壊れずに最後まで読み込まれる。ここが無いと何も始まらない | #20(ES modules)、#22、#28、#129(Shadow DOM)、#134(CSS-in-JS)、#103、#105、#190、#148、#128、#124、#50、#96、#62、#101 ❓、#102 ❓、#123 ❓、#140 ❓、#141 ❓、#147 ❓ |
+| 1. 開ける | 普通のサイトが、壊れずに最後まで読み込まれる。ここが無いと何も始まらない | #20(ES modules)、#22、#28、#129(Shadow DOM)、#134(CSS-in-JS)、#103、#105、#190、#203、#204、#205 ❓、#148、#128、#124、#50、#96、#62、#101 ❓、#102 ❓、#123 ❓、#140 ❓、#141 ❓、#147 ❓ |
 | 2. 読める | エージェントが、少ないトークンで正しくページを読める | #191・#192・#193・#194(スナップショットの残り)、#196、#177(落ち着くまで待つ)、#53、#180 ❓(本文の取り出し)、#185 ❓(canvas に描かれた中身)、#85 ❓、#86、#139、#59、#54、#109 |
 | 3. 操作できる | エージェントが、利用者と同じことを ref でできる | #176(ref で操作)、#195(`autofocus`)、#149(`select`)、#60(ホバー)、#144(`dialog` など)、#132 ❓(トランジションの完了)、#145、#142、#150、#154、#155、#156、#159、#160、#151、#174、#67、#136、#152 ❓、#186(iframe の中へのキー入力)、#153 ❓、#170、#171、#172、#189、#40、#41 |
 | 4. 多数を、状態を持って | 300 コンテキストを別々のログインで、止まらずに動かす | #157(ユーザーコンテキスト)、#158、#169、#125(HTTP キャッシュ)、#52、#69、#35、#126、#31、#32 |
@@ -114,7 +114,7 @@ kasumi が本当に作りたい部分。どの行もエンジンの機能とし�
 | URL(WHATWG URL) | 🟡 | IDNA、IPv6、認証情報つきの URL(#124) |
 | 画像の取得とデコード(PNG、JPEG) | ⬜ | #15。**スクリーンショットを撮られるときだけ取得する**(ふだんは取得しない。ページへの答え方は #179 ❓)。WebP と AVIF は対象外 |
 | HTTP キャッシュ | ⬜ | #125。300 コンテキストが同じスクリプトを取り直さないためのもの |
-| HTTP 認証(Basic)、プロキシ | 🟡 | HTTP プロキシと HTTPS の `CONNECT` に対応。認証は #126 |
+| HTTP 認証(Basic)、プロキシ | 🟡 | HTTP プロキシと HTTPS の `CONNECT` に対応。認証は #126。プロキシ越しに一部のリクエストが失敗する(#204) |
 | クライアント証明書 | ⬜ | #31 |
 | WebSocket(ページから使うもの) | ⬜ | #50 |
 | Server-Sent Events(`EventSource`) | ⬜ | #96 |
@@ -244,7 +244,7 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | 属性の名前空間(`setAttributeNS` / `getAttributeNS` / `hasAttributeNS` / `removeAttributeNS`、`attributes` の `namespaceURI`) | ✅ | |
 | 検索(`querySelector(All)`、`getElementBy*`、`closest`、`matches`) | ✅ | |
 | ライブなコレクション(`NodeList` / `HTMLCollection`) | ✅ | |
-| `classList`、`dataset`、`style`、反映属性、要素ごとのインターフェース | ✅ | 使われたときに作る |
+| `classList`、`dataset`、`style`、反映属性、要素ごとのインターフェース | 🟡 | 使われたときに作る。`new Image()` と `document.implementation` が無い(#203) |
 | イベント(`addEventListener`、伝播、`CustomEvent`、`on*` 属性) | 🟡 | キーボード・マウス・ポインタの `getModifierState` に対応。`passive` オプションあり(`window`・`document`・ルート要素・`body` の `wheel` / `touchstart` / `touchmove` は既定で passive)。パーサが置いた `link` の `load` / `error`(#105) |
 | `MutationObserver` | 🟡 | パーサが足したノードは見えない(#103) |
 | `IntersectionObserver`、`ResizeObserver` | ✅ | 監視している対象がある文書だけ、変わったときにレイアウトして調べる |
@@ -256,7 +256,7 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | `URL` / `URLSearchParams`、`TextEncoder` / `TextDecoder`、`Blob` / `File` | ✅ | `TextDecoder` は UTF-8 だけ |
 | `btoa` / `atob`、`performance.mark` など | ✅ | `now`、`mark`、`measure`、`getEntriesByName`、`clearMarks`、`clearMeasures` |
 | `location`、`history` | ✅ | 「10. ナビゲーションと履歴」 |
-| `navigator`、`screen`、`matchMedia`、`innerWidth` など | 🟡 | 固定値。`matchMedia` の変化の通知は無い(環境が変わらないため) |
+| `navigator`、`screen`、`matchMedia`、`innerWidth` など | 🟡 | 固定値。User-Agent に何を名乗るかは #205 ❓。`matchMedia` の変化の通知は無い(環境が変わらないため) |
 | `document.cookie` | ✅ | |
 | `localStorage` / `sessionStorage` | ✅ | 「11. ストレージと状態」 |
 | Shadow DOM(`attachShadow`、スロット)、カスタム要素(`customElements`) | ⬜ | #129。Web Components で作られたサイトの前提 |
