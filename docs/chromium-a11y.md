@@ -91,3 +91,4 @@
 - `meter` や `progress` の値は 32 ビット浮動小数点を経由する(`0.6` は `0.6000000238418579`)。
 - `aria-valuetext` があっても、スライダーの値は数値のまま。
 - `aria-haspopup` と `aria-current` は、今のゴールデン形式には現れない(CDP 側のプロパティ名が違うため)。
+- `contenteditable` が空、`true`、`plaintext-only` の要素(編集のホスト。大文字でも同じ。それ以外の値は無いのと同じ)は、ロールが何であっても、中身のテキストを値として持つ。そのかわり中身から名前を作らない(編集できる見出しやリンクやボタンは、`aria-label` などが無ければ名前が無い)。ロールが `textbox` なら `multiline` が付く(`aria-multiline="false"` のときだけ付かない。`searchbox` には付かない)。`aria-readonly` は無視される。編集のホストの中の要素(段落、リスト)は普通のロールのまま。

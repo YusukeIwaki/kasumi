@@ -24,6 +24,12 @@
       "path": "/image-names.html",
       "a11y": "pass",
       "image": "failing"
+    },
+    {
+      "name": "editable",
+      "path": "/editable.html",
+      "a11y": "pass",
+      "image": "pass"
     }
   ]
 }

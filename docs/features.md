@@ -216,7 +216,7 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | `details` / `dialog`、MathML、SVG、`canvas`、iframe | ✅ | iframe の中身は子コンテキストのツリー |
 | メディア要素のコントロール、SVG の `use` | ⬜ | #86 |
 | `haspopup` / `current` / 説明(`description`)/ `activedescendant` | ❓ | #85。ゴールデンの形式の変更 |
-| `inert`、`popover`、`contenteditable` | ⬜ | #139 |
+| `inert`、`popover`、`contenteditable` | 🟡 | `contenteditable` はある(編集できる要素は中身が値になり、テキストボックスは複数行)。`inert` と `popover` は #139 |
 | Shadow DOM をまたぐツリー、スロット | ⬜ | #129 |
 | `aria-live` の通知(変化のイベント) | ➖ | ツリーを取り直せば分かる。canvas に描くアプリは中身をここに告げる(#185 ❓) |
 | OS のアクセシビリティ API、スクリーンリーダーとの接続 | ➖ | |

@@ -446,6 +446,14 @@ pub(super) fn select(builder: &Builder, id: NodeId, element: &Element) -> Native
     Native { role: Some("combobox"), value, children: Some(vec![popup]) }
 }
 
+/// Whether the element is an editing host (HTML §6.8.1): what is in it can be
+/// edited because of its own `contenteditable` attribute.
+pub(super) fn is_editing_host(element: &Element) -> bool {
+    ["", "true", "plaintext-only"]
+        .iter()
+        .any(|value| attribute_is(element, "contenteditable", value))
+}
+
 /// The value of an element that takes its role from the `role` attribute.
 pub(super) fn aria_value(
     builder: &Builder,
@@ -543,7 +551,8 @@ pub(super) fn properties(
     if (matches!(tag, "input" | "textarea")
         && !date_like
         && element.attribute("readonly").is_some())
-        || aria_true("aria-readonly")
+        // Chromium does not report an editing host as read-only.
+        || (aria_true("aria-readonly") && !is_editing_host(element))
     {
         node.set("readonly");
     }
@@ -553,7 +562,11 @@ pub(super) fn properties(
     if tag == "video" {
         node.set("disabled");
     }
-    if tag == "textarea" || aria_true("aria-multiline") {
+    // A text box that is an editing host has lines unless it says otherwise.
+    let editable_box = role == "textbox"
+        && is_editing_host(element)
+        && !attribute_is(element, "aria-multiline", "false");
+    if tag == "textarea" || aria_true("aria-multiline") || editable_box {
         node.set("multiline");
     }
     if (tag == "select" && element.attribute("multiple").is_some())

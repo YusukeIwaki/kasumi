@@ -383,6 +383,11 @@ impl Builder<'_> {
         if explicit.is_some() && node.value.is_none() {
             node.value = roles::aria_value(self, id, element, role);
         }
+        // Chromium gives an editing host its text as the value, whatever its role.
+        if node.value.is_none() && roles::is_editing_host(element) {
+            let text = name::from_content(self, id, None).trim().to_owned();
+            node.value = (!text.is_empty()).then_some(text);
+        }
         roles::properties(self, id, element, role, &context, &mut node);
         if self.focused == Some(id) {
             node.set("focused");

@@ -1,0 +1,74 @@
+RootWebArea "Editable content" focused
+  heading "Editable content" level=1
+    StaticText "Editable content"
+  StaticText "Plain editable block"
+  StaticText "Editable without a value"
+  StaticText "Plain text only"
+  StaticText "Not editable"
+  StaticText "Unknown value"
+  generic "Named editable"
+  generic "Named editable with text" value="Words in it"
+    StaticText "Words in it"
+  textbox "Rich box" value="Rich text" multiline
+    StaticText "Rich text"
+  textbox "Single line box" value="One line"
+    StaticText "One line"
+  textbox "Box that is not editable" value="Static text"
+    StaticText "Static text"
+  textbox "Multiline box that is not editable" value="Static lines" multiline
+    StaticText "Static lines"
+  textbox "Box turned off" value="Off"
+    StaticText "Off"
+  textbox "Read-only editable" value="Kept" multiline
+    StaticText "Kept"
+  paragraph
+    StaticText "First "
+    StaticText "bold"
+    StaticText " paragraph"
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "Item in a list"
+  paragraph
+    StaticText "Island that is not editable "
+    StaticText "with an editable span"
+  button "Button inside"
+    StaticText "Button inside"
+  textbox "Input inside" value="field"
+    StaticText "field"
+  paragraph
+    StaticText "Text with an "
+    StaticText "editable span"
+    StaticText " inside."
+  region "Editable section" value="Section text"
+    StaticText "Section text"
+  heading value="Editable heading" level=2
+    StaticText "Editable heading"
+  link value="Editable link"
+    StaticText "Editable link"
+  searchbox "Search" value="query"
+    StaticText "query"
+  combobox "Combo" value="choice"
+    StaticText "choice"
+  button value="Editable button"
+    StaticText "Editable button"
+  textbox "Plain text box" value="Plain" multiline
+    StaticText "Plain"
+  textbox "Box without a value of the attribute" value="Bare" multiline
+    StaticText "Bare"
+  textbox "Box with an unknown value" value="Unknown"
+    StaticText "Unknown"
+  textbox "Box in capitals" value="Capitals" multiline
+    StaticText "Capitals"
+  region "Plain text section" value="Plain section"
+    StaticText "Plain section"
+  region "Section with an editable child"
+    heading value="Inner heading" level=3
+      StaticText "Inner "
+      StaticText "heading"
+  heading "Named editable heading" value="Heading text" level=2
+    StaticText "Heading text"
+  textbox "Area" value="lines" multiline
+    StaticText "lines"
+  textbox "Field" value="line"
+    StaticText "line"

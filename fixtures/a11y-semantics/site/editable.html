@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Editable content</title></head>
+<body>
+<h1>Editable content</h1>
+<div contenteditable="true">Plain editable block</div>
+<div contenteditable>Editable without a value</div>
+<div contenteditable="plaintext-only">Plain text only</div>
+<div contenteditable="false">Not editable</div>
+<div contenteditable="nonsense">Unknown value</div>
+<div contenteditable="true"></div>
+<div contenteditable="true" aria-label="Named editable"></div>
+<div contenteditable="true" aria-label="Named editable with text">Words in it</div>
+<div role="textbox" contenteditable="true" aria-label="Rich box">Rich text</div>
+<div role="textbox" contenteditable="true" aria-label="Single line box" aria-multiline="false">One line</div>
+<div role="textbox" aria-label="Box that is not editable">Static text</div>
+<div role="textbox" aria-label="Multiline box that is not editable" aria-multiline="true">Static lines</div>
+<div role="textbox" contenteditable="false" aria-label="Box turned off">Off</div>
+<div role="textbox" contenteditable="true" aria-readonly="true" aria-label="Read-only editable">Kept</div>
+<div contenteditable="true">
+  <p>First <b>bold</b> paragraph</p>
+  <ul><li>Item in a list</li></ul>
+  <p contenteditable="false">Island that is not editable <span contenteditable="true">with an editable span</span></p>
+  <button>Button inside</button>
+  <input aria-label="Input inside" value="field">
+</div>
+<p>Text with an <span contenteditable="true">editable span</span> inside.</p>
+<section contenteditable="true" aria-label="Editable section">Section text</section>
+<h2 contenteditable="true">Editable heading</h2>
+<a href="#x" contenteditable="true">Editable link</a>
+<div role="searchbox" contenteditable="true" aria-label="Search">query</div>
+<div role="combobox" contenteditable="true" aria-label="Combo" aria-expanded="false">choice</div>
+<div role="button" contenteditable="true">Editable button</div>
+<div role="textbox" contenteditable="plaintext-only" aria-label="Plain text box">Plain</div>
+<div role="textbox" contenteditable aria-label="Box without a value of the attribute">Bare</div>
+<div role="textbox" contenteditable="nonsense" aria-label="Box with an unknown value">Unknown</div>
+<div role="textbox" contenteditable="TRUE" aria-label="Box in capitals">Capitals</div>
+<section contenteditable="plaintext-only" aria-label="Plain text section">Plain section</section>
+<section aria-label="Section with an editable child"><h3 contenteditable="true">Inner <i>heading</i></h3></section>
+<h2 contenteditable="true" aria-label="Named editable heading">Heading text</h2>
+<textarea aria-label="Area">lines</textarea>
+<input aria-label="Field" value="line">
+</body>
+</html>

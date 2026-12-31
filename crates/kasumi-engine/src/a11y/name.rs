@@ -143,8 +143,10 @@ pub(super) fn compute(
             return non_empty(texts.join(" "));
         }
     }
-    // 2F: name from content.
+    // 2F: name from content. Not for an editing host: Chromium reports its
+    // content as the value.
     if NAME_FROM_CONTENT.contains(&role)
+        && !super::roles::is_editing_host(element)
         && let Some(name) = non_empty(from_content(builder, id, None))
     {
         return Some(name);
