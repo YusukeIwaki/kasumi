@@ -16,7 +16,9 @@ use std::time::{Duration, Instant};
 
 use crate::css::{self, Selector};
 use crate::dom::{Document, Element, Namespace, NodeData, NodeId};
+use crate::net::cookie::{self, Jar};
 use crate::net::fetch::{Credentials, Mode, Redirect};
+use crate::net::site;
 use crate::net::url::{self, Url};
 use crate::style::{self, AuthorStyles, Styles};
 use crate::{JsException, JsValue, a11y, html, layout};
@@ -45,6 +47,13 @@ pub(crate) struct Page {
     /// Where a link that was followed or a form that was submitted leads.
     /// The event loop picks it up and starts the navigation.
     pub follow: Option<Submission>,
+    /// The cookies, which all documents share.
+    pub jar: Rc<RefCell<Jar>>,
+    /// The site of the top-level document, for the document of an iframe.
+    pub top_site: Option<String>,
+    /// What is happening is the user's doing: an event of the mouse or the
+    /// keyboard is being handled.
+    pub user_active: bool,
     /// The session history as the document sees it.
     pub history: HistoryView,
     /// What scripts have done to the history since the event loop last looked.
@@ -97,6 +106,23 @@ impl Page {
     /// Whether a style sheet the document asked for has not arrived yet.
     pub fn awaits_stylesheets(&self) -> bool {
         self.stylesheets.values().any(|sheet| matches!(sheet, Stylesheet::Loading))
+    }
+
+    /// The site of the top-level document this one is shown in, serialized.
+    pub fn top_site(&self) -> String {
+        match (&self.top_site, &self.url) {
+            (Some(top), _) => top.clone(),
+            (None, Some(url)) => site::of(url),
+            (None, None) => "null".into(),
+        }
+    }
+
+    /// How the document relates to the top-level one, as cookies see it.
+    pub fn cookie_context(&self) -> cookie::Context {
+        match &self.url {
+            Some(url) if site::of(url) == self.top_site() => cookie::Context::SameSite,
+            _ => cookie::Context::CrossSite,
+        }
     }
 
     /// Asks the event loop to run this page's timers no later than `at`.
@@ -700,7 +726,8 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
                 if page.is_fragment_of_document(&target) {
                     page.go_to_fragment(target, replace);
                 } else {
-                    page.follow = Some(Submission { url: target, post: None, replace });
+                    let user = page.user_active;
+                    page.follow = Some(Submission { url: target, post: None, replace, user });
                 }
             }
             JsValue::Undefined
@@ -715,6 +742,20 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
                 _ => None,
             };
             page.set_state(state, reference, flag(2))?;
+            JsValue::Undefined
+        }
+        // `document.cookie`. A document without a URL has no cookies.
+        "cookie" => JsValue::String(match &page.url {
+            Some(url) => {
+                page.jar.borrow_mut().for_script(url, page.cookie_context(), cookie::now())
+            }
+            None => String::new(),
+        }),
+        "setCookie" => {
+            if let Some(url) = &page.url {
+                let context = page.cookie_context();
+                page.jar.borrow_mut().receive(url, string(0)?, false, context, cookie::now());
+            }
             JsValue::Undefined
         }
         "historyLength" => JsValue::Number(page.history.length as f64),

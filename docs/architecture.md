@@ -112,9 +112,10 @@ BiDi:
 - `browsingContext.captureScreenshot`(ビューポート全体の PNG。`clip` や `origin` などの引数は未対応)
 - `input.performActions` / `input.releaseActions`(マウスとキーボード。ホイールは `unsupported operation`。下の「マウスの入力」「キーボードの入力」)
 - `browsingContext.locateNodes`(`css`、`accessibility`、`innerText`。`xpath` と `context` は `unsupported operation`)
-- `browsingContext.navigate`(`http:`、`https:`(Linux と macOS / iOS)、`about:blank`。URL は WHATWG URL のパーサで読む。Chromium と同じく現在の文書を基準にはせず、相対 URL は `invalid argument`。IDNA、IPv6、`file:`、認証情報つきの URL は未対応で `unknown error`。期待値は `bun tools/url-capture.ts` で Chromium から採取する。リダイレクト、cookie は未対応。gzip と deflate の応答は展開する。本文は UTF-8 の HTML として解釈する(「外部クレート」の文字コードの項)。`wait` は仕様どおりで、省略時は `none`)
+- `browsingContext.navigate`(`http:`、`https:`(Linux と macOS / iOS)、`about:blank`。URL は WHATWG URL のパーサで読む。Chromium と同じく現在の文書を基準にはせず、相対 URL は `invalid argument`。IDNA、IPv6、`file:`、認証情報つきの URL は未対応で `unknown error`。期待値は `bun tools/url-capture.ts` で Chromium から採取する。リダイレクトは追う(下の「リダイレクト」)。gzip と deflate の応答は展開する。本文は UTF-8 の HTML として解釈する(「外部クレート」の文字コードの項)。`wait` は仕様どおりで、省略時は `none`)
 - `script.evaluate` / `script.callFunction` / `script.disown` / `script.getRealms`(値の直列化は下の「スクリプトの値の受け渡し」。`awaitPromise: true` なら、スクリプトが作った Promise(Chromium と同じく `then` を持つもの全般)が決着するまで応答を待つ。待っているあいだも他のコマンドは処理される。文書がナビゲーションで入れ替わると `unknown error`、コンテキストが閉じられると `no such frame` で終わる。サンドボックスは未対応)
 - `browsingContext.getTree` は iframe の子コンテキストを入れ子で返す(下の「iframe」)
+- `storage.getCookies` / `storage.setCookie` / `storage.deleteCookies`(下の「cookie」)
 - `browsingContext.reload`(`ignoreCache` は受け取るだけ: キャッシュが無いので常に取り直す) / `browsingContext.traverseHistory`(下の「履歴」)
 - イベント: `browsingContext.contextCreated` / `browsingContext.contextDestroyed` / `navigationStarted` / `navigationCommitted` / `fragmentNavigated` / `historyUpdated` / `navigationFailed` / `navigationAborted` / `domContentLoaded` / `load`
 
@@ -143,6 +144,31 @@ BiDi:
 - `pushState` の状態は文書より長生きするので、文字列にして持つ(プレリュードの `serializeState`)。JSON で書けるものに加えて `undefined`、`NaN` など、`Date`、`Map`、`Set`、`BigInt` は元どおりに戻る。循環は `DataCloneError`、それ以外のクラスのオブジェクトはただのオブジェクトになる。
 - 未対応: `pageshow` / `pagehide` / `beforeunload` / `unload`、Navigation API(`window.navigation`)、`history.scrollRestoration` の効果(スクロールが無いので覚えるだけ)、iframe の中の遷移を親の履歴に入れること(iframe は自分の履歴を持つ)。
 
+## cookie
+
+cookie は `net/cookie.rs` の `Jar` が持つ。エンジンに 1 つで、すべてのコンテキストが共有する(ユーザーコンテキストは 1 つ)。エンジンが動いている間だけのもので、保存はしない。
+
+- **要求を出すのは 1 か所**(`runtime.rs` の `dispatch`)。だれのための要求か(`Asker`: 頼んだ文書、トップレベルの文書のサイト、種類、cookie を伴うか)から、付ける `Cookie` と `Sec-Fetch-Site` / `-Mode` / `-Dest` / `-User` を決める。リダイレクトの先への要求も同じ場所を通り、応答(リダイレクトの応答も)の `Set-Cookie` は `receive` の入り口で取り込む。
+- 受け取るときの検査(`Domain` が要求のホストに合うか、Public Suffix でないか、`Secure` は安全な接続からか、`__Secure-` / `__Host-` の条件、`SameSite=None` は `Secure` が必須、大きさの上限、有効期限は長くても 400 日)と、送るときの選別(ホスト、パス、`Secure`、`HttpOnly`、`SameSite`)は RFC 6265bis と Chromium の実測による。
+- `SameSite`: 属性の無い cookie は `Lax` として扱う。別サイトからのトップレベルの遷移には `Lax` まで(GET のとき)、別サイトのページが読み込むものや `fetch` には `None` だけが付く。BiDi の `navigate` など利用者が始めた遷移は同一サイト扱い。Chromium の「Lax + POST」(属性の無い cookie は、作られて 2 分以内なら別サイトからの POST にも付く)も同じにしてある。
+- `document.cookie` は、ページが `Jar` を共有して直接読み書きする(ホスト操作 `cookie` / `setCookie`)。`HttpOnly` の cookie は見えず、置き換えられない。
+- BiDi の `storage` モジュール: cookie は分割しない(partitioned cookie は未対応)。`partition` に `sourceOrigin` があれば、Chromium と同じく「そこには何も無い」として扱い、`setCookie` は `unsupported operation`。Chromium に合わせた点: 属性の無い cookie の `sameSite` は `"none"` と報告する。ドメイン全体の cookie は `domain` を先頭の `.` つきで表し、フィルターもその表記で比べる。
+- 仕様のとおりにして Chromium と違う点: 引数の型が違えば `invalid argument`、知らない `userContext` は `no such user context`(Chromium は空の結果や別のエラーを返す)。`SameSite=None` で `Secure` でない cookie の `setCookie` は `unable to set cookie`(Chromium は成功を返して何も保存しない)。
+- 未対応: partitioned cookie(`Partitioned`)、cookie の個数の上限、サードパーティ cookie の制限(Chromium 159 の既定と同じく制限しない)、base64 で渡された値、iframe の中の文書の細かい扱い(トップレベルとサイトが同じかどうかだけを見る)。
+
+### サイトの判定と Public Suffix List
+
+`app.example.co.uk` と `api.example.co.uk` が同じサイトかどうか、`Domain=co.uk` を拒否すべきかどうかは、Public Suffix List で決まる(`net/site.rs`)。#83 の決定で、リストを変換した表を自作のデータとしてバイナリに持つ。
+
+- 表は `crates/kasumi-engine/src/net/public_suffix_list.deflate`。リストの規則(ICANN とプライベートの両方。Chromium と同じ)を ASCII にして並べ、DEFLATE で圧縮したもの(約 48 KB)。初めて使うときに自作の inflate で展開し(約 150 KB)、行の二分探索で引く。
+- 作り直すのは `bun tools/psl-update.ts`(テストではないので外部に取りに行く)。手で編集しない。
+- 表は Mozilla Public License 2.0(`public_suffix_list.md`)。
+- `Sec-Fetch-*` は、Chromium と同じく信頼できる宛先(https と、このマシン)にだけ送る。`Sec-Fetch-Site` はリダイレクトの経路全体で最も遠い関係を言う。`Sec-Fetch-User` はマウスやキーボードの操作が始めた遷移と、BiDi のコマンドによる遷移に付く。
+
+正しさは Chromium との一致で確かめる: `fixtures/cookie-session` のサーバーを TLS ありとなしで立て、`tests/bidi/cookie.cases.ts` の手順を両方で踏んで、サーバーに届いた要求(`Cookie` と `Sec-Fetch-*`)、`document.cookie`、最後に残った cookie を比べる(記録は `bun tools/cookie-capture.ts`)。`*.example.test` や `*.co.uk` の名前は、kasumi では `KASUMI_RESOLVE`、Chromium では `--host-resolver-rules` でこのマシンに向ける。
+
+- **`KASUMI_RESOLVE`**(テスト用): `"*.test=127.0.0.1,name=address"` の形で、名前を別の名前やアドレスに接続させる。名前解決のないテスト環境のためのもので、TLS の証明書の照合も接続先の名前で行われる。
+
 ## リダイレクト
 
 HTTP のリダイレクト(301 / 302 / 303 / 307 / 308 で `Location` があるもの)は、応答を受け取る 1 か所(`runtime.rs` の `redirected`)で追う。文書、スクリプト、スタイルシートは 20 回まで追い、それを超えるか、行き先が http(s) でなければ失敗にする。`Location` にフラグメントが無ければ、もとの URL のフラグメントを引き継ぐ。ナビゲーションの結果の URL と、以後の `load` などのイベントの URL は行き着いた先になる(`navigationStarted` だけは頼まれた URL)。`fetch` のリダイレクトは、CORS の規則があるので `net/fetch.rs` の `follow` が決める。
@@ -160,7 +186,8 @@ HTTP のリダイレクト(301 / 302 / 303 / 307 / 308 で `Location` がある�
 
 - 仕様と違って Chromium に合わせた点: `Access-Control-Allow-Headers: *` は `Authorization` も許す。
 - リダイレクトは追う(301 / 302 / 303 / 307 / 308、20 回まで)。メソッドの書き換え、別オリジンをまたいだときの `Origin: null`、`Authorization` の除去、`redirect: "error"` / `"manual"` は Chromium と一致を確認済み。
-- 未対応: cookie などの資格情報(送らない。`credentials: "include"` のときの許可の判定だけは行う。#29)、`Sec-Fetch-*` ヘッダー(same-site の判定に Public Suffix List が要る)、テキスト以外の本文、`XMLHttpRequest`、ストリーミング(いずれも #21 の続き)。
+- cookie と `Sec-Fetch-*` ヘッダーは、`fetch` に限らずすべての要求にイベントループが付ける(下の「cookie」)。`credentials` は cookie を送るか・受け取るかを決める。
+- 未対応: テキスト以外の本文、`XMLHttpRequest`、ストリーミング(いずれも #21 の続き)。
 
 ## スクリプトの値の受け渡し
 

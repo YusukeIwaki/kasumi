@@ -16,13 +16,15 @@ use kasumi_tls::{Reactor, Waker};
 
 use crate::dom::{Document, NodeData, NodeId};
 use crate::js::{self, HistoryView, Move, Page, Stylesheet};
+use crate::net::cookie::{self, Jar};
 use crate::net::encoding;
-use crate::net::fetch::{Allowance, Exposure, Fetch, Redirect};
+use crate::net::fetch::{Allowance, Exposure, Fetch, Mode, Redirect};
 use crate::net::http::{Client, RequestId, Response};
+use crate::net::site;
 use crate::net::url::{self, Url, UrlError};
 use crate::style::AuthorStyles;
 use crate::{
-    AxNode, ContextId, ContextInfo, EngineError, Event, HelperCall, HistoryInfo, JsValue,
+    AxNode, ContextId, ContextInfo, Cookie, EngineError, Event, HelperCall, HistoryInfo, JsValue,
     KeyAction, NavigationInfo, NavigationWait, PointerAction, Result, a11y, html, layout, paint,
 };
 
@@ -41,6 +43,9 @@ pub(crate) enum Request {
     Navigate(ContextId, String, NavigationWait, NavigationReply),
     Reload(ContextId, NavigationWait, NavigationReply),
     Traverse(ContextId, i64, Sender<Result<()>>),
+    Cookies(Sender<Vec<Cookie>>),
+    SetCookie(Box<Cookie>, Sender<Result<()>>),
+    DeleteCookies(Box<dyn Fn(&Cookie) -> bool + Send>, Sender<()>),
     AccessibilityTree(ContextId, Sender<Result<AxNode>>),
     Screenshot(ContextId, bool, Option<crate::Clip>, Sender<Result<Vec<u8>>>),
     Pointer(ContextId, Vec<PointerAction>, Sender<Result<()>>),
@@ -69,6 +74,178 @@ struct Sent {
     referrer: Url,
     /// The form's data, if it is posted.
     post: Option<js::Post>,
+    /// The user set the navigation off.
+    user: bool,
+}
+
+/// What a request is for, as servers are told (`Sec-Fetch-Dest`).
+#[derive(Clone, Copy, PartialEq)]
+enum Dest {
+    Document,
+    Iframe,
+    Script,
+    Style,
+    /// A request of a script.
+    Empty,
+}
+
+/// How far a URL is from the document that asks for it (`Sec-Fetch-Site`).
+#[derive(Clone, Copy, PartialEq, PartialOrd)]
+enum Distance {
+    SameOrigin,
+    SameSite,
+    CrossSite,
+}
+
+/// On whose behalf a request is made. This decides which cookies go with
+/// it and what the `Sec-Fetch-*` headers say (Fetch Metadata Request Headers).
+#[derive(Clone)]
+struct Asker {
+    /// The document that makes the request. `None`: the user does.
+    document: Option<Url>,
+    /// The site of the top-level document that the response is for. `None`:
+    /// the response is to be the top-level document itself.
+    top: Option<String>,
+    dest: Dest,
+    /// `Sec-Fetch-Mode`.
+    mode: &'static str,
+    /// Whether cookies go with the request and are taken from the response.
+    credentials: bool,
+    /// The user set a navigation off.
+    user: bool,
+    /// The farthest the request has been from the document: redirects count.
+    farthest: Distance,
+}
+
+impl Asker {
+    /// A navigation of a context to a document. `top`: the site of the
+    /// top-level document, when the context is an iframe's.
+    fn navigation(document: Option<Url>, top: Option<String>, user: bool) -> Asker {
+        let dest = if top.is_some() { Dest::Iframe } else { Dest::Document };
+        let farthest = Distance::SameOrigin;
+        Asker { document, top, dest, mode: "navigate", credentials: true, user, farthest }
+    }
+
+    /// A request for something the page's document needs.
+    fn resource(page: &Page, dest: Dest, mode: &'static str) -> Asker {
+        Asker {
+            document: page.url.clone(),
+            top: Some(page.top_site()),
+            dest,
+            mode,
+            credentials: true,
+            user: false,
+            farthest: Distance::SameOrigin,
+        }
+    }
+
+    /// How a request to `url` relates to the top-level document, as the
+    /// `SameSite` attribute of cookies sees it.
+    fn cookie_context(&self, method: &str, url: &Url) -> cookie::Context {
+        let same = |document: &Url| site::of(document) == site::of(url);
+        match (&self.top, &self.document) {
+            (None, None) => cookie::Context::SameSite,
+            (None, Some(document)) if same(document) => cookie::Context::SameSite,
+            (None, Some(_)) if matches!(method, "GET" | "HEAD") => cookie::Context::LaxNavigation,
+            (None, Some(_)) => cookie::Context::UnsafeNavigation,
+            (Some(top), document) => {
+                let within = site::of(url) == *top && document.as_ref().is_none_or(same);
+                if within { cookie::Context::SameSite } else { cookie::Context::CrossSite }
+            }
+        }
+    }
+
+    /// Adds what the request to `url` carries on behalf of the asker: its
+    /// cookies and, to where they can be trusted to arrive, `Sec-Fetch-*`.
+    fn sign(
+        &mut self,
+        jar: &RefCell<Jar>,
+        method: &str,
+        url: &Url,
+        headers: &mut Vec<(String, String)>,
+    ) {
+        if let Some(document) = &self.document {
+            let distance = if document.origin() == url.origin() {
+                Distance::SameOrigin
+            } else if site::of(document) == site::of(url) {
+                Distance::SameSite
+            } else {
+                Distance::CrossSite
+            };
+            if distance > self.farthest {
+                self.farthest = distance;
+            }
+        }
+        let mut add = |name: &str, value: &str| headers.push((name.to_owned(), value.to_owned()));
+        if site::is_trustworthy(url) {
+            add(
+                "Sec-Fetch-Site",
+                match (&self.document, self.farthest) {
+                    (None, _) => "none",
+                    (_, Distance::SameOrigin) => "same-origin",
+                    (_, Distance::SameSite) => "same-site",
+                    (_, Distance::CrossSite) => "cross-site",
+                },
+            );
+            add("Sec-Fetch-Mode", self.mode);
+            if self.user && matches!(self.dest, Dest::Document | Dest::Iframe) {
+                add("Sec-Fetch-User", "?1");
+            }
+            add(
+                "Sec-Fetch-Dest",
+                match self.dest {
+                    Dest::Document => "document",
+                    Dest::Iframe => "iframe",
+                    Dest::Script => "script",
+                    Dest::Style => "style",
+                    Dest::Empty => "empty",
+                },
+            );
+        }
+        if self.credentials {
+            let context = self.cookie_context(method, url);
+            if let Some(cookies) = jar.borrow_mut().header(url, context, cookie::now()) {
+                add("Cookie", &cookies);
+            }
+        }
+    }
+
+    /// Takes in the cookies a response from `url` sets.
+    fn receive(&self, jar: &RefCell<Jar>, method: &str, url: &Url, response: &Response) {
+        if !self.credentials {
+            return;
+        }
+        // The response to a top-level navigation may set any cookie.
+        let context = match self.top {
+            None => cookie::Context::SameSite,
+            Some(_) => self.cookie_context(method, url),
+        };
+        for (name, value) in &response.headers {
+            if name == "set-cookie" {
+                jar.borrow_mut().receive(url, value, true, context, cookie::now());
+            }
+        }
+    }
+}
+
+/// Sends a request on behalf of `asker`. Every request of the engine starts
+/// here.
+fn dispatch(
+    client: &mut Client,
+    jar: &RefCell<Jar>,
+    asker: &mut Asker,
+    method: &str,
+    url: &Url,
+    mut headers: Vec<(String, String)>,
+    body: &[u8],
+) -> RequestId {
+    asker.sign(jar, method, url, &mut headers);
+    client.request(method, url, &headers, body)
+}
+
+/// The headers of a GET request for a document or one of its resources.
+fn plain() -> Vec<(String, String)> {
+    vec![("Accept".to_owned(), DOCUMENT_ACCEPT.to_owned())]
 }
 
 impl Sent {
@@ -102,13 +279,16 @@ struct Load {
     purpose: Purpose,
     /// What was asked for last: after a redirect, where it led.
     url: Url,
+    /// Its method. After a redirect it may be another than at first.
+    method: String,
     /// How many redirects have been followed.
     redirects: u8,
+    asker: Asker,
 }
 
 impl Load {
-    fn new(context: ContextId, purpose: Purpose, url: Url) -> Load {
-        Load { context, purpose, url, redirects: 0 }
+    fn new(context: ContextId, purpose: Purpose, url: Url, method: &str, asker: Asker) -> Load {
+        Load { context, purpose, url, method: method.to_owned(), redirects: 0, asker }
     }
 }
 
@@ -136,6 +316,9 @@ impl Request {
             | Request::AcceptInsecureCertificates(_)
             | Request::CreateContext(_)
             | Request::Contexts(_)
+            | Request::Cookies(_)
+            | Request::SetCookie(..)
+            | Request::DeleteCookies(..)
             | Request::Context(..) => None,
             Request::CloseContext(id, _)
             | Request::Navigate(id, ..)
@@ -402,6 +585,8 @@ enum Purpose {
 
 struct Runtime {
     client: Client,
+    /// The cookies. Pages share it, for `document.cookie`.
+    jar: Rc<RefCell<Jar>>,
     contexts: Vec<BrowsingContext>,
     /// The contexts of iframes that have not been loaded.
     frames: Vec<Frame>,
@@ -448,8 +633,14 @@ pub(crate) fn spawn() -> (Sender<Request>, Waker) {
             {
                 client.idle_timeout = Duration::from_millis(ms);
             }
+            // "*.test=127.0.0.1,name=address": see `Client::resolve`.
+            if let Ok(rules) = std::env::var("KASUMI_RESOLVE") {
+                let rules = rules.split(',').filter_map(|rule| rule.trim().split_once('='));
+                client.resolve = rules.map(|(name, to)| (name.to_owned(), to.to_owned())).collect();
+            }
             let mut runtime = Runtime {
                 client,
+                jar: Rc::default(),
                 contexts: Vec::new(),
                 frames: Vec::new(),
                 deferred: HashMap::new(),
@@ -546,6 +737,17 @@ impl Runtime {
             Request::Traverse(id, delta, reply) => {
                 let _ = reply.send(self.traverse(&id, delta));
             }
+            Request::Cookies(reply) => {
+                let _ = reply.send(self.jar.borrow_mut().all(cookie::now()));
+            }
+            Request::SetCookie(cookie, reply) => {
+                let stored = self.jar.borrow_mut().store(*cookie, None, cookie::now());
+                let _ = reply.send(stored.map_err(EngineError::CookieRefused));
+            }
+            Request::DeleteCookies(matching, reply) => {
+                self.jar.borrow_mut().delete(&*matching);
+                let _ = reply.send(());
+            }
             Request::AccessibilityTree(id, reply) => match self.styles(&id) {
                 Ok(Some(author)) => {
                     let _ = reply.send(self.context(&id).map(|context| {
@@ -632,8 +834,10 @@ impl Runtime {
                                 ("keyUp", key, code)
                             }
                         };
+                        context.page.borrow_mut().user_active = true;
                         context
                             .fire(function, &format!("{}, {}", js_string(&key), js_string(&code)));
+                        context.page.borrow_mut().user_active = false;
                     }
                 }));
             }
@@ -725,7 +929,9 @@ impl Runtime {
             aborted.extend(page.aborted.drain(..).map(|script| (context.info.id.clone(), script)));
         }
         for (id, script, fetch) in started {
-            self.launch(id, script, fetch);
+            let Ok(context) = self.context(&id) else { continue };
+            let asker = Asker::resource(&context.page.borrow(), Dest::Empty, "cors");
+            self.launch(id, script, fetch, asker);
         }
         for (id, script) in aborted {
             let client = &mut self.client;
@@ -742,7 +948,7 @@ impl Runtime {
 
     /// Starts a request of a script, or its next leg after a redirect: sends
     /// it, asks the other origin first, or refuses.
-    fn launch(&mut self, id: ContextId, script: u64, fetch: Box<Fetch>) {
+    fn launch(&mut self, id: ContextId, script: u64, fetch: Box<Fetch>, mut asker: Asker) {
         if let Some(reason) = fetch.refusal() {
             self.fail_request(&id, script, &fetch, &reason);
         } else if fetch.needs_preflight()
@@ -751,12 +957,24 @@ impl Runtime {
                 .get(&(fetch.origin.clone(), fetch.url.href.clone()))
                 .is_some_and(|allowance| allowance.covers(&fetch))
         {
-            let request =
-                self.client.request("OPTIONS", &fetch.url, &fetch.preflight_headers(), &[]);
+            // A preflight carries no cookies (Fetch §4.8 step 1).
+            asker.mode = "cors";
+            asker.credentials = false;
+            let headers = fetch.preflight_headers();
+            let request = dispatch(
+                &mut self.client,
+                &self.jar,
+                &mut asker,
+                "OPTIONS",
+                &fetch.url,
+                headers,
+                &[],
+            );
             let url = fetch.url.clone();
-            self.fetches.insert(request, Load::new(id, Purpose::Preflight(script, fetch), url));
+            let purpose = Purpose::Preflight(script, fetch);
+            self.fetches.insert(request, Load::new(id, purpose, url, "OPTIONS", asker));
         } else {
-            self.send(&id, script, fetch);
+            self.send(&id, script, fetch, asker);
         }
     }
 
@@ -797,7 +1015,7 @@ impl Runtime {
                         }
                     }
                     Redirect::Follow => match fetch.follow(redirect, &location) {
-                        Ok(()) => self.launch(id, script, fetch),
+                        Ok(()) => self.launch(id, script, fetch, load.asker),
                         Err(reason) => self.fail_request(&id, script, &fetch, &reason),
                     },
                 }
@@ -821,6 +1039,7 @@ impl Runtime {
                     navigation.url = next.href.clone();
                     navigation.stage = Stage::Requested(Some(next.clone()));
                 }
+                let (client, jar, asker) = (&mut self.client, &self.jar, &mut load.asker);
                 let request = match &mut load.purpose {
                     Purpose::Document(Some(sent)) => {
                         // Only 307 and 308 send the form again; the others
@@ -829,9 +1048,10 @@ impl Runtime {
                             sent.post = None;
                         }
                         let (method, headers, body) = sent.request(&next);
-                        self.client.request(method, &next, &headers, body)
+                        load.method = method.to_owned();
+                        dispatch(client, jar, asker, method, &next, headers, body)
                     }
-                    _ => self.client.get(&next),
+                    _ => dispatch(client, jar, asker, "GET", &next, plain(), &[]),
                 };
                 load.url = next;
                 load.redirects += 1;
@@ -842,12 +1062,20 @@ impl Runtime {
     }
 
     /// Sends a request of a script that may be sent.
-    fn send(&mut self, id: &str, script: u64, fetch: Box<Fetch>) {
+    fn send(&mut self, id: &str, script: u64, fetch: Box<Fetch>, mut asker: Asker) {
         let body = fetch.body.as_deref().unwrap_or_default();
+        asker.mode = match fetch.mode {
+            Mode::Cors => "cors",
+            Mode::NoCors => "no-cors",
+            Mode::SameOrigin => "same-origin",
+        };
+        asker.credentials = fetch.includes_credentials();
+        let (method, headers) = (fetch.method.clone(), fetch.request_headers());
         let request =
-            self.client.request(&fetch.method, &fetch.url, &fetch.request_headers(), body);
+            dispatch(&mut self.client, &self.jar, &mut asker, &method, &fetch.url, headers, body);
         let url = fetch.url.clone();
-        self.fetches.insert(request, Load::new(id.to_owned(), Purpose::Script(script, fetch), url));
+        let purpose = Purpose::Script(script, fetch);
+        self.fetches.insert(request, Load::new(id.to_owned(), purpose, url, &method, asker));
     }
 
     /// Tells a script that its request failed. Like a browser, it does not
@@ -1177,7 +1405,15 @@ impl Runtime {
         });
         let target = match source {
             _ if !load => return,
-            FrameSource::Url(target) => Target::Fetch(target),
+            // The document of the parent asks for it.
+            FrameSource::Url(target) => match &base {
+                Some(parent) => {
+                    let (origin, referrer) = (parent.origin(), parent.clone());
+                    let sent = Sent { origin, referrer, post: None, user: false };
+                    Target::Follow(target, Box::new(sent))
+                }
+                None => Target::Fetch(target),
+            },
             FrameSource::Inline(source) => {
                 Target::Inline { url: "about:srcdoc".into(), base, source }
             }
@@ -1266,6 +1502,15 @@ impl Runtime {
             _ => Handling::Push,
         };
         self.start_navigation(id, target, handling, wait, reply);
+    }
+
+    /// The site of the top-level document that the context is shown in.
+    fn top_site(&self, id: &str) -> String {
+        let mut context = self.contexts.iter().find(|context| context.info.id == id);
+        while let Some(parent) = context.and_then(|context| context.info.parent.as_deref()) {
+            context = self.contexts.iter().find(|context| context.info.id == parent);
+        }
+        context.map_or("null".into(), |context| context.page.borrow().top_site())
     }
 
     /// Fetches the document of the history entry at `index` again and shows
@@ -1389,10 +1634,18 @@ impl Runtime {
         }
         navigation.reached(NavigationWait::Started, &info);
 
+        // The top-level document of an iframe's context decides its cookies.
+        let top = match self.context(id) {
+            Ok(context) if context.info.parent.is_some() => Some(self.top_site(id)),
+            _ => None,
+        };
         match target {
             Target::Fetch(target) => {
-                let request = self.client.get(&target);
-                let load = Load::new(id.to_owned(), Purpose::Document(None), target.clone());
+                let mut asker = Asker::navigation(None, top, true);
+                let (client, jar) = (&mut self.client, &self.jar);
+                let request = dispatch(client, jar, &mut asker, "GET", &target, plain(), &[]);
+                let purpose = Purpose::Document(None);
+                let load = Load::new(id.to_owned(), purpose, target.clone(), "GET", asker);
                 self.fetches.insert(request, load);
                 navigation.stage = Stage::Requested(Some(target));
                 if let Ok(context) = self.context(id) {
@@ -1400,9 +1653,12 @@ impl Runtime {
                 }
             }
             Target::Follow(target, sent) => {
+                let mut asker = Asker::navigation(Some(sent.referrer.clone()), top, sent.user);
                 let (method, headers, body) = sent.request(&target);
-                let request = self.client.request(method, &target, &headers, body);
-                let load = Load::new(id.to_owned(), Purpose::Document(Some(sent)), target.clone());
+                let (client, jar) = (&mut self.client, &self.jar);
+                let request = dispatch(client, jar, &mut asker, method, &target, headers, body);
+                let purpose = Purpose::Document(Some(sent));
+                let load = Load::new(id.to_owned(), purpose, target.clone(), method, asker);
                 self.fetches.insert(request, load);
                 navigation.stage = Stage::Requested(Some(target));
                 if let Ok(context) = self.context(id) {
@@ -1454,12 +1710,16 @@ impl Runtime {
     /// A response has arrived, or its request has failed.
     fn receive(&mut self, request: RequestId, response: std::result::Result<Response, String>) {
         let Some(load) = self.fetches.remove(&request) else { return };
+        // Whatever the response is, and wherever it leads, it may set cookies.
+        if let Ok(response) = &response {
+            load.asker.receive(&self.jar, &load.method, &load.url, response);
+        }
         // HTTP redirects are followed here, whatever the response is for.
         let (load, response) = match self.redirected(load, response) {
             Some(received) => received,
             None => return,
         };
-        let Load { context: id, purpose, .. } = load;
+        let Load { context: id, purpose, asker, .. } = load;
         let Ok(context) = self.context(&id) else { return };
         // A subresource that cannot be loaded contributes nothing.
         let page_url = context.info.url.clone();
@@ -1520,7 +1780,7 @@ impl Runtime {
                     Ok(allowance) => {
                         let key = (fetch.origin.clone(), fetch.url.href.clone());
                         self.preflights.insert(key, allowance);
-                        self.send(&id, script, fetch);
+                        self.send(&id, script, fetch, asker);
                     }
                     Err(reason) => self.fail_request(&id, script, &fetch, &reason),
                 }
@@ -1575,6 +1835,7 @@ impl Runtime {
         self.abandon_answers(id, || EngineError::DocumentUnloaded);
         self.next_realm += 1;
         let realm_id = self.next_realm;
+        let (jar, top_site) = (self.jar.clone(), self.top_site(id));
         let Ok(context) = self.context(id) else { return };
         let Some(navigation) = &mut context.navigation else { return };
         let Stage::Requested(target) = &mut navigation.stage else { return };
@@ -1583,7 +1844,8 @@ impl Runtime {
         // Outside of `Parser::run`, the tree under construction lives in the
         // page, where scripts and other requests find it.
         let mut parser = html::Parser::new(source);
-        let mut page = Page { url: target, ..Page::default() };
+        let top_site = context.info.parent.is_some().then_some(top_site);
+        let mut page = Page { url: target, jar, top_site, ..Page::default() };
         std::mem::swap(parser.document_mut(), &mut page.document);
         // The history takes the document in.
         let history = &mut context.history;
@@ -1655,8 +1917,12 @@ impl Runtime {
                     }
                 }
                 Some(Script::External { url, defer: false }) => {
-                    let request = self.client.get(&url);
-                    let load = Load::new(id.to_owned(), Purpose::BlockingScript(script), url);
+                    let mut asker =
+                        Asker::resource(&context.page.borrow(), Dest::Script, "no-cors");
+                    let (client, jar) = (&mut self.client, &self.jar);
+                    let request = dispatch(client, jar, &mut asker, "GET", &url, plain(), &[]);
+                    let purpose = Purpose::BlockingScript(script);
+                    let load = Load::new(id.to_owned(), purpose, url, "GET", asker);
                     self.fetches.insert(request, load);
                     navigation.stage = match navigation.stage {
                         Stage::Parsing { parser, .. } => Stage::Parsing { parser, blocked: true },
@@ -1665,9 +1931,13 @@ impl Runtime {
                 }
                 Some(Script::External { url, defer: true }) => {
                     let list = self.deferred.entry(id.to_owned()).or_default();
-                    let request = self.client.get(&url);
+                    let mut asker =
+                        Asker::resource(&context.page.borrow(), Dest::Script, "no-cors");
+                    let (client, jar) = (&mut self.client, &self.jar);
+                    let request = dispatch(client, jar, &mut asker, "GET", &url, plain(), &[]);
                     let purpose = Purpose::DeferredScript(list.len());
-                    self.fetches.insert(request, Load::new(id.to_owned(), purpose, url));
+                    let load = Load::new(id.to_owned(), purpose, url, "GET", asker);
+                    self.fetches.insert(request, load);
                     list.push(Deferred::Loading(script));
                 }
             }
@@ -1756,7 +2026,9 @@ impl Runtime {
             };
             // Nothing is laid out where the pointer is: nothing to tell.
             if let Some(target) = target {
+                context.page.borrow_mut().user_active = true;
                 context.fire(function, &format!("{}, {x}, {y}, {button}", target.index()));
+                context.page.borrow_mut().user_active = false;
             }
         }
         Ok(())
@@ -1811,7 +2083,8 @@ impl Runtime {
                 let target = match &page.url {
                     Some(referrer) => {
                         let (origin, referrer) = (referrer.origin(), referrer.clone());
-                        let sent = Sent { origin, referrer, post: submission.post };
+                        let (post, user) = (submission.post, submission.user);
+                        let sent = Sent { origin, referrer, post, user };
                         Target::Follow(submission.url, Box::new(sent))
                     }
                     None => Target::Fetch(submission.url),
@@ -2060,9 +2333,10 @@ fn request_stylesheets(
             continue;
         }
         page.stylesheets.insert(target.href.clone(), Stylesheet::Loading);
-        let request = client.get(&target);
+        let mut asker = Asker::resource(page, Dest::Style, "no-cors");
+        let request = dispatch(client, &page.jar, &mut asker, "GET", &target, plain(), &[]);
         let purpose = Purpose::Stylesheet(target.href.clone());
-        fetches.insert(request, Load::new(context.info.id.clone(), purpose, target));
+        fetches.insert(request, Load::new(context.info.id.clone(), purpose, target, "GET", asker));
     }
     styles
 }

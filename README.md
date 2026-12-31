@@ -16,8 +16,8 @@ AI エージェントが使うための超軽量ブラウザエンジン。
 
 開発の初期。静的なページと、スクリプトが DOM を組み立てるページなら、開いて a11y ツリーと画面イメージを取れる。
 
-- できること: `http:` / `https:`(TLS は今のところ Linux だけ)のページを開く。HTML のパース、CSS のカスケード、外部スクリプトとタイマーの実行、DOM API の基本。a11y ツリー(`kasumi:accessibility.getTree`)とスクリーンショット。`script.evaluate` / `script.callFunction`。
-- まだできないこと: クリックやキー入力(`input.performActions`)、リンクやフォームによる遷移とリダイレクト、cookie、`fetch` / XMLHttpRequest、ES modules、WebSocket、画像のデコード(灰色の箱になる)、UTF-8 以外の文字コード。
+- できること: `http:` / `https:`(TLS は今のところ Linux だけ)のページを開く。HTML のパース、CSS のカスケード、外部スクリプトとタイマーの実行、DOM API の基本。a11y ツリー(`kasumi:accessibility.getTree`)とスクリーンショット。`script.evaluate` / `script.callFunction`。クリックとキー入力(`input.performActions`)、リンク・フォーム・履歴による遷移とリダイレクト、cookie(`storage` モジュール)、`fetch`。
+- まだできないこと: XMLHttpRequest、ES modules、WebSocket、画像のデコード(灰色の箱になる)、UTF-8 以外の文字コード。
 
 そのため、React / Next.js のサイトはまだ操作できない。対応している BiDi のコマンドと細かい制限は [docs/architecture.md](docs/architecture.md) の「現在の実装範囲」。
 
@@ -90,3 +90,5 @@ Linux では `libjavascriptcoregtk-4.1-dev`、`libssl-dev`、`pkg-config` が必
 ## ライセンス
 
 [MIT](LICENSE)。JavaScriptCore は別ライセンス(LGPL)で、kasumi には含めず動的リンクする。
+
+バイナリには [Public Suffix List](https://publicsuffix.org/) を変換した表が入っている。この表は Mozilla Public License 2.0 で提供される([crates/kasumi-engine/src/net/public_suffix_list.md](crates/kasumi-engine/src/net/public_suffix_list.md))。

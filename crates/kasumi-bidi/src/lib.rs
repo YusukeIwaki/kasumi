@@ -159,6 +159,7 @@ impl Session {
             "browsingContext" => modules::browsing_context::dispatch(self, name, params),
             "script" => modules::script::dispatch(self, name, params),
             "input" => modules::input::dispatch(self, name, params),
+            "storage" => modules::storage::dispatch(self, name, params),
             "kasumi:accessibility" => modules::kasumi_accessibility::dispatch(self, name, params),
             _ => Err(unknown()),
         }

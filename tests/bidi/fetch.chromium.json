@@ -25,7 +25,10 @@
           "target": "/api?case=same+origin%3A+GET",
           "headers": {
             "accept": "*/*",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": ""
         }
@@ -55,7 +58,10 @@
           "target": "/api?relative=1",
           "headers": {
             "accept": "*/*",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": ""
         }
@@ -89,7 +95,10 @@
           "target": "/api?case=same+origin%3A+all+response+headers+are+readable&xheader=seen",
           "headers": {
             "accept": "*/*",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": ""
         }
@@ -122,7 +131,10 @@
             "content-length": "5",
             "content-type": "text/plain;charset=UTF-8",
             "origin": "{A}",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": "hello"
         }
@@ -156,6 +168,9 @@
             "content-type": "application/json",
             "origin": "{A}",
             "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin",
             "x-custom": "1"
           },
           "body": "{\"a\":1}"
@@ -189,7 +204,10 @@
             "content-length": "14",
             "content-type": "application/x-www-form-urlencoded;charset=UTF-8",
             "origin": "{A}",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": "q=a+b&r=%C3%A9"
         }
@@ -239,7 +257,10 @@
             "content-length": "1",
             "content-type": "text/plain;charset=UTF-8",
             "origin": "{A}",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": "x"
         },
@@ -250,7 +271,10 @@
           "headers": {
             "accept": "*/*",
             "origin": "{A}",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": ""
         }
@@ -280,7 +304,10 @@
           "target": "/api?case=same+origin%3A+HEAD",
           "headers": {
             "accept": "*/*",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": ""
         }
@@ -310,7 +337,10 @@
           "target": "/api?case=same+origin%3A+status+404&status=404",
           "headers": {
             "accept": "*/*",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": ""
         }
@@ -340,7 +370,10 @@
           "target": "/api?case=same+origin%3A+status+204&status=204",
           "headers": {
             "accept": "*/*",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": ""
         }
@@ -373,7 +406,10 @@
             "content-length": "1",
             "content-type": "text/plain;charset=UTF-8",
             "origin": "{A}",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": "x"
         }
@@ -404,6 +440,9 @@
           "headers": {
             "accept": "*/*",
             "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin",
             "x-custom": "kept"
           },
           "body": ""
@@ -420,7 +459,10 @@
           "target": "/api?case=same+origin%3A+json%28%29",
           "headers": {
             "accept": "*/*",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": ""
         }
@@ -442,7 +484,10 @@
           "target": "/api?case=same+origin%3A+a+body+can+be+read+once",
           "headers": {
             "accept": "*/*",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": ""
         }
@@ -462,7 +507,10 @@
           "target": "/api?case=same+origin%3A+clone%28%29",
           "headers": {
             "accept": "*/*",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": ""
         }
@@ -481,7 +529,10 @@
           "headers": {
             "accept": "*/*",
             "origin": "{A}",
-            "referer": "{A}/"
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
           },
           "body": ""
         }
@@ -512,7 +563,10 @@
           "headers": {
             "accept": "*/*",
             "origin": "{A}",
-            "referer": "{A}/"
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
           },
           "body": ""
         }
@@ -543,7 +597,10 @@
           "headers": {
             "accept": "*/*",
             "origin": "{A}",
-            "referer": "{A}/"
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
           },
           "body": ""
         }
@@ -562,7 +619,10 @@
           "headers": {
             "accept": "*/*",
             "origin": "{A}",
-            "referer": "{A}/"
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
           },
           "body": ""
         }
@@ -597,7 +657,10 @@
           "headers": {
             "accept": "*/*",
             "origin": "{A}",
-            "referer": "{A}/"
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
           },
           "body": ""
         }
@@ -640,7 +703,10 @@
           "headers": {
             "accept": "*/*",
             "origin": "{A}",
-            "referer": "{A}/"
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
           },
           "body": ""
         }
@@ -671,7 +737,10 @@
           "headers": {
             "accept": "*/*",
             "origin": "{A}",
-            "referer": "{A}/"
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
           },
           "body": ""
         }
@@ -704,7 +773,10 @@
             "content-length": "5",
             "content-type": "text/plain;charset=UTF-8",
             "origin": "{A}",
-            "referer": "{A}/"
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
           },
           "body": "plain"
         }
@@ -737,7 +809,10 @@
             "access-control-request-headers": "content-type",
             "access-control-request-method": "POST",
             "origin": "{A}",
-            "referer": "{A}/"
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
           },
           "body": ""
         },
@@ -750,7 +825,10 @@
             "content-length": "2",
             "content-type": "application/json",
             "origin": "{A}",
-            "referer": "{A}/"
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
           },
           "body": "{}"
         }
@@ -771,7 +849,10 @@
             "access-control-request-headers": "x-custom",
             "access-control-request-method": "GET",
             "origin": "{A}",
-            "referer": "{A}/"
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
           },
           "body": ""
         }
@@ -804,7 +885,10 @@
             "access-control-request-headers": "content-type,x-a,x-b",
             "access-control-request-method": "POST",
             "origin": "{A}",
-            "referer": "{A}/"
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
           },
           "body": ""
         },
@@ -818,6 +902,9 @@
             "content-type": "application/json",
             "origin": "{A}",
             "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site",
             "x-a": "1",
             "x-b": "2"
           },
@@ -852,7 +939,10 @@
             "access-control-request-headers": "x-custom",
             "access-control-request-method": "GET",
             "origin": "{A}",
-            "referer": "{A}/"
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
           },
           "body": ""
         },
@@ -864,6 +954,9 @@
             "accept": "*/*",
             "origin": "{A}",
             "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site",
             "x-custom": "1"
           },
           "body": ""
@@ -897,7 +990,10 @@
             "access-control-request-headers": "authorization",
             "access-control-request-method": "GET",
             "origin": "{A}",
-            "referer": "{A}/"
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
           },
           "body": ""
         },
@@ -909,7 +1005,10 @@
             "accept": "*/*",
             "authorization": "Bearer x",
             "origin": "{A}",
-            "referer": "{A}/"
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
           },
           "body": ""
         }
@@ -942,7 +1041,10 @@
             "access-control-request-headers": "authorization",
             "access-control-request-method": "GET",
             "origin": "{A}",
-            "referer": "{A}/"
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
           },
           "body": ""
         },
@@ -954,7 +1056,10 @@
             "accept": "*/*",
             "authorization": "Bearer x",
             "origin": "{A}",
-            "referer": "{A}/"
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
           },
           "body": ""
         }
@@ -986,7 +1091,10 @@
             "accept": "*/*",
             "access-control-request-method": "PUT",
             "origin": "{A}",
-            "referer": "{A}/"
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
           },
           "body": ""
         },
@@ -999,7 +1107,10 @@
             "content-length": "1",
             "content-type": "text/plain;charset=UTF-8",
             "origin": "{A}",
-            "referer": "{A}/"
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
           },
           "body": "x"
         }
@@ -1019,7 +1130,10 @@
             "accept": "*/*",
             "access-control-request-method": "PUT",
             "origin": "{A}",
-            "referer": "{A}/"
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
           },
           "body": ""
         }
@@ -1051,7 +1165,10 @@
             "accept": "*/*",
             "access-control-request-method": "DELETE",
             "origin": "{A}",
-            "referer": "{A}/"
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
           },
           "body": ""
         },
@@ -1062,7 +1179,10 @@
           "headers": {
             "accept": "*/*",
             "origin": "{A}",
-            "referer": "{A}/"
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
           },
           "body": ""
         }
@@ -1082,7 +1202,10 @@
             "accept": "*/*",
             "access-control-request-method": "PUT",
             "origin": "{A}",
-            "referer": "{A}/"
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
           },
           "body": ""
         }
@@ -1102,7 +1225,10 @@
             "accept": "*/*",
             "access-control-request-method": "PUT",
             "origin": "{A}",
-            "referer": "{A}/"
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
           },
           "body": ""
         }
@@ -1151,7 +1277,10 @@
             "accept": "*/*",
             "access-control-request-method": "PUT",
             "origin": "{A}",
-            "referer": "{A}/"
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
           },
           "body": ""
         },
@@ -1163,7 +1292,10 @@
             "accept": "*/*",
             "content-length": "0",
             "origin": "{A}",
-            "referer": "{A}/"
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
           },
           "body": ""
         },
@@ -1175,7 +1307,10 @@
             "accept": "*/*",
             "content-length": "0",
             "origin": "{A}",
-            "referer": "{A}/"
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
           },
           "body": ""
         }
@@ -1208,7 +1343,10 @@
             "access-control-request-headers": "accept",
             "access-control-request-method": "GET",
             "origin": "{A}",
-            "referer": "{A}/"
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
           },
           "body": ""
         },
@@ -1219,7 +1357,10 @@
           "headers": {
             "accept": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "origin": "{A}",
-            "referer": "{A}/"
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
           },
           "body": ""
         }
@@ -1238,7 +1379,10 @@
           "headers": {
             "accept": "*/*",
             "origin": "{A}",
-            "referer": "{A}/"
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
           },
           "body": ""
         }
@@ -1257,7 +1401,10 @@
           "headers": {
             "accept": "*/*",
             "origin": "{A}",
-            "referer": "{A}/"
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
           },
           "body": ""
         }
@@ -1288,7 +1435,10 @@
           "headers": {
             "accept": "*/*",
             "origin": "{A}",
-            "referer": "{A}/"
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
           },
           "body": ""
         }
@@ -1313,7 +1463,10 @@
           "target": "/api?case=no-cors%3A+the+response+is+opaque&xheader=hidden",
           "headers": {
             "accept": "*/*",
-            "referer": "{A}/"
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "no-cors",
+            "sec-fetch-site": "same-site"
           },
           "body": ""
         }
@@ -1341,7 +1494,10 @@
             "content-length": "2",
             "content-type": "text/plain;charset=UTF-8",
             "origin": "{A}",
-            "referer": "{A}/"
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "no-cors",
+            "sec-fetch-site": "same-site"
           },
           "body": "{}"
         }
@@ -1385,7 +1541,10 @@
           "target": "/redirect?case=redirect%3A+to+the+same+origin&to=http%3A%2F%2F127.0.0.1%3A{A's port}%2Fapi%3Fcase%3Dredirect%253A%2Bto%2Bthe%2Bsame%2Borigin",
           "headers": {
             "accept": "*/*",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": ""
         },
@@ -1395,7 +1554,10 @@
           "target": "/api?case=redirect%3A+to+the+same+origin",
           "headers": {
             "accept": "*/*",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": ""
         }
@@ -1425,7 +1587,10 @@
           "target": "/redirect?case=redirect%3A+a+relative+Location&to=api%3Frelative%3D1",
           "headers": {
             "accept": "*/*",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": ""
         },
@@ -1435,7 +1600,10 @@
           "target": "/api?relative=1",
           "headers": {
             "accept": "*/*",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": ""
         }
@@ -1465,7 +1633,10 @@
           "target": "/redirect?case=redirect%3A+a+chain&to=http%3A%2F%2F127.0.0.1%3A{A's port}%2Fredirect%3Fcase%3Dredirect%253A%2Ba%2Bchain%26to%3Dhttp%253A%252F%252F127.0.0.1%253A{A's port}%252Fredirect%253Fcase%253Dredirect%25253A%252Ba%252Bchain%2526to%253Dhttp%25253A%25252F%25252F127.0.0.1%25253A{A's port}%25252Fapi%25253Fcase%25253Dredirect%2525253A%25252Ba%25252Bchain%2526rstatus%253D307%26rstatus%3D301",
           "headers": {
             "accept": "*/*",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": ""
         },
@@ -1475,7 +1646,10 @@
           "target": "/redirect?case=redirect%3A+a+chain&to=http%3A%2F%2F127.0.0.1%3A{A's port}%2Fredirect%3Fcase%3Dredirect%253A%2Ba%2Bchain%26to%3Dhttp%253A%252F%252F127.0.0.1%253A{A's port}%252Fapi%253Fcase%253Dredirect%25253A%252Ba%252Bchain%26rstatus%3D307&rstatus=301",
           "headers": {
             "accept": "*/*",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": ""
         },
@@ -1485,7 +1659,10 @@
           "target": "/redirect?case=redirect%3A+a+chain&to=http%3A%2F%2F127.0.0.1%3A{A's port}%2Fapi%3Fcase%3Dredirect%253A%2Ba%2Bchain&rstatus=307",
           "headers": {
             "accept": "*/*",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": ""
         },
@@ -1495,7 +1672,10 @@
           "target": "/api?case=redirect%3A+a+chain",
           "headers": {
             "accept": "*/*",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": ""
         }
@@ -1528,7 +1708,10 @@
             "content-length": "1",
             "content-type": "text/plain;charset=UTF-8",
             "origin": "{A}",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": "x"
         },
@@ -1538,7 +1721,10 @@
           "target": "/api?case=redirect%3A+301+turns+POST+into+GET",
           "headers": {
             "accept": "*/*",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": ""
         }
@@ -1572,6 +1758,9 @@
             "content-type": "text/plain;charset=UTF-8",
             "origin": "{A}",
             "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin",
             "x-custom": "kept"
           },
           "body": "x"
@@ -1583,6 +1772,9 @@
           "headers": {
             "accept": "*/*",
             "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin",
             "x-custom": "kept"
           },
           "body": ""
@@ -1616,7 +1808,10 @@
             "content-length": "1",
             "content-type": "text/plain;charset=UTF-8",
             "origin": "{A}",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": "x"
         },
@@ -1629,7 +1824,10 @@
             "content-length": "1",
             "content-type": "text/plain;charset=UTF-8",
             "origin": "{A}",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": "x"
         }
@@ -1662,7 +1860,10 @@
             "content-length": "1",
             "content-type": "text/plain;charset=UTF-8",
             "origin": "{A}",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": "x"
         },
@@ -1672,7 +1873,10 @@
           "target": "/api?case=redirect%3A+303+turns+PUT+into+GET",
           "headers": {
             "accept": "*/*",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": ""
         }
@@ -1705,7 +1909,10 @@
             "content-length": "4",
             "content-type": "text/plain;charset=UTF-8",
             "origin": "{A}",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": "kept"
         },
@@ -1718,7 +1925,10 @@
             "content-length": "4",
             "content-type": "text/plain;charset=UTF-8",
             "origin": "{A}",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": "kept"
         }
@@ -1751,7 +1961,10 @@
             "content-length": "4",
             "content-type": "text/plain;charset=UTF-8",
             "origin": "{A}",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": "kept"
         },
@@ -1764,7 +1977,10 @@
             "content-length": "4",
             "content-type": "text/plain;charset=UTF-8",
             "origin": "{A}",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": "kept"
         }
@@ -1794,7 +2010,10 @@
           "target": "/redirect?case=redirect%3A+to+another+origin+that+allows+it&to=http%3A%2F%2F127.0.0.1%3A{B's port}%2Fapi%3Fcase%3Dredirect%253A%2Bto%2Banother%2Borigin%2Bthat%2Ballows%2Bit%26acao%3D*",
           "headers": {
             "accept": "*/*",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": ""
         },
@@ -1805,7 +2024,10 @@
           "headers": {
             "accept": "*/*",
             "origin": "{A}",
-            "referer": "{A}/"
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
           },
           "body": ""
         }
@@ -1823,7 +2045,10 @@
           "target": "/redirect?case=redirect%3A+to+another+origin+that+does+not+allow+it&to=http%3A%2F%2F127.0.0.1%3A{B's port}%2Fapi%3Fcase%3Dredirect%253A%2Bto%2Banother%2Borigin%2Bthat%2Bdoes%2Bnot%2Ballow%2Bit",
           "headers": {
             "accept": "*/*",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": ""
         },
@@ -1834,7 +2059,10 @@
           "headers": {
             "accept": "*/*",
             "origin": "{A}",
-            "referer": "{A}/"
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
           },
           "body": ""
         }
@@ -1870,7 +2098,10 @@
           "headers": {
             "accept": "*/*",
             "origin": "{A}",
-            "referer": "{A}/"
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
           },
           "body": ""
         },
@@ -1881,7 +2112,10 @@
           "headers": {
             "accept": "*/*",
             "origin": "{A}",
-            "referer": "{A}/"
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
           },
           "body": ""
         },
@@ -1892,7 +2126,10 @@
           "headers": {
             "accept": "*/*",
             "origin": "{A}",
-            "referer": "{A}/"
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
           },
           "body": ""
         }
@@ -1931,7 +2168,10 @@
           "headers": {
             "accept": "*/*",
             "origin": "{A}",
-            "referer": "{A}/"
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
           },
           "body": ""
         },
@@ -1942,7 +2182,10 @@
           "headers": {
             "accept": "*/*",
             "origin": "null",
-            "referer": "{A}/"
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
           },
           "body": ""
         },
@@ -1953,7 +2196,10 @@
           "headers": {
             "accept": "*/*",
             "origin": "{A}",
-            "referer": "{A}/"
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
           },
           "body": ""
         },
@@ -1964,7 +2210,10 @@
           "headers": {
             "accept": "*/*",
             "origin": "null",
-            "referer": "{A}/"
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
           },
           "body": ""
         },
@@ -1975,7 +2224,10 @@
           "headers": {
             "accept": "*/*",
             "origin": "{A}",
-            "referer": "{A}/"
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
           },
           "body": ""
         },
@@ -1986,7 +2238,10 @@
           "headers": {
             "accept": "*/*",
             "origin": "null",
-            "referer": "{A}/"
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
           },
           "body": ""
         }
@@ -2017,7 +2272,10 @@
           "headers": {
             "accept": "*/*",
             "authorization": "Bearer x",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": ""
         },
@@ -2028,7 +2286,10 @@
           "headers": {
             "accept": "*/*",
             "origin": "{A}",
-            "referer": "{A}/"
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
           },
           "body": ""
         }
@@ -2059,6 +2320,9 @@
           "headers": {
             "accept": "*/*",
             "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin",
             "x-custom": "1"
           },
           "body": ""
@@ -2072,7 +2336,10 @@
             "access-control-request-headers": "x-custom",
             "access-control-request-method": "GET",
             "origin": "{A}",
-            "referer": "{A}/"
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site"
           },
           "body": ""
         },
@@ -2084,6 +2351,9 @@
             "accept": "*/*",
             "origin": "{A}",
             "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-site",
             "x-custom": "1"
           },
           "body": ""
@@ -2109,7 +2379,10 @@
           "target": "/redirect?case=redirect%3A+in+no-cors+mode&to=http%3A%2F%2F127.0.0.1%3A{B's port}%2Fapi%3Fcase%3Dredirect%253A%2Bin%2Bno-cors%2Bmode",
           "headers": {
             "accept": "*/*",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "no-cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": ""
         },
@@ -2119,7 +2392,10 @@
           "target": "/api?case=redirect%3A+in+no-cors+mode",
           "headers": {
             "accept": "*/*",
-            "referer": "{A}/"
+            "referer": "{A}/",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "no-cors",
+            "sec-fetch-site": "same-site"
           },
           "body": ""
         }
@@ -2137,7 +2413,10 @@
           "target": "/redirect?case=redirect%3A+in+same-origin+mode&to=http%3A%2F%2F127.0.0.1%3A{B's port}%2Fapi%3Fcase%3Dredirect%253A%2Bin%2Bsame-origin%2Bmode%26acao%3D*",
           "headers": {
             "accept": "*/*",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "same-origin",
+            "sec-fetch-site": "same-origin"
           },
           "body": ""
         }
@@ -2155,7 +2434,10 @@
           "target": "/redirect?case=redirect%3A+endlessly&to=itself",
           "headers": {
             "accept": "*/*",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": ""
         },
@@ -2165,7 +2447,10 @@
           "target": "/redirect?case=redirect%3A+endlessly&to=itself",
           "headers": {
             "accept": "*/*",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": ""
         },
@@ -2175,7 +2460,10 @@
           "target": "/redirect?case=redirect%3A+endlessly&to=itself",
           "headers": {
             "accept": "*/*",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": ""
         },
@@ -2185,7 +2473,10 @@
           "target": "/redirect?case=redirect%3A+endlessly&to=itself",
           "headers": {
             "accept": "*/*",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": ""
         },
@@ -2195,7 +2486,10 @@
           "target": "/redirect?case=redirect%3A+endlessly&to=itself",
           "headers": {
             "accept": "*/*",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": ""
         },
@@ -2205,7 +2499,10 @@
           "target": "/redirect?case=redirect%3A+endlessly&to=itself",
           "headers": {
             "accept": "*/*",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": ""
         },
@@ -2215,7 +2512,10 @@
           "target": "/redirect?case=redirect%3A+endlessly&to=itself",
           "headers": {
             "accept": "*/*",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": ""
         },
@@ -2225,7 +2525,10 @@
           "target": "/redirect?case=redirect%3A+endlessly&to=itself",
           "headers": {
             "accept": "*/*",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": ""
         },
@@ -2235,7 +2538,10 @@
           "target": "/redirect?case=redirect%3A+endlessly&to=itself",
           "headers": {
             "accept": "*/*",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": ""
         },
@@ -2245,7 +2551,10 @@
           "target": "/redirect?case=redirect%3A+endlessly&to=itself",
           "headers": {
             "accept": "*/*",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": ""
         },
@@ -2255,7 +2564,10 @@
           "target": "/redirect?case=redirect%3A+endlessly&to=itself",
           "headers": {
             "accept": "*/*",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": ""
         },
@@ -2265,7 +2577,10 @@
           "target": "/redirect?case=redirect%3A+endlessly&to=itself",
           "headers": {
             "accept": "*/*",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": ""
         },
@@ -2275,7 +2590,10 @@
           "target": "/redirect?case=redirect%3A+endlessly&to=itself",
           "headers": {
             "accept": "*/*",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": ""
         },
@@ -2285,7 +2603,10 @@
           "target": "/redirect?case=redirect%3A+endlessly&to=itself",
           "headers": {
             "accept": "*/*",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": ""
         },
@@ -2295,7 +2616,10 @@
           "target": "/redirect?case=redirect%3A+endlessly&to=itself",
           "headers": {
             "accept": "*/*",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": ""
         },
@@ -2305,7 +2629,10 @@
           "target": "/redirect?case=redirect%3A+endlessly&to=itself",
           "headers": {
             "accept": "*/*",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": ""
         },
@@ -2315,7 +2642,10 @@
           "target": "/redirect?case=redirect%3A+endlessly&to=itself",
           "headers": {
             "accept": "*/*",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": ""
         },
@@ -2325,7 +2655,10 @@
           "target": "/redirect?case=redirect%3A+endlessly&to=itself",
           "headers": {
             "accept": "*/*",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": ""
         },
@@ -2335,7 +2668,10 @@
           "target": "/redirect?case=redirect%3A+endlessly&to=itself",
           "headers": {
             "accept": "*/*",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": ""
         },
@@ -2345,7 +2681,10 @@
           "target": "/redirect?case=redirect%3A+endlessly&to=itself",
           "headers": {
             "accept": "*/*",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": ""
         },
@@ -2355,7 +2694,10 @@
           "target": "/redirect?case=redirect%3A+endlessly&to=itself",
           "headers": {
             "accept": "*/*",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": ""
         }
@@ -2373,7 +2715,10 @@
           "target": "/redirect?case=redirect%3A+a+Location+that+is+not+a+URL&to=http%3A%2F%2F",
           "headers": {
             "accept": "*/*",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": ""
         }
@@ -2391,7 +2736,10 @@
           "target": "/redirect?case=redirect%3A+with+redirect%3A+error&to=http%3A%2F%2F127.0.0.1%3A{A's port}%2Fapi%3Fcase%3Dredirect%253A%2Bwith%2Bredirect%253A%2Berror",
           "headers": {
             "accept": "*/*",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": ""
         }
@@ -2416,7 +2764,10 @@
           "target": "/redirect?case=redirect%3A+with+redirect%3A+manual&to=http%3A%2F%2F127.0.0.1%3A{A's port}%2Fapi%3Fcase%3Dredirect%253A%2Bwith%2Bredirect%253A%2Bmanual",
           "headers": {
             "accept": "*/*",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": ""
         }
@@ -2450,7 +2801,10 @@
           "target": "/redirect?case=redirect%3A+a+status+that+is+not+a+redirect%2C+with+a+Location&to=http%3A%2F%2F127.0.0.1%3A{A's port}%2Fapi%3Fcase%3Dredirect%253A%2Ba%2Bstatus%2Bthat%2Bis%2Bnot%2Ba%2Bredirect%252C%2Bwith%2Ba%2BLocation&rstatus=300",
           "headers": {
             "accept": "*/*",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": ""
         }
@@ -2468,7 +2822,10 @@
           "target": "/api?case=abort%3A+before+the+response&ms=300",
           "headers": {
             "accept": "*/*",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": ""
         }
@@ -2498,7 +2855,10 @@
           "target": "/api?case=abort%3A+AbortSignal.timeout&ms=300",
           "headers": {
             "accept": "*/*",
-            "referer": "{A}/page"
+            "referer": "{A}/page",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin"
           },
           "body": ""
         }

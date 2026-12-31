@@ -2,7 +2,7 @@
 //! responses are collected from [`Client::wait`], where the engine thread sleeps.
 //!
 //! Connections are kept alive and reused, at most [`PER_HOST`] per host.
-//! No redirects or cookies yet.
+//! Redirects and cookies are the business of who makes the requests.
 
 use std::collections::{HashMap, VecDeque};
 use std::io::ErrorKind;
@@ -91,6 +91,10 @@ pub(crate) struct Client {
     pub accept_insecure_certificates: bool,
     /// How long a connection is kept open for another request.
     pub idle_timeout: Duration,
+    /// Hosts that are reached at another name or address than their own:
+    /// what a name must be or, after `*.`, end with, and where to connect
+    /// instead. For tests, which have no name server (`KASUMI_RESOLVE`).
+    pub resolve: Vec<(String, String)>,
 }
 
 impl Client {
@@ -103,14 +107,8 @@ impl Client {
             done: Vec::new(),
             accept_insecure_certificates: false,
             idle_timeout: IDLE_TIMEOUT,
+            resolve: Vec::new(),
         }
-    }
-
-    /// Starts a GET request for a document or one of its resources. Its
-    /// outcome is delivered by [`Client::wait`].
-    pub fn get(&mut self, url: &Url) -> RequestId {
-        let accept = ("Accept".to_owned(), "text/html,application/xhtml+xml,*/*;q=0.8".to_owned());
-        self.request("GET", url, &[accept], &[])
     }
 
     /// Starts a request. `headers` come after the ones every request has
@@ -237,7 +235,12 @@ impl Client {
         } else if host.connections < PER_HOST {
             host.connections += 1;
             let (security, host, port) = &exchange.origin;
-            let connection = self.reactor.open(host, *port, *security);
+            let rule = self.resolve.iter().find(|(pattern, _)| match pattern.strip_prefix("*.") {
+                Some(suffix) => host.strip_suffix(suffix).is_some_and(|rest| rest.ends_with('.')),
+                None => pattern == host,
+            });
+            let address = rule.map_or(host.as_str(), |(_, address)| address.as_str());
+            let connection = self.reactor.open(address, *port, *security);
             let origin = exchange.origin.clone();
             self.connections.insert(
                 connection,

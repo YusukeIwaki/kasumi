@@ -1667,9 +1667,11 @@
       return focused() ?? this.body;
     }
     get cookie() {
-      return "";
+      return call("cookie");
     }
-    set cookie(_) {}
+    set cookie(value) {
+      call("setCookie", String(value));
+    }
     get scripts() {
       return kept(this, "scripts", () => liveElements(() => queryAll(this, "script")));
     }
@@ -2092,7 +2094,7 @@
     Location,
     History,
     console: { log: print("log"), info: print("info"), warn: print("warn"), error: print("error"), debug: print("debug") },
-    navigator: { userAgent: "kasumi", language: "en-US", languages: ["en-US"], onLine: true, cookieEnabled: false, platform: "" },
+    navigator: { userAgent: "kasumi", language: "en-US", languages: ["en-US"], onLine: true, cookieEnabled: true, platform: "" },
     innerWidth: 1280,
     innerHeight: 1024,
     outerWidth: 1280,

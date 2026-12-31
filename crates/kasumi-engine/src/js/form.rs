@@ -18,6 +18,8 @@ pub(crate) struct Submission {
     pub post: Option<Post>,
     /// The document that comes takes the place of this one in the history.
     pub replace: bool,
+    /// The user set it off, with the mouse or the keyboard.
+    pub user: bool,
 }
 
 /// HTML §4.10.21.3 "form submission algorithm", from the point where the
@@ -61,6 +63,7 @@ pub(crate) fn submit(page: &Page, form: NodeId, submitter: Option<NodeId>) -> Op
             url: action.with_query(&urlencoded(&entries)),
             post: None,
             replace: false,
+            user: page.user_active,
         });
     }
     let enctype = setting("formenctype", "enctype");
@@ -88,7 +91,7 @@ pub(crate) fn submit(page: &Page, form: NodeId, submitter: Option<NodeId>) -> Op
         };
         Post { content_type: content_type.into(), body: body.into_bytes() }
     };
-    Some(Submission { url: action, post: Some(post), replace: false })
+    Some(Submission { url: action, post: Some(post), replace: false, user: page.user_active })
 }
 
 /// HTML §4.10.21.4 "constructing the entry list": the names and values of

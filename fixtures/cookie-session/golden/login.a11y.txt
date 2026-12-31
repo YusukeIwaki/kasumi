@@ -1,0 +1,12 @@
+RootWebArea "Sign in" focused
+  heading "Sign in" level=1
+    StaticText "Sign in"
+  form
+    LabelText
+      StaticText "User name "
+      textbox "User name"
+    LabelText
+      StaticText "Password "
+      textbox "Password"
+    button "Sign in"
+      StaticText "Sign in"

@@ -1,0 +1,2841 @@
+{
+  "chromium": "Chrome/159.0.8154.112/@320e043c27115e490236803d38a3bac84239eff5",
+  "cases": [
+    {
+      "name": "a cookie goes back to the host it came from",
+      "steps": [
+        {
+          "answer": null,
+          "requests": [
+            "app.example.test GET /set?c=a%3D1&c=b%3D2 |  | none navigate document ?1"
+          ],
+          "cookie": "a=1; b=2"
+        },
+        {
+          "answer": null,
+          "requests": [
+            "app.example.test GET /echo | a=1; b=2 | none navigate document ?1"
+          ],
+          "cookie": "a=1; b=2"
+        },
+        {
+          "answer": null,
+          "requests": [
+            "api.example.test GET /echo |  | none navigate document ?1"
+          ],
+          "cookie": ""
+        },
+        {
+          "answer": null,
+          "requests": [
+            "other.test GET /echo |  | none navigate document ?1"
+          ],
+          "cookie": ""
+        }
+      ],
+      "jar": [
+        {
+          "name": "a",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 2,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "session"
+        },
+        {
+          "name": "b",
+          "value": "2",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 2,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "session"
+        }
+      ]
+    },
+    {
+      "name": "Path",
+      "steps": [
+        {
+          "answer": null,
+          "requests": [
+            "app.example.test GET /shop/set?c=plain%3D1&c=deep%3D1%3B%20Path%3D%2Fshop%2Fcart&c=root%3D1%3B%20Path%3D%2F&c=odd%3D1%3B%20Path%3Dshop&c=slash%3D1%3B%20Path%3D%2Fshop%2F |  | none navigate document ?1"
+          ],
+          "cookie": "slash=1; plain=1; odd=1; root=1"
+        },
+        {
+          "answer": null,
+          "requests": [
+            "app.example.test GET /shop/cart/echo | deep=1; slash=1; plain=1; odd=1; root=1 | none navigate document ?1"
+          ],
+          "cookie": "deep=1; slash=1; plain=1; odd=1; root=1"
+        },
+        {
+          "answer": null,
+          "requests": [
+            "app.example.test GET /shop/echo | slash=1; plain=1; odd=1; root=1 | none navigate document ?1"
+          ],
+          "cookie": "slash=1; plain=1; odd=1; root=1"
+        },
+        {
+          "answer": null,
+          "requests": [
+            "app.example.test GET /shop | plain=1; odd=1; root=1 | none navigate document ?1"
+          ],
+          "cookie": "plain=1; odd=1; root=1"
+        },
+        {
+          "answer": null,
+          "requests": [
+            "app.example.test GET /shopping/echo | root=1 | none navigate document ?1"
+          ],
+          "cookie": "root=1"
+        },
+        {
+          "answer": null,
+          "requests": [
+            "app.example.test GET /echo | root=1 | none navigate document ?1"
+          ],
+          "cookie": "root=1"
+        }
+      ],
+      "jar": [
+        {
+          "name": "deep",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/shop/cart",
+          "size": 5,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "session"
+        },
+        {
+          "name": "odd",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/shop",
+          "size": 4,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "session"
+        },
+        {
+          "name": "plain",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/shop",
+          "size": 6,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "session"
+        },
+        {
+          "name": "root",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 5,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "session"
+        },
+        {
+          "name": "slash",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/shop/",
+          "size": 6,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "session"
+        }
+      ]
+    },
+    {
+      "name": "Domain",
+      "steps": [
+        {
+          "answer": null,
+          "requests": [
+            "340 characters"
+          ],
+          "cookie": "host=1; wide=1; dot=1; own=1; upper=1; empty=1"
+        },
+        {
+          "answer": null,
+          "requests": [
+            "app.example.test GET /echo | host=1; wide=1; dot=1; own=1; upper=1; empty=1 | none navigate document ?1"
+          ],
+          "cookie": "host=1; wide=1; dot=1; own=1; upper=1; empty=1"
+        },
+        {
+          "answer": null,
+          "requests": [
+            "api.example.test GET /echo | wide=1; dot=1; upper=1 | none navigate document ?1"
+          ],
+          "cookie": "wide=1; dot=1; upper=1"
+        },
+        {
+          "answer": null,
+          "requests": [
+            "other.test GET /echo |  | none navigate document ?1"
+          ],
+          "cookie": ""
+        }
+      ],
+      "jar": [
+        {
+          "name": "dot",
+          "value": "1",
+          "domain": ".example.test",
+          "path": "/",
+          "size": 4,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "session"
+        },
+        {
+          "name": "empty",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 6,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "session"
+        },
+        {
+          "name": "host",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 5,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "session"
+        },
+        {
+          "name": "own",
+          "value": "1",
+          "domain": ".app.example.test",
+          "path": "/",
+          "size": 4,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "session"
+        },
+        {
+          "name": "upper",
+          "value": "1",
+          "domain": ".example.test",
+          "path": "/",
+          "size": 6,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "session"
+        },
+        {
+          "name": "wide",
+          "value": "1",
+          "domain": ".example.test",
+          "path": "/",
+          "size": 5,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "session"
+        }
+      ]
+    },
+    {
+      "name": "Domain: not for a public suffix",
+      "steps": [
+        {
+          "answer": null,
+          "requests": [
+            "kasumi-fixture.co.uk GET /set?c=suffix%3D1%3B%20Domain%3Dco.uk&c=registered%3D1%3B%20Domain%3Dkasumi-fixture.co.uk&c=host%3D1 |  | none navigate document ?1"
+          ],
+          "cookie": "registered=1; host=1"
+        },
+        {
+          "answer": null,
+          "requests": [
+            "kasumi-fixture.co.uk GET /echo | registered=1; host=1 | none navigate document ?1"
+          ],
+          "cookie": "registered=1; host=1"
+        },
+        {
+          "answer": null,
+          "requests": [
+            "www.kasumi-fixture.co.uk GET /echo | registered=1 | none navigate document ?1"
+          ],
+          "cookie": "registered=1"
+        },
+        {
+          "answer": null,
+          "requests": [
+            "kasumi-fixture-a.github.io GET /set?c=hosting%3D1%3B%20Domain%3Dgithub.io&c=mine%3D1 |  | none navigate document ?1"
+          ],
+          "cookie": "mine=1"
+        },
+        {
+          "answer": null,
+          "requests": [
+            "kasumi-fixture-a.github.io GET /echo | mine=1 | none navigate document ?1"
+          ],
+          "cookie": "mine=1"
+        },
+        {
+          "answer": null,
+          "requests": [
+            "kasumi-fixture-b.github.io GET /echo |  | none navigate document ?1"
+          ],
+          "cookie": ""
+        },
+        {
+          "answer": null,
+          "requests": [
+            "other.test GET /set?c=top%3D1%3B%20Domain%3Dtest&c=self%3D1%3B%20Domain%3Dother.test |  | none navigate document ?1"
+          ],
+          "cookie": "self=1"
+        },
+        {
+          "answer": null,
+          "requests": [
+            "other.test GET /echo | self=1 | none navigate document ?1"
+          ],
+          "cookie": "self=1"
+        },
+        {
+          "answer": null,
+          "requests": [
+            "app.example.test GET /echo |  | none navigate document ?1"
+          ],
+          "cookie": ""
+        }
+      ],
+      "jar": [
+        {
+          "name": "host",
+          "value": "1",
+          "domain": "kasumi-fixture.co.uk",
+          "path": "/",
+          "size": 5,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "session"
+        },
+        {
+          "name": "mine",
+          "value": "1",
+          "domain": "kasumi-fixture-a.github.io",
+          "path": "/",
+          "size": 5,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "session"
+        },
+        {
+          "name": "registered",
+          "value": "1",
+          "domain": ".kasumi-fixture.co.uk",
+          "path": "/",
+          "size": 11,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "session"
+        },
+        {
+          "name": "self",
+          "value": "1",
+          "domain": ".other.test",
+          "path": "/",
+          "size": 5,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "session"
+        }
+      ]
+    },
+    {
+      "name": "Expires and Max-Age",
+      "steps": [
+        {
+          "answer": null,
+          "requests": [
+            "568 characters"
+          ],
+          "cookie": "session=1; age=1; far=1; long=1; both=1; unclear=1; loose=1; nodate=1"
+        },
+        {
+          "answer": null,
+          "requests": [
+            "app.example.test GET /echo | session=1; age=1; far=1; long=1; both=1; unclear=1; loose=1; nodate=1 | none navigate document ?1"
+          ],
+          "cookie": "session=1; age=1; far=1; long=1; both=1; unclear=1; loose=1; nodate=1"
+        },
+        {
+          "answer": null,
+          "requests": [
+            "app.example.test GET /set?c=age%3D%3B%20Max-Age%3D0&c=session%3D2&c=far%3D2%3B%20Expires%3DThu%2C%2001%20Jan%201970%2000%3A00%3A00%20GMT | session=1; age=1; far=1; long=1; both=1; unclear=1; loose=1; nodate=1 | none navigate document ?1"
+          ],
+          "cookie": "long=1; both=1; unclear=1; loose=1; nodate=1; session=2"
+        },
+        {
+          "answer": null,
+          "requests": [
+            "app.example.test GET /echo | long=1; both=1; unclear=1; loose=1; nodate=1; session=2 | none navigate document ?1"
+          ],
+          "cookie": "long=1; both=1; unclear=1; loose=1; nodate=1; session=2"
+        }
+      ],
+      "jar": [
+        {
+          "name": "both",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 5,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "1000 s"
+        },
+        {
+          "name": "long",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 5,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "400 days"
+        },
+        {
+          "name": "loose",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 6,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "400 days"
+        },
+        {
+          "name": "nodate",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 7,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "session"
+        },
+        {
+          "name": "session",
+          "value": "2",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 8,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "session"
+        },
+        {
+          "name": "unclear",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 8,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "session"
+        }
+      ]
+    },
+    {
+      "name": "Secure",
+      "steps": [
+        {
+          "answer": null,
+          "requests": [
+            "plain.example.test GET /set?c=secure%3D1%3B%20Secure&c=open%3D1 |  | - - - -"
+          ],
+          "cookie": "open=1"
+        },
+        {
+          "answer": null,
+          "requests": [
+            "plain.example.test GET /echo | open=1 | - - - -"
+          ],
+          "cookie": "open=1"
+        },
+        {
+          "answer": null,
+          "requests": [
+            "app.example.test GET /set?c=secure%3D2%3B%20Secure%3B%20Domain%3Dexample.test&c=open%3D2%3B%20Domain%3Dexample.test&c=kept%3D1%3B%20Secure%3B%20Domain%3Dexample.test |  | none navigate document ?1"
+          ],
+          "cookie": "secure=2; open=2; kept=1"
+        },
+        {
+          "answer": null,
+          "requests": [
+            "plain.example.test GET /echo | open=1; open=2 | - - - -"
+          ],
+          "cookie": "open=1; open=2"
+        },
+        {
+          "answer": null,
+          "requests": [
+            "plain.example.test GET /set?c=kept%3D2%3B%20Domain%3Dexample.test&c=kept%3D3 | open=1; open=2 | - - - -"
+          ],
+          "cookie": "open=1; open=2"
+        },
+        {
+          "answer": null,
+          "requests": [
+            "app.example.test GET /echo | secure=2; open=2; kept=1 | none navigate document ?1"
+          ],
+          "cookie": "secure=2; open=2; kept=1"
+        },
+        {
+          "answer": null,
+          "requests": [
+            "plain.example.test GET /echo | open=1; open=2 | - - - -"
+          ],
+          "cookie": "open=1; open=2"
+        }
+      ],
+      "jar": [
+        {
+          "name": "kept",
+          "value": "1",
+          "domain": ".example.test",
+          "path": "/",
+          "size": 5,
+          "httpOnly": false,
+          "secure": true,
+          "sameSite": "none",
+          "expiry": "session"
+        },
+        {
+          "name": "open",
+          "value": "2",
+          "domain": ".example.test",
+          "path": "/",
+          "size": 5,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "session"
+        },
+        {
+          "name": "open",
+          "value": "1",
+          "domain": "plain.example.test",
+          "path": "/",
+          "size": 5,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "session"
+        },
+        {
+          "name": "secure",
+          "value": "2",
+          "domain": ".example.test",
+          "path": "/",
+          "size": 7,
+          "httpOnly": false,
+          "secure": true,
+          "sameSite": "none",
+          "expiry": "session"
+        }
+      ]
+    },
+    {
+      "name": "Secure on this machine, without TLS",
+      "steps": [
+        {
+          "answer": null,
+          "requests": [
+            "127.0.0.1 GET /set?c=secure%3D1%3B%20Secure&c=none%3D1%3B%20SameSite%3DNone%3B%20Secure&c=__Host-x%3D1%3B%20Secure%3B%20Path%3D%2F |  | none navigate document ?1"
+          ],
+          "cookie": "secure=1; none=1; __Host-x=1"
+        },
+        {
+          "answer": null,
+          "requests": [
+            "127.0.0.1 GET /echo | secure=1; none=1; __Host-x=1 | none navigate document ?1"
+          ],
+          "cookie": "secure=1; none=1; __Host-x=1"
+        },
+        {
+          "answer": null,
+          "requests": [
+            "localhost GET /set?c=secure%3D1%3B%20Secure |  | none navigate document ?1"
+          ],
+          "cookie": "secure=1"
+        },
+        {
+          "answer": null,
+          "requests": [
+            "localhost GET /echo | secure=1 | none navigate document ?1"
+          ],
+          "cookie": "secure=1"
+        }
+      ],
+      "jar": [
+        {
+          "name": "__Host-x",
+          "value": "1",
+          "domain": "127.0.0.1",
+          "path": "/",
+          "size": 9,
+          "httpOnly": false,
+          "secure": true,
+          "sameSite": "none",
+          "expiry": "session"
+        },
+        {
+          "name": "none",
+          "value": "1",
+          "domain": "127.0.0.1",
+          "path": "/",
+          "size": 5,
+          "httpOnly": false,
+          "secure": true,
+          "sameSite": "none",
+          "expiry": "session"
+        },
+        {
+          "name": "secure",
+          "value": "1",
+          "domain": "127.0.0.1",
+          "path": "/",
+          "size": 7,
+          "httpOnly": false,
+          "secure": true,
+          "sameSite": "none",
+          "expiry": "session"
+        },
+        {
+          "name": "secure",
+          "value": "1",
+          "domain": "localhost",
+          "path": "/",
+          "size": 7,
+          "httpOnly": false,
+          "secure": true,
+          "sameSite": "none",
+          "expiry": "session"
+        }
+      ]
+    },
+    {
+      "name": "HttpOnly",
+      "steps": [
+        {
+          "answer": null,
+          "requests": [
+            "app.example.test GET /set?c=hidden%3D1%3B%20HttpOnly&c=seen%3D1 |  | none navigate document ?1"
+          ],
+          "cookie": "seen=1"
+        },
+        {
+          "answer": "seen=2",
+          "requests": [],
+          "cookie": "seen=2"
+        },
+        {
+          "answer": null,
+          "requests": [
+            "app.example.test GET /echo | hidden=1; seen=2 | none navigate document ?1"
+          ],
+          "cookie": "seen=2"
+        }
+      ],
+      "jar": [
+        {
+          "name": "hidden",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 7,
+          "httpOnly": true,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "session"
+        },
+        {
+          "name": "seen",
+          "value": "2",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 5,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "session"
+        }
+      ]
+    },
+    {
+      "name": "names that begin with __Secure- and __Host-",
+      "steps": [
+        {
+          "answer": null,
+          "requests": [
+            "app.example.test GET /set?c=__Secure-a%3D1&c=__Secure-b%3D1%3B%20Secure&c=__Host-a%3D1%3B%20Secure&c=__Host-b%3D1%3B%20Secure%3B%20Path%3D%2F&c=__Host-c%3D1%3B%20Secure%3B%20Path%3D%2F%3B%20Domain%3Dapp.example.test&c=__host-d%3D1%3B%20Path%3D%2F&c=__secure-e%3D1 |  | none navigate document ?1"
+          ],
+          "cookie": "__Secure-b=1; __Host-b=1"
+        },
+        {
+          "answer": null,
+          "requests": [
+            "app.example.test GET /echo | __Secure-b=1; __Host-b=1 | none navigate document ?1"
+          ],
+          "cookie": "__Secure-b=1; __Host-b=1"
+        },
+        {
+          "answer": null,
+          "requests": [
+            "plain.example.test GET /set?c=__Secure-c%3D1%3B%20Secure&c=__Secure-d%3D1 |  | - - - -"
+          ],
+          "cookie": ""
+        },
+        {
+          "answer": null,
+          "requests": [
+            "plain.example.test GET /echo |  | - - - -"
+          ],
+          "cookie": ""
+        }
+      ],
+      "jar": [
+        {
+          "name": "__Host-b",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 9,
+          "httpOnly": false,
+          "secure": true,
+          "sameSite": "none",
+          "expiry": "session"
+        },
+        {
+          "name": "__Secure-b",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 11,
+          "httpOnly": false,
+          "secure": true,
+          "sameSite": "none",
+          "expiry": "session"
+        }
+      ]
+    },
+    {
+      "name": "SameSite: what is accepted",
+      "steps": [
+        {
+          "answer": null,
+          "requests": [
+            "app.example.test GET /set?c=none%3D1%3B%20SameSite%3DNone&c=secure%3D1%3B%20SameSite%3DNone%3B%20Secure&c=odd%3D1%3B%20SameSite%3DSideways&c=cased%3D1%3B%20samesite%3DSTRICT |  | none navigate document ?1"
+          ],
+          "cookie": "secure=1; odd=1; cased=1"
+        },
+        {
+          "answer": null,
+          "requests": [
+            "app.example.test GET /echo | secure=1; odd=1; cased=1 | none navigate document ?1"
+          ],
+          "cookie": "secure=1; odd=1; cased=1"
+        }
+      ],
+      "jar": [
+        {
+          "name": "cased",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 6,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "strict",
+          "expiry": "session"
+        },
+        {
+          "name": "odd",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 4,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "session"
+        },
+        {
+          "name": "secure",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 7,
+          "httpOnly": false,
+          "secure": true,
+          "sameSite": "none",
+          "expiry": "session"
+        }
+      ]
+    },
+    {
+      "name": "SameSite: a navigation from another site",
+      "steps": [
+        {
+          "answer": null,
+          "requests": [
+            "app.example.test GET /set?c=strict%3D1%3B%20SameSite%3DStrict&c=lax%3D1%3B%20SameSite%3DLax&c=none%3D1%3B%20SameSite%3DNone%3B%20Secure&c=unset%3D1 |  | none navigate document ?1"
+          ],
+          "cookie": "strict=1; lax=1; none=1; unset=1"
+        },
+        {
+          "answer": null,
+          "requests": [
+            "other.test GET /echo?to={app}%2Fecho |  | none navigate document ?1"
+          ],
+          "cookie": ""
+        },
+        {
+          "answer": null,
+          "requests": [
+            "app.example.test GET /echo | lax=1; none=1; unset=1 | cross-site navigate document -"
+          ],
+          "cookie": "strict=1; lax=1; none=1; unset=1"
+        },
+        {
+          "answer": null,
+          "requests": [
+            "other.test GET /echo?to={app}%2Fecho |  | none navigate document ?1"
+          ],
+          "cookie": ""
+        },
+        {
+          "answer": null,
+          "requests": [
+            "app.example.test POST /echo | none=1; unset=1 | cross-site navigate document -"
+          ],
+          "cookie": "strict=1; lax=1; none=1; unset=1"
+        },
+        {
+          "answer": null,
+          "requests": [
+            "app.example.test GET /echo | strict=1; lax=1; none=1; unset=1 | none navigate document ?1"
+          ],
+          "cookie": "strict=1; lax=1; none=1; unset=1"
+        }
+      ],
+      "jar": [
+        {
+          "name": "lax",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 4,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "lax",
+          "expiry": "session"
+        },
+        {
+          "name": "none",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 5,
+          "httpOnly": false,
+          "secure": true,
+          "sameSite": "none",
+          "expiry": "session"
+        },
+        {
+          "name": "strict",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 7,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "strict",
+          "expiry": "session"
+        },
+        {
+          "name": "unset",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 6,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "session"
+        }
+      ]
+    },
+    {
+      "name": "SameSite: a navigation within the site",
+      "steps": [
+        {
+          "answer": null,
+          "requests": [
+            "app.example.test GET /set?c=strict%3D1%3B%20SameSite%3DStrict&c=lax%3D1%3B%20SameSite%3DLax&c=none%3D1%3B%20SameSite%3DNone%3B%20Secure&c=unset%3D1 |  | none navigate document ?1"
+          ],
+          "cookie": "strict=1; lax=1; none=1; unset=1"
+        },
+        {
+          "answer": null,
+          "requests": [
+            "api.example.test GET /echo?to={app}%2Fecho |  | none navigate document ?1"
+          ],
+          "cookie": ""
+        },
+        {
+          "answer": null,
+          "requests": [
+            "app.example.test GET /echo | strict=1; lax=1; none=1; unset=1 | same-site navigate document -"
+          ],
+          "cookie": "strict=1; lax=1; none=1; unset=1"
+        },
+        {
+          "answer": null,
+          "requests": [
+            "api.example.test GET /echo?to={app}%2Fecho |  | none navigate document ?1"
+          ],
+          "cookie": ""
+        },
+        {
+          "answer": null,
+          "requests": [
+            "app.example.test POST /echo | strict=1; lax=1; none=1; unset=1 | same-site navigate document -"
+          ],
+          "cookie": "strict=1; lax=1; none=1; unset=1"
+        }
+      ],
+      "jar": [
+        {
+          "name": "lax",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 4,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "lax",
+          "expiry": "session"
+        },
+        {
+          "name": "none",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 5,
+          "httpOnly": false,
+          "secure": true,
+          "sameSite": "none",
+          "expiry": "session"
+        },
+        {
+          "name": "strict",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 7,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "strict",
+          "expiry": "session"
+        },
+        {
+          "name": "unset",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 6,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "session"
+        }
+      ]
+    },
+    {
+      "name": "SameSite: what a page loads",
+      "steps": [
+        {
+          "answer": null,
+          "requests": [
+            "app.example.test GET /set?c=strict%3D1%3B%20SameSite%3DStrict&c=lax%3D1%3B%20SameSite%3DLax&c=none%3D1%3B%20SameSite%3DNone%3B%20Secure&c=unset%3D1 |  | none navigate document ?1"
+          ],
+          "cookie": "strict=1; lax=1; none=1; unset=1"
+        },
+        {
+          "answer": null,
+          "requests": [
+            "app.example.test GET /asset.css | none=1 | cross-site no-cors style -",
+            "app.example.test GET /asset.js | none=1 | cross-site no-cors script -",
+            "other.test GET /echo?sub={app} |  | none navigate document ?1"
+          ],
+          "cookie": ""
+        },
+        {
+          "answer": null,
+          "requests": [
+            "api.example.test GET /echo?sub={app} |  | none navigate document ?1",
+            "app.example.test GET /asset.css | strict=1; lax=1; none=1; unset=1 | same-site no-cors style -",
+            "app.example.test GET /asset.js | strict=1; lax=1; none=1; unset=1 | same-site no-cors script -"
+          ],
+          "cookie": ""
+        },
+        {
+          "answer": null,
+          "requests": [
+            "app.example.test GET /asset.css | strict=1; lax=1; none=1; unset=1 | same-origin no-cors style -",
+            "app.example.test GET /asset.js | strict=1; lax=1; none=1; unset=1 | same-origin no-cors script -",
+            "app.example.test GET /echo?sub={app} | strict=1; lax=1; none=1; unset=1 | none navigate document ?1"
+          ],
+          "cookie": "strict=1; lax=1; none=1; unset=1"
+        }
+      ],
+      "jar": [
+        {
+          "name": "lax",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 4,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "lax",
+          "expiry": "session"
+        },
+        {
+          "name": "none",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 5,
+          "httpOnly": false,
+          "secure": true,
+          "sameSite": "none",
+          "expiry": "session"
+        },
+        {
+          "name": "strict",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 7,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "strict",
+          "expiry": "session"
+        },
+        {
+          "name": "unset",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 6,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "session"
+        }
+      ]
+    },
+    {
+      "name": "fetch: credentials within the origin",
+      "steps": [
+        {
+          "answer": null,
+          "requests": [
+            "app.example.test GET /set?c=strict%3D1%3B%20SameSite%3DStrict&c=lax%3D1%3B%20SameSite%3DLax&c=none%3D1%3B%20SameSite%3DNone%3B%20Secure&c=unset%3D1 |  | none navigate document ?1"
+          ],
+          "cookie": "strict=1; lax=1; none=1; unset=1"
+        },
+        {
+          "answer": [
+            {
+              "type": "number",
+              "value": 200
+            },
+            {
+              "type": "number",
+              "value": 200
+            },
+            {
+              "type": "number",
+              "value": 200
+            }
+          ],
+          "requests": [
+            "app.example.test GET /echo?default | strict=1; lax=1; none=1; unset=1 | same-origin cors empty -",
+            "app.example.test GET /echo?include | strict=1; lax=1; none=1; unset=1 | same-origin cors empty -",
+            "app.example.test GET /echo?omit |  | same-origin cors empty -"
+          ],
+          "cookie": "strict=1; lax=1; none=1; unset=1"
+        },
+        {
+          "answer": [
+            {
+              "type": "number",
+              "value": 200
+            },
+            {
+              "type": "number",
+              "value": 200
+            },
+            {
+              "type": "string",
+              "value": "strict=1; lax=1; none=1; unset=1; kept=1"
+            }
+          ],
+          "requests": [
+            "app.example.test GET /set?c=kept%3D1 | strict=1; lax=1; none=1; unset=1 | same-origin cors empty -",
+            "app.example.test GET /set?c=omitted%3D1 |  | same-origin cors empty -"
+          ],
+          "cookie": "strict=1; lax=1; none=1; unset=1; kept=1"
+        }
+      ],
+      "jar": [
+        {
+          "name": "kept",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 5,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "session"
+        },
+        {
+          "name": "lax",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 4,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "lax",
+          "expiry": "session"
+        },
+        {
+          "name": "none",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 5,
+          "httpOnly": false,
+          "secure": true,
+          "sameSite": "none",
+          "expiry": "session"
+        },
+        {
+          "name": "strict",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 7,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "strict",
+          "expiry": "session"
+        },
+        {
+          "name": "unset",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 6,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "session"
+        }
+      ]
+    },
+    {
+      "name": "fetch: to another origin of the site",
+      "steps": [
+        {
+          "answer": null,
+          "requests": [
+            "app.example.test GET /set?c=strict%3D1%3B%20SameSite%3DStrict&c=lax%3D1%3B%20SameSite%3DLax&c=none%3D1%3B%20SameSite%3DNone%3B%20Secure&c=unset%3D1 |  | none navigate document ?1"
+          ],
+          "cookie": "strict=1; lax=1; none=1; unset=1"
+        },
+        {
+          "answer": null,
+          "requests": [
+            "api.example.test GET /echo |  | none navigate document ?1"
+          ],
+          "cookie": ""
+        },
+        {
+          "answer": [
+            {
+              "type": "number",
+              "value": 200
+            },
+            {
+              "type": "number",
+              "value": 200
+            },
+            {
+              "type": "number",
+              "value": 200
+            }
+          ],
+          "requests": [
+            "app.example.test GET /echo?default |  | same-site cors empty -",
+            "app.example.test GET /echo?include | strict=1; lax=1; none=1; unset=1 | same-site cors empty -",
+            "app.example.test GET /echo?omit |  | same-site cors empty -"
+          ],
+          "cookie": ""
+        },
+        {
+          "answer": [
+            {
+              "type": "number",
+              "value": 200
+            },
+            {
+              "type": "number",
+              "value": 200
+            }
+          ],
+          "requests": [
+            "app.example.test GET /set?c=loud%3D1%3B%20SameSite%3DStrict | strict=1; lax=1; none=1; unset=1 | same-site cors empty -",
+            "app.example.test GET /set?c=quiet%3D1 |  | same-site cors empty -"
+          ],
+          "cookie": ""
+        },
+        {
+          "answer": null,
+          "requests": [
+            "app.example.test GET /echo | strict=1; lax=1; none=1; unset=1; loud=1 | none navigate document ?1"
+          ],
+          "cookie": "strict=1; lax=1; none=1; unset=1; loud=1"
+        }
+      ],
+      "jar": [
+        {
+          "name": "lax",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 4,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "lax",
+          "expiry": "session"
+        },
+        {
+          "name": "loud",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 5,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "strict",
+          "expiry": "session"
+        },
+        {
+          "name": "none",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 5,
+          "httpOnly": false,
+          "secure": true,
+          "sameSite": "none",
+          "expiry": "session"
+        },
+        {
+          "name": "strict",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 7,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "strict",
+          "expiry": "session"
+        },
+        {
+          "name": "unset",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 6,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "session"
+        }
+      ]
+    },
+    {
+      "name": "fetch: to another site",
+      "steps": [
+        {
+          "answer": null,
+          "requests": [
+            "app.example.test GET /set?c=strict%3D1%3B%20SameSite%3DStrict&c=lax%3D1%3B%20SameSite%3DLax&c=none%3D1%3B%20SameSite%3DNone%3B%20Secure&c=unset%3D1 |  | none navigate document ?1"
+          ],
+          "cookie": "strict=1; lax=1; none=1; unset=1"
+        },
+        {
+          "answer": null,
+          "requests": [
+            "other.test GET /echo |  | none navigate document ?1"
+          ],
+          "cookie": ""
+        },
+        {
+          "answer": [
+            {
+              "type": "number",
+              "value": 200
+            },
+            {
+              "type": "number",
+              "value": 200
+            }
+          ],
+          "requests": [
+            "app.example.test GET /echo?default |  | cross-site cors empty -",
+            "app.example.test GET /echo?include | none=1 | cross-site cors empty -"
+          ],
+          "cookie": ""
+        },
+        {
+          "answer": [
+            {
+              "type": "number",
+              "value": 200
+            },
+            {
+              "type": "number",
+              "value": 200
+            },
+            {
+              "type": "number",
+              "value": 200
+            }
+          ],
+          "requests": [
+            "app.example.test GET /set?c=everywhere%3D1%3B%20SameSite%3DNone%3B%20Secure | none=1 | cross-site cors empty -",
+            "app.example.test GET /set?c=lax%3D2%3B%20SameSite%3DLax | none=1 | cross-site cors empty -",
+            "app.example.test GET /set?c=plain%3D1 | none=1; everywhere=1 | cross-site cors empty -"
+          ],
+          "cookie": ""
+        },
+        {
+          "answer": null,
+          "requests": [
+            "app.example.test GET /echo | strict=1; lax=1; none=1; unset=1; everywhere=1 | none navigate document ?1"
+          ],
+          "cookie": "strict=1; lax=1; none=1; unset=1; everywhere=1"
+        }
+      ],
+      "jar": [
+        {
+          "name": "everywhere",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 11,
+          "httpOnly": false,
+          "secure": true,
+          "sameSite": "none",
+          "expiry": "session"
+        },
+        {
+          "name": "lax",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 4,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "lax",
+          "expiry": "session"
+        },
+        {
+          "name": "none",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 5,
+          "httpOnly": false,
+          "secure": true,
+          "sameSite": "none",
+          "expiry": "session"
+        },
+        {
+          "name": "strict",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 7,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "strict",
+          "expiry": "session"
+        },
+        {
+          "name": "unset",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 6,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "session"
+        }
+      ]
+    },
+    {
+      "name": "redirects carry and set cookies",
+      "steps": [
+        {
+          "answer": null,
+          "requests": [
+            "app.example.test GET /echo | first=1 | none navigate document ?1",
+            "app.example.test GET /redirect?c=first%3D1&to=%2Fecho |  | none navigate document ?1"
+          ],
+          "cookie": "first=1"
+        },
+        {
+          "answer": null,
+          "requests": [
+            "api.example.test GET /echo |  | none navigate document ?1",
+            "app.example.test GET /redirect?c=second%3D1%3B%20SameSite%3DStrict&to={api}%2Fecho | first=1 | none navigate document ?1",
+            "other.test GET /redirect?c=theirs%3D1&to={app}%2Fredirect%3Fc%3Dsecond%253D1%253B%2520SameSite%253DStrict%26to%3Dhttps%253A%252F%252Fapi.example.test%253A{tls}%252Fecho |  | none navigate document ?1"
+          ],
+          "cookie": ""
+        },
+        {
+          "answer": null,
+          "requests": [
+            "app.example.test GET /echo | first=1; second=1 | none navigate document ?1"
+          ],
+          "cookie": "first=1; second=1"
+        },
+        {
+          "answer": null,
+          "requests": [
+            "app.example.test GET /set?c=strict%3D1%3B%20SameSite%3DStrict&c=lax%3D1%3B%20SameSite%3DLax&c=none%3D1%3B%20SameSite%3DNone%3B%20Secure&c=unset%3D1 | first=1; second=1 | none navigate document ?1"
+          ],
+          "cookie": "first=1; second=1; strict=1; lax=1; none=1; unset=1"
+        },
+        {
+          "answer": null,
+          "requests": [
+            "other.test GET /echo?to={api}%2Fredirect%3Fto%3Dhttps%253A%252F%252Fapp.example.test%253A{tls}%252Fecho | theirs=1 | none navigate document ?1"
+          ],
+          "cookie": "theirs=1"
+        },
+        {
+          "answer": null,
+          "requests": [
+            "api.example.test GET /redirect?to={app}%2Fecho |  | cross-site navigate document -",
+            "app.example.test GET /echo | first=1; lax=1; none=1; unset=1 | cross-site navigate document -"
+          ],
+          "cookie": "first=1; second=1; strict=1; lax=1; none=1; unset=1"
+        }
+      ],
+      "jar": [
+        {
+          "name": "first",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 6,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "session"
+        },
+        {
+          "name": "lax",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 4,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "lax",
+          "expiry": "session"
+        },
+        {
+          "name": "none",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 5,
+          "httpOnly": false,
+          "secure": true,
+          "sameSite": "none",
+          "expiry": "session"
+        },
+        {
+          "name": "second",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 7,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "strict",
+          "expiry": "session"
+        },
+        {
+          "name": "strict",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 7,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "strict",
+          "expiry": "session"
+        },
+        {
+          "name": "theirs",
+          "value": "1",
+          "domain": "other.test",
+          "path": "/",
+          "size": 7,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "session"
+        },
+        {
+          "name": "unset",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 6,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "session"
+        }
+      ]
+    },
+    {
+      "name": "document.cookie",
+      "steps": [
+        {
+          "answer": null,
+          "requests": [
+            "app.example.test GET /echo |  | none navigate document ?1"
+          ],
+          "cookie": ""
+        },
+        {
+          "answer": "b=2; c=3; named; e=x=y; g=1; h=1; i=1; k=\"quoted\"; l=sp ace; a=1b",
+          "requests": [],
+          "cookie": "b=2; c=3; named; e=x=y; g=1; h=1; i=1; k=\"quoted\"; l=sp ace; a=1b"
+        },
+        {
+          "answer": [
+            {
+              "type": "string",
+              "value": "b=2; c=3; e=x=y; g=1; h=1; i=1; k=\"quoted\"; l=sp ace"
+            },
+            {
+              "type": "boolean",
+              "value": true
+            }
+          ],
+          "requests": [],
+          "cookie": "b=2; c=3; e=x=y; g=1; h=1; i=1; k=\"quoted\"; l=sp ace"
+        },
+        {
+          "answer": null,
+          "requests": [
+            "api.example.test GET /echo | i=1 | none navigate document ?1"
+          ],
+          "cookie": "i=1"
+        },
+        {
+          "answer": "i=1",
+          "requests": [],
+          "cookie": "i=1"
+        }
+      ],
+      "jar": [
+        {
+          "name": "b",
+          "value": "2",
+          "domain": "app.example.test",
+          "path": "/echo",
+          "size": 2,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "session"
+        },
+        {
+          "name": "c",
+          "value": "3",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 2,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "session"
+        },
+        {
+          "name": "e",
+          "value": "x=y",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 4,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "session"
+        },
+        {
+          "name": "g",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 2,
+          "httpOnly": false,
+          "secure": true,
+          "sameSite": "none",
+          "expiry": "session"
+        },
+        {
+          "name": "h",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 2,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "session"
+        },
+        {
+          "name": "i",
+          "value": "1",
+          "domain": ".example.test",
+          "path": "/",
+          "size": 2,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "session"
+        },
+        {
+          "name": "k",
+          "value": "\"quoted\"",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 9,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "session"
+        },
+        {
+          "name": "l",
+          "value": "sp ace",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 7,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "session"
+        }
+      ]
+    },
+    {
+      "name": "what is too long or has control characters",
+      "steps": [
+        {
+          "answer": null,
+          "requests": [
+            "app.example.test GET /echo |  | none navigate document ?1"
+          ],
+          "cookie": ""
+        },
+        {
+          "answer": 4110,
+          "requests": [],
+          "cookie": "4110 characters"
+        }
+      ],
+      "jar": [
+        {
+          "name": "attribute",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 10,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "session"
+        },
+        {
+          "name": "fits",
+          "value": "4092 characters",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 4096,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "session"
+        }
+      ]
+    },
+    {
+      "name": "Sec-Fetch-User: a click of the user",
+      "steps": [
+        {
+          "answer": null,
+          "requests": [
+            "app.example.test GET /echo?to={api}%2Fecho |  | none navigate document ?1"
+          ],
+          "cookie": ""
+        },
+        {
+          "answer": null,
+          "requests": [
+            "api.example.test GET /echo |  | same-site navigate document ?1"
+          ],
+          "cookie": ""
+        },
+        {
+          "answer": null,
+          "requests": [
+            "app.example.test GET /echo?to={other}%2Fecho |  | none navigate document ?1"
+          ],
+          "cookie": ""
+        },
+        {
+          "answer": null,
+          "requests": [
+            "other.test POST /echo |  | cross-site navigate document ?1"
+          ],
+          "cookie": ""
+        }
+      ],
+      "jar": []
+    },
+    {
+      "name": "this machine without TLS: 127.0.0.1 and localhost are different sites",
+      "steps": [
+        {
+          "answer": null,
+          "requests": [
+            "127.0.0.1 GET /set?c=strict%3D1%3B%20SameSite%3DStrict&c=lax%3D1%3B%20SameSite%3DLax&c=none%3D1%3B%20SameSite%3DNone%3B%20Secure&c=unset%3D1 |  | none navigate document ?1"
+          ],
+          "cookie": "strict=1; lax=1; none=1; unset=1"
+        },
+        {
+          "answer": null,
+          "requests": [
+            "localhost GET /echo |  | none navigate document ?1"
+          ],
+          "cookie": ""
+        },
+        {
+          "answer": null,
+          "requests": [
+            "127.0.0.1 GET /asset.css | none=1 | cross-site no-cors style -",
+            "127.0.0.1 GET /asset.js | none=1 | cross-site no-cors script -",
+            "localhost GET /echo?to={loop}%2Fecho&sub={loop} |  | none navigate document ?1"
+          ],
+          "cookie": ""
+        },
+        {
+          "answer": null,
+          "requests": [
+            "127.0.0.1 GET /echo | lax=1; none=1; unset=1 | cross-site navigate document -"
+          ],
+          "cookie": "strict=1; lax=1; none=1; unset=1"
+        }
+      ],
+      "jar": [
+        {
+          "name": "lax",
+          "value": "1",
+          "domain": "127.0.0.1",
+          "path": "/",
+          "size": 4,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "lax",
+          "expiry": "session"
+        },
+        {
+          "name": "none",
+          "value": "1",
+          "domain": "127.0.0.1",
+          "path": "/",
+          "size": 5,
+          "httpOnly": false,
+          "secure": true,
+          "sameSite": "none",
+          "expiry": "session"
+        },
+        {
+          "name": "strict",
+          "value": "1",
+          "domain": "127.0.0.1",
+          "path": "/",
+          "size": 7,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "strict",
+          "expiry": "session"
+        },
+        {
+          "name": "unset",
+          "value": "1",
+          "domain": "127.0.0.1",
+          "path": "/",
+          "size": 6,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "session"
+        }
+      ]
+    },
+    {
+      "name": "a name without TLS gets no Sec-Fetch-*",
+      "steps": [
+        {
+          "answer": null,
+          "requests": [
+            "plain.example.test GET /set?c=a%3D1 |  | - - - -"
+          ],
+          "cookie": "a=1"
+        },
+        {
+          "answer": null,
+          "requests": [
+            "plain.example.test GET /asset.css | a=1 | - - - -",
+            "plain.example.test GET /asset.js | a=1 | - - - -",
+            "plain.example.test GET /echo?to={plain}%2Fecho&sub={plain} | a=1 | - - - -"
+          ],
+          "cookie": "a=1"
+        },
+        {
+          "answer": null,
+          "requests": [
+            "plain.example.test GET /echo | a=1 | - - - -"
+          ],
+          "cookie": "a=1"
+        }
+      ],
+      "jar": [
+        {
+          "name": "a",
+          "value": "1",
+          "domain": "plain.example.test",
+          "path": "/",
+          "size": 2,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "session"
+        }
+      ]
+    },
+    {
+      "name": "storage.getCookies: filters",
+      "steps": [
+        {
+          "answer": null,
+          "requests": [
+            "app.example.test GET /set?c=a%3D1&c=b%3D22%3B%20Domain%3Dexample.test%3B%20Path%3D%2Fx%3B%20Secure%3B%20HttpOnly%3B%20SameSite%3DStrict%3B%20Max-Age%3D1000&c=c%3D1%3B%20SameSite%3DLax&c=d%3D1%3B%20SameSite%3DNone%3B%20Secure |  | none navigate document ?1"
+          ],
+          "cookie": "a=1; c=1; d=1"
+        },
+        {
+          "answer": {
+            "cookies": [
+              {
+                "name": "a",
+                "value": "1",
+                "domain": "app.example.test",
+                "path": "/",
+                "size": 2,
+                "httpOnly": false,
+                "secure": false,
+                "sameSite": "none",
+                "expiry": "session"
+              },
+              {
+                "name": "b",
+                "value": "22",
+                "domain": ".example.test",
+                "path": "/x",
+                "size": 3,
+                "httpOnly": true,
+                "secure": true,
+                "sameSite": "strict",
+                "expiry": "1000 s"
+              },
+              {
+                "name": "c",
+                "value": "1",
+                "domain": "app.example.test",
+                "path": "/",
+                "size": 2,
+                "httpOnly": false,
+                "secure": false,
+                "sameSite": "lax",
+                "expiry": "session"
+              },
+              {
+                "name": "d",
+                "value": "1",
+                "domain": "app.example.test",
+                "path": "/",
+                "size": 2,
+                "httpOnly": false,
+                "secure": true,
+                "sameSite": "none",
+                "expiry": "session"
+              }
+            ],
+            "partitionKey": {
+              "userContext": "default"
+            }
+          },
+          "requests": [],
+          "cookie": "a=1; c=1; d=1"
+        },
+        {
+          "answer": {
+            "cookies": [
+              {
+                "name": "a",
+                "value": "1",
+                "domain": "app.example.test",
+                "path": "/",
+                "size": 2,
+                "httpOnly": false,
+                "secure": false,
+                "sameSite": "none",
+                "expiry": "session"
+              },
+              {
+                "name": "b",
+                "value": "22",
+                "domain": ".example.test",
+                "path": "/x",
+                "size": 3,
+                "httpOnly": true,
+                "secure": true,
+                "sameSite": "strict",
+                "expiry": "1000 s"
+              },
+              {
+                "name": "c",
+                "value": "1",
+                "domain": "app.example.test",
+                "path": "/",
+                "size": 2,
+                "httpOnly": false,
+                "secure": false,
+                "sameSite": "lax",
+                "expiry": "session"
+              },
+              {
+                "name": "d",
+                "value": "1",
+                "domain": "app.example.test",
+                "path": "/",
+                "size": 2,
+                "httpOnly": false,
+                "secure": true,
+                "sameSite": "none",
+                "expiry": "session"
+              }
+            ],
+            "partitionKey": {
+              "userContext": "default"
+            }
+          },
+          "requests": [],
+          "cookie": "a=1; c=1; d=1"
+        },
+        {
+          "answer": {
+            "cookies": [
+              {
+                "name": "a",
+                "value": "1",
+                "domain": "app.example.test",
+                "path": "/",
+                "size": 2,
+                "httpOnly": false,
+                "secure": false,
+                "sameSite": "none",
+                "expiry": "session"
+              }
+            ],
+            "partitionKey": {
+              "userContext": "default"
+            }
+          },
+          "requests": [],
+          "cookie": "a=1; c=1; d=1"
+        },
+        {
+          "answer": {
+            "cookies": [
+              {
+                "name": "b",
+                "value": "22",
+                "domain": ".example.test",
+                "path": "/x",
+                "size": 3,
+                "httpOnly": true,
+                "secure": true,
+                "sameSite": "strict",
+                "expiry": "1000 s"
+              }
+            ],
+            "partitionKey": {
+              "userContext": "default"
+            }
+          },
+          "requests": [],
+          "cookie": "a=1; c=1; d=1"
+        },
+        {
+          "answer": {
+            "cookies": [
+              {
+                "name": "b",
+                "value": "22",
+                "domain": ".example.test",
+                "path": "/x",
+                "size": 3,
+                "httpOnly": true,
+                "secure": true,
+                "sameSite": "strict",
+                "expiry": "1000 s"
+              }
+            ],
+            "partitionKey": {
+              "userContext": "default"
+            }
+          },
+          "requests": [],
+          "cookie": "a=1; c=1; d=1"
+        },
+        {
+          "answer": {
+            "cookies": [],
+            "partitionKey": {
+              "userContext": "default"
+            }
+          },
+          "requests": [],
+          "cookie": "a=1; c=1; d=1"
+        },
+        {
+          "answer": {
+            "cookies": [
+              {
+                "name": "a",
+                "value": "1",
+                "domain": "app.example.test",
+                "path": "/",
+                "size": 2,
+                "httpOnly": false,
+                "secure": false,
+                "sameSite": "none",
+                "expiry": "session"
+              },
+              {
+                "name": "c",
+                "value": "1",
+                "domain": "app.example.test",
+                "path": "/",
+                "size": 2,
+                "httpOnly": false,
+                "secure": false,
+                "sameSite": "lax",
+                "expiry": "session"
+              },
+              {
+                "name": "d",
+                "value": "1",
+                "domain": "app.example.test",
+                "path": "/",
+                "size": 2,
+                "httpOnly": false,
+                "secure": true,
+                "sameSite": "none",
+                "expiry": "session"
+              }
+            ],
+            "partitionKey": {
+              "userContext": "default"
+            }
+          },
+          "requests": [],
+          "cookie": "a=1; c=1; d=1"
+        },
+        {
+          "answer": {
+            "cookies": [
+              {
+                "name": "b",
+                "value": "22",
+                "domain": ".example.test",
+                "path": "/x",
+                "size": 3,
+                "httpOnly": true,
+                "secure": true,
+                "sameSite": "strict",
+                "expiry": "1000 s"
+              }
+            ],
+            "partitionKey": {
+              "userContext": "default"
+            }
+          },
+          "requests": [],
+          "cookie": "a=1; c=1; d=1"
+        },
+        {
+          "answer": {
+            "cookies": [
+              {
+                "name": "b",
+                "value": "22",
+                "domain": ".example.test",
+                "path": "/x",
+                "size": 3,
+                "httpOnly": true,
+                "secure": true,
+                "sameSite": "strict",
+                "expiry": "1000 s"
+              }
+            ],
+            "partitionKey": {
+              "userContext": "default"
+            }
+          },
+          "requests": [],
+          "cookie": "a=1; c=1; d=1"
+        },
+        {
+          "answer": {
+            "cookies": [
+              {
+                "name": "b",
+                "value": "22",
+                "domain": ".example.test",
+                "path": "/x",
+                "size": 3,
+                "httpOnly": true,
+                "secure": true,
+                "sameSite": "strict",
+                "expiry": "1000 s"
+              },
+              {
+                "name": "d",
+                "value": "1",
+                "domain": "app.example.test",
+                "path": "/",
+                "size": 2,
+                "httpOnly": false,
+                "secure": true,
+                "sameSite": "none",
+                "expiry": "session"
+              }
+            ],
+            "partitionKey": {
+              "userContext": "default"
+            }
+          },
+          "requests": [],
+          "cookie": "a=1; c=1; d=1"
+        },
+        {
+          "answer": {
+            "cookies": [
+              {
+                "name": "a",
+                "value": "1",
+                "domain": "app.example.test",
+                "path": "/",
+                "size": 2,
+                "httpOnly": false,
+                "secure": false,
+                "sameSite": "none",
+                "expiry": "session"
+              },
+              {
+                "name": "c",
+                "value": "1",
+                "domain": "app.example.test",
+                "path": "/",
+                "size": 2,
+                "httpOnly": false,
+                "secure": false,
+                "sameSite": "lax",
+                "expiry": "session"
+              },
+              {
+                "name": "d",
+                "value": "1",
+                "domain": "app.example.test",
+                "path": "/",
+                "size": 2,
+                "httpOnly": false,
+                "secure": true,
+                "sameSite": "none",
+                "expiry": "session"
+              }
+            ],
+            "partitionKey": {
+              "userContext": "default"
+            }
+          },
+          "requests": [],
+          "cookie": "a=1; c=1; d=1"
+        },
+        {
+          "answer": {
+            "cookies": [
+              {
+                "name": "b",
+                "value": "22",
+                "domain": ".example.test",
+                "path": "/x",
+                "size": 3,
+                "httpOnly": true,
+                "secure": true,
+                "sameSite": "strict",
+                "expiry": "1000 s"
+              }
+            ],
+            "partitionKey": {
+              "userContext": "default"
+            }
+          },
+          "requests": [],
+          "cookie": "a=1; c=1; d=1"
+        },
+        {
+          "answer": {
+            "cookies": [
+              {
+                "name": "c",
+                "value": "1",
+                "domain": "app.example.test",
+                "path": "/",
+                "size": 2,
+                "httpOnly": false,
+                "secure": false,
+                "sameSite": "lax",
+                "expiry": "session"
+              }
+            ],
+            "partitionKey": {
+              "userContext": "default"
+            }
+          },
+          "requests": [],
+          "cookie": "a=1; c=1; d=1"
+        },
+        {
+          "answer": {
+            "cookies": [
+              {
+                "name": "a",
+                "value": "1",
+                "domain": "app.example.test",
+                "path": "/",
+                "size": 2,
+                "httpOnly": false,
+                "secure": false,
+                "sameSite": "none",
+                "expiry": "session"
+              },
+              {
+                "name": "d",
+                "value": "1",
+                "domain": "app.example.test",
+                "path": "/",
+                "size": 2,
+                "httpOnly": false,
+                "secure": true,
+                "sameSite": "none",
+                "expiry": "session"
+              }
+            ],
+            "partitionKey": {
+              "userContext": "default"
+            }
+          },
+          "requests": [],
+          "cookie": "a=1; c=1; d=1"
+        },
+        {
+          "answer": {
+            "cookies": [
+              {
+                "name": "d",
+                "value": "1",
+                "domain": "app.example.test",
+                "path": "/",
+                "size": 2,
+                "httpOnly": false,
+                "secure": true,
+                "sameSite": "none",
+                "expiry": "session"
+              }
+            ],
+            "partitionKey": {
+              "userContext": "default"
+            }
+          },
+          "requests": [],
+          "cookie": "a=1; c=1; d=1"
+        }
+      ],
+      "jar": [
+        {
+          "name": "a",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 2,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "session"
+        },
+        {
+          "name": "b",
+          "value": "22",
+          "domain": ".example.test",
+          "path": "/x",
+          "size": 3,
+          "httpOnly": true,
+          "secure": true,
+          "sameSite": "strict",
+          "expiry": "1000 s"
+        },
+        {
+          "name": "c",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 2,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "lax",
+          "expiry": "session"
+        },
+        {
+          "name": "d",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 2,
+          "httpOnly": false,
+          "secure": true,
+          "sameSite": "none",
+          "expiry": "session"
+        }
+      ]
+    },
+    {
+      "name": "storage.getCookies: partitions",
+      "steps": [
+        {
+          "answer": null,
+          "requests": [
+            "app.example.test GET /set?c=a%3D1 |  | none navigate document ?1"
+          ],
+          "cookie": "a=1"
+        },
+        {
+          "answer": null,
+          "requests": [
+            "other.test GET /echo |  | none navigate document ?1"
+          ],
+          "cookie": ""
+        },
+        {
+          "answer": {
+            "cookies": [
+              {
+                "name": "a",
+                "value": "1",
+                "domain": "app.example.test",
+                "path": "/",
+                "size": 2,
+                "httpOnly": false,
+                "secure": false,
+                "sameSite": "none",
+                "expiry": "session"
+              }
+            ],
+            "partitionKey": {
+              "userContext": "default"
+            }
+          },
+          "requests": [],
+          "cookie": ""
+        },
+        {
+          "answer": {
+            "cookies": [
+              {
+                "name": "a",
+                "value": "1",
+                "domain": "app.example.test",
+                "path": "/",
+                "size": 2,
+                "httpOnly": false,
+                "secure": false,
+                "sameSite": "none",
+                "expiry": "session"
+              }
+            ],
+            "partitionKey": {
+              "userContext": "default"
+            }
+          },
+          "requests": [],
+          "cookie": ""
+        },
+        {
+          "answer": {
+            "cookies": [
+              {
+                "name": "a",
+                "value": "1",
+                "domain": "app.example.test",
+                "path": "/",
+                "size": 2,
+                "httpOnly": false,
+                "secure": false,
+                "sameSite": "none",
+                "expiry": "session"
+              }
+            ],
+            "partitionKey": {
+              "userContext": "default"
+            }
+          },
+          "requests": [],
+          "cookie": ""
+        },
+        {
+          "answer": {
+            "cookies": [],
+            "partitionKey": {
+              "userContext": "default",
+              "sourceOrigin": "https://app.example.test"
+            }
+          },
+          "requests": [],
+          "cookie": ""
+        },
+        {
+          "answer": {
+            "error": "no such frame"
+          },
+          "requests": [],
+          "cookie": ""
+        }
+      ],
+      "jar": [
+        {
+          "name": "a",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 2,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "session"
+        }
+      ]
+    },
+    {
+      "name": "storage.setCookie",
+      "steps": [
+        {
+          "answer": {
+            "partitionKey": {
+              "userContext": "default"
+            }
+          },
+          "requests": [],
+          "cookie": ""
+        },
+        {
+          "answer": {
+            "partitionKey": {
+              "userContext": "default"
+            }
+          },
+          "requests": [],
+          "cookie": ""
+        },
+        {
+          "answer": {
+            "partitionKey": {
+              "userContext": "default"
+            }
+          },
+          "requests": [],
+          "cookie": ""
+        },
+        {
+          "answer": {
+            "partitionKey": {
+              "userContext": "default"
+            }
+          },
+          "requests": [],
+          "cookie": ""
+        },
+        {
+          "answer": {
+            "partitionKey": {
+              "userContext": "default"
+            }
+          },
+          "requests": [],
+          "cookie": ""
+        },
+        {
+          "answer": {
+            "partitionKey": {
+              "userContext": "default"
+            }
+          },
+          "requests": [],
+          "cookie": ""
+        },
+        {
+          "answer": null,
+          "requests": [
+            "app.example.test GET /echo | full=1; wide=1; lax=1; none=1; plain=2 | none navigate document ?1"
+          ],
+          "cookie": "wide=1; lax=1; none=1; plain=2"
+        },
+        {
+          "answer": null,
+          "requests": [
+            "api.example.test GET /echo | wide=1 | none navigate document ?1"
+          ],
+          "cookie": "wide=1"
+        },
+        {
+          "answer": "wide=1",
+          "requests": [],
+          "cookie": "wide=1"
+        }
+      ],
+      "jar": [
+        {
+          "name": "full",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/echo",
+          "size": 5,
+          "httpOnly": true,
+          "secure": true,
+          "sameSite": "strict",
+          "expiry": "1000 s"
+        },
+        {
+          "name": "lax",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 4,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "lax",
+          "expiry": "session"
+        },
+        {
+          "name": "none",
+          "value": "1",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 5,
+          "httpOnly": false,
+          "secure": true,
+          "sameSite": "none",
+          "expiry": "session"
+        },
+        {
+          "name": "plain",
+          "value": "2",
+          "domain": "app.example.test",
+          "path": "/",
+          "size": 6,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "session"
+        },
+        {
+          "name": "wide",
+          "value": "1",
+          "domain": ".example.test",
+          "path": "/",
+          "size": 5,
+          "httpOnly": false,
+          "secure": false,
+          "sameSite": "none",
+          "expiry": "session"
+        }
+      ]
+    },
+    {
+      "name": "storage.setCookie: what is refused, and what is not",
+      "steps": [
+        {
+          "answer": {
+            "error": "invalid argument"
+          },
+          "requests": [],
+          "cookie": ""
+        },
+        {
+          "answer": {
+            "error": "unable to set cookie"
+          },
+          "requests": [],
+          "cookie": ""
+        },
+        {
+          "answer": {
+            "error": "unable to set cookie"
+          },
+          "requests": [],
+          "cookie": ""
+        },
+        {
+          "answer": {
+            "partitionKey": {
+              "userContext": "default"
+            }
+          },
+          "requests": [],
+          "cookie": ""
+        }
+      ],
+      "jar": []
+    },
+    {
+      "name": "storage.deleteCookies",
+      "steps": [
+        {
+          "answer": null,
+          "requests": [
+            "app.example.test GET /set?c=a%3D1&c=b%3D1%3B%20Domain%3Dexample.test&c=c%3D1%3B%20Path%3D%2Fx&c=d%3D1%3B%20Secure |  | none navigate document ?1"
+          ],
+          "cookie": "a=1; b=1; d=1"
+        },
+        {
+          "answer": {
+            "partitionKey": {
+              "userContext": "default"
+            }
+          },
+          "requests": [],
+          "cookie": "b=1; d=1"
+        },
+        {
+          "answer": {
+            "cookies": [
+              {
+                "name": "b",
+                "value": "1",
+                "domain": ".example.test",
+                "path": "/",
+                "size": 2,
+                "httpOnly": false,
+                "secure": false,
+                "sameSite": "none",
+                "expiry": "session"
+              },
+              {
+                "name": "c",
+                "value": "1",
+                "domain": "app.example.test",
+                "path": "/x",
+                "size": 2,
+                "httpOnly": false,
+                "secure": false,
+                "sameSite": "none",
+                "expiry": "session"
+              },
+              {
+                "name": "d",
+                "value": "1",
+                "domain": "app.example.test",
+                "path": "/",
+                "size": 2,
+                "httpOnly": false,
+                "secure": true,
+                "sameSite": "none",
+                "expiry": "session"
+              }
+            ],
+            "partitionKey": {
+              "userContext": "default"
+            }
+          },
+          "requests": [],
+          "cookie": "b=1; d=1"
+        },
+        {
+          "answer": {
+            "partitionKey": {
+              "userContext": "default"
+            }
+          },
+          "requests": [],
+          "cookie": "d=1"
+        },
+        {
+          "answer": {
+            "partitionKey": {
+              "userContext": "default"
+            }
+          },
+          "requests": [],
+          "cookie": "d=1"
+        },
+        {
+          "answer": {
+            "partitionKey": {
+              "userContext": "default",
+              "sourceOrigin": "https://app.example.test"
+            }
+          },
+          "requests": [],
+          "cookie": "d=1"
+        },
+        {
+          "answer": {
+            "cookies": [
+              {
+                "name": "c",
+                "value": "1",
+                "domain": "app.example.test",
+                "path": "/x",
+                "size": 2,
+                "httpOnly": false,
+                "secure": false,
+                "sameSite": "none",
+                "expiry": "session"
+              },
+              {
+                "name": "d",
+                "value": "1",
+                "domain": "app.example.test",
+                "path": "/",
+                "size": 2,
+                "httpOnly": false,
+                "secure": true,
+                "sameSite": "none",
+                "expiry": "session"
+              }
+            ],
+            "partitionKey": {
+              "userContext": "default"
+            }
+          },
+          "requests": [],
+          "cookie": "d=1"
+        },
+        {
+          "answer": {
+            "partitionKey": {
+              "userContext": "default"
+            }
+          },
+          "requests": [],
+          "cookie": ""
+        },
+        {
+          "answer": {
+            "cookies": [],
+            "partitionKey": {
+              "userContext": "default"
+            }
+          },
+          "requests": [],
+          "cookie": ""
+        }
+      ],
+      "jar": []
+    }
+  ]
+}

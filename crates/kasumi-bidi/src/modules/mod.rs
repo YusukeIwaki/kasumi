@@ -7,3 +7,4 @@ pub mod input;
 pub mod kasumi_accessibility;
 pub mod script;
 pub mod session;
+pub mod storage;

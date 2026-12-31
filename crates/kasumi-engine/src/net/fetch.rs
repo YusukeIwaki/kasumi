@@ -5,9 +5,9 @@
 //! This is deliberately not in the script that implements `fetch`: the page
 //! is the party these rules restrain.
 //!
-//! Not here yet: cookies and other credentials (requests carry none), and
-//! `Sec-Fetch-*` headers (they need the public suffix list to tell same-site
-//! from cross-site).
+//! Not here: the cookies and the `Sec-Fetch-*` headers of a request. The
+//! event loop adds them to every request, of scripts or not (`runtime.rs`,
+//! `Asker`).
 
 use std::time::{Duration, Instant};
 
@@ -178,9 +178,9 @@ impl Fetch {
         if self.origin_hidden { "null" } else { &self.origin }
     }
 
-    /// Whether cookies and the like would go with the request. None exist
-    /// yet, but the answer changes what the other origin has to allow.
-    fn includes_credentials(&self) -> bool {
+    /// Whether cookies go with the request and are taken from its response.
+    /// The answer also changes what the other origin has to allow.
+    pub fn includes_credentials(&self) -> bool {
         match self.credentials {
             Credentials::Include => true,
             Credentials::SameOrigin => !self.is_cross_origin(),

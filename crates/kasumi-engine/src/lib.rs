@@ -67,6 +67,33 @@ pub struct NavigationInfo {
     pub at: SystemTime,
 }
 
+/// A cookie.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Cookie {
+    pub name: String,
+    pub value: String,
+    /// The host the cookie belongs to, or with `host_only` false, the domain
+    /// whose hosts it all belongs to. Lowercase, without a leading dot.
+    pub domain: String,
+    pub host_only: bool,
+    pub path: String,
+    pub secure: bool,
+    pub http_only: bool,
+    pub same_site: SameSite,
+    /// Seconds since the epoch. `None`: until the engine ends.
+    pub expires: Option<i64>,
+}
+
+/// The `SameSite` attribute of a cookie.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SameSite {
+    Strict,
+    Lax,
+    None,
+    /// No attribute: treated like `Lax`.
+    Unspecified,
+}
+
 /// A change of a context's history that is not a navigation.
 #[derive(Debug, Clone, PartialEq)]
 pub struct HistoryInfo {
@@ -140,6 +167,8 @@ pub enum EngineError {
     NavigationAborted,
     /// The history of the context does not reach that far.
     NoSuchHistoryEntry(i64),
+    /// The cookie is not one that can be stored. Carries the reason.
+    CookieRefused(String),
     /// The context's current document has no node with that number.
     NoSuchNode(u64),
     /// A point outside the document, or an element that is not laid out.
@@ -162,6 +191,7 @@ impl std::fmt::Display for EngineError {
             EngineError::NoSuchHistoryEntry(delta) => {
                 write!(f, "the history has no entry {delta} steps from the current one")
             }
+            EngineError::CookieRefused(reason) => write!(f, "the cookie was refused: {reason}"),
             EngineError::NoSuchNode(node) => write!(f, "no such node: {node}"),
             EngineError::OutOfBounds => f.write_str("the target is outside the document"),
             EngineError::DocumentUnloaded => {
@@ -287,6 +317,25 @@ impl Engine {
     /// back) and returns at once; the events tell how the move goes.
     pub fn traverse_history(&self, id: &str, delta: i64) -> Result<()> {
         self.call(|reply| runtime::Request::Traverse(id.to_owned(), delta, reply))?
+    }
+
+    /// Every cookie the engine holds, oldest first.
+    pub fn cookies(&self) -> Result<Vec<Cookie>> {
+        self.call(runtime::Request::Cookies)
+    }
+
+    /// Stores a cookie, in place of the one with its name, domain and path.
+    pub fn set_cookie(&self, cookie: Cookie) -> Result<()> {
+        self.call(|reply| runtime::Request::SetCookie(Box::new(cookie), reply))?
+    }
+
+    /// Deletes the cookies `matching` says yes to. It runs on the engine
+    /// thread and must not block.
+    pub fn delete_cookies(
+        &self,
+        matching: impl Fn(&Cookie) -> bool + Send + 'static,
+    ) -> Result<()> {
+        self.call(|reply| runtime::Request::DeleteCookies(Box::new(matching), reply))
     }
 
     /// The accessibility tree of the context's current document.
