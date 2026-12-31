@@ -1,0 +1,12 @@
+RootWebArea "vertical-align" focused
+  paragraph
+  paragraph
+    StaticText " text beside a tall box "
+  paragraph
+    StaticText " baseline in a tall line "
+  LayoutTable
+    LayoutTableRow
+      LayoutTableCell
+      LayoutTableCell
+      LayoutTableCell
+      LayoutTableCell

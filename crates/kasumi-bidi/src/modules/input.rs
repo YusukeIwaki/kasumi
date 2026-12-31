@@ -106,7 +106,7 @@ fn unsupported(message: &str) -> BidiError {
 }
 
 /// The engine's number of the node with this sharedId ("<realm>.<number>").
-fn node_number(context: &ContextInfo, shared_id: &str) -> Result<u64, BidiError> {
+pub(super) fn node_number(context: &ContextInfo, shared_id: &str) -> Result<u64, BidiError> {
     shared_id
         .split_once('.')
         .filter(|(realm, _)| context.realm.is_some_and(|current| *realm == current.to_string()))

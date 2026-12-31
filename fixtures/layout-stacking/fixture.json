@@ -1,0 +1,4 @@
+{
+  "description": "z-index と重ね合わせコンテキスト: 位置指定された箱の重なりの順序(負の値、auto、入れ子のコンテキスト)、opacity。",
+  "pages": [{ "name": "z-index", "path": "/z-index.html", "a11y": "pass", "image": "pass" }]
+}

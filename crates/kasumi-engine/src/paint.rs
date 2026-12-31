@@ -35,8 +35,34 @@ impl Canvas {
         let blend = |under: u8, over: u8| {
             ((u32::from(over) * alpha + u32::from(under) * (255 - alpha)) / 255) as u8
         };
+        // Whether the centre of a pixel is inside the rectangle inset by
+        // `inset`, with its corners rounded.
+        let rounded = rect.radius.iter().any(|radius| *radius > 0.0);
+        let inside = |x: usize, y: usize, inset: f32| {
+            let (px, py) = (x as f32 + 0.5 - rect.x, y as f32 + 0.5 - rect.y);
+            let (width, height) = (rect.width, rect.height);
+            if px < inset || py < inset || px > width - inset || py > height - inset {
+                return false;
+            }
+            // The centre of the circle of each corner: top left, top right,
+            // bottom right, bottom left.
+            let corners = [(0.0, 0.0), (width, 0.0), (width, height), (0.0, height)];
+            corners.iter().zip(rect.radius).all(|((cx, cy), radius)| {
+                let (dx, dy) = ((px - cx).abs(), (py - cy).abs());
+                let inner = (radius - inset).max(0.0);
+                dx >= radius || dy >= radius || {
+                    let (ox, oy) = (radius - dx, radius - dy);
+                    ox * ox + oy * oy <= inner * inner
+                }
+            })
+        };
         for y in top..bottom {
             for x in left..right {
+                if (rounded || rect.ring > 0.0)
+                    && (!inside(x, y, 0.0) || (rect.ring > 0.0 && inside(x, y, rect.ring)))
+                {
+                    continue;
+                }
                 let pixel = &mut self.pixels[(y * self.width + x) * 3..][..3];
                 pixel[0] = blend(pixel[0], rect.color.r);
                 pixel[1] = blend(pixel[1], rect.color.g);

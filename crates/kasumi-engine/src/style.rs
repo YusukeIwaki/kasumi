@@ -52,15 +52,19 @@ h5 { font-size: 0.83em; margin-top: 1.67em; margin-bottom: 1.67em; font-weight: 
 h6 { font-size: 0.67em; margin-top: 2.33em; margin-bottom: 2.33em; font-weight: bold; }
 b, strong, th { font-weight: bold; }
 small, sub, sup { font-size: smaller; }
-a:any-link { color: #0000ee; }
+a:any-link { color: #0000ee; text-decoration: underline; }
+u, ins { text-decoration: underline; }
+s, strike, del { text-decoration: line-through; }
 mark { background-color: #ffff00; }
 hr { margin-top: 8px; margin-bottom: 8px; border-top: 1px solid #808080; }
-td, th { padding: 1px; }
+td, th { padding: 1px; vertical-align: middle; }
 th { text-align: center; }
 /* Chromium draws the 2px inset and outset borders of controls as a thin gray line. */
 button, input, select, textarea { font-size: 13.333px; font-family: sans-serif; color: #000000; border: 2px solid #76767680; }
 textarea, select { border: 1px solid #767676; }
 fieldset { margin-left: 2px; margin-right: 2px; padding: 0.35em 0.75em 0.625em; border: 2px solid #c0c0c0a0; }
+button:disabled, input:disabled, select:disabled, textarea:disabled { color: #1010104d; border-color: #7676764d; }
+button:disabled, input[type=submit i]:disabled, input[type=reset i]:disabled, input[type=button i]:disabled { background-color: #efefef4d; }
 legend { padding-left: 2px; padding-right: 2px; }
 input[type=checkbox i], input[type=radio i], input[type=range i] { border: 0 none; padding: 0; background-color: transparent; }
 input[type=checkbox i] { margin: 3px 3px 3px 4px; }
@@ -166,6 +170,7 @@ pub(crate) enum Inner {
     /// Block or inline flow.
     Flow,
     Flex,
+    Grid,
     Table,
     TableRowGroup,
     TableRow,
@@ -270,6 +275,84 @@ pub(crate) struct Style {
     pub flex_basis: Size,
     pub border_collapse: bool,
     pub border_spacing: f32,
+    /// `None` for `auto`.
+    pub z_index: Option<i32>,
+    pub opacity: f32,
+    /// Corner radii: top left, top right, bottom right, bottom left.
+    pub radius: [Size; 4],
+    pub shadow: Option<Shadow>,
+    /// How much of each border line is ink: 1 for solid, less for dashed,
+    /// dotted and double lines.
+    pub border_ink: [f32; 4],
+    /// `text-decoration-line`, inherited here so that it reaches the text.
+    pub underline: bool,
+    pub line_through: bool,
+    /// `text-decoration-thickness` in pixels, or `None` for `auto`.
+    pub decoration_thickness: Option<f32>,
+    /// `vertical-align` of an inline-level box or a table cell.
+    pub vertical_align: VerticalAlign,
+    /// `grid-column` and `grid-row`.
+    pub grid_area: [GridLine; 2],
+}
+
+/// The first, outer shadow of `box-shadow`, lengths in pixels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Shadow {
+    pub x: f32,
+    pub y: f32,
+    pub blur: f32,
+    pub spread: f32,
+    pub color: Color,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum VerticalAlign {
+    Baseline,
+    Top,
+    Middle,
+    Bottom,
+    /// The top of the box at the top of the parent's text.
+    TextTop,
+    /// The bottom of the box at the bottom of the parent's text.
+    TextBottom,
+    /// Raised above the baseline by this many pixels.
+    Length(f32),
+}
+
+/// Where a grid item goes on one axis (CSS Grid §8.3).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct GridLine {
+    /// The line the item starts at, counted from 1; negative from the end.
+    pub start: Option<i32>,
+    /// The line the item ends at, likewise.
+    pub end: Option<i32>,
+    pub span: u32,
+}
+
+impl GridLine {
+    const AUTO: GridLine = GridLine { start: None, end: None, span: 1 };
+}
+
+/// What `display: grid` needs to know of its container (CSS Grid §7).
+#[derive(Debug, PartialEq)]
+pub(crate) struct Grid {
+    pub columns: Vec<Track>,
+    /// `repeat(auto-fill, ...)`: the tracks repeat as often as they fit.
+    pub auto_repeat: bool,
+    pub rows: Vec<Track>,
+    /// `grid-auto-rows`
+    pub auto_rows: Track,
+}
+
+/// The size of a grid track.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Track {
+    Px(f32),
+    /// A fraction of the container.
+    Fraction(f32),
+    /// A share of the free space, and the minimum of `minmax(min, fr)` in pixels.
+    Fr(f32, f32),
+    Auto,
 }
 
 impl Style {
@@ -316,6 +399,16 @@ impl Style {
         flex_basis: Size::Auto,
         border_collapse: false,
         border_spacing: 2.0,
+        z_index: None,
+        opacity: 1.0,
+        radius: [Size::Px(0.0); 4],
+        shadow: None,
+        border_ink: [1.0; 4],
+        underline: false,
+        line_through: false,
+        decoration_thickness: None,
+        vertical_align: VerticalAlign::Baseline,
+        grid_area: [GridLine::AUTO; 2],
     };
 
     /// CSS Cascade §7.1: a child starts from the inherited properties of its
@@ -336,6 +429,9 @@ impl Style {
             color: parent.color,
             border_collapse: parent.border_collapse,
             border_spacing: parent.border_spacing,
+            underline: parent.underline,
+            line_through: parent.line_through,
+            decoration_thickness: parent.decoration_thickness,
             ..Style::INITIAL
         }
     }
@@ -351,6 +447,7 @@ pub(crate) struct AuthorStyles {
 /// The computed style of every element, indexed by [`NodeId::index`], and
 /// the content their pseudo-elements generate.
 pub(crate) struct Styles {
+    grids: HashMap<usize, Grid>,
     elements: Vec<Option<Style>>,
     generated: HashMap<(usize, PseudoElement), Generated>,
 }
@@ -373,6 +470,11 @@ impl Styles {
     /// The style of an element. Other nodes have no style of their own.
     pub fn get(&self, node: NodeId) -> Option<&Style> {
         self.elements.get(node.index()).and_then(Option::as_ref)
+    }
+
+    /// The tracks of a grid container.
+    pub fn grid(&self, node: NodeId) -> Option<&Grid> {
+        self.grids.get(&node.index())
     }
 
     /// The generated content of a pseudo-element of `node`, if it has a box.
@@ -464,7 +566,11 @@ pub(crate) fn compute(document: &Document, author: &AuthorStyles, state: State) 
     // Unlayered rules are in a layer after all others (CSS Cascade 5 §6.4.3),
     // and for important declarations the order of the layers is reversed.
     const UNLAYERED: u32 = u32::MAX / 2;
-    let mut styles = Styles { elements: vec![None; document.len()], generated: HashMap::new() };
+    let mut styles = Styles {
+        grids: HashMap::new(),
+        elements: vec![None; document.len()],
+        generated: HashMap::new(),
+    };
     let mut counters: HashMap<usize, Counters> = HashMap::new();
     let mut contents: Vec<(NodeId, PseudoElement, Style, Vec<Content>)> = Vec::new();
     // Tree order guarantees that a parent is computed before its children.
@@ -517,6 +623,30 @@ pub(crate) fn compute(document: &Document, author: &AuthorStyles, state: State) 
         let inherited = parent.unwrap_or(Style::INITIAL);
         let style = cascade(&mut matched, &inherited);
         styles.elements[node.index()] = Some(style);
+
+        if style.inner == Inner::Grid {
+            let mut grid = Grid {
+                columns: Vec::new(),
+                auto_repeat: false,
+                rows: Vec::new(),
+                auto_rows: Track::Auto,
+            };
+            for (_, declaration) in &matched {
+                let value = declaration.value.to_ascii_lowercase();
+                match declaration.name.as_str() {
+                    "grid-template-columns" => {
+                        (grid.columns, grid.auto_repeat) = tracks(&value, style.font_size);
+                    }
+                    "grid-template-rows" => grid.rows = tracks(&value, style.font_size).0,
+                    "grid-auto-rows" => {
+                        let first = tracks(&value, style.font_size).0.into_iter().next();
+                        grid.auto_rows = first.unwrap_or(Track::Auto);
+                    }
+                    _ => {}
+                }
+            }
+            styles.grids.insert(node.index(), grid);
+        }
 
         let mut own = Counters::default();
         for (_, declaration) in &matched {
@@ -832,6 +962,7 @@ fn apply(style: &mut Style, declaration: &Declaration, inherited: &Style) {
         "display" => {
             style.inner = match value {
                 "flex" | "inline-flex" => Inner::Flex,
+                "grid" | "inline-grid" => Inner::Grid,
                 "table" | "inline-table" => Inner::Table,
                 "table-row-group" | "table-header-group" | "table-footer-group" => {
                     Inner::TableRowGroup
@@ -1001,6 +1132,97 @@ fn apply(style: &mut Style, declaration: &Declaration, inherited: &Style) {
             }
         }
         "box-sizing" => style.border_box = value == "border-box",
+        "z-index" => match value.parse::<i32>() {
+            Ok(z) => style.z_index = Some(z),
+            Err(_) if value == "auto" || value == "initial" => style.z_index = None,
+            Err(_) => {}
+        },
+        "opacity" => {
+            let number = match value.strip_suffix('%') {
+                Some(percent) => percent.parse::<f32>().map(|percent| percent / 100.0),
+                None => value.parse::<f32>(),
+            };
+            if let Ok(number) = number {
+                style.opacity = number.clamp(0.0, 1.0);
+            }
+        }
+        "border-radius" => {
+            // CSS Backgrounds §5.1. The vertical radii after "/" are not kept apart.
+            let horizontal = value.split('/').next().unwrap_or("");
+            let radii: Option<Vec<Size>> =
+                tokens(horizontal).into_iter().map(|t| length(t, style.font_size)).collect();
+            match radii.as_deref() {
+                Some([all]) => style.radius = [*all; 4],
+                Some([a, b]) => style.radius = [*a, *b, *a, *b],
+                Some([a, b, c]) => style.radius = [*a, *b, *c, *b],
+                Some([a, b, c, d]) => style.radius = [*a, *b, *c, *d],
+                _ => {}
+            }
+        }
+        "border-top-left-radius"
+        | "border-top-right-radius"
+        | "border-bottom-right-radius"
+        | "border-bottom-left-radius" => {
+            let corner = match declaration.name.as_str() {
+                "border-top-left-radius" => 0,
+                "border-top-right-radius" => 1,
+                "border-bottom-right-radius" => 2,
+                _ => 3,
+            };
+            let first = tokens(value).into_iter().next().unwrap_or("");
+            if let Some(radius) = length(first, style.font_size) {
+                style.radius[corner] = radius;
+            }
+        }
+        "box-shadow" => style.shadow = shadow(value, style),
+        "grid-column" => style.grid_area[0] = grid_line(value),
+        "grid-row" => style.grid_area[1] = grid_line(value),
+        "grid-column-start" | "grid-row-start" | "grid-column-end" | "grid-row-end" => {
+            let axis = usize::from(declaration.name.starts_with("grid-row"));
+            let parsed = grid_line(value);
+            let line = &mut style.grid_area[axis];
+            if declaration.name.ends_with("start") {
+                (line.start, line.span) = (parsed.start, parsed.span.max(line.span));
+            } else {
+                // A lone value parses as a start line.
+                (line.end, line.span) = (parsed.start, parsed.span.max(line.span));
+            }
+        }
+        "text-decoration" | "text-decoration-line" => {
+            let mut lines = (false, false);
+            let mut known = false;
+            for token in tokens(value) {
+                match token {
+                    "underline" => (lines.0, known) = (true, true),
+                    "line-through" => (lines.1, known) = (true, true),
+                    "none" | "initial" => known = true,
+                    _ => {}
+                }
+            }
+            if known {
+                (style.underline, style.line_through) = lines;
+            }
+        }
+        "text-decoration-thickness" => {
+            style.decoration_thickness = match length(value, style.font_size) {
+                Some(Size::Px(px)) => Some(px),
+                _ => None,
+            };
+        }
+        "vertical-align" => {
+            style.vertical_align = match value {
+                "baseline" | "initial" | "sub" | "super" => VerticalAlign::Baseline,
+                "top" => VerticalAlign::Top,
+                "text-top" => VerticalAlign::TextTop,
+                "middle" => VerticalAlign::Middle,
+                "bottom" => VerticalAlign::Bottom,
+                "text-bottom" => VerticalAlign::TextBottom,
+                _ => match length(value, style.font_size) {
+                    Some(Size::Px(px)) => VerticalAlign::Length(px),
+                    _ => return,
+                },
+            };
+        }
         "position" => {
             style.position = match value {
                 "relative" | "sticky" => Position::Relative,
@@ -1184,6 +1406,91 @@ fn list_style(value: &str, inherited: &Style) -> Option<ListStyle> {
     })
 }
 
+/// CSS Grid §7.2: a track list, and whether it repeats to fill the container.
+fn tracks(value: &str, font_size: f32) -> (Vec<Track>, bool) {
+    fn track(token: &str, font_size: f32) -> Track {
+        let sized = |token: &str| match length(token, font_size) {
+            Some(Size::Px(px)) => Some(Track::Px(px)),
+            Some(Size::Fraction(fraction)) => Some(Track::Fraction(fraction)),
+            _ => None,
+        };
+        let fr = |token: &str| token.strip_suffix("fr").and_then(|n| n.parse::<f32>().ok());
+        if let Some(inner) = token.strip_prefix("minmax(").and_then(|rest| rest.strip_suffix(')')) {
+            let (min, max) = inner.split_once(',').unwrap_or((inner, "auto"));
+            let min = match sized(min.trim()) {
+                Some(Track::Px(px)) => px,
+                _ => 0.0,
+            };
+            return match fr(max.trim()) {
+                Some(share) => Track::Fr(share, min),
+                None => sized(max.trim()).unwrap_or(Track::Auto),
+            };
+        }
+        fr(token).map(|share| Track::Fr(share, 0.0)).or_else(|| sized(token)).unwrap_or(Track::Auto)
+    }
+    let mut list = Vec::new();
+    let mut auto_repeat = false;
+    for token in tokens(value) {
+        // Line names say nothing about sizes.
+        if token.starts_with('[') || token == "none" {
+            continue;
+        }
+        match token.strip_prefix("repeat(").and_then(|rest| rest.strip_suffix(')')) {
+            Some(inner) => {
+                let (count, repeated) = inner.split_once(',').unwrap_or((inner, ""));
+                let repeated: Vec<Track> =
+                    tokens(repeated).into_iter().map(|token| track(token, font_size)).collect();
+                match count.trim().parse::<usize>() {
+                    Ok(count) => (0..count.min(1000)).for_each(|_| list.extend(&repeated)),
+                    Err(_) => {
+                        auto_repeat = true;
+                        list.extend(&repeated);
+                    }
+                }
+            }
+            None => list.push(track(token, font_size)),
+        }
+    }
+    (list, auto_repeat)
+}
+
+/// CSS Grid §8.3: `grid-column` / `grid-row`, as `start / end`.
+fn grid_line(value: &str) -> GridLine {
+    let mut line = GridLine::AUTO;
+    for (index, part) in value.split('/').map(str::trim).enumerate() {
+        let number = part.parse::<i32>().ok().filter(|number| *number != 0);
+        match (part.strip_prefix("span").map(str::trim), index) {
+            (Some(span), _) => line.span = span.parse().unwrap_or(1).max(1),
+            (None, 0) => line.start = number,
+            (None, _) => line.end = number,
+        }
+    }
+    line
+}
+
+/// CSS Backgrounds §6.1 `box-shadow`: the first shadow, unless it is inset.
+fn shadow(value: &str, style: &Style) -> Option<Shadow> {
+    let first = css::split_top_level(value, ',').into_iter().next()?;
+    let mut lengths = Vec::new();
+    let mut shadow_color = style.color;
+    for token in tokens(first) {
+        match (length(token, style.font_size), color(token, style.color)) {
+            _ if token == "inset" || token == "none" => return None,
+            (Some(Size::Px(px)), _) => lengths.push(px),
+            (_, Some(found)) => shadow_color = found,
+            _ => return None,
+        }
+    }
+    let at = |index: usize| lengths.get(index).copied().unwrap_or(0.0);
+    (lengths.len() >= 2).then(|| Shadow {
+        x: at(0),
+        y: at(1),
+        blur: at(2).max(0.0),
+        spread: at(3),
+        color: shadow_color,
+    })
+}
+
 fn tokens(value: &str) -> Vec<&str> {
     css::split_top_level(value, ' ').into_iter().filter(|token| !token.is_empty()).collect()
 }
@@ -1219,6 +1526,23 @@ fn edge_length(value: &str, font_size: f32) -> Option<Size> {
 
 /// CSS Backgrounds §3: `border` and its longhands and per-side shorthands.
 fn border(style: &mut Style, name: &str, value: &str) {
+    // `border-color` with a value for each side (CSS Backgrounds §4.1).
+    if name == "border-color" {
+        let colors: Option<Vec<Color>> =
+            tokens(value).into_iter().map(|token| color(token, style.color)).collect();
+        let sides: [usize; 4] = match colors.as_deref().map(<[Color]>::len) {
+            Some(1) => [0, 0, 0, 0],
+            Some(2) => [0, 1, 0, 1],
+            Some(3) => [0, 1, 2, 1],
+            Some(4) => [0, 1, 2, 3],
+            _ => return,
+        };
+        let colors = colors.unwrap_or_default();
+        for (side, index) in sides.into_iter().enumerate() {
+            style.border_color[side] = Some(colors[index]);
+        }
+        return;
+    }
     let mut parts = name.split('-').skip(1);
     let (side, component) = match (parts.next(), parts.next()) {
         (None, _) => (None, None),
@@ -1231,11 +1555,19 @@ fn border(style: &mut Style, name: &str, value: &str) {
     let mut width = None;
     let mut line_color = None;
     let mut none = false;
+    let mut ink = None;
     for token in tokens(value) {
         match token {
             "none" | "hidden" => none = true,
             "solid" | "dashed" | "dotted" | "double" | "groove" | "ridge" | "inset" | "outset" => {
                 width.get_or_insert(3.0);
+                // The share of a line that its dashes, dots or two lines cover.
+                ink = Some(match token {
+                    "dashed" => 0.6,
+                    "dotted" => 0.4,
+                    "double" => 0.67,
+                    _ => 1.0,
+                });
             }
             "thin" => width = Some(1.0),
             "medium" => width = Some(3.0),
@@ -1253,7 +1585,9 @@ fn border(style: &mut Style, name: &str, value: &str) {
             None => {
                 style.border[side] = if none { 0.0 } else { width.unwrap_or(0.0) };
                 style.border_color[side] = line_color;
+                style.border_ink[side] = ink.unwrap_or(1.0);
             }
+            Some("style") if !none => style.border_ink[side] = ink.unwrap_or(1.0),
             Some("width") => style.border[side] = width.unwrap_or(style.border[side]),
             Some("color") => style.border_color[side] = line_color.or(style.border_color[side]),
             Some("style") if none => style.border[side] = 0.0,

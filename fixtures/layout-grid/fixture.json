@@ -1,0 +1,4 @@
+{
+  "description": "グリッドレイアウト: 列の指定(px、fr、%、repeat、minmax、auto-fill)、gap、自動配置、span と行・列の指定。",
+  "pages": [{ "name": "grid", "path": "/grid.html", "a11y": "pass", "image": "pass" }]
+}

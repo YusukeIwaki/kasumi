@@ -9,10 +9,12 @@
 //! floats in a simplified form, relative, absolute and fixed positioning,
 //! flex containers (CSS Flexbox) and automatic table layout (CSS 2 §17).
 
+use std::cell::{Cell, RefCell};
+
 use crate::dom::{Document, Element, NodeData, NodeId};
 use crate::style::{
     Align, BOTTOM, Color, Display, Float, Inner, LEFT, ListStyle, Position, RIGHT, Size, Style,
-    Styles, TOP, TextAlign,
+    Styles, TOP, TextAlign, Track, VerticalAlign,
 };
 
 pub(crate) struct Rect {
@@ -24,13 +26,43 @@ pub(crate) struct Rect {
     /// Set on the invisible rectangles that record where an element is: its
     /// box, or one of its words. They answer what is at a point.
     pub area: Option<NodeId>,
+    /// Corner radii in pixels: top left, top right, bottom right, bottom left.
+    pub radius: [f32; 4],
+    /// Not zero: only a line this wide along the edge is filled, as a border
+    /// that follows rounded corners.
+    pub ring: f32,
+    /// The stacking layer the rectangle is in: an index into the layers of
+    /// the layout, plus one. Zero until a positioned ancestor claims it.
+    layer: u32,
 }
 
 impl Rect {
+    const BLANK: Rect = Rect {
+        x: 0.0,
+        y: 0.0,
+        width: 0.0,
+        height: 0.0,
+        color: Color::TRANSPARENT,
+        area: None,
+        radius: [0.0; 4],
+        ring: 0.0,
+        layer: 0,
+    };
+
     /// Records that `node` occupies this area.
     fn area(node: NodeId, x: f32, y: f32, width: f32, height: f32) -> Rect {
-        Rect { x, y, width, height, color: Color::TRANSPARENT, area: Some(node) }
+        Rect { x, y, width, height, area: Some(node), ..Rect::BLANK }
     }
+}
+
+/// A group of rectangles that is ordered as one among its siblings
+/// (CSS 2 Appendix E): the box of a positioned element with what is in it.
+struct Layer {
+    /// The enclosing stacking context, once one has claimed the layer.
+    parent: Option<u32>,
+    z: i32,
+    /// Tree order, which decides between equal `z`.
+    order: usize,
 }
 
 /// The element at a point of the viewport: of those that occupy it, the one
@@ -80,6 +112,9 @@ struct Fragment {
     /// Margins that take part in collapsing with the surroundings.
     margin_top: f32,
     margin_bottom: f32,
+    /// From the top of the border box to the baseline of the last line in
+    /// it, if it has lines (CSS 2 §10.8.1).
+    baseline: Option<f32>,
 }
 
 impl Fragment {
@@ -116,6 +151,9 @@ enum Inline {
         line_height: f32,
         color: Color,
         owner: Option<NodeId>,
+        /// The lines of `text-decoration`: under the text, through it, how
+        /// thick, and their color.
+        lines: (bool, bool, f32, Color),
     },
     Space {
         width: f32,
@@ -124,6 +162,7 @@ enum Inline {
     Box {
         fragment: Fragment,
         width: f32,
+        align: VerticalAlign,
     },
     Break,
 }
@@ -134,7 +173,16 @@ type Band = (f32, f32, f32);
 struct Layout<'a> {
     document: &'a Document,
     styles: &'a Styles,
+    layers: RefCell<Vec<Layer>>,
+    /// Counts the boxes laid out, for the tree order of layers.
+    sequence: Cell<usize>,
+    /// The floats beside the block that is laid out next, for its flow to pick up.
+    ambient: RefCell<Vec<FloatBox>>,
 }
+
+/// A placed float: (is left, x, width, bottom edge), in the coordinates of
+/// the flow it is in.
+type FloatBox = (bool, f32, f32, f32);
 
 /// Lays out the document for a viewport and returns what to paint, back to
 /// front, and the canvas background.
@@ -144,7 +192,13 @@ pub(crate) fn layout(
     width: f32,
     height: f32,
 ) -> (Vec<Rect>, Color) {
-    let layout = Layout { document, styles };
+    let layout = Layout {
+        document,
+        styles,
+        layers: RefCell::new(Vec::new()),
+        sequence: Cell::new(0),
+        ambient: RefCell::new(Vec::new()),
+    };
     let Some(html) = document.child_element(Document::ROOT, "html") else {
         return (Vec::new(), Color::WHITE);
     };
@@ -155,6 +209,7 @@ pub(crate) fn layout(
     // The viewport is the containing block of fixed boxes, and of absolute
     // boxes without a positioned ancestor (CSS 2 §10.1).
     layout.out_of_flow(html, true, width, height, 0.0, 0.0, &mut rects);
+    layout.stack(&mut rects);
 
     // CSS Backgrounds §2.11.1: the root's background, or else the body's, covers the canvas.
     let background = [Some(html), document.child_element(html, "body")]
@@ -209,6 +264,54 @@ fn ink(style: &Style, color: Color) -> Color {
 }
 
 impl Layout<'_> {
+    /// Puts the rectangles in painting order (CSS 2 Appendix E, simplified):
+    /// within a stacking context, layers with a negative `z-index`, then what
+    /// is in the flow, then the other layers by `z-index` and tree order.
+    fn stack(&self, rects: &mut [Rect]) {
+        let layers = self.layers.borrow();
+        if layers.is_empty() {
+            return;
+        }
+        // The path of each layer from the root: (z, order) of its ancestors and itself.
+        let paths: Vec<Vec<(i32, usize)>> = (0..layers.len())
+            .map(|index| {
+                let mut path = Vec::new();
+                let mut layer = Some(index as u32 + 1);
+                while let Some(id) = layer {
+                    let current = &layers[id as usize - 1];
+                    path.push((current.z, current.order + 1));
+                    layer = current.parent;
+                }
+                path.reverse();
+                path
+            })
+            .collect();
+        // What is in the flow of a context sorts as z = 0, before every layer.
+        let key = |rect: &Rect| {
+            let path = rect.layer.checked_sub(1).map_or(&[][..], |index| &paths[index as usize]);
+            path.iter().copied().chain([(0, 0)]).collect::<Vec<_>>()
+        };
+        rects.sort_by_cached_key(key);
+    }
+
+    /// Makes a layer of the rectangles of a positioned box, or of one that
+    /// is a stacking context for another reason. `first_layer`: the number
+    /// of layers there were before the box was laid out.
+    fn lift(&self, rects: &mut [Rect], z: Option<i32>, context: bool, order: usize, first: usize) {
+        let mut layers = self.layers.borrow_mut();
+        layers.push(Layer { parent: None, z: z.unwrap_or(0), order });
+        let id = layers.len() as u32;
+        for rect in rects.iter_mut().filter(|rect| rect.layer == 0) {
+            rect.layer = id;
+        }
+        if context {
+            // The layers inside that no other context has claimed belong to this one.
+            for layer in &mut layers[first..id as usize - 1] {
+                layer.parent.get_or_insert(id);
+            }
+        }
+    }
+
     fn style(&self, id: NodeId) -> Option<&Style> {
         self.styles.get(id)
     }
@@ -279,7 +382,11 @@ impl Layout<'_> {
 
     /// Lays out a box whose containing block is `available` wide.
     fn block(&self, id: NodeId, available: f32, forced: Forced) -> Fragment {
+        let ambient = std::mem::take(&mut *self.ambient.borrow_mut());
         let Some(style) = self.style(id) else { return Fragment::default() };
+        let first_layer = self.layers.borrow().len();
+        let order = self.sequence.get();
+        self.sequence.set(order + 1);
         let element = self.element(id);
         let name = element.map_or("", |element| element.name.as_str());
         let padding: Vec<f32> = style.padding.iter().map(|size| size.resolve(available)).collect();
@@ -337,6 +444,9 @@ impl Layout<'_> {
                 (content_height, max_content) =
                     self.flex(id, style, content_width, inner_height, &mut content);
             }
+            Inner::Grid => {
+                (content_height, max_content) = self.grid(id, style, content_width, &mut content);
+            }
             Inner::Table => {
                 let auto = forced.width.is_none() && specified.is_none();
                 let used;
@@ -353,7 +463,9 @@ impl Layout<'_> {
                     content_width,
                     top_edge == 0.0,
                     bottom_edge == 0.0 && given_height.is_none(),
+                    ambient,
                 );
+                fragment.baseline = flow.baseline.filter(|_| !style.clips);
                 content = flow.rects;
                 content_height = flow.height;
                 max_content = flow.max_content;
@@ -366,7 +478,27 @@ impl Layout<'_> {
         }
         let natural = limit_height(content_height + top_edge + bottom_edge);
         let height = given_height.unwrap_or(natural);
-        let shift = if forced.center { ((height - natural) / 2.0).max(0.0) } else { 0.0 };
+        // A table cell places its content by its vertical-align (CSS 2 §17.5.3).
+        let shift = match style.vertical_align {
+            _ if !forced.center => 0.0,
+            VerticalAlign::Middle => ((height - natural) / 2.0).max(0.0),
+            VerticalAlign::Bottom => (height - natural).max(0.0),
+            _ => 0.0,
+        };
+        fragment.baseline = fragment.baseline.map(|baseline| baseline + top_edge + shift);
+        // A text control has its text in the middle.
+        let text_control = matches!(name, "input" | "select" | "textarea")
+            && !matches!(
+                element
+                    .and_then(|e| e.attribute("type"))
+                    .unwrap_or("")
+                    .to_ascii_lowercase()
+                    .as_str(),
+                "checkbox" | "radio" | "range" | "color" | "file" | "image"
+            );
+        if text_control {
+            fragment.baseline = Some(height / 2.0 + style.font_size * 0.3);
+        }
 
         // CSS 2 §10.3.3: auto margins center the box or push it to one side.
         let free = (available - width - margin_left - margin_right).max(0.0);
@@ -380,7 +512,32 @@ impl Layout<'_> {
         fragment.height = height;
         fragment.max_content = max_content + edges + margin_left + margin_right;
 
+        // CSS Backgrounds §5.5: radii that do not fit are scaled down together.
+        let mut radius = style.radius.map(|radius| radius.resolve(width.min(height)).max(0.0));
+        let widest = (radius[0] + radius[1]).max(radius[2] + radius[3]);
+        let tallest = (radius[0] + radius[3]).max(radius[1] + radius[2]);
+        let fit = (width / widest.max(1e-6)).min(height / tallest.max(1e-6)).min(1.0);
+        radius.iter_mut().for_each(|radius| *radius *= fit);
+        let rounded = radius.iter().any(|radius| *radius > 0.5);
         if style.visible {
+            if let Some(shadow) = style.shadow.filter(|shadow| shadow.color.a > 0) {
+                // A blurred shadow fades out over the blur radius, half of it
+                // inside the edge of the sharp shadow and half outside.
+                let steps = if shadow.blur > 0.0 { 4 } else { 1 };
+                for step in 0..steps {
+                    let grow = shadow.spread + shadow.blur * (step as f32 / 3.0 - 0.5);
+                    let alpha = (f32::from(shadow.color.a) / steps as f32) as u8;
+                    fragment.rects.push(Rect {
+                        x: shadow.x - grow,
+                        y: shadow.y - grow,
+                        width: width + 2.0 * grow,
+                        height: height + 2.0 * grow,
+                        color: Color { a: alpha, ..shadow.color },
+                        radius: radius.map(|radius| (radius + grow).max(0.0)),
+                        ..Rect::BLANK
+                    });
+                }
+            }
             fragment.rects.push(Rect::area(id, 0.0, 0.0, width, height));
             if style.background.a > 0 && name != "html" && name != "body" {
                 fragment.rects.push(Rect {
@@ -389,17 +546,36 @@ impl Layout<'_> {
                     width,
                     height,
                     color: style.background,
-                    area: None,
+                    radius,
+                    ..Rect::BLANK
                 });
             }
-            let color = |side: usize| style.border_color[side].unwrap_or(style.color);
+            let color = |side: usize| {
+                let color = style.border_color[side].unwrap_or(style.color);
+                Color { a: (f32::from(color.a) * style.border_ink[side]) as u8, ..color }
+            };
+            // An even border around rounded corners is drawn as a ring.
+            let even = (1..4).all(|side| border[side] == border[0] && color(side) == color(0));
+            if rounded && even && border[0] > 0.0 {
+                fragment.rects.push(Rect {
+                    x: 0.0,
+                    y: 0.0,
+                    width,
+                    height,
+                    color: color(0),
+                    radius,
+                    ring: border[0],
+                    ..Rect::BLANK
+                });
+            }
+            let straight = !(rounded && even);
             for (side, rect) in [
                 (TOP, (0.0, 0.0, width, border[TOP])),
                 (BOTTOM, (0.0, height - border[BOTTOM], width, border[BOTTOM])),
                 (LEFT, (0.0, 0.0, border[LEFT], height)),
                 (RIGHT, (width - border[RIGHT], 0.0, border[RIGHT], height)),
             ] {
-                if border[side] > 0.0 {
+                if border[side] > 0.0 && straight {
                     fragment.rects.push(Rect {
                         x: rect.0,
                         y: rect.1,
@@ -407,6 +583,7 @@ impl Layout<'_> {
                         height: rect.3,
                         color: color(side),
                         area: None,
+                        ..Rect::BLANK
                     });
                 }
             }
@@ -425,6 +602,7 @@ impl Layout<'_> {
                     height: size,
                     color: Color { a: 200, ..style.color },
                     area: None,
+                    ..Rect::BLANK
                 });
             }
             if let Some(element) = element {
@@ -461,6 +639,21 @@ impl Layout<'_> {
                 .resolve_or(0.0)
                 .or(style.inset[BOTTOM].resolve_or(0.0).map(|v| -v));
             fragment.translate(dx.unwrap_or(0.0), dy.unwrap_or(0.0));
+        }
+        if style.opacity < 1.0 {
+            // Each rectangle is made translucent on its own: overlaps inside
+            // the box come out a little darker than a faded group would.
+            for rect in &mut fragment.rects {
+                rect.color.a = (f32::from(rect.color.a) * style.opacity) as u8;
+            }
+        }
+        let positioned = style.position != Position::Static;
+        if positioned || style.opacity < 1.0 {
+            // CSS 2 §9.9.1: a positioned box with a z-index, or a translucent
+            // box (CSS Color §3.2), is a stacking context.
+            let z = style.z_index.filter(|_| positioned);
+            let context = z.is_some() || style.opacity < 1.0;
+            self.lift(&mut fragment.rects, z, context, order, first_layer);
         }
         fragment
     }
@@ -550,6 +743,7 @@ impl Layout<'_> {
         width: f32,
         open_top: bool,
         open_bottom: bool,
+        outer_floats: Vec<FloatBox>,
     ) -> Fragment {
         let mut flow = Fragment::default();
         let mut cursor = 0.0f32;
@@ -557,11 +751,14 @@ impl Layout<'_> {
         let mut pending = 0.0f32;
         let mut first = true;
         // Floats placed so far: (is left, x, width, bottom).
-        let mut floats: Vec<(bool, f32, f32, f32)> = Vec::new();
+        // They start with the floats of the blocks around this one that reach into it.
+        let outer_count = outer_floats.len();
+        let mut floats: Vec<FloatBox> = outer_floats;
         let inset = |floats: &[(bool, f32, f32, f32)], left: bool, y: f32| -> f32 {
             floats.iter().filter(|f| f.0 == left && f.3 > y).map(|f| f.2).sum()
         };
 
+        let mut float_rects: Vec<Rect> = Vec::new();
         let children = self.children(id);
         let mut index = 0;
         while index < children.len() {
@@ -574,9 +771,19 @@ impl Layout<'_> {
                 // current position, next to earlier floats that are still alongside.
                 index += 1;
                 let fragment = self.fit(child, width);
-                let y = cursor + pending;
+                let mut y = cursor + pending;
                 let outer_width = fragment.max_content.min(width).max(fragment.width);
                 let left = float == Float::Left;
+                // A float that does not fit beside the earlier ones goes
+                // below the one of them that ends first.
+                while inset(&floats, true, y) + inset(&floats, false, y) + outer_width > width + 0.5
+                {
+                    let next = floats.iter().map(|f| f.3).filter(|bottom| *bottom > y);
+                    match next.reduce(f32::min) {
+                        Some(bottom) => y = bottom,
+                        None => break,
+                    }
+                }
                 let x = if left {
                     inset(&floats, true, y) + fragment.x
                 } else {
@@ -590,7 +797,9 @@ impl Layout<'_> {
                 ));
                 flow.max_content += outer_width;
                 let top = y + fragment.margin_top;
-                fragment.place(&mut flow.rects, x, top);
+                // CSS 2 Appendix E: floats are painted over the backgrounds
+                // of the blocks in the flow.
+                fragment.place(&mut float_rects, x, top);
                 continue;
             }
             if self.is_inline_level(child) {
@@ -614,6 +823,7 @@ impl Layout<'_> {
                     first = false;
                     flow.max_content = flow.max_content.max(lines.max_content);
                     let height = lines.height;
+                    flow.baseline = lines.baseline.map(|baseline| cursor + baseline);
                     lines.place(&mut flow.rects, 0.0, cursor);
                     cursor += height;
                 }
@@ -627,7 +837,56 @@ impl Layout<'_> {
                     pending = 0.0;
                 }
             }
-            let fragment = self.block(child, width, Forced::default());
+            // CSS 2 §9.5: the lines of a block beside a float are shortened,
+            // however deep they are, unless the block is a formatting context
+            // of its own. Its flow is told where the floats are, in its coordinates.
+            if let Some(child_style) = child_style.filter(|child_style| {
+                !floats.is_empty()
+                    && child_style.inner == Inner::Flow
+                    && !child_style.clips
+                    && child_style.position != Position::Absolute
+                    && child_style.position != Position::Fixed
+            }) {
+                let edge = |side: usize| {
+                    child_style.margin[side].resolve(width)
+                        + child_style.border[side]
+                        + child_style.padding[side].resolve(width)
+                };
+                let top = cursor
+                    + pending.max(child_style.margin[TOP].resolve(width))
+                    + child_style.border[TOP]
+                    + child_style.padding[TOP].resolve(width);
+                *self.ambient.borrow_mut() = floats
+                    .iter()
+                    .filter(|float| float.3 > top)
+                    .map(|float| {
+                        let side = if float.0 { LEFT } else { RIGHT };
+                        (float.0, 0.0, (float.2 - edge(side)).max(0.0), float.3 - top)
+                    })
+                    .collect();
+            }
+            // CSS 2 §9.5: a block that is a formatting context of its own
+            // does not overlap floats: it is narrowed to fit beside them, or
+            // goes below them if it cannot.
+            let top = cursor + pending;
+            let beside = (inset(&floats, true, top), inset(&floats, false, top));
+            let own_context = child_style
+                .is_some_and(|child_style| child_style.clips || child_style.inner != Inner::Flow);
+            let mut fragment = None;
+            let mut offset = 0.0;
+            if own_context && beside.0 + beside.1 > 0.0 {
+                let narrowed = self.block(child, width - beside.0 - beside.1, Forced::default());
+                let needed = narrowed.x + narrowed.width;
+                if needed <= width - beside.0 - beside.1 + 0.5 {
+                    offset = beside.0;
+                    fragment = Some(narrowed);
+                } else {
+                    cursor = floats.iter().map(|f| f.3).fold(cursor, f32::max);
+                    pending = 0.0;
+                }
+            }
+            let fragment = fragment.unwrap_or_else(|| self.block(child, width, Forced::default()));
+            self.ambient.borrow_mut().clear();
             // CSS 2 §8.3.1: adjoining vertical margins collapse to the larger one.
             if first && open_top {
                 flow.margin_top = flow.margin_top.max(fragment.margin_top);
@@ -637,7 +896,10 @@ impl Layout<'_> {
             first = false;
             pending = fragment.margin_bottom;
             flow.max_content = flow.max_content.max(fragment.max_content);
-            let (x, height) = (fragment.x, fragment.height);
+            let (x, height) = (fragment.x + offset, fragment.height);
+            if let Some(baseline) = fragment.baseline {
+                flow.baseline = Some(cursor + baseline);
+            }
             fragment.place(&mut flow.rects, x, cursor);
             cursor += height;
         }
@@ -653,8 +915,9 @@ impl Layout<'_> {
             || style.display == Display::InlineBlock
             || matches!(style.position, Position::Absolute | Position::Fixed);
         if contains_floats {
-            cursor = floats.iter().map(|f| f.3).fold(cursor, f32::max);
+            cursor = floats[outer_count..].iter().map(|f| f.3).fold(cursor, f32::max);
         }
+        flow.rects.append(&mut float_rects);
         flow.height = cursor;
         flow
     }
@@ -680,67 +943,126 @@ impl Layout<'_> {
         let mut fragment = Fragment::default();
         let mut line: Vec<(f32, Inline)> = Vec::new();
         let mut line_width = 0.0f32;
-        let finish =
-            |line: &mut Vec<(f32, Inline)>, line_width: &mut f32, fragment: &mut Fragment| {
-                while matches!(line.last(), Some((_, Inline::Space { .. }))) {
-                    if let Some((start, _)) = line.pop() {
-                        *line_width = start;
+        let finish = |line: &mut Vec<(f32, Inline)>,
+                      line_width: &mut f32,
+                      fragment: &mut Fragment| {
+            while matches!(line.last(), Some((_, Inline::Space { .. }))) {
+                if let Some((start, _)) = line.pop() {
+                    *line_width = start;
+                }
+            }
+            if line.is_empty() {
+                return;
+            }
+            // CSS 2 §10.8: each item has a part above and a part below the
+            // baseline; the line is as tall as the highest and the deepest
+            // need, and no shorter than what is aligned to its top or bottom.
+            // The strut is the container's own font. Text sits in the
+            // middle of its line height, its baseline 0.3em below that.
+            let strut = container.font_size;
+            let text = |line_height: f32, font_size: f32| {
+                (line_height / 2.0 + font_size * 0.3, line_height / 2.0 - font_size * 0.3)
+            };
+            // The margin-box height of an atomic box and where its baseline is in it.
+            let extent = |inner: &Fragment| {
+                let outer = inner.height + inner.margin_top + inner.margin_bottom;
+                (outer, inner.baseline.map_or(outer, |baseline| baseline + inner.margin_top))
+            };
+            let (mut ascent, mut descent) = text(line_height(container), strut);
+            let mut tallest = 0.0f32;
+            for (_, item) in line.iter() {
+                let (above, below) = match item {
+                    Inline::Word { line_height, font_size, .. } => text(*line_height, *font_size),
+                    Inline::Box { fragment, align, .. } => {
+                        let (outer, baseline) = extent(fragment);
+                        match align {
+                            VerticalAlign::Baseline => (baseline, outer - baseline),
+                            VerticalAlign::Length(raise) => {
+                                (baseline + raise, outer - baseline - raise)
+                            }
+                            VerticalAlign::Middle => {
+                                (outer / 2.0 + strut * 0.25, outer / 2.0 - strut * 0.25)
+                            }
+                            // The text of the parent reaches from 0.9em
+                            // above the baseline to 0.25em below it.
+                            VerticalAlign::TextTop => (strut * 0.9, outer - strut * 0.9),
+                            VerticalAlign::TextBottom => (outer - strut * 0.25, strut * 0.25),
+                            VerticalAlign::Top | VerticalAlign::Bottom => {
+                                tallest = tallest.max(outer);
+                                continue;
+                            }
+                        }
                     }
-                }
-                if line.is_empty() {
-                    return;
-                }
-                let height =
-                    line.iter()
-                        .map(|(_, item)| match item {
-                            Inline::Word { line_height, .. }
-                            | Inline::Space { line_height, .. } => *line_height,
-                            Inline::Box { fragment, .. } => {
-                                fragment.height + fragment.margin_top + fragment.margin_bottom
-                            }
-                            Inline::Break => 0.0,
-                        })
-                        .fold(0.0, f32::max);
-                let top = fragment.height;
-                let (left, right) = insets(top);
-                let room = width - left - right;
-                let shift = left
-                    + match container.text_align {
-                        TextAlign::Start => 0.0,
-                        TextAlign::Center => ((room - *line_width) / 2.0).max(0.0),
-                        TextAlign::End => (room - *line_width).max(0.0),
-                    };
-                for (start, item) in line.drain(..) {
-                    match item {
-                        Inline::Word { width, font_size, color, owner, .. } => {
-                            if let Some(owner) = owner {
-                                let area = Rect::area(owner, shift + start, top, width, height);
-                                fragment.rects.push(area);
-                            }
-                            // The band between the baseline and the x-height, where most ink is.
-                            let ink = font_size * 0.5;
+                    Inline::Space { line_height, .. } => text(*line_height, strut),
+                    Inline::Break => continue,
+                };
+                ascent = ascent.max(above);
+                descent = descent.max(below);
+            }
+            let height = (ascent + descent).max(tallest);
+            let top = fragment.height;
+            let baseline = top + ascent;
+            fragment.baseline = Some(baseline);
+            let (left, right) = insets(top);
+            let room = width - left - right;
+            let shift = left
+                + match container.text_align {
+                    TextAlign::Start => 0.0,
+                    TextAlign::Center => ((room - *line_width) / 2.0).max(0.0),
+                    TextAlign::End => (room - *line_width).max(0.0),
+                };
+            for (start, item) in line.drain(..) {
+                match item {
+                    Inline::Word { width, font_size, color, owner, lines, .. } => {
+                        if let Some(owner) = owner {
+                            let area = Rect::area(owner, shift + start, top, width, height);
+                            fragment.rects.push(area);
+                        }
+                        // The band between the baseline and the x-height, where most ink is.
+                        let ink = font_size * 0.5;
+                        fragment.rects.push(Rect {
+                            x: shift + start,
+                            y: baseline - font_size * 0.49,
+                            width,
+                            height: ink,
+                            color,
+                            area: None,
+                            ..Rect::BLANK
+                        });
+                        let (under, through, thickness, line_color) = lines;
+                        let offsets = [(under, font_size * 0.1), (through, -font_size * 0.28)];
+                        for (_, offset) in offsets.into_iter().filter(|(drawn, _)| *drawn) {
                             fragment.rects.push(Rect {
                                 x: shift + start,
-                                y: top + (height - ink) / 2.0 + font_size * 0.06,
+                                y: baseline + offset,
                                 width,
-                                height: ink,
-                                color,
-                                area: None,
+                                height: thickness,
+                                color: line_color,
+                                ..Rect::BLANK
                             });
                         }
-                        Inline::Box { fragment: inner, .. } => {
-                            // Atomic boxes sit on the bottom of the line.
-                            let y = top + height - inner.height - inner.margin_bottom;
-                            let x = shift + start + inner.x;
-                            inner.place(&mut fragment.rects, x, y);
-                        }
-                        Inline::Space { .. } | Inline::Break => {}
                     }
+                    Inline::Box { fragment: inner, align, .. } => {
+                        let (outer, inner_baseline) = extent(&inner);
+                        let margin_top = match align {
+                            VerticalAlign::Baseline => baseline - inner_baseline,
+                            VerticalAlign::Length(raise) => baseline - inner_baseline - raise,
+                            VerticalAlign::Middle => baseline - strut * 0.25 - outer / 2.0,
+                            VerticalAlign::TextTop => baseline - strut * 0.9,
+                            VerticalAlign::TextBottom => baseline + strut * 0.25 - outer,
+                            VerticalAlign::Top => top,
+                            VerticalAlign::Bottom => top + height - outer,
+                        };
+                        let (x, y) = (shift + start + inner.x, margin_top + inner.margin_top);
+                        inner.place(&mut fragment.rects, x, y);
+                    }
+                    Inline::Space { .. } | Inline::Break => {}
                 }
-                fragment.height += height;
-                fragment.max_content = fragment.max_content.max(*line_width + left + right);
-                *line_width = 0.0;
-            };
+            }
+            fragment.height += height;
+            fragment.max_content = fragment.max_content.max(*line_width + left + right);
+            *line_width = 0.0;
+        };
 
         for item in items {
             let item_width = match &item {
@@ -784,6 +1106,12 @@ impl Layout<'_> {
                     line_height: height,
                     color,
                     owner,
+                    lines: (
+                        style.underline,
+                        style.line_through,
+                        style.decoration_thickness.unwrap_or((style.font_size / 16.0).max(1.0)),
+                        style.color,
+                    ),
                 });
                 word.clear();
             }
@@ -870,11 +1198,12 @@ impl Layout<'_> {
                 height,
                 color: Color { r: 200, g: 200, b: 200, a: 255 },
                 area: None,
+                ..Rect::BLANK
             });
         }
         let margins = self.horizontal_margins(id, available);
         let width = fragment.width + margins;
-        items.push(Inline::Box { fragment, width });
+        items.push(Inline::Box { fragment, width, align: style.vertical_align });
     }
 
     /// The text a form control shows, and whether it is a placeholder.
@@ -978,7 +1307,7 @@ impl Layout<'_> {
             if max > min { ((value - min) / (max - min)).clamp(0.0, 1.0) } else { 0.0 }
         };
         let mut fill = |x: f32, y: f32, width: f32, height: f32, color: Color| {
-            rects.push(Rect { x, y, width, height, color, area: None })
+            rects.push(Rect { x, y, width, height, color, ..Rect::BLANK })
         };
         match (element.name.as_str(), kind.as_deref()) {
             ("input", Some("checkbox" | "radio")) => {
@@ -1031,6 +1360,211 @@ impl Layout<'_> {
                 ink(style, color),
             );
         }
+    }
+
+    /// A grid container (CSS Grid §12, much simplified): explicit column
+    /// tracks, rows sized by their content unless given, items placed by
+    /// their lines or automatically, row by row. Appends the items to
+    /// `output`, relative to the content box, and returns the content height
+    /// and the max-content width.
+    fn grid(&self, id: NodeId, style: &Style, width: f32, output: &mut Vec<Rect>) -> (f32, f32) {
+        let Some(grid) = self.styles.grid(id) else { return (0.0, 0.0) };
+        let (row_gap, column_gap) = (style.gap[0], style.gap[1]);
+        let minimum = |track: &Track| match track {
+            Track::Px(px) => *px,
+            Track::Fraction(fraction) => fraction * width,
+            Track::Fr(_, minimum) => *minimum,
+            Track::Auto => 0.0,
+        };
+        // §7.2.3.2: auto-fill repeats the tracks as often as they fit.
+        let mut columns = grid.columns.clone();
+        if grid.auto_repeat && !columns.is_empty() {
+            let once: f32 =
+                columns.iter().map(minimum).sum::<f32>() + column_gap * columns.len() as f32;
+            let count = (((width + column_gap) / once.max(1.0)).floor() as usize).clamp(1, 1000);
+            columns = columns.repeat(count);
+        }
+        if columns.is_empty() {
+            columns.push(Track::Fr(1.0, 0.0));
+        }
+        let count = columns.len();
+
+        struct Item {
+            node: NodeId,
+            column: usize,
+            columns: usize,
+            row: usize,
+            rows: usize,
+        }
+        // §8.3: a line counted from the end is that many lines before the last one.
+        let line = |line: i32, tracks: usize| match line {
+            line if line > 0 => (line - 1) as usize,
+            line => (tracks as i32 + 1 + line).max(0) as usize,
+        };
+        let mut items: Vec<Item> = Vec::new();
+        let mut taken: Vec<Vec<bool>> = Vec::new();
+        let mut cursor = (0usize, 0usize);
+        for node in self.children(id) {
+            let Some(item) = self.style(node) else { continue };
+            if matches!(item.position, Position::Absolute | Position::Fixed) {
+                continue;
+            }
+            let [across, down] = item.grid_area;
+            let extent = |area: crate::style::GridLine, tracks: usize| match (area.start, area.end)
+            {
+                (Some(start), Some(end)) => {
+                    let (start, end) = (line(start, tracks), line(end, tracks));
+                    (Some(start.min(end)), start.abs_diff(end).max(1))
+                }
+                (Some(start), None) => (Some(line(start, tracks)), area.span as usize),
+                (None, Some(end)) => {
+                    let end = line(end, tracks);
+                    (Some(end.saturating_sub(area.span as usize)), area.span as usize)
+                }
+                (None, None) => (None, area.span as usize),
+            };
+            let (column, spanned) = extent(across, count);
+            let spanned = spanned.min(count);
+            let column = column.map(|column| column.min(count - spanned));
+            let (row, rows) = extent(down, grid.rows.len());
+            let free = |taken: &Vec<Vec<bool>>, row: usize, column: usize| {
+                (row..row + rows).all(|r| {
+                    (column..column + spanned).all(|c| {
+                        !taken.get(r).and_then(|slots| slots.get(c)).copied().unwrap_or(false)
+                    })
+                })
+            };
+            // §8.5: a placed item goes where it says; the others take the
+            // next free slot after the last one that was placed automatically.
+            let (row, column) = match (row, column) {
+                (Some(row), Some(column)) => (row, column),
+                (Some(row), None) => {
+                    let column = (0..=count - spanned).find(|c| free(&taken, row, *c)).unwrap_or(0);
+                    (row, column)
+                }
+                (None, Some(column)) => {
+                    let row = (cursor.0..).find(|r| free(&taken, *r, column)).unwrap_or(0);
+                    (row, column)
+                }
+                (None, None) => {
+                    let (mut row, mut column) = cursor;
+                    while column + spanned > count || !free(&taken, row, column) {
+                        column += 1;
+                        if column + spanned > count {
+                            (row, column) = (row + 1, 0);
+                        }
+                    }
+                    cursor = (row, column + spanned);
+                    (row, column)
+                }
+            };
+            if taken.len() < row + rows {
+                taken.resize(row + rows, vec![false; count]);
+            }
+            for slots in &mut taken[row..row + rows] {
+                slots[column..column + spanned].fill(true);
+            }
+            items.push(Item { node, column, columns: spanned, row, rows });
+        }
+
+        // §12.3-12.7: fixed tracks, then content-sized ones, then the free
+        // space is shared among the flexible tracks.
+        let mut widths: Vec<f32> = columns.iter().map(minimum).collect();
+        for item in items.iter().filter(|item| item.columns == 1) {
+            if columns[item.column] == Track::Auto {
+                let wanted = self.block(item.node, width, Forced::default()).max_content;
+                widths[item.column] = widths[item.column].max(wanted);
+            }
+        }
+        let gaps = column_gap * (count - 1) as f32;
+        let flexible: f32 = columns
+            .iter()
+            .map(|track| if let Track::Fr(share, _) = track { *share } else { 0.0 })
+            .sum();
+        let rigid: f32 = columns
+            .iter()
+            .zip(&widths)
+            .filter(|(track, _)| !matches!(track, Track::Fr(..)))
+            .map(|(_, width)| *width)
+            .sum();
+        let max_content = widths.iter().sum::<f32>() + gaps;
+        if flexible > 0.0 {
+            let share = (width - gaps - rigid).max(0.0) / flexible.max(1.0);
+            for (track, used) in columns.iter().zip(&mut widths) {
+                if let Track::Fr(shares, minimum) = track {
+                    *used = (share * shares).max(*minimum);
+                }
+            }
+        } else if columns.contains(&Track::Auto) {
+            // Without flexible tracks, the auto tracks stretch over what is left.
+            let autos = columns.iter().filter(|track| **track == Track::Auto).count() as f32;
+            let free = (width - gaps - widths.iter().sum::<f32>()).max(0.0);
+            for (track, used) in columns.iter().zip(&mut widths) {
+                if *track == Track::Auto {
+                    *used += free / autos;
+                }
+            }
+        }
+        let place = |item: &Item| {
+            let x = widths[..item.column].iter().sum::<f32>() + column_gap * item.column as f32;
+            let across = widths[item.column..item.column + item.columns].iter().sum::<f32>()
+                + column_gap * (item.columns - 1) as f32;
+            (x, across)
+        };
+
+        // Rows are as tall as they are told, or as their tallest item.
+        let row_track = |row: usize| grid.rows.get(row).copied().unwrap_or(grid.auto_rows);
+        let mut heights: Vec<f32> = (0..taken.len())
+            .map(|row| match row_track(row) {
+                Track::Px(px) => px,
+                _ => 0.0,
+            })
+            .collect();
+        let natural = |item: &Item| {
+            let across = place(item).1;
+            self.block(item.node, across, Forced { width: Some(across), ..Forced::default() })
+                .height
+        };
+        for item in items.iter().filter(|item| item.rows == 1) {
+            if !matches!(row_track(item.row), Track::Px(_)) {
+                heights[item.row] = heights[item.row].max(natural(item));
+            }
+        }
+        for item in items.iter().filter(|item| item.rows > 1) {
+            let range = item.row..item.row + item.rows;
+            let have: f32 =
+                heights[range.clone()].iter().sum::<f32>() + row_gap * (item.rows - 1) as f32;
+            let missing = natural(item) - have;
+            let growable: Vec<usize> =
+                range.filter(|row| !matches!(row_track(*row), Track::Px(_))).collect();
+            if missing > 0.0 {
+                for row in &growable {
+                    heights[*row] += missing / growable.len() as f32;
+                }
+            }
+        }
+        for item in &items {
+            let (x, across) = place(item);
+            let y = heights[..item.row].iter().sum::<f32>() + row_gap * item.row as f32;
+            let down = heights[item.row..item.row + item.rows].iter().sum::<f32>()
+                + row_gap * (item.rows - 1) as f32;
+            // §11.3: items stretch over their area unless aligned or sized.
+            let item_style = self.style(item.node);
+            let align = item_style.and_then(|style| style.align_self).unwrap_or(style.align_items);
+            let sized = item_style.is_some_and(|style| style.height != Size::Auto);
+            let stretch = align == Align::Stretch && !sized;
+            let forced =
+                Forced { width: Some(across), height: stretch.then_some(down), center: false };
+            let fragment = self.block(item.node, across, forced);
+            let offset = match align {
+                Align::Center => (down - fragment.height) / 2.0,
+                Align::End => down - fragment.height,
+                _ => 0.0,
+            };
+            fragment.place(output, x, y + offset.max(0.0));
+        }
+        let height = heights.iter().sum::<f32>() + row_gap * heights.len().saturating_sub(1) as f32;
+        (height, max_content)
     }
 
     /// A flex container (CSS Flexbox §9). Appends the items to `output`,
@@ -1309,56 +1843,63 @@ impl Layout<'_> {
                 _ => {}
             }
         }
-        let span = |cell: NodeId| {
+        let span = |cell: NodeId, attribute: &str| {
             self.element(cell)
-                .and_then(|e| e.attribute("colspan"))
+                .and_then(|e| e.attribute(attribute))
                 .and_then(|v| v.trim().parse::<usize>().ok())
                 .unwrap_or(1)
                 .max(1)
         };
-        let grid: Vec<Vec<NodeId>> = rows
-            .iter()
-            .map(|row| {
-                self.children(*row)
-                    .into_iter()
-                    .filter(|cell| self.style(*cell).is_some_and(|s| s.inner == Inner::TableCell))
-                    .collect()
-            })
-            .collect();
-        let columns = grid
-            .iter()
-            .map(|cells| cells.iter().map(|cell| span(*cell)).sum::<usize>())
-            .max()
-            .unwrap_or(0);
+        // HTML §4.9.12 forming a table: each cell takes the next free slot of
+        // its row, and covers `colspan` columns and `rowspan` rows from there.
+        struct Cell {
+            node: NodeId,
+            row: usize,
+            column: usize,
+            columns: usize,
+            rows: usize,
+        }
+        let mut cells: Vec<Cell> = Vec::new();
+        let mut taken: Vec<Vec<bool>> = vec![Vec::new(); rows.len()];
+        for (row, node) in rows.iter().enumerate() {
+            let mut column = 0;
+            for cell in self.children(*node) {
+                if !self.style(cell).is_some_and(|s| s.inner == Inner::TableCell) {
+                    continue;
+                }
+                while taken[row].get(column).copied().unwrap_or(false) {
+                    column += 1;
+                }
+                let columns = span(cell, "colspan");
+                let spanned = span(cell, "rowspan").min(rows.len() - row);
+                for slots in &mut taken[row..row + spanned] {
+                    if slots.len() < column + columns {
+                        slots.resize(column + columns, false);
+                    }
+                    slots[column..column + columns].fill(true);
+                }
+                cells.push(Cell { node: cell, row, column, columns, rows: spanned });
+                column += columns;
+            }
+        }
+        let columns = taken.iter().map(Vec::len).max().unwrap_or(0);
         let spacing = if style.border_collapse { 0.0 } else { style.border_spacing };
 
         // Each column is as wide as its widest cell would like to be.
         let mut widths = vec![0.0f32; columns];
         let wanted = |cell: NodeId| self.block(cell, available, Forced::default()).max_content;
-        for cells in &grid {
-            let mut column = 0;
-            for cell in cells {
-                if span(*cell) == 1 {
-                    widths[column] = widths[column].max(wanted(*cell));
-                }
-                column += span(*cell);
-            }
+        for cell in cells.iter().filter(|cell| cell.columns == 1) {
+            widths[cell.column] = widths[cell.column].max(wanted(cell.node));
         }
-        for cells in &grid {
-            let mut column = 0;
-            for cell in cells {
-                let span = span(*cell);
-                if span > 1 {
-                    let have: f32 = widths[column..column + span].iter().sum::<f32>()
-                        + spacing * (span - 1) as f32;
-                    let missing = wanted(*cell) - have;
-                    if missing > 0.0 {
-                        for width in &mut widths[column..column + span] {
-                            *width += missing / span as f32;
-                        }
-                    }
+        for cell in cells.iter().filter(|cell| cell.columns > 1) {
+            let range = cell.column..cell.column + cell.columns;
+            let have: f32 =
+                widths[range.clone()].iter().sum::<f32>() + spacing * (cell.columns - 1) as f32;
+            let missing = wanted(cell.node) - have;
+            if missing > 0.0 {
+                for width in &mut widths[range] {
+                    *width += missing / cell.columns as f32;
                 }
-                column += span;
             }
         }
         let gaps = spacing * (columns + 1) as f32;
@@ -1380,44 +1921,74 @@ impl Layout<'_> {
             y += height;
         }
         y += spacing;
-        for (row, cells) in rows.iter().zip(&grid) {
-            // Lay out the cells once for their heights, then again at the row's height.
-            let mut placed = Vec::new();
-            let mut column = 0;
-            for cell in cells {
-                let span = span(*cell);
-                let x = spacing + widths[..column].iter().sum::<f32>() + spacing * column as f32;
-                let width =
-                    widths[column..column + span].iter().sum::<f32>() + spacing * (span - 1) as f32;
-                placed.push((*cell, x, width));
-                column += span;
+
+        // Where each cell is across, and how tall each row has to be
+        // (CSS 2 §17.5.3): the height of the row, and of the cells in it alone.
+        let place = |cell: &Cell| {
+            let x =
+                spacing + widths[..cell.column].iter().sum::<f32>() + spacing * cell.column as f32;
+            let width = widths[cell.column..cell.column + cell.columns].iter().sum::<f32>()
+                + spacing * (cell.columns - 1) as f32;
+            (x, width)
+        };
+        let natural_height = |cell: &Cell| {
+            let width = place(cell).1;
+            self.block(cell.node, width, Forced { width: Some(width), ..Forced::default() }).height
+        };
+        let mut heights: Vec<f32> = rows
+            .iter()
+            .map(|row| {
+                self.style(*row).and_then(|style| style.height.resolve_or(0.0)).unwrap_or(0.0)
+            })
+            .collect();
+        for cell in cells.iter().filter(|cell| cell.rows == 1) {
+            heights[cell.row] = heights[cell.row].max(natural_height(cell));
+        }
+        // A cell over several rows that needs more than they have makes them all taller.
+        for cell in cells.iter().filter(|cell| cell.rows > 1) {
+            let range = cell.row..cell.row + cell.rows;
+            let have: f32 =
+                heights[range.clone()].iter().sum::<f32>() + spacing * (cell.rows - 1) as f32;
+            let missing = natural_height(cell) - have;
+            if missing > 0.0 {
+                for height in &mut heights[range] {
+                    *height += missing / cell.rows as f32;
+                }
             }
-            let height = placed
-                .iter()
-                .map(|(cell, _, width)| {
-                    self.block(*cell, *width, Forced { width: Some(*width), ..Forced::default() })
-                        .height
-                })
-                .fold(0.0, f32::max);
+        }
+        let tops: Vec<f32> = heights
+            .iter()
+            .scan(y, |top, height| {
+                let current = *top;
+                *top += height + spacing;
+                Some(current)
+            })
+            .collect();
+        for ((row, top), height) in rows.iter().zip(&tops).zip(&heights) {
             if let Some(background) =
                 self.style(*row).map(|style| style.background).filter(|color| color.a > 0)
             {
                 output.push(Rect {
                     x: spacing,
-                    y,
+                    y: *top,
                     width: used - 2.0 * spacing,
-                    height,
+                    height: *height,
                     color: background,
                     area: None,
+                    ..Rect::BLANK
                 });
             }
-            for (cell, x, width) in placed {
-                // Cells are as tall as their row, with the content centered (the default vertical-align).
-                let forced = Forced { width: Some(width), height: Some(height), center: true };
-                self.block(cell, width, forced).place(output, x, y);
-            }
-            y += height + spacing;
         }
+        for cell in &cells {
+            let (x, width) = place(cell);
+            let height = heights[cell.row..cell.row + cell.rows].iter().sum::<f32>()
+                + spacing * (cell.rows - 1) as f32;
+            // Cells are as tall as their rows; where the content goes in
+            // them is up to their vertical-align.
+            let forced = Forced { width: Some(width), height: Some(height), center: true };
+            self.block(cell.node, width, forced).place(output, x, tops[cell.row]);
+        }
+        y += heights.iter().sum::<f32>() + spacing * heights.len() as f32;
         (y, used)
     }
 }

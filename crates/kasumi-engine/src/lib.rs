@@ -127,6 +127,8 @@ pub enum EngineError {
     NoSuchNode(u64),
     /// A point outside the document, or an element that is not laid out.
     OutOfBounds,
+    /// The part of the page a screenshot was asked of is empty.
+    NothingToCapture,
     /// The engine thread is gone.
     /// The document a script command was waiting in has been replaced by a navigation.
     DocumentUnloaded,
@@ -145,6 +147,7 @@ impl std::fmt::Display for EngineError {
             EngineError::DocumentUnloaded => {
                 f.write_str("the document was unloaded before the script finished")
             }
+            EngineError::NothingToCapture => f.write_str("the area to capture is empty"),
             EngineError::Stopped => f.write_str("engine has stopped"),
         }
     }
@@ -153,6 +156,15 @@ impl std::fmt::Display for EngineError {
 impl std::error::Error for EngineError {}
 
 pub type Result<T> = std::result::Result<T, EngineError>;
+
+/// The part of a page to take a screenshot of.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Clip {
+    /// A rectangle, in CSS pixels from the top left of the page.
+    Area { x: f64, y: f64, width: f64, height: f64 },
+    /// The box of the node with this number.
+    Node(u64),
+}
 
 /// Handle to a running engine.
 #[derive(Clone)]
@@ -268,9 +280,11 @@ impl Engine {
         self.call(|reply| runtime::Request::Center(id.to_owned(), node, reply))?
     }
 
-    /// A PNG of the context's viewport.
-    pub fn screenshot(&self, id: &str) -> Result<Vec<u8>> {
-        self.call(|reply| runtime::Request::Screenshot(id.to_owned(), reply))?
+    /// A PNG of the context's viewport, or of the whole document (`document`),
+    /// cut down to `clip` if one is given. The document does not scroll, so
+    /// both have the same origin.
+    pub fn screenshot(&self, id: &str, document: bool, clip: Option<Clip>) -> Result<Vec<u8>> {
+        self.call(|reply| runtime::Request::Screenshot(id.to_owned(), document, clip, reply))?
     }
 
     /// Runs a function of the embedder's inside the context's realm, where it

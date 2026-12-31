@@ -1,0 +1,7 @@
+RootWebArea "Floats" focused
+  paragraph
+    StaticText "Lines in a paragraph after the float are shortened by it, as long as they are beside it, and the lines below it use the whole width again. Lines in a paragraph after the float are shortened by it."
+  paragraph
+    StaticText "A second paragraph is still beside the float for a while and then it is not any more, which shows in where its lines start, on the left side of the block that holds them all."
+  paragraph
+    StaticText "Nested blocks avoid floats on both sides too, however deep the text is. Nested blocks avoid floats on both sides too, however deep the text is. Nested blocks avoid floats too."

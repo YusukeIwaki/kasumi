@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Floats</title>
+<style>
+body { margin: 0; font-size: 28px }
+.wrap { margin: 20px; background: #eee; overflow: hidden }
+.fl { float: left; width: 300px; height: 220px; background: #203060; margin-right: 20px }
+.fr { float: right; width: 300px; height: 140px; background: #c04020; margin-left: 20px }
+p { margin: 0 0 10px }
+</style>
+</head>
+<body>
+<div class="wrap"><div class="fl"></div><p>Lines in a paragraph after the float are shortened by it, as long as they are beside it, and the lines below it use the whole width again. Lines in a paragraph after the float are shortened by it.</p><p>A second paragraph is still beside the float for a while and then it is not any more, which shows in where its lines start, on the left side of the block that holds them all.</p></div>
+<div class="wrap"><div class="fl" style="height: 100px"></div><div class="fr"></div><div><div><p>Nested blocks avoid floats on both sides too, however deep the text is. Nested blocks avoid floats on both sides too, however deep the text is. Nested blocks avoid floats too.</p></div></div></div>
+<div class="wrap"><div class="fl" style="width: 500px; height: 80px"></div><div class="fl" style="width: 500px; height: 80px; background: #c04020"></div><div class="fl" style="width: 500px; height: 80px; background: #ffd040"></div><div style="background: #888; height: 40px; overflow: hidden"></div></div>
+<div class="wrap"><div class="fl" style="height: 60px"></div><div style="background: #888; height: 30px"></div><div style="clear: left; background: #c04020; height: 30px"></div></div>
+</body>
+</html>
