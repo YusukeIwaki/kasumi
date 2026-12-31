@@ -21,6 +21,21 @@ RootWebArea "Inline SVG and MathML" focused
     StaticText "After breakout"
   image
   paragraph
+    MathMLMath
+      MathMLIdentifier
+        StaticText "𝑥"
+      MathMLOperator
+        StaticText "="
+      MathMLFraction
+        MathMLNumber
+          StaticText "1"
+        MathMLNumber
+          StaticText "2"
+      MathMLText
+        StaticText "text"
+        StaticText "bold"
+      MathMLRow
+  paragraph
     StaticText "What the parser built:"
   list
     listitem level=1

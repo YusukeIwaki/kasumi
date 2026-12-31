@@ -10,7 +10,7 @@ use crate::style::{Display, Styles};
 /// them is on the same line, but white space does not collapse across them.
 const ATOMIC_INLINE: &[&str] = &[
     "img", "input", "select", "textarea", "button", "meter", "progress", "iframe", "video",
-    "canvas", "object", "embed", "svg",
+    "canvas", "object", "embed", "svg", "math",
 ];
 
 /// The rendered, visible text of each text node, indexed by [`NodeId::index`].
@@ -29,7 +29,7 @@ impl RenderedText {
 
     /// The text as exposed in the accessibility tree. Chromium leaves out a
     /// lone space that sits next to an inline-block box, such as a form
-    /// control, or next to an svg.
+    /// control, or next to an svg or a formula.
     pub fn exposed(&self, node: NodeId) -> Option<&str> {
         let rendered = self.0.get(node.index())?.as_ref()?;
         rendered.exposed.then_some(rendered.text.as_str())
@@ -42,7 +42,7 @@ struct Line {
     last_text: Option<usize>,
     /// A space here would collapse away: the line is empty or already ends with one.
     after_space: bool,
-    /// The previous thing on the line is an inline-block box or an svg.
+    /// The previous thing on the line is an inline-block box, an svg or a formula.
     after_inline_block: bool,
 }
 
@@ -117,7 +117,10 @@ impl Walker<'_> {
         for child in self.document.node(parent).children.clone() {
             match &self.document.node(child).data {
                 NodeData::Text(text) => {
-                    let text = text.clone();
+                    let text = match super::mathml::italic(self.document, parent, text) {
+                        Some(italic) => italic.to_string(),
+                        None => text.clone(),
+                    };
                     if !blockify {
                         self.text(child, &text, style.preserve_whitespace, style.visible, line);
                     } else if !text.trim_matches(|c: char| c.is_ascii_whitespace()).is_empty() {
@@ -173,8 +176,9 @@ impl Walker<'_> {
                 self.element_children(node, &mut inner);
                 self.end_line(&mut inner);
                 // Chromium keeps a lone space next to an image, but not next
-                // to an inline-block box or an svg.
-                let inline_block = display == Display::InlineBlock || name == "svg";
+                // to an inline-block box, an svg or a formula.
+                let inline_block =
+                    display == Display::InlineBlock || matches!(name, "svg" | "math");
                 if inline_block
                     && let Some(last) = line.last_text
                     && self.runs[last].text == " "

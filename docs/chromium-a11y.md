@@ -12,6 +12,9 @@
 - チェックボックスやラジオボタンに結び付いた `label` は、**ラベル自身もその中のテキストも出ない**(コントロールの名前と重複するため)。テキスト入力などに結び付いた `label` は `LabelText` として出る。
 - インラインブロックの箱(ボタン、入力欄など)や `svg` に隣り合う**空白だけのテキスト**は出ない。リンクや画像(`img`)に隣り合う空白は `StaticText " "` として出る。
 - インラインの `svg` は、中に出すものが無ければ名前なしの `image`、あれば `SvgRoot`(`role` があればそのロール)。中で出るのは `text` の文字(`StaticText`)と `foreignObject` の中の HTML だけで、図形、`title`、`desc`、`text` の外の文字は出ない。
+- MathML は要素ごとにロールを持つ(下の「MathML」)。式の中の文字は、トークン要素(`mi` `mo` `mn` `mtext` `ms`)の中のものだけが出る。それ以外の要素の直下の文字と HTML の要素は出ない。
+- `math` に隣り合う空白だけのテキストは、`svg` と同じく出ない。
+- `hidden` 属性は HTML の要素にだけ効く(UA スタイルシートが HTML 名前空間のものなので)。`<mi hidden>` は出る。
 - `br` は `LineBreak`、行ボックスは `InlineTextBox` になるが、どちらも正規化で落としている。
 
 ## ロール
@@ -25,6 +28,15 @@
 - `details` は `group`、`summary` は `DisclosureTriangle`(開いていれば `expanded`)。`address` も `group`。
 - `dl` / `dt` / `dd` は `DescriptionList` / `term` / `definition`。`figcaption` は `Figcaption`、`abbr` は `Abbr`、`legend` は `Legend`。
 - `b` `i` `small` `span` `pre` は `generic`。
+
+## MathML
+
+- `math` は `MathMLMath`。`mi` `mo` `mn` `mtext` `ms` は `MathMLIdentifier` `MathMLOperator` `MathMLNumber` `MathMLText` `MathMLStringLiteral`。`mfrac` `msub` `msup` `msubsup` `msqrt` `mroot` `munder` `mover` `munderover` `mmultiscripts` `mtable` `mtr` `mtd` は、それぞれ `MathMLFraction` `MathMLSub` `MathMLSup` `MathMLSubSup` `MathMLSquareRoot` `MathMLRoot` `MathMLUnder` `MathMLOver` `MathMLUnderOver` `MathMLMultiscripts` `MathMLTable` `MathMLTableRow` `MathMLTableCell`。`mprescripts` は `MathMLPrescriptDelimiter`、`none` は `MathMLNoneScript`。
+- `mrow` `mstyle` `mpadded` `merror` `maction` `semantics` `annotation-xml` は `MathMLRow`。`maction` と `semantics` は最初の子だけが出る。`semantics` の外に置かれた `annotation-xml` は、中の HTML が出ないので空の `MathMLRow` になる。
+- `menclose` `mfenced` と未知の要素はノードにならず、MathML の子だけが出る。`mspace` と `mphantom` は何も出ない。
+- 1 文字だけの `mi` は数式用の斜体の文字になる(`x` → `𝑥`、`h` → `ℎ`、`α` → `𝛼`)。前後に空白があると(`<mi> z </mi>`)変換されない。`mathvariant="normal"` で止まり、それ以外の `mathvariant`(`bold` など)は無視されて斜体のまま。`mi` 以外(`mn` `mo` `mtext`)の 1 文字は変換されない。
+- トークン要素の中の文字は、テキストノードごとに前後の空白が取り除かれる(`<mtext>text <b>bold</b></mtext>` は `text` と `bold`)。
+- `math` の名前になるのは `aria-label` だけで、`alttext` は名前にならない。`role` があればそのロールになる(`<mi role="button">B</mi>` は `button "𝐵"`)。
 
 ## 名前
 

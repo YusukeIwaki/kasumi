@@ -1,0 +1,7 @@
+{
+  "description": "MathML の要素が a11y ツリーで持つロール: math、トークン要素(mi / mo / mn / mtext / ms)、分数、添字、根号、表。1 文字の mi の斜体化と、トークン要素の空白の扱い。",
+  "pages": [
+    { "name": "tokens", "path": "/tokens.html", "a11y": "pass", "image": "pass" },
+    { "name": "layout", "path": "/layout.html", "a11y": "pass", "image": "pass" }
+  ]
+}

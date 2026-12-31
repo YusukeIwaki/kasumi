@@ -3,6 +3,7 @@
 //! Roles are Chromium's internal role names. The mapping follows HTML-AAM and
 //! Core-AAM where they agree with Chromium, and Chromium where they differ.
 
+mod mathml;
 mod name;
 mod roles;
 mod text;
@@ -110,6 +111,8 @@ struct Context {
     disabled: bool,
     /// Inside a label that only repeats the name of its checkbox or radio button.
     suppress_text: bool,
+    /// Where in a formula the node is, which decides what becomes of its text.
+    math: mathml::Text,
 }
 
 struct Builder<'a> {
@@ -178,6 +181,9 @@ impl Builder<'_> {
     fn node(&self, id: NodeId, context: &Context) -> Vec<AxNode> {
         let element = match &self.document.node(id).data {
             NodeData::Text(_) if context.suppress_text => return Vec::new(),
+            NodeData::Text(_) if context.math != mathml::Text::Outside => {
+                return self.math_text(id, context);
+            }
             NodeData::Text(_) => {
                 return self
                     .text
@@ -203,9 +209,7 @@ impl Builder<'_> {
         match element.namespace {
             Namespace::Html => {}
             Namespace::Svg => return self.svg(id, element, context),
-            // MathML has roles of its own in Chromium, which are not built
-            // yet: only what is inside is exposed.
-            Namespace::MathMl => return self.children(id, context),
+            Namespace::MathMl => return self.math(id, element, context),
         }
 
         let mut context = *context;

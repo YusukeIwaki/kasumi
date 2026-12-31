@@ -5,7 +5,7 @@
 //! accessibility tree, which needs to know what is rendered and where lines break.
 
 use crate::css::{self, Declaration, Rule};
-use crate::dom::{Document, NodeId};
+use crate::dom::{Document, Namespace, NodeId};
 
 /// The UA style sheet (HTML Standard §15.3), restricted to the computed properties.
 const UA_STYLE_SHEET: &str = r#"
@@ -365,6 +365,11 @@ pub(crate) fn compute(document: &Document, author: &AuthorStyles) -> Styles {
             (&author.rules, Level::Author, Level::AuthorImportant),
         ];
         for (rules, normal, important) in sheets {
+            // The UA style sheet is for HTML elements only (HTML §15.3 opens
+            // with `@namespace "http://www.w3.org/1999/xhtml"`).
+            if normal == Level::UserAgent && element.namespace != Namespace::Html {
+                continue;
+            }
             for rule in rules {
                 // A rule applies with the specificity of its most specific matching selector.
                 let specificity = rule

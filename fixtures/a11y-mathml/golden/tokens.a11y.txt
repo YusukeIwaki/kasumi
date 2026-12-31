@@ -1,0 +1,115 @@
+RootWebArea "MathML tokens" focused
+  heading "MathML tokens" level=1
+    StaticText "MathML tokens"
+  paragraph
+    StaticText "Inline "
+    MathMLMath
+      MathMLIdentifier
+        StaticText "𝑥"
+      MathMLOperator
+        StaticText "="
+      MathMLNumber
+        StaticText "1"
+    StaticText " in a sentence"
+  MathMLMath
+    MathMLIdentifier
+      StaticText "𝑦"
+    MathMLOperator
+      StaticText "+"
+    MathMLNumber
+      StaticText "2.5"
+  paragraph
+    StaticText "Identifiers: "
+    MathMLMath
+      MathMLIdentifier
+        StaticText "𝑥"
+      MathMLIdentifier
+        StaticText "𝐴"
+      MathMLIdentifier
+        StaticText "sin"
+      MathMLIdentifier
+        StaticText "𝛼"
+      MathMLIdentifier
+        StaticText "𝛺"
+      MathMLIdentifier
+        StaticText "𝚤"
+      MathMLIdentifier
+        StaticText "x"
+      MathMLIdentifier
+        StaticText "𝑥"
+      MathMLIdentifier
+        StaticText "z"
+      MathMLIdentifier
+  paragraph
+    StaticText "Operators: "
+    MathMLMath
+      MathMLOperator
+        StaticText "("
+      MathMLOperator
+        StaticText "−"
+      MathMLOperator
+        StaticText "-"
+      MathMLOperator
+        StaticText "<"
+      MathMLOperator
+        StaticText "+"
+      MathMLOperator
+        StaticText "lim"
+  paragraph
+    StaticText "Numbers: "
+    MathMLMath
+      MathMLNumber
+        StaticText "0"
+      MathMLNumber
+        StaticText "42"
+      MathMLNumber
+        StaticText "3,14"
+  paragraph
+    StaticText "Text: "
+    MathMLMath
+      MathMLText
+        StaticText "text"
+        StaticText "bold"
+      MathMLText
+        StaticText "if"
+      MathMLText
+        StaticText "two spaces"
+      MathMLStringLiteral
+        StaticText "string"
+  paragraph
+    StaticText "Letters outside mi: "
+    MathMLMath
+      MathMLNumber
+        StaticText "x"
+      MathMLOperator
+        StaticText "x"
+      MathMLText
+        StaticText "x"
+  paragraph
+    StaticText "Labelled: "
+    MathMLMath "Labelled formula"
+      MathMLIdentifier
+        StaticText "𝑎"
+    MathMLMath
+      MathMLIdentifier
+        StaticText "𝑏"
+  paragraph
+    StaticText "Not rendered: "
+    MathMLMath
+      MathMLIdentifier
+        StaticText "ℎ"
+      MathMLIdentifier
+        StaticText "𝑣"
+  paragraph
+    StaticText "Unknown element: "
+    MathMLMath
+      MathMLIdentifier
+        StaticText "𝑘"
+  paragraph
+    StaticText "HTML inside: "
+    MathMLMath
+      MathMLText
+        StaticText "span"
+        StaticText "and"
+        link "link"
+          StaticText "link"

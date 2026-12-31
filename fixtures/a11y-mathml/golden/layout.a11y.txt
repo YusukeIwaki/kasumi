@@ -1,0 +1,163 @@
+RootWebArea "MathML layout" focused
+  heading "MathML layout" level=1
+    StaticText "MathML layout"
+  paragraph
+    StaticText "Fraction: "
+    MathMLMath
+      MathMLFraction
+        MathMLNumber
+          StaticText "1"
+        MathMLNumber
+          StaticText "2"
+  paragraph
+    StaticText "Row: "
+    MathMLMath
+      MathMLRow
+        MathMLIdentifier
+          StaticText "𝑎"
+        MathMLOperator
+          StaticText "+"
+        MathMLIdentifier
+          StaticText "𝑏"
+  paragraph
+    StaticText "Scripts: "
+    MathMLMath
+      MathMLSup
+        MathMLIdentifier
+          StaticText "𝑥"
+        MathMLNumber
+          StaticText "2"
+      MathMLSub
+        MathMLIdentifier
+          StaticText "𝑥"
+        MathMLNumber
+          StaticText "1"
+      MathMLSubSup
+        MathMLIdentifier
+          StaticText "𝑥"
+        MathMLNumber
+          StaticText "1"
+        MathMLNumber
+          StaticText "2"
+  paragraph
+    StaticText "Roots: "
+    MathMLMath
+      MathMLSquareRoot
+        MathMLIdentifier
+          StaticText "𝑥"
+      MathMLRoot
+        MathMLIdentifier
+          StaticText "𝑥"
+        MathMLNumber
+          StaticText "3"
+  paragraph
+    StaticText "Under and over: "
+    MathMLMath
+      MathMLUnder
+        MathMLIdentifier
+          StaticText "𝑥"
+        MathMLOperator
+          StaticText "_"
+      MathMLOver
+        MathMLIdentifier
+          StaticText "𝑥"
+        MathMLOperator
+          StaticText "^"
+      MathMLUnderOver
+        MathMLOperator
+          StaticText "∑"
+        MathMLNumber
+          StaticText "0"
+        MathMLIdentifier
+          StaticText "𝑛"
+  paragraph
+    StaticText "Multiscripts: "
+    MathMLMath
+      MathMLMultiscripts
+        MathMLIdentifier
+          StaticText "𝑋"
+        MathMLNumber
+          StaticText "1"
+        MathMLNumber
+          StaticText "2"
+        MathMLPrescriptDelimiter
+        MathMLNumber
+          StaticText "3"
+        MathMLNoneScript
+  paragraph
+    StaticText "Table: "
+    MathMLMath
+      MathMLTable
+        MathMLTableRow
+          MathMLTableCell
+            MathMLNumber
+              StaticText "1"
+          MathMLTableCell
+            MathMLNumber
+              StaticText "0"
+        MathMLTableRow
+          MathMLTableCell
+            MathMLNumber
+              StaticText "0"
+          MathMLTableCell
+            MathMLNumber
+              StaticText "1"
+  paragraph
+    StaticText "Grouping: "
+    MathMLMath
+      MathMLRow
+        MathMLIdentifier
+          StaticText "𝑠"
+      MathMLRow
+        MathMLIdentifier
+          StaticText "𝑝"
+      MathMLRow
+        MathMLIdentifier
+          StaticText "𝑒"
+      MathMLIdentifier
+        StaticText "𝑐"
+      MathMLIdentifier
+        StaticText "𝑓"
+      MathMLIdentifier
+        StaticText "𝑔"
+      MathMLRow
+        MathMLIdentifier
+          StaticText "𝑡"
+  paragraph
+    StaticText "Semantics: "
+    MathMLMath
+      MathMLRow
+        MathMLRow
+          MathMLIdentifier
+            StaticText "𝑚"
+  paragraph
+    StaticText "Nested: "
+    MathMLMath
+      MathMLFraction
+        MathMLRow
+          MathMLIdentifier
+            StaticText "𝑎"
+          MathMLOperator
+            StaticText "+"
+          MathMLSup
+            MathMLIdentifier
+              StaticText "𝑏"
+            MathMLNumber
+              StaticText "2"
+        MathMLSquareRoot
+          MathMLFraction
+            MathMLNumber
+              StaticText "1"
+            MathMLIdentifier
+              StaticText "𝑐"
+  paragraph
+    StaticText "Role: "
+    image "As an image"
+      MathMLIdentifier
+        StaticText "𝑟"
+    MathMLMath
+      button "𝐵"
+        StaticText "𝐵"
+      group "Group"
+        MathMLIdentifier
+          StaticText "𝑔"
