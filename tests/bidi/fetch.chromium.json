@@ -1,0 +1,1578 @@
+{
+  "chromium": "Chrome/159.0.8154.112/@320e043c27115e490236803d38a3bac84239eff5",
+  "cases": [
+    {
+      "name": "same origin: GET",
+      "result": {
+        "type": "basic",
+        "status": 200,
+        "ok": true,
+        "statusText": "OK",
+        "url": "{A}/api?case=same+origin%3A+GET",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"method\":\"GET\",\"body\":\"\"}"
+      },
+      "requests": [
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=same+origin%3A+GET",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "same origin: a relative URL",
+      "result": {
+        "type": "basic",
+        "status": 200,
+        "ok": true,
+        "statusText": "OK",
+        "url": "{A}/api?relative=1",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"method\":\"GET\",\"body\":\"\"}"
+      },
+      "requests": [
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?relative=1",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "same origin: all response headers are readable",
+      "result": {
+        "type": "basic",
+        "status": 200,
+        "ok": true,
+        "statusText": "OK",
+        "url": "{A}/api?case=same+origin%3A+all+response+headers+are+readable&xheader=seen",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ],
+          [
+            "x-custom",
+            "seen"
+          ]
+        ],
+        "body": "{\"method\":\"GET\",\"body\":\"\"}"
+      },
+      "requests": [
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=same+origin%3A+all+response+headers+are+readable&xheader=seen",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "same origin: POST with a string body",
+      "result": {
+        "type": "basic",
+        "status": 200,
+        "ok": true,
+        "statusText": "OK",
+        "url": "{A}/api?case=same+origin%3A+POST+with+a+string+body",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"method\":\"POST\",\"body\":\"hello\"}"
+      },
+      "requests": [
+        {
+          "server": "A",
+          "method": "POST",
+          "target": "/api?case=same+origin%3A+POST+with+a+string+body",
+          "headers": {
+            "accept": "*/*",
+            "content-length": "5",
+            "content-type": "text/plain;charset=UTF-8",
+            "origin": "{A}",
+            "referer": "{A}/page"
+          },
+          "body": "hello"
+        }
+      ]
+    },
+    {
+      "name": "same origin: POST with JSON and a custom header",
+      "result": {
+        "type": "basic",
+        "status": 200,
+        "ok": true,
+        "statusText": "OK",
+        "url": "{A}/api?case=same+origin%3A+POST+with+JSON+and+a+custom+header",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"method\":\"POST\",\"body\":\"{\\\"a\\\":1}\"}"
+      },
+      "requests": [
+        {
+          "server": "A",
+          "method": "POST",
+          "target": "/api?case=same+origin%3A+POST+with+JSON+and+a+custom+header",
+          "headers": {
+            "accept": "*/*",
+            "content-length": "7",
+            "content-type": "application/json",
+            "origin": "{A}",
+            "referer": "{A}/page",
+            "x-custom": "1"
+          },
+          "body": "{\"a\":1}"
+        }
+      ]
+    },
+    {
+      "name": "same origin: POST with URLSearchParams",
+      "result": {
+        "type": "basic",
+        "status": 200,
+        "ok": true,
+        "statusText": "OK",
+        "url": "{A}/api?case=same+origin%3A+POST+with+URLSearchParams",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"method\":\"POST\",\"body\":\"q=a+b&r=%C3%A9\"}"
+      },
+      "requests": [
+        {
+          "server": "A",
+          "method": "POST",
+          "target": "/api?case=same+origin%3A+POST+with+URLSearchParams",
+          "headers": {
+            "accept": "*/*",
+            "content-length": "14",
+            "content-type": "application/x-www-form-urlencoded;charset=UTF-8",
+            "origin": "{A}",
+            "referer": "{A}/page"
+          },
+          "body": "q=a+b&r=%C3%A9"
+        }
+      ]
+    },
+    {
+      "name": "same origin: PUT and DELETE",
+      "result": [
+        {
+          "type": "basic",
+          "status": 200,
+          "ok": true,
+          "statusText": "OK",
+          "url": "{A}/api?case=same+origin%3A+PUT+and+DELETE",
+          "headers": [
+            [
+              "content-type",
+              "application/json"
+            ]
+          ],
+          "body": "{\"method\":\"PUT\",\"body\":\"x\"}"
+        },
+        {
+          "type": "basic",
+          "status": 200,
+          "ok": true,
+          "statusText": "OK",
+          "url": "{A}/api?case=same+origin%3A+PUT+and+DELETE",
+          "headers": [
+            [
+              "content-type",
+              "application/json"
+            ]
+          ],
+          "body": "{\"method\":\"DELETE\",\"body\":\"\"}"
+        }
+      ],
+      "requests": [
+        {
+          "server": "A",
+          "method": "PUT",
+          "target": "/api?case=same+origin%3A+PUT+and+DELETE",
+          "headers": {
+            "accept": "*/*",
+            "content-length": "1",
+            "content-type": "text/plain;charset=UTF-8",
+            "origin": "{A}",
+            "referer": "{A}/page"
+          },
+          "body": "x"
+        },
+        {
+          "server": "A",
+          "method": "DELETE",
+          "target": "/api?case=same+origin%3A+PUT+and+DELETE",
+          "headers": {
+            "accept": "*/*",
+            "origin": "{A}",
+            "referer": "{A}/page"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "same origin: HEAD",
+      "result": {
+        "type": "basic",
+        "status": 200,
+        "ok": true,
+        "statusText": "OK",
+        "url": "{A}/api?case=same+origin%3A+HEAD",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "body": ""
+      },
+      "requests": [
+        {
+          "server": "A",
+          "method": "HEAD",
+          "target": "/api?case=same+origin%3A+HEAD",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "same origin: status 404",
+      "result": {
+        "type": "basic",
+        "status": 404,
+        "ok": false,
+        "statusText": "Not Found",
+        "url": "{A}/api?case=same+origin%3A+status+404&status=404",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"method\":\"GET\",\"body\":\"\"}"
+      },
+      "requests": [
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=same+origin%3A+status+404&status=404",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "same origin: status 204",
+      "result": {
+        "type": "basic",
+        "status": 204,
+        "ok": true,
+        "statusText": "No Content",
+        "url": "{A}/api?case=same+origin%3A+status+204&status=204",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "body": ""
+      },
+      "requests": [
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=same+origin%3A+status+204&status=204",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "same origin: a method is sent as written unless it is a standard one",
+      "result": [
+        {
+          "type": "basic",
+          "status": 200,
+          "ok": true,
+          "statusText": "OK",
+          "url": "{A}/api?case=same+origin%3A+a+method+is+sent+as+written+unless+it+is+a+standard+one",
+          "headers": [
+            [
+              "content-type",
+              "application/json"
+            ]
+          ],
+          "body": "{\"method\":\"POST\",\"body\":\"x\"}"
+        },
+        {
+          "error": "TypeError: Failed to fetch"
+        }
+      ],
+      "requests": [
+        {
+          "server": "A",
+          "method": "POST",
+          "target": "/api?case=same+origin%3A+a+method+is+sent+as+written+unless+it+is+a+standard+one",
+          "headers": {
+            "accept": "*/*",
+            "content-length": "1",
+            "content-type": "text/plain;charset=UTF-8",
+            "origin": "{A}",
+            "referer": "{A}/page"
+          },
+          "body": "x"
+        }
+      ]
+    },
+    {
+      "name": "same origin: headers a script may not set are left out",
+      "result": {
+        "type": "basic",
+        "status": 200,
+        "ok": true,
+        "statusText": "OK",
+        "url": "{A}/api?case=same+origin%3A+headers+a+script+may+not+set+are+left+out",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"method\":\"GET\",\"body\":\"\"}"
+      },
+      "requests": [
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=same+origin%3A+headers+a+script+may+not+set+are+left+out",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page",
+            "x-custom": "kept"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "same origin: json()",
+      "result": "GET",
+      "requests": [
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=same+origin%3A+json%28%29",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "same origin: a body can be read once",
+      "result": [
+        [
+          false,
+          true
+        ],
+        "TypeError"
+      ],
+      "requests": [
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=same+origin%3A+a+body+can+be+read+once",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "same origin: clone()",
+      "result": [
+        true,
+        200,
+        true
+      ],
+      "requests": [
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=same+origin%3A+clone%28%29",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "cross origin: no Access-Control-Allow-Origin",
+      "result": {
+        "error": "TypeError: Failed to fetch"
+      },
+      "requests": [
+        {
+          "server": "B",
+          "method": "GET",
+          "target": "/api?case=cross+origin%3A+no+Access-Control-Allow-Origin",
+          "headers": {
+            "accept": "*/*",
+            "origin": "{A}",
+            "referer": "{A}/"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "cross origin: Access-Control-Allow-Origin: *",
+      "result": {
+        "type": "cors",
+        "status": 200,
+        "ok": true,
+        "statusText": "OK",
+        "url": "{B}/api?case=cross+origin%3A+Access-Control-Allow-Origin%3A+*&acao=*&xheader=hidden",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"method\":\"GET\",\"body\":\"\"}"
+      },
+      "requests": [
+        {
+          "server": "B",
+          "method": "GET",
+          "target": "/api?case=cross+origin%3A+Access-Control-Allow-Origin%3A+*&acao=*&xheader=hidden",
+          "headers": {
+            "accept": "*/*",
+            "origin": "{A}",
+            "referer": "{A}/"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "cross origin: Access-Control-Allow-Origin names the page's origin",
+      "result": {
+        "type": "cors",
+        "status": 200,
+        "ok": true,
+        "statusText": "OK",
+        "url": "{B}/api?case=cross+origin%3A+Access-Control-Allow-Origin+names+the+page%27s+origin&acao={A, encoded}",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"method\":\"GET\",\"body\":\"\"}"
+      },
+      "requests": [
+        {
+          "server": "B",
+          "method": "GET",
+          "target": "/api?case=cross+origin%3A+Access-Control-Allow-Origin+names+the+page%27s+origin&acao={A, encoded}",
+          "headers": {
+            "accept": "*/*",
+            "origin": "{A}",
+            "referer": "{A}/"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "cross origin: Access-Control-Allow-Origin names another origin",
+      "result": {
+        "error": "TypeError: Failed to fetch"
+      },
+      "requests": [
+        {
+          "server": "B",
+          "method": "GET",
+          "target": "/api?case=cross+origin%3A+Access-Control-Allow-Origin+names+another+origin&acao=http%3A%2F%2Fother.test",
+          "headers": {
+            "accept": "*/*",
+            "origin": "{A}",
+            "referer": "{A}/"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "cross origin: Access-Control-Expose-Headers",
+      "result": {
+        "type": "cors",
+        "status": 200,
+        "ok": true,
+        "statusText": "OK",
+        "url": "{B}/api?case=cross+origin%3A+Access-Control-Expose-Headers&acao=*&xheader=shown&aceh=X-Custom",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ],
+          [
+            "x-custom",
+            "shown"
+          ]
+        ],
+        "body": "{\"method\":\"GET\",\"body\":\"\"}"
+      },
+      "requests": [
+        {
+          "server": "B",
+          "method": "GET",
+          "target": "/api?case=cross+origin%3A+Access-Control-Expose-Headers&acao=*&xheader=shown&aceh=X-Custom",
+          "headers": {
+            "accept": "*/*",
+            "origin": "{A}",
+            "referer": "{A}/"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "cross origin: Access-Control-Expose-Headers: *",
+      "result": {
+        "type": "cors",
+        "status": 200,
+        "ok": true,
+        "statusText": "OK",
+        "url": "{B}/api?case=cross+origin%3A+Access-Control-Expose-Headers%3A+*&acao=*&xheader=shown&aceh=*",
+        "headers": [
+          [
+            "access-control-allow-origin",
+            "*"
+          ],
+          [
+            "access-control-expose-headers",
+            "*"
+          ],
+          [
+            "content-type",
+            "application/json"
+          ],
+          [
+            "x-custom",
+            "shown"
+          ]
+        ],
+        "body": "{\"method\":\"GET\",\"body\":\"\"}"
+      },
+      "requests": [
+        {
+          "server": "B",
+          "method": "GET",
+          "target": "/api?case=cross+origin%3A+Access-Control-Expose-Headers%3A+*&acao=*&xheader=shown&aceh=*",
+          "headers": {
+            "accept": "*/*",
+            "origin": "{A}",
+            "referer": "{A}/"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "cross origin: status 500 with CORS headers",
+      "result": {
+        "type": "cors",
+        "status": 500,
+        "ok": false,
+        "statusText": "Internal Server Error",
+        "url": "{B}/api?case=cross+origin%3A+status+500+with+CORS+headers&acao=*&status=500",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"method\":\"GET\",\"body\":\"\"}"
+      },
+      "requests": [
+        {
+          "server": "B",
+          "method": "GET",
+          "target": "/api?case=cross+origin%3A+status+500+with+CORS+headers&acao=*&status=500",
+          "headers": {
+            "accept": "*/*",
+            "origin": "{A}",
+            "referer": "{A}/"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "cross origin: POST of text needs no preflight",
+      "result": {
+        "type": "cors",
+        "status": 200,
+        "ok": true,
+        "statusText": "OK",
+        "url": "{B}/api?case=cross+origin%3A+POST+of+text+needs+no+preflight&acao=*",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"method\":\"POST\",\"body\":\"plain\"}"
+      },
+      "requests": [
+        {
+          "server": "B",
+          "method": "POST",
+          "target": "/api?case=cross+origin%3A+POST+of+text+needs+no+preflight&acao=*",
+          "headers": {
+            "accept": "*/*",
+            "content-length": "5",
+            "content-type": "text/plain;charset=UTF-8",
+            "origin": "{A}",
+            "referer": "{A}/"
+          },
+          "body": "plain"
+        }
+      ]
+    },
+    {
+      "name": "cross origin: POST of JSON asks first",
+      "result": {
+        "type": "cors",
+        "status": 200,
+        "ok": true,
+        "statusText": "OK",
+        "url": "{B}/api?case=cross+origin%3A+POST+of+JSON+asks+first&acao=*&acah=content-type",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"method\":\"POST\",\"body\":\"{}\"}"
+      },
+      "requests": [
+        {
+          "server": "B",
+          "method": "OPTIONS",
+          "target": "/api?case=cross+origin%3A+POST+of+JSON+asks+first&acao=*&acah=content-type",
+          "headers": {
+            "accept": "*/*",
+            "access-control-request-headers": "content-type",
+            "access-control-request-method": "POST",
+            "origin": "{A}",
+            "referer": "{A}/"
+          },
+          "body": ""
+        },
+        {
+          "server": "B",
+          "method": "POST",
+          "target": "/api?case=cross+origin%3A+POST+of+JSON+asks+first&acao=*&acah=content-type",
+          "headers": {
+            "accept": "*/*",
+            "content-length": "2",
+            "content-type": "application/json",
+            "origin": "{A}",
+            "referer": "{A}/"
+          },
+          "body": "{}"
+        }
+      ]
+    },
+    {
+      "name": "cross origin: a header the preflight does not allow",
+      "result": {
+        "error": "TypeError: Failed to fetch"
+      },
+      "requests": [
+        {
+          "server": "B",
+          "method": "OPTIONS",
+          "target": "/api?case=cross+origin%3A+a+header+the+preflight+does+not+allow&acao=*",
+          "headers": {
+            "accept": "*/*",
+            "access-control-request-headers": "x-custom",
+            "access-control-request-method": "GET",
+            "origin": "{A}",
+            "referer": "{A}/"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "cross origin: several custom headers are asked for sorted",
+      "result": {
+        "type": "cors",
+        "status": 200,
+        "ok": true,
+        "statusText": "OK",
+        "url": "{B}/api?case=cross+origin%3A+several+custom+headers+are+asked+for+sorted&acao=*&acah=x-b%2C+X-A%2C+content-type",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"method\":\"POST\",\"body\":\"{}\"}"
+      },
+      "requests": [
+        {
+          "server": "B",
+          "method": "OPTIONS",
+          "target": "/api?case=cross+origin%3A+several+custom+headers+are+asked+for+sorted&acao=*&acah=x-b%2C+X-A%2C+content-type",
+          "headers": {
+            "accept": "*/*",
+            "access-control-request-headers": "content-type,x-a,x-b",
+            "access-control-request-method": "POST",
+            "origin": "{A}",
+            "referer": "{A}/"
+          },
+          "body": ""
+        },
+        {
+          "server": "B",
+          "method": "POST",
+          "target": "/api?case=cross+origin%3A+several+custom+headers+are+asked+for+sorted&acao=*&acah=x-b%2C+X-A%2C+content-type",
+          "headers": {
+            "accept": "*/*",
+            "content-length": "2",
+            "content-type": "application/json",
+            "origin": "{A}",
+            "referer": "{A}/",
+            "x-a": "1",
+            "x-b": "2"
+          },
+          "body": "{}"
+        }
+      ]
+    },
+    {
+      "name": "cross origin: Access-Control-Allow-Headers: *",
+      "result": {
+        "type": "cors",
+        "status": 200,
+        "ok": true,
+        "statusText": "OK",
+        "url": "{B}/api?case=cross+origin%3A+Access-Control-Allow-Headers%3A+*&acao=*&acah=*",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"method\":\"GET\",\"body\":\"\"}"
+      },
+      "requests": [
+        {
+          "server": "B",
+          "method": "OPTIONS",
+          "target": "/api?case=cross+origin%3A+Access-Control-Allow-Headers%3A+*&acao=*&acah=*",
+          "headers": {
+            "accept": "*/*",
+            "access-control-request-headers": "x-custom",
+            "access-control-request-method": "GET",
+            "origin": "{A}",
+            "referer": "{A}/"
+          },
+          "body": ""
+        },
+        {
+          "server": "B",
+          "method": "GET",
+          "target": "/api?case=cross+origin%3A+Access-Control-Allow-Headers%3A+*&acao=*&acah=*",
+          "headers": {
+            "accept": "*/*",
+            "origin": "{A}",
+            "referer": "{A}/",
+            "x-custom": "1"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "cross origin: Access-Control-Allow-Headers: * with Authorization",
+      "result": {
+        "type": "cors",
+        "status": 200,
+        "ok": true,
+        "statusText": "OK",
+        "url": "{B}/api?case=cross+origin%3A+Access-Control-Allow-Headers%3A+*+with+Authorization&acao=*&acah=*",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"method\":\"GET\",\"body\":\"\"}"
+      },
+      "requests": [
+        {
+          "server": "B",
+          "method": "OPTIONS",
+          "target": "/api?case=cross+origin%3A+Access-Control-Allow-Headers%3A+*+with+Authorization&acao=*&acah=*",
+          "headers": {
+            "accept": "*/*",
+            "access-control-request-headers": "authorization",
+            "access-control-request-method": "GET",
+            "origin": "{A}",
+            "referer": "{A}/"
+          },
+          "body": ""
+        },
+        {
+          "server": "B",
+          "method": "GET",
+          "target": "/api?case=cross+origin%3A+Access-Control-Allow-Headers%3A+*+with+Authorization&acao=*&acah=*",
+          "headers": {
+            "accept": "*/*",
+            "authorization": "Bearer x",
+            "origin": "{A}",
+            "referer": "{A}/"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "cross origin: Authorization allowed by name",
+      "result": {
+        "type": "cors",
+        "status": 200,
+        "ok": true,
+        "statusText": "OK",
+        "url": "{B}/api?case=cross+origin%3A+Authorization+allowed+by+name&acao=*&acah=authorization",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"method\":\"GET\",\"body\":\"\"}"
+      },
+      "requests": [
+        {
+          "server": "B",
+          "method": "OPTIONS",
+          "target": "/api?case=cross+origin%3A+Authorization+allowed+by+name&acao=*&acah=authorization",
+          "headers": {
+            "accept": "*/*",
+            "access-control-request-headers": "authorization",
+            "access-control-request-method": "GET",
+            "origin": "{A}",
+            "referer": "{A}/"
+          },
+          "body": ""
+        },
+        {
+          "server": "B",
+          "method": "GET",
+          "target": "/api?case=cross+origin%3A+Authorization+allowed+by+name&acao=*&acah=authorization",
+          "headers": {
+            "accept": "*/*",
+            "authorization": "Bearer x",
+            "origin": "{A}",
+            "referer": "{A}/"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "cross origin: PUT allowed by Access-Control-Allow-Methods",
+      "result": {
+        "type": "cors",
+        "status": 200,
+        "ok": true,
+        "statusText": "OK",
+        "url": "{B}/api?case=cross+origin%3A+PUT+allowed+by+Access-Control-Allow-Methods&acao=*&acam=PUT",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"method\":\"PUT\",\"body\":\"x\"}"
+      },
+      "requests": [
+        {
+          "server": "B",
+          "method": "OPTIONS",
+          "target": "/api?case=cross+origin%3A+PUT+allowed+by+Access-Control-Allow-Methods&acao=*&acam=PUT",
+          "headers": {
+            "accept": "*/*",
+            "access-control-request-method": "PUT",
+            "origin": "{A}",
+            "referer": "{A}/"
+          },
+          "body": ""
+        },
+        {
+          "server": "B",
+          "method": "PUT",
+          "target": "/api?case=cross+origin%3A+PUT+allowed+by+Access-Control-Allow-Methods&acao=*&acam=PUT",
+          "headers": {
+            "accept": "*/*",
+            "content-length": "1",
+            "content-type": "text/plain;charset=UTF-8",
+            "origin": "{A}",
+            "referer": "{A}/"
+          },
+          "body": "x"
+        }
+      ]
+    },
+    {
+      "name": "cross origin: PUT not allowed",
+      "result": {
+        "error": "TypeError: Failed to fetch"
+      },
+      "requests": [
+        {
+          "server": "B",
+          "method": "OPTIONS",
+          "target": "/api?case=cross+origin%3A+PUT+not+allowed&acao=*",
+          "headers": {
+            "accept": "*/*",
+            "access-control-request-method": "PUT",
+            "origin": "{A}",
+            "referer": "{A}/"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "cross origin: DELETE with Access-Control-Allow-Methods: *",
+      "result": {
+        "type": "cors",
+        "status": 200,
+        "ok": true,
+        "statusText": "OK",
+        "url": "{B}/api?case=cross+origin%3A+DELETE+with+Access-Control-Allow-Methods%3A+*&acao=*&acam=*",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"method\":\"DELETE\",\"body\":\"\"}"
+      },
+      "requests": [
+        {
+          "server": "B",
+          "method": "OPTIONS",
+          "target": "/api?case=cross+origin%3A+DELETE+with+Access-Control-Allow-Methods%3A+*&acao=*&acam=*",
+          "headers": {
+            "accept": "*/*",
+            "access-control-request-method": "DELETE",
+            "origin": "{A}",
+            "referer": "{A}/"
+          },
+          "body": ""
+        },
+        {
+          "server": "B",
+          "method": "DELETE",
+          "target": "/api?case=cross+origin%3A+DELETE+with+Access-Control-Allow-Methods%3A+*&acao=*&acam=*",
+          "headers": {
+            "accept": "*/*",
+            "origin": "{A}",
+            "referer": "{A}/"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "cross origin: a preflight without Access-Control-Allow-Origin",
+      "result": {
+        "error": "TypeError: Failed to fetch"
+      },
+      "requests": [
+        {
+          "server": "B",
+          "method": "OPTIONS",
+          "target": "/api?case=cross+origin%3A+a+preflight+without+Access-Control-Allow-Origin&acao=*&pacao=none&acam=PUT",
+          "headers": {
+            "accept": "*/*",
+            "access-control-request-method": "PUT",
+            "origin": "{A}",
+            "referer": "{A}/"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "cross origin: a preflight answered with 404",
+      "result": {
+        "error": "TypeError: Failed to fetch"
+      },
+      "requests": [
+        {
+          "server": "B",
+          "method": "OPTIONS",
+          "target": "/api?case=cross+origin%3A+a+preflight+answered+with+404&acao=*&acam=PUT&pstatus=404",
+          "headers": {
+            "accept": "*/*",
+            "access-control-request-method": "PUT",
+            "origin": "{A}",
+            "referer": "{A}/"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "cross origin: the answer to a preflight is remembered",
+      "result": [
+        {
+          "type": "cors",
+          "status": 200,
+          "ok": true,
+          "statusText": "OK",
+          "url": "{B}/api?case=cross+origin%3A+the+answer+to+a+preflight+is+remembered&acao=*&acam=PUT&maxage=60",
+          "headers": [
+            [
+              "content-type",
+              "application/json"
+            ]
+          ],
+          "body": "{\"method\":\"PUT\",\"body\":\"\"}"
+        },
+        {
+          "type": "cors",
+          "status": 200,
+          "ok": true,
+          "statusText": "OK",
+          "url": "{B}/api?case=cross+origin%3A+the+answer+to+a+preflight+is+remembered&acao=*&acam=PUT&maxage=60",
+          "headers": [
+            [
+              "content-type",
+              "application/json"
+            ]
+          ],
+          "body": "{\"method\":\"PUT\",\"body\":\"\"}"
+        }
+      ],
+      "requests": [
+        {
+          "server": "B",
+          "method": "OPTIONS",
+          "target": "/api?case=cross+origin%3A+the+answer+to+a+preflight+is+remembered&acao=*&acam=PUT&maxage=60",
+          "headers": {
+            "accept": "*/*",
+            "access-control-request-method": "PUT",
+            "origin": "{A}",
+            "referer": "{A}/"
+          },
+          "body": ""
+        },
+        {
+          "server": "B",
+          "method": "PUT",
+          "target": "/api?case=cross+origin%3A+the+answer+to+a+preflight+is+remembered&acao=*&acam=PUT&maxage=60",
+          "headers": {
+            "accept": "*/*",
+            "content-length": "0",
+            "origin": "{A}",
+            "referer": "{A}/"
+          },
+          "body": ""
+        },
+        {
+          "server": "B",
+          "method": "PUT",
+          "target": "/api?case=cross+origin%3A+the+answer+to+a+preflight+is+remembered&acao=*&acam=PUT&maxage=60",
+          "headers": {
+            "accept": "*/*",
+            "content-length": "0",
+            "origin": "{A}",
+            "referer": "{A}/"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "cross origin: a simple header value that is too long asks first",
+      "result": {
+        "type": "cors",
+        "status": 200,
+        "ok": true,
+        "statusText": "OK",
+        "url": "{B}/api?case=cross+origin%3A+a+simple+header+value+that+is+too+long+asks+first&acao=*&acah=accept",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"method\":\"GET\",\"body\":\"\"}"
+      },
+      "requests": [
+        {
+          "server": "B",
+          "method": "OPTIONS",
+          "target": "/api?case=cross+origin%3A+a+simple+header+value+that+is+too+long+asks+first&acao=*&acah=accept",
+          "headers": {
+            "accept": "*/*",
+            "access-control-request-headers": "accept",
+            "access-control-request-method": "GET",
+            "origin": "{A}",
+            "referer": "{A}/"
+          },
+          "body": ""
+        },
+        {
+          "server": "B",
+          "method": "GET",
+          "target": "/api?case=cross+origin%3A+a+simple+header+value+that+is+too+long+asks+first&acao=*&acah=accept",
+          "headers": {
+            "accept": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "origin": "{A}",
+            "referer": "{A}/"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "credentials include: * is not enough",
+      "result": {
+        "error": "TypeError: Failed to fetch"
+      },
+      "requests": [
+        {
+          "server": "B",
+          "method": "GET",
+          "target": "/api?case=credentials+include%3A+*+is+not+enough&acao=*",
+          "headers": {
+            "accept": "*/*",
+            "origin": "{A}",
+            "referer": "{A}/"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "credentials include: the origin without Access-Control-Allow-Credentials",
+      "result": {
+        "error": "TypeError: Failed to fetch"
+      },
+      "requests": [
+        {
+          "server": "B",
+          "method": "GET",
+          "target": "/api?case=credentials+include%3A+the+origin+without+Access-Control-Allow-Credentials&acao={A, encoded}",
+          "headers": {
+            "accept": "*/*",
+            "origin": "{A}",
+            "referer": "{A}/"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "credentials include: the origin with Access-Control-Allow-Credentials",
+      "result": {
+        "type": "cors",
+        "status": 200,
+        "ok": true,
+        "statusText": "OK",
+        "url": "{B}/api?case=credentials+include%3A+the+origin+with+Access-Control-Allow-Credentials&acao={A, encoded}&acac=true",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"method\":\"GET\",\"body\":\"\"}"
+      },
+      "requests": [
+        {
+          "server": "B",
+          "method": "GET",
+          "target": "/api?case=credentials+include%3A+the+origin+with+Access-Control-Allow-Credentials&acao={A, encoded}&acac=true",
+          "headers": {
+            "accept": "*/*",
+            "origin": "{A}",
+            "referer": "{A}/"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "no-cors: the response is opaque",
+      "result": {
+        "type": "opaque",
+        "status": 0,
+        "ok": false,
+        "statusText": "",
+        "url": "",
+        "headers": [],
+        "body": ""
+      },
+      "requests": [
+        {
+          "server": "B",
+          "method": "GET",
+          "target": "/api?case=no-cors%3A+the+response+is+opaque&xheader=hidden",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "no-cors: only simple headers are sent",
+      "result": {
+        "type": "opaque",
+        "status": 0,
+        "ok": false,
+        "statusText": "",
+        "url": "",
+        "headers": [],
+        "body": ""
+      },
+      "requests": [
+        {
+          "server": "B",
+          "method": "POST",
+          "target": "/api?case=no-cors%3A+only+simple+headers+are+sent",
+          "headers": {
+            "accept": "*/*",
+            "content-length": "2",
+            "content-type": "text/plain;charset=UTF-8",
+            "origin": "{A}",
+            "referer": "{A}/"
+          },
+          "body": "{}"
+        }
+      ]
+    },
+    {
+      "name": "no-cors: PUT is refused",
+      "result": {
+        "error": "TypeError: Failed to execute 'fetch' on 'Window': 'PUT' is unsupported in no-cors mode."
+      },
+      "requests": []
+    },
+    {
+      "name": "same-origin mode: another origin is refused",
+      "result": {
+        "error": "TypeError: Failed to fetch"
+      },
+      "requests": []
+    },
+    {
+      "name": "abort: before the response",
+      "result": {
+        "error": "AbortError: signal is aborted without reason"
+      },
+      "requests": [
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=abort%3A+before+the+response&ms=300",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "abort: with a reason",
+      "result": "my reason",
+      "requests": []
+    },
+    {
+      "name": "abort: an aborted signal sends nothing",
+      "result": {
+        "error": "AbortError: signal is aborted without reason"
+      },
+      "requests": []
+    },
+    {
+      "name": "abort: AbortSignal.timeout",
+      "result": {
+        "error": "TimeoutError: signal timed out"
+      },
+      "requests": [
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=abort%3A+AbortSignal.timeout&ms=300",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "abort: the signal's event and state",
+      "result": [
+        [
+          "onabort abort",
+          "listener true"
+        ],
+        "AbortError",
+        true
+      ],
+      "requests": []
+    },
+    {
+      "name": "invalid: GET with a body",
+      "result": {
+        "error": "TypeError: Failed to execute 'fetch' on 'Window': Request with GET/HEAD method cannot have body."
+      },
+      "requests": []
+    },
+    {
+      "name": "invalid: a URL that cannot be parsed",
+      "result": {
+        "error": "TypeError: Failed to execute 'fetch' on 'Window': Failed to parse URL from http://"
+      },
+      "requests": []
+    },
+    {
+      "name": "invalid: a scheme that cannot be fetched",
+      "result": {
+        "error": "TypeError: Failed to fetch"
+      },
+      "requests": []
+    },
+    {
+      "name": "invalid: a forbidden method",
+      "result": {
+        "error": "TypeError: Failed to execute 'fetch' on 'Window': 'TRACE' HTTP method is unsupported."
+      },
+      "requests": []
+    },
+    {
+      "name": "invalid: a header name",
+      "result": {
+        "error": "TypeError: Failed to execute 'fetch' on 'Window': Invalid name"
+      },
+      "requests": []
+    },
+    {
+      "name": "Headers",
+      "result": [
+        [
+          [
+            "x-a",
+            "padded"
+          ],
+          [
+            "x-b",
+            "2, 3"
+          ],
+          [
+            "zed",
+            "z"
+          ]
+        ],
+        "2, 3",
+        null,
+        true,
+        [
+          "x-a",
+          "x-b",
+          "zed"
+        ]
+      ],
+      "requests": []
+    },
+    {
+      "name": "Headers from pairs and from Headers",
+      "result": [
+        [
+          [
+            "a",
+            "1, 2"
+          ]
+        ],
+        [
+          [
+            "a",
+            "3"
+          ]
+        ]
+      ],
+      "requests": []
+    },
+    {
+      "name": "Request",
+      "result": [
+        "{A}/path?x=1#frag",
+        "POST",
+        "cors",
+        "same-origin",
+        [
+          [
+            "content-type",
+            "text/plain;charset=UTF-8"
+          ],
+          [
+            "x-a",
+            "1"
+          ]
+        ],
+        "PUT",
+        [
+          [
+            "content-type",
+            "text/plain;charset=UTF-8"
+          ],
+          [
+            "x-a",
+            "1"
+          ]
+        ],
+        true,
+        true,
+        "text",
+        "TypeError"
+      ],
+      "requests": []
+    },
+    {
+      "name": "Response",
+      "result": [
+        201,
+        true,
+        "Made",
+        "default",
+        "",
+        [
+          [
+            "content-type",
+            "text/plain;charset=UTF-8"
+          ],
+          [
+            "x-a",
+            "1"
+          ]
+        ],
+        "body text",
+        200,
+        "",
+        []
+      ],
+      "requests": []
+    },
+    {
+      "name": "Response.json and Response.error",
+      "result": [
+        202,
+        [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        {
+          "a": [
+            1,
+            2
+          ]
+        },
+        "error",
+        0,
+        false
+      ],
+      "requests": []
+    },
+    {
+      "name": "Response: a status out of range",
+      "result": "RangeError",
+      "requests": []
+    },
+    {
+      "name": "fetch is a function and the classes are constructors",
+      "result": [
+        "function",
+        "function",
+        "function",
+        "function",
+        "function",
+        "function"
+      ],
+      "requests": []
+    }
+  ]
+}

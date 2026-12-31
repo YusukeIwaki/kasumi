@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Shop</title>
+</head>
+<body>
+<h1>Shop</h1>
+<p id="status">Loading…</p>
+<table>
+  <caption>Items</caption>
+  <thead><tr><th>Name</th><th>Stock</th></tr></thead>
+  <tbody id="items"></tbody>
+</table>
+<h2>Orders</h2>
+<ul id="orders"></ul>
+<script>
+  const add = (parent, tag, text) => {
+    const element = document.createElement(tag);
+    element.textContent = text;
+    parent.appendChild(element);
+    return element;
+  };
+  const order = async (item, quantity) => {
+    const response = await fetch("/api/orders", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ item, quantity }),
+    });
+    const answer = await response.json();
+    add(document.getElementById("orders"), "li", response.ok ? answer.confirmation : `Failed (${response.status}): ${answer.error}`);
+  };
+  // Fulfilled when everything is on the page. Tests wait for it.
+  var done = (async () => {
+    const response = await fetch("/api/items");
+    for (const item of await response.json()) {
+      const row = add(document.getElementById("items"), "tr", "");
+      add(row, "td", item.name);
+      add(row, "td", item.stock === 0 ? "Sold out" : String(item.stock));
+    }
+    await order(1, 2);
+    await order(2, 1);
+    await order(9, 1);
+    const missing = await fetch("/api/nothing");
+    document.getElementById("status").textContent = `Loaded (${response.headers.get("content-type")}); a missing page answers ${missing.status}`;
+  })();
+</script>
+</body>
+</html>

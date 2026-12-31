@@ -1,0 +1,42 @@
+RootWebArea "Shop" focused
+  heading "Shop" level=1
+    StaticText "Shop"
+  paragraph
+    StaticText "Loaded (application/json; charset=utf-8); a missing page answers 404"
+  table "Items"
+    caption
+      StaticText "Items"
+    rowgroup
+      row
+        columnheader "Name"
+          StaticText "Name"
+        columnheader "Stock"
+          StaticText "Stock"
+    rowgroup
+      row
+        cell "Tea"
+          StaticText "Tea"
+        cell "12"
+          StaticText "12"
+      row
+        cell "Coffee"
+          StaticText "Coffee"
+        cell "Sold out"
+          StaticText "Sold out"
+      row
+        cell "抹茶"
+          StaticText "抹茶"
+        cell "5"
+          StaticText "5"
+  heading "Orders" level=2
+    StaticText "Orders"
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "Ordered 2 × Tea"
+    listitem level=1
+      ListMarker "• "
+      StaticText "Failed (409): Coffee is out of stock"
+    listitem level=1
+      ListMarker "• "
+      StaticText "Failed (404): No such item"

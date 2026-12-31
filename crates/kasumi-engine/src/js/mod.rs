@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use crate::css::{self, Selector};
 use crate::dom::{Document, Element, Namespace, NodeData, NodeId};
+use crate::net::fetch::{Credentials, Mode};
 use crate::net::url::{self, Url};
 use crate::style::{self, AuthorStyles};
 use crate::{JsException, JsValue, a11y, html};
@@ -37,10 +38,27 @@ pub(crate) struct Page {
     /// Where a link that was followed leads. The event loop picks it up and
     /// starts the navigation.
     pub follow: Option<String>,
+    /// The requests scripts have made (`fetch`) since the event loop last
+    /// looked. It sends them.
+    pub requests: Vec<ScriptRequest>,
+    /// The requests of scripts that they have given up on (`AbortController`).
+    pub aborted: Vec<u64>,
     /// The answers of helper calls that have arrived since the event loop
     /// last looked: the token of the call, and the answer or what the promise
     /// was rejected with.
     pub answers: Vec<(u64, Result<String, String>)>,
+}
+
+/// A request a script has made. `id` is how the script knows it.
+pub(crate) struct ScriptRequest {
+    pub id: u64,
+    pub method: String,
+    pub url: Url,
+    /// Names in lowercase.
+    pub headers: Vec<(String, String)>,
+    pub body: Option<Vec<u8>>,
+    pub mode: Mode,
+    pub credentials: Credentials,
 }
 
 /// An external style sheet of a page.
@@ -397,6 +415,57 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
                 _ => Duration::ZERO,
             };
             page.wake_at(Instant::now() + delay);
+            JsValue::Undefined
+        }
+        // The URL a script gave, made absolute against the document's.
+        "resolve" => match url::parse(string(0)?, page.url.as_ref()) {
+            Ok(url) => JsValue::String(url.href),
+            Err(_) => return Err(format!("TypeError: Failed to parse URL from {}", string(0)?)),
+        },
+        // `fetch`: the event loop sends the request and reports back with
+        // `__kasumi.fetched`.
+        "fetch" => {
+            let id = match arguments.first() {
+                Some(JsValue::Number(id)) => *id as u64,
+                _ => return Err("host fetch: argument 0 must be a number".into()),
+            };
+            let url = string(2)?;
+            let url = url::parse(url, None)
+                .map_err(|_| format!("TypeError: Failed to parse URL from {url}"))?;
+            let headers = string(3)?
+                .lines()
+                .filter_map(|line| line.split_once(": "))
+                .map(|(name, value)| (name.to_ascii_lowercase(), value.to_owned()))
+                .collect();
+            let body = match arguments.get(4) {
+                Some(JsValue::String(body)) => Some(body.clone().into_bytes()),
+                _ => None,
+            };
+            let mode = match string(5)? {
+                "no-cors" => Mode::NoCors,
+                "same-origin" => Mode::SameOrigin,
+                _ => Mode::Cors,
+            };
+            let credentials = match string(6)? {
+                "omit" => Credentials::Omit,
+                "include" => Credentials::Include,
+                _ => Credentials::SameOrigin,
+            };
+            page.requests.push(ScriptRequest {
+                id,
+                method: string(1)?.to_owned(),
+                url,
+                headers,
+                body,
+                mode,
+                credentials,
+            });
+            JsValue::Undefined
+        }
+        "abortFetch" => {
+            if let Some(JsValue::Number(id)) = arguments.first() {
+                page.aborted.push(*id as u64);
+            }
             JsValue::Undefined
         }
         // `__kasumi.later`: the promise of a helper call has settled.
