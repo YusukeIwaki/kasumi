@@ -1,0 +1,50 @@
+RootWebArea "Labels without text" focused
+  form
+    paragraph
+      LabelText
+        image
+      searchbox
+    paragraph
+      LabelText
+      textbox
+    paragraph
+      LabelText
+      textbox
+    paragraph
+      LabelText
+      textbox
+    paragraph
+      LabelText
+      textbox
+    paragraph
+      LabelText
+        textbox
+    paragraph
+      LabelText
+      textbox value="typed"
+        StaticText "typed"
+    paragraph
+      LabelText
+      textbox multiline
+    paragraph
+      LabelText
+      combobox value="One"
+        MenuListPopup
+          option "One" selected
+    paragraph
+      checkbox
+    paragraph
+      LabelText
+      button
+        StaticText "Button text"
+    paragraph
+      LabelText
+      LabelText
+        StaticText "Second label"
+      textbox "Second label"
+    paragraph
+      LabelText
+      textbox
+    paragraph
+      LabelText
+      textbox

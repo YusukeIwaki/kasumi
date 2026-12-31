@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Labels without text</title>
+</head>
+<body>
+<form>
+<p><label for="icon"><svg viewBox="0 0 10 10" width="10" height="10"><path d="M0,0h10v10z"></path></svg></label> <input id="icon" type="search" placeholder="Search with an icon label"></p>
+<p><label for="empty"></label> <input id="empty" type="text" placeholder="Empty label"></p>
+<p><label for="spaces">   </label> <input id="spaces" type="text" placeholder="Label of spaces"></p>
+<p><label for="titled"></label> <input id="titled" type="text" title="Title after an empty label"></p>
+<p><label for="both"></label> <input id="both" type="text" title="Title" placeholder="Placeholder"></p>
+<p><label><input type="text" placeholder="Wrapped without text"></label></p>
+<p><label for="value"></label> <input id="value" type="text" placeholder="With a value" value="typed"></p>
+<p><label for="area"></label> <textarea id="area" placeholder="Textarea with an empty label"></textarea></p>
+<p><label for="pick"></label> <select id="pick" title="Select with an empty label"><option>One</option></select></p>
+<p><label for="check"></label> <input id="check" type="checkbox" title="Checkbox with an empty label"></p>
+<p><label for="press"></label> <button id="press">Button text</button></p>
+<p><label for="two-a"></label><label for="two-a">Second label</label> <input id="two-a" type="text" placeholder="Placeholder"></p>
+<p><label for="hidden-text"><span hidden>Hidden text</span></label> <input id="hidden-text" type="text" placeholder="Label with hidden text"></p>
+<p><label for="img"><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" alt=""></label> <input id="img" type="text" placeholder="Label with a decorative image"></p>
+</form>
+</body>
+</html>

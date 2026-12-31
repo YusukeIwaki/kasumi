@@ -1,5 +1,5 @@
 {
-  "description": "HTML の要素が既定で持つロールと名前: ランドマーク、表、画像、リスト、インライン要素。",
+  "description": "HTML の要素が既定で持つロールと名前: ランドマーク、表、画像、リスト、インライン要素。属性から来る名前の空白。",
   "pages": [
     {
       "name": "landmarks",
@@ -18,6 +18,12 @@
       "path": "/images-lists.html",
       "a11y": "pass",
       "image": "pass"
+    },
+    {
+      "name": "image-names",
+      "path": "/image-names.html",
+      "a11y": "pass",
+      "image": "failing"
     }
   ]
 }

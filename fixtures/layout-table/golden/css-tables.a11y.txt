@@ -1,0 +1,48 @@
+RootWebArea "Tables made with CSS" focused
+  LayoutTable
+    link "Trending"
+      StaticText "Trending"
+    link "Alltime"
+      StaticText "Alltime"
+    link "Latest"
+      StaticText "Latest"
+  LayoutTable
+    LayoutTableRow
+      LayoutTableCell "Row one, first"
+        StaticText "Row one, first"
+      LayoutTableCell "Row one, second"
+        StaticText "Row one, second"
+    LayoutTableRow
+      LayoutTableCell "Row two, first"
+        StaticText "Row two, first"
+      LayoutTableCell "Row two, second"
+        StaticText "Row two, second"
+  LayoutTable
+    StaticText "A caption box"
+    LayoutTableRow
+      LayoutTableCell "Grouped cell"
+        StaticText "Grouped cell"
+  LayoutTable
+    StaticText "Text directly in a table box"
+  LayoutTable
+    paragraph
+      StaticText "A paragraph in a table box"
+  LayoutTable
+    StaticText "Inline table cell"
+  StaticText "Row without a table"
+  StaticText "Cell without a row"
+  StaticText "Second cell"
+  list
+    listitem level=1
+      StaticText "List item as a cell"
+    listitem level=1
+      StaticText "Second item"
+  navigation
+    link "Navigation as a table"
+      StaticText "Navigation as a table"
+  group "Labelled group"
+    link "Role wins"
+      StaticText "Role wins"
+  LayoutTable "Labelled table box"
+    link "Labelled"
+      StaticText "Labelled"

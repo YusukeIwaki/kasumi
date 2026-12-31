@@ -35,8 +35,14 @@
 - `textarea` の中の文字は、行ごとに 1 つの `StaticText` になる(空の行は出ない)。`value` は改行を含む全体。
 - 内容から作る名前の中にコントロールがあると、その値が名前に入る: テキスト入力は値(空なら placeholder)、password は文字数ぶんの `•`、`textarea` は中の文字、range は値。チェックボックスは何も足さない。`fieldset` の名前は、`legend` の末尾がコントロールのとき、その前の空白を残す(`group "Empty "`)。
 - 無効な `fieldset` でも、最初の `legend`(直接の子)の中のコントロールは `disabled` にならない。2 つ目以降の `legend` や、`div` に包まれた `legend` の中は無効。
+- `display: table` / `inline-table` の箱は、ほかにロールを持たない要素(`div`、`span`)なら `LayoutTable` になる。`aria-label` はその名前になる。`ul` や `nav`、`role` 属性つきの要素は元のロールのまま。中の `display: table-row` は `LayoutTableRow`、その中の `display: table-cell` は内容を名前にした `LayoutTableCell`。作者が書いた箱だけが出る: 行の箱が無くセルが表の箱の直下にあるときは、行もセルも出ない(リンクならリンクのまま)。表の箱の外の `table-row` / `table-cell`、`table-caption`、`table-row-group` も出ない(`fixtures/layout-table` の `css-tables`)。
 - `b` `i` `small` `span` `pre` は `generic`。
 - `s` は `deletion`。
+
+## 名前
+
+- `label` が結び付いたコントロール(`for` でも、包んでいても)は、**`label` に文字が無くても、そこで名前の計算が終わる**。`placeholder` にも `title` にも、ボタンなら中身のテキストにも落ちず、名前は空になる。アイコン(`svg`)だけの `label` を付けた検索欄がこれに当たる。複数の `label` のどれかに文字があれば、それが名前(`fixtures/a11y-forms` の `empty-labels`)。
+- 属性から来る名前(`alt`、`title`、`aria-label`、`placeholder`、送信ボタンの `value`、SVG の `title`)は、空白(スペース、タブ、改行)の並びが 1 つのスペースになる。ノーブレークスペースはそのまま。前後の空白は切り落とされず、それぞれ 1 つのスペースになる(`"  a  "` → `" a "`)。空白だけの `alt` は `"  "`(スペース 2 つ)。ボタンの中の `StaticText` は元の空白のまま(`fixtures/a11y-semantics` の `image-names`)。
 
 ## MathML
 
