@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use crate::css::{self, Selector};
 use crate::dom::{Document, Element, Namespace, NodeData, NodeId};
-use crate::net::fetch::{Credentials, Mode};
+use crate::net::fetch::{Credentials, Mode, Redirect};
 use crate::net::url::{self, Url};
 use crate::style::{self, AuthorStyles, Styles};
 use crate::{JsException, JsValue, a11y, html};
@@ -67,6 +67,7 @@ pub(crate) struct ScriptRequest {
     pub body: Option<Vec<u8>>,
     pub mode: Mode,
     pub credentials: Credentials,
+    pub redirect: Redirect,
 }
 
 /// An external style sheet of a page.
@@ -491,6 +492,11 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
                 "include" => Credentials::Include,
                 _ => Credentials::SameOrigin,
             };
+            let redirect = match arguments.get(7) {
+                Some(JsValue::String(mode)) if mode == "error" => Redirect::Error,
+                Some(JsValue::String(mode)) if mode == "manual" => Redirect::Manual,
+                _ => Redirect::Follow,
+            };
             page.requests.push(ScriptRequest {
                 id,
                 method: string(1)?.to_owned(),
@@ -499,6 +505,7 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
                 body,
                 mode,
                 credentials,
+                redirect,
             });
             JsValue::Undefined
         }

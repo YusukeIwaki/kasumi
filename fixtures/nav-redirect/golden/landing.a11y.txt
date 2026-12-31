@@ -1,0 +1,9 @@
+RootWebArea "Landing" focused
+  heading "Landing" level=1
+    StaticText "Landing"
+  paragraph
+    StaticText "This document was reached through two redirects."
+  paragraph
+    StaticText "Written by a script that was reached through a redirect."
+  paragraph
+    StaticText "The target of the fragment."

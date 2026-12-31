@@ -1474,8 +1474,13 @@
       #mode;
       #credentials;
       #signal;
+      #redirect;
       constructor(input, init = {}) {
         const from = input instanceof Request ? input : null;
+        const redirect = init.redirect !== undefined ? String(init.redirect) : (from?.redirect ?? "follow");
+        if (!["follow", "error", "manual"].includes(redirect)) {
+          throw new TypeError(`Failed to construct 'Request': The provided value '${redirect}' is not a valid enum value of type RequestRedirect.`);
+        }
         let method = init.method !== undefined ? String(init.method) : (from?.method ?? "GET");
         if (!TOKEN.test(method) || /^(connect|trace|track)$/i.test(method)) {
           throw new TypeError(`'${method}' HTTP method is unsupported.`);
@@ -1517,6 +1522,7 @@
         this.#headers = headers;
         this.#mode = mode;
         this.#credentials = credentials;
+        this.#redirect = redirect;
         // A request always has a signal of its own, which follows the given one.
         this.#signal = new AbortSignal(INTERNAL);
         if (signal?.aborted) this.#signal[INTERNAL](signal.reason);
@@ -1541,13 +1547,13 @@
         return this.#signal;
       }
       get redirect() {
-        return "follow";
+        return this.#redirect;
       }
       get cache() {
         return "default";
       }
       clone() {
-        const copy = new Request(this.#url, { method: this.#method, headers: this.#headers, mode: this.#mode, credentials: this.#credentials, signal: this.#signal });
+        const copy = new Request(this.#url, { method: this.#method, headers: this.#headers, mode: this.#mode, credentials: this.#credentials, redirect: this.#redirect, signal: this.#signal });
         return this[INTERNAL](true) === null ? copy : new Request(copy, { body: this[INTERNAL](true) });
       }
     }
@@ -1556,6 +1562,7 @@
     class Response extends Body {
       #type = "default";
       #url = "";
+      #redirected = false;
       #status;
       #statusText;
       #headers;
@@ -1579,6 +1586,7 @@
         if (internal) {
           this.#type = internal.type;
           this.#url = internal.url;
+          this.#redirected = internal.redirected ?? false;
           immutable.add(headers);
         }
       }
@@ -1589,7 +1597,7 @@
         return this.#url;
       }
       get redirected() {
-        return false;
+        return this.#redirected;
       }
       get status() {
         return this.#status;
@@ -1605,7 +1613,7 @@
       }
       clone() {
         const init = { status: this.#status, statusText: this.#statusText, headers: this.#headers };
-        init[INTERNAL] = { type: this.#type, url: this.#url };
+        init[INTERNAL] = { type: this.#type, url: this.#url, redirected: this.#redirected };
         return new Response(this[INTERNAL](true), init);
       }
       static error() {
@@ -1639,7 +1647,7 @@
         const id = ++lastRequest;
         pending.set(id, { resolve, reject });
         const headers = [...request.headers].map(([name, value]) => `${name}: ${value}\n`).join("");
-        call("fetch", id, request.method, request.url, headers, request[INTERNAL](), request.mode, request.credentials);
+        call("fetch", id, request.method, request.url, headers, request[INTERNAL](), request.mode, request.credentials, request.redirect);
         signal.addEventListener("abort", () => {
           if (!pending.delete(id)) return;
           call("abortFetch", id);
@@ -1648,7 +1656,7 @@
       });
 
     // The engine reports the outcome of a request.
-    const fetched = (id, type, status, statusText, url, headerLines, body) => {
+    const fetched = (id, type, status, statusText, url, headerLines, body, redirected) => {
       const request = pending.get(id);
       if (!pending.delete(id)) return;
       if (type === "error") return request.reject(new TypeError("Failed to fetch"));
@@ -1657,8 +1665,9 @@
         .filter((line) => line !== "")
         .map((line) => [line.slice(0, line.indexOf(": ")), line.slice(line.indexOf(": ") + 2)]);
       const init = { status, statusText, headers };
-      init[INTERNAL] = { type, url };
-      request.resolve(new Response([101, 103, 204, 205, 304].includes(status) || type === "opaque" ? null : body, init));
+      init[INTERNAL] = { type, url, redirected };
+      const empty = [101, 103, 204, 205, 304].includes(status) || type === "opaque" || type === "opaqueredirect";
+      request.resolve(new Response(empty ? null : body, init));
     };
 
     return { Headers, Request, Response, AbortController, AbortSignal, fetch, fetched };

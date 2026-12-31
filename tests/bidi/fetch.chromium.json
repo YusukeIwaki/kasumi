@@ -9,6 +9,7 @@
         "ok": true,
         "statusText": "OK",
         "url": "{A}/api?case=same+origin%3A+GET",
+        "redirected": false,
         "headers": [
           [
             "content-type",
@@ -38,6 +39,7 @@
         "ok": true,
         "statusText": "OK",
         "url": "{A}/api?relative=1",
+        "redirected": false,
         "headers": [
           [
             "content-type",
@@ -67,6 +69,7 @@
         "ok": true,
         "statusText": "OK",
         "url": "{A}/api?case=same+origin%3A+all+response+headers+are+readable&xheader=seen",
+        "redirected": false,
         "headers": [
           [
             "content-type",
@@ -100,6 +103,7 @@
         "ok": true,
         "statusText": "OK",
         "url": "{A}/api?case=same+origin%3A+POST+with+a+string+body",
+        "redirected": false,
         "headers": [
           [
             "content-type",
@@ -132,6 +136,7 @@
         "ok": true,
         "statusText": "OK",
         "url": "{A}/api?case=same+origin%3A+POST+with+JSON+and+a+custom+header",
+        "redirected": false,
         "headers": [
           [
             "content-type",
@@ -165,6 +170,7 @@
         "ok": true,
         "statusText": "OK",
         "url": "{A}/api?case=same+origin%3A+POST+with+URLSearchParams",
+        "redirected": false,
         "headers": [
           [
             "content-type",
@@ -198,6 +204,7 @@
           "ok": true,
           "statusText": "OK",
           "url": "{A}/api?case=same+origin%3A+PUT+and+DELETE",
+          "redirected": false,
           "headers": [
             [
               "content-type",
@@ -212,6 +219,7 @@
           "ok": true,
           "statusText": "OK",
           "url": "{A}/api?case=same+origin%3A+PUT+and+DELETE",
+          "redirected": false,
           "headers": [
             [
               "content-type",
@@ -256,6 +264,7 @@
         "ok": true,
         "statusText": "OK",
         "url": "{A}/api?case=same+origin%3A+HEAD",
+        "redirected": false,
         "headers": [
           [
             "content-type",
@@ -285,6 +294,7 @@
         "ok": false,
         "statusText": "Not Found",
         "url": "{A}/api?case=same+origin%3A+status+404&status=404",
+        "redirected": false,
         "headers": [
           [
             "content-type",
@@ -314,6 +324,7 @@
         "ok": true,
         "statusText": "No Content",
         "url": "{A}/api?case=same+origin%3A+status+204&status=204",
+        "redirected": false,
         "headers": [
           [
             "content-type",
@@ -343,6 +354,7 @@
         "ok": true,
         "statusText": "OK",
         "url": "{A}/api?case=same+origin%3A+a+standard+method+is+sent+in+upper+case",
+        "redirected": false,
         "headers": [
           [
             "content-type",
@@ -375,6 +387,7 @@
         "ok": true,
         "statusText": "OK",
         "url": "{A}/api?case=same+origin%3A+headers+a+script+may+not+set+are+left+out",
+        "redirected": false,
         "headers": [
           [
             "content-type",
@@ -482,6 +495,7 @@
         "ok": true,
         "statusText": "OK",
         "url": "{B}/api?case=cross+origin%3A+Access-Control-Allow-Origin%3A+*&acao=*&xheader=hidden",
+        "redirected": false,
         "headers": [
           [
             "content-type",
@@ -511,7 +525,8 @@
         "status": 200,
         "ok": true,
         "statusText": "OK",
-        "url": "{B}/api?case=cross+origin%3A+Access-Control-Allow-Origin+names+the+page%27s+origin&acao={A, encoded}",
+        "url": "{B}/api?case=cross+origin%3A+Access-Control-Allow-Origin+names+the+page%27s+origin&acao=http%3A%2F%2F127.0.0.1%3A{A's port}",
+        "redirected": false,
         "headers": [
           [
             "content-type",
@@ -524,7 +539,7 @@
         {
           "server": "B",
           "method": "GET",
-          "target": "/api?case=cross+origin%3A+Access-Control-Allow-Origin+names+the+page%27s+origin&acao={A, encoded}",
+          "target": "/api?case=cross+origin%3A+Access-Control-Allow-Origin+names+the+page%27s+origin&acao=http%3A%2F%2F127.0.0.1%3A{A's port}",
           "headers": {
             "accept": "*/*",
             "origin": "{A}",
@@ -561,6 +576,7 @@
         "ok": true,
         "statusText": "OK",
         "url": "{B}/api?case=cross+origin%3A+Access-Control-Expose-Headers&acao=*&xheader=shown&aceh=X-Custom",
+        "redirected": false,
         "headers": [
           [
             "content-type",
@@ -595,6 +611,7 @@
         "ok": true,
         "statusText": "OK",
         "url": "{B}/api?case=cross+origin%3A+Access-Control-Expose-Headers%3A+*&acao=*&xheader=shown&aceh=*",
+        "redirected": false,
         "headers": [
           [
             "access-control-allow-origin",
@@ -637,6 +654,7 @@
         "ok": false,
         "statusText": "Internal Server Error",
         "url": "{B}/api?case=cross+origin%3A+status+500+with+CORS+headers&acao=*&status=500",
+        "redirected": false,
         "headers": [
           [
             "content-type",
@@ -667,6 +685,7 @@
         "ok": true,
         "statusText": "OK",
         "url": "{B}/api?case=cross+origin%3A+POST+of+text+needs+no+preflight&acao=*",
+        "redirected": false,
         "headers": [
           [
             "content-type",
@@ -699,6 +718,7 @@
         "ok": true,
         "statusText": "OK",
         "url": "{B}/api?case=cross+origin%3A+POST+of+JSON+asks+first&acao=*&acah=content-type",
+        "redirected": false,
         "headers": [
           [
             "content-type",
@@ -765,6 +785,7 @@
         "ok": true,
         "statusText": "OK",
         "url": "{B}/api?case=cross+origin%3A+several+custom+headers+are+asked+for+sorted&acao=*&acah=x-b%2C+X-A%2C+content-type",
+        "redirected": false,
         "headers": [
           [
             "content-type",
@@ -812,6 +833,7 @@
         "ok": true,
         "statusText": "OK",
         "url": "{B}/api?case=cross+origin%3A+Access-Control-Allow-Headers%3A+*&acao=*&acah=*",
+        "redirected": false,
         "headers": [
           [
             "content-type",
@@ -856,6 +878,7 @@
         "ok": true,
         "statusText": "OK",
         "url": "{B}/api?case=cross+origin%3A+Access-Control-Allow-Headers%3A+*+with+Authorization&acao=*&acah=*",
+        "redirected": false,
         "headers": [
           [
             "content-type",
@@ -900,6 +923,7 @@
         "ok": true,
         "statusText": "OK",
         "url": "{B}/api?case=cross+origin%3A+Authorization+allowed+by+name&acao=*&acah=authorization",
+        "redirected": false,
         "headers": [
           [
             "content-type",
@@ -944,6 +968,7 @@
         "ok": true,
         "statusText": "OK",
         "url": "{B}/api?case=cross+origin%3A+PUT+allowed+by+Access-Control-Allow-Methods&acao=*&acam=PUT",
+        "redirected": false,
         "headers": [
           [
             "content-type",
@@ -1008,6 +1033,7 @@
         "ok": true,
         "statusText": "OK",
         "url": "{B}/api?case=cross+origin%3A+DELETE+with+Access-Control-Allow-Methods%3A+*&acao=*&acam=*",
+        "redirected": false,
         "headers": [
           [
             "content-type",
@@ -1091,6 +1117,7 @@
           "ok": true,
           "statusText": "OK",
           "url": "{B}/api?case=cross+origin%3A+the+answer+to+a+preflight+is+remembered&acao=*&acam=PUT&maxage=60",
+          "redirected": false,
           "headers": [
             [
               "content-type",
@@ -1105,6 +1132,7 @@
           "ok": true,
           "statusText": "OK",
           "url": "{B}/api?case=cross+origin%3A+the+answer+to+a+preflight+is+remembered&acao=*&acam=PUT&maxage=60",
+          "redirected": false,
           "headers": [
             [
               "content-type",
@@ -1161,6 +1189,7 @@
         "ok": true,
         "statusText": "OK",
         "url": "{B}/api?case=cross+origin%3A+a+simple+header+value+that+is+too+long+asks+first&acao=*&acah=accept",
+        "redirected": false,
         "headers": [
           [
             "content-type",
@@ -1224,7 +1253,7 @@
         {
           "server": "B",
           "method": "GET",
-          "target": "/api?case=credentials+include%3A+the+origin+without+Access-Control-Allow-Credentials&acao={A, encoded}",
+          "target": "/api?case=credentials+include%3A+the+origin+without+Access-Control-Allow-Credentials&acao=http%3A%2F%2F127.0.0.1%3A{A's port}",
           "headers": {
             "accept": "*/*",
             "origin": "{A}",
@@ -1241,7 +1270,8 @@
         "status": 200,
         "ok": true,
         "statusText": "OK",
-        "url": "{B}/api?case=credentials+include%3A+the+origin+with+Access-Control-Allow-Credentials&acao={A, encoded}&acac=true",
+        "url": "{B}/api?case=credentials+include%3A+the+origin+with+Access-Control-Allow-Credentials&acao=http%3A%2F%2F127.0.0.1%3A{A's port}&acac=true",
+        "redirected": false,
         "headers": [
           [
             "content-type",
@@ -1254,7 +1284,7 @@
         {
           "server": "B",
           "method": "GET",
-          "target": "/api?case=credentials+include%3A+the+origin+with+Access-Control-Allow-Credentials&acao={A, encoded}&acac=true",
+          "target": "/api?case=credentials+include%3A+the+origin+with+Access-Control-Allow-Credentials&acao=http%3A%2F%2F127.0.0.1%3A{A's port}&acac=true",
           "headers": {
             "accept": "*/*",
             "origin": "{A}",
@@ -1272,6 +1302,7 @@
         "ok": false,
         "statusText": "",
         "url": "",
+        "redirected": false,
         "headers": [],
         "body": ""
       },
@@ -1296,6 +1327,7 @@
         "ok": false,
         "statusText": "",
         "url": "",
+        "redirected": false,
         "headers": [],
         "body": ""
       },
@@ -1328,6 +1360,1101 @@
         "error": "TypeError: Failed to fetch"
       },
       "requests": []
+    },
+    {
+      "name": "redirect: to the same origin",
+      "result": {
+        "type": "basic",
+        "status": 200,
+        "ok": true,
+        "statusText": "OK",
+        "url": "{A}/api?case=redirect%3A+to+the+same+origin",
+        "redirected": true,
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"method\":\"GET\",\"body\":\"\"}"
+      },
+      "requests": [
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/redirect?case=redirect%3A+to+the+same+origin&to=http%3A%2F%2F127.0.0.1%3A{A's port}%2Fapi%3Fcase%3Dredirect%253A%2Bto%2Bthe%2Bsame%2Borigin",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page"
+          },
+          "body": ""
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=redirect%3A+to+the+same+origin",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "redirect: a relative Location",
+      "result": {
+        "type": "basic",
+        "status": 200,
+        "ok": true,
+        "statusText": "OK",
+        "url": "{A}/api?relative=1",
+        "redirected": true,
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"method\":\"GET\",\"body\":\"\"}"
+      },
+      "requests": [
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/redirect?case=redirect%3A+a+relative+Location&to=api%3Frelative%3D1",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page"
+          },
+          "body": ""
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?relative=1",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "redirect: a chain",
+      "result": {
+        "type": "basic",
+        "status": 200,
+        "ok": true,
+        "statusText": "OK",
+        "url": "{A}/api?case=redirect%3A+a+chain",
+        "redirected": true,
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"method\":\"GET\",\"body\":\"\"}"
+      },
+      "requests": [
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/redirect?case=redirect%3A+a+chain&to=http%3A%2F%2F127.0.0.1%3A{A's port}%2Fredirect%3Fcase%3Dredirect%253A%2Ba%2Bchain%26to%3Dhttp%253A%252F%252F127.0.0.1%253A{A's port}%252Fredirect%253Fcase%253Dredirect%25253A%252Ba%252Bchain%2526to%253Dhttp%25253A%25252F%25252F127.0.0.1%25253A{A's port}%25252Fapi%25253Fcase%25253Dredirect%2525253A%25252Ba%25252Bchain%2526rstatus%253D307%26rstatus%3D301",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page"
+          },
+          "body": ""
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/redirect?case=redirect%3A+a+chain&to=http%3A%2F%2F127.0.0.1%3A{A's port}%2Fredirect%3Fcase%3Dredirect%253A%2Ba%2Bchain%26to%3Dhttp%253A%252F%252F127.0.0.1%253A{A's port}%252Fapi%253Fcase%253Dredirect%25253A%252Ba%252Bchain%26rstatus%3D307&rstatus=301",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page"
+          },
+          "body": ""
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/redirect?case=redirect%3A+a+chain&to=http%3A%2F%2F127.0.0.1%3A{A's port}%2Fapi%3Fcase%3Dredirect%253A%2Ba%2Bchain&rstatus=307",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page"
+          },
+          "body": ""
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=redirect%3A+a+chain",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "redirect: 301 turns POST into GET",
+      "result": {
+        "type": "basic",
+        "status": 200,
+        "ok": true,
+        "statusText": "OK",
+        "url": "{A}/api?case=redirect%3A+301+turns+POST+into+GET",
+        "redirected": true,
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"method\":\"GET\",\"body\":\"\"}"
+      },
+      "requests": [
+        {
+          "server": "A",
+          "method": "POST",
+          "target": "/redirect?case=redirect%3A+301+turns+POST+into+GET&to=http%3A%2F%2F127.0.0.1%3A{A's port}%2Fapi%3Fcase%3Dredirect%253A%2B301%2Bturns%2BPOST%2Binto%2BGET&rstatus=301",
+          "headers": {
+            "accept": "*/*",
+            "content-length": "1",
+            "content-type": "text/plain;charset=UTF-8",
+            "origin": "{A}",
+            "referer": "{A}/page"
+          },
+          "body": "x"
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=redirect%3A+301+turns+POST+into+GET",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "redirect: 302 turns POST into GET",
+      "result": {
+        "type": "basic",
+        "status": 200,
+        "ok": true,
+        "statusText": "OK",
+        "url": "{A}/api?case=redirect%3A+302+turns+POST+into+GET",
+        "redirected": true,
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"method\":\"GET\",\"body\":\"\"}"
+      },
+      "requests": [
+        {
+          "server": "A",
+          "method": "POST",
+          "target": "/redirect?case=redirect%3A+302+turns+POST+into+GET&to=http%3A%2F%2F127.0.0.1%3A{A's port}%2Fapi%3Fcase%3Dredirect%253A%2B302%2Bturns%2BPOST%2Binto%2BGET",
+          "headers": {
+            "accept": "*/*",
+            "content-length": "1",
+            "content-type": "text/plain;charset=UTF-8",
+            "origin": "{A}",
+            "referer": "{A}/page",
+            "x-custom": "kept"
+          },
+          "body": "x"
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=redirect%3A+302+turns+POST+into+GET",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page",
+            "x-custom": "kept"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "redirect: 302 keeps PUT",
+      "result": {
+        "type": "basic",
+        "status": 200,
+        "ok": true,
+        "statusText": "OK",
+        "url": "{A}/api?case=redirect%3A+302+keeps+PUT",
+        "redirected": true,
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"method\":\"PUT\",\"body\":\"x\"}"
+      },
+      "requests": [
+        {
+          "server": "A",
+          "method": "PUT",
+          "target": "/redirect?case=redirect%3A+302+keeps+PUT&to=http%3A%2F%2F127.0.0.1%3A{A's port}%2Fapi%3Fcase%3Dredirect%253A%2B302%2Bkeeps%2BPUT",
+          "headers": {
+            "accept": "*/*",
+            "content-length": "1",
+            "content-type": "text/plain;charset=UTF-8",
+            "origin": "{A}",
+            "referer": "{A}/page"
+          },
+          "body": "x"
+        },
+        {
+          "server": "A",
+          "method": "PUT",
+          "target": "/api?case=redirect%3A+302+keeps+PUT",
+          "headers": {
+            "accept": "*/*",
+            "content-length": "1",
+            "content-type": "text/plain;charset=UTF-8",
+            "origin": "{A}",
+            "referer": "{A}/page"
+          },
+          "body": "x"
+        }
+      ]
+    },
+    {
+      "name": "redirect: 303 turns PUT into GET",
+      "result": {
+        "type": "basic",
+        "status": 200,
+        "ok": true,
+        "statusText": "OK",
+        "url": "{A}/api?case=redirect%3A+303+turns+PUT+into+GET",
+        "redirected": true,
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"method\":\"GET\",\"body\":\"\"}"
+      },
+      "requests": [
+        {
+          "server": "A",
+          "method": "PUT",
+          "target": "/redirect?case=redirect%3A+303+turns+PUT+into+GET&to=http%3A%2F%2F127.0.0.1%3A{A's port}%2Fapi%3Fcase%3Dredirect%253A%2B303%2Bturns%2BPUT%2Binto%2BGET&rstatus=303",
+          "headers": {
+            "accept": "*/*",
+            "content-length": "1",
+            "content-type": "text/plain;charset=UTF-8",
+            "origin": "{A}",
+            "referer": "{A}/page"
+          },
+          "body": "x"
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=redirect%3A+303+turns+PUT+into+GET",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "redirect: 307 keeps POST and its body",
+      "result": {
+        "type": "basic",
+        "status": 200,
+        "ok": true,
+        "statusText": "OK",
+        "url": "{A}/api?case=redirect%3A+307+keeps+POST+and+its+body",
+        "redirected": true,
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"method\":\"POST\",\"body\":\"kept\"}"
+      },
+      "requests": [
+        {
+          "server": "A",
+          "method": "POST",
+          "target": "/redirect?case=redirect%3A+307+keeps+POST+and+its+body&to=http%3A%2F%2F127.0.0.1%3A{A's port}%2Fapi%3Fcase%3Dredirect%253A%2B307%2Bkeeps%2BPOST%2Band%2Bits%2Bbody&rstatus=307",
+          "headers": {
+            "accept": "*/*",
+            "content-length": "4",
+            "content-type": "text/plain;charset=UTF-8",
+            "origin": "{A}",
+            "referer": "{A}/page"
+          },
+          "body": "kept"
+        },
+        {
+          "server": "A",
+          "method": "POST",
+          "target": "/api?case=redirect%3A+307+keeps+POST+and+its+body",
+          "headers": {
+            "accept": "*/*",
+            "content-length": "4",
+            "content-type": "text/plain;charset=UTF-8",
+            "origin": "{A}",
+            "referer": "{A}/page"
+          },
+          "body": "kept"
+        }
+      ]
+    },
+    {
+      "name": "redirect: 308 keeps POST and its body",
+      "result": {
+        "type": "basic",
+        "status": 200,
+        "ok": true,
+        "statusText": "OK",
+        "url": "{A}/api?case=redirect%3A+308+keeps+POST+and+its+body",
+        "redirected": true,
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"method\":\"POST\",\"body\":\"kept\"}"
+      },
+      "requests": [
+        {
+          "server": "A",
+          "method": "POST",
+          "target": "/redirect?case=redirect%3A+308+keeps+POST+and+its+body&to=http%3A%2F%2F127.0.0.1%3A{A's port}%2Fapi%3Fcase%3Dredirect%253A%2B308%2Bkeeps%2BPOST%2Band%2Bits%2Bbody&rstatus=308",
+          "headers": {
+            "accept": "*/*",
+            "content-length": "4",
+            "content-type": "text/plain;charset=UTF-8",
+            "origin": "{A}",
+            "referer": "{A}/page"
+          },
+          "body": "kept"
+        },
+        {
+          "server": "A",
+          "method": "POST",
+          "target": "/api?case=redirect%3A+308+keeps+POST+and+its+body",
+          "headers": {
+            "accept": "*/*",
+            "content-length": "4",
+            "content-type": "text/plain;charset=UTF-8",
+            "origin": "{A}",
+            "referer": "{A}/page"
+          },
+          "body": "kept"
+        }
+      ]
+    },
+    {
+      "name": "redirect: to another origin that allows it",
+      "result": {
+        "type": "cors",
+        "status": 200,
+        "ok": true,
+        "statusText": "OK",
+        "url": "{B}/api?case=redirect%3A+to+another+origin+that+allows+it&acao=*",
+        "redirected": true,
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"method\":\"GET\",\"body\":\"\"}"
+      },
+      "requests": [
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/redirect?case=redirect%3A+to+another+origin+that+allows+it&to=http%3A%2F%2F127.0.0.1%3A{B's port}%2Fapi%3Fcase%3Dredirect%253A%2Bto%2Banother%2Borigin%2Bthat%2Ballows%2Bit%26acao%3D*",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page"
+          },
+          "body": ""
+        },
+        {
+          "server": "B",
+          "method": "GET",
+          "target": "/api?case=redirect%3A+to+another+origin+that+allows+it&acao=*",
+          "headers": {
+            "accept": "*/*",
+            "origin": "{A}",
+            "referer": "{A}/"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "redirect: to another origin that does not allow it",
+      "result": {
+        "error": "TypeError: Failed to fetch"
+      },
+      "requests": [
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/redirect?case=redirect%3A+to+another+origin+that+does+not+allow+it&to=http%3A%2F%2F127.0.0.1%3A{B's port}%2Fapi%3Fcase%3Dredirect%253A%2Bto%2Banother%2Borigin%2Bthat%2Bdoes%2Bnot%2Ballow%2Bit",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page"
+          },
+          "body": ""
+        },
+        {
+          "server": "B",
+          "method": "GET",
+          "target": "/api?case=redirect%3A+to+another+origin+that+does+not+allow+it",
+          "headers": {
+            "accept": "*/*",
+            "origin": "{A}",
+            "referer": "{A}/"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "redirect: from another origin, which has to allow the redirect too",
+      "result": [
+        {
+          "error": "TypeError: Failed to fetch"
+        },
+        {
+          "type": "cors",
+          "status": 200,
+          "ok": true,
+          "statusText": "OK",
+          "url": "{B}/api?case=redirect%3A+from+another+origin%2C+which+has+to+allow+the+redirect+too&acao=*",
+          "redirected": true,
+          "headers": [
+            [
+              "content-type",
+              "application/json"
+            ]
+          ],
+          "body": "{\"method\":\"GET\",\"body\":\"\"}"
+        }
+      ],
+      "requests": [
+        {
+          "server": "B",
+          "method": "GET",
+          "target": "/redirect?case=redirect%3A+from+another+origin%2C+which+has+to+allow+the+redirect+too&to=http%3A%2F%2F127.0.0.1%3A{B's port}%2Fapi%3Fcase%3Dredirect%253A%2Bfrom%2Banother%2Borigin%252C%2Bwhich%2Bhas%2Bto%2Ballow%2Bthe%2Bredirect%2Btoo%26acao%3D*",
+          "headers": {
+            "accept": "*/*",
+            "origin": "{A}",
+            "referer": "{A}/"
+          },
+          "body": ""
+        },
+        {
+          "server": "B",
+          "method": "GET",
+          "target": "/redirect?case=redirect%3A+from+another+origin%2C+which+has+to+allow+the+redirect+too&to=http%3A%2F%2F127.0.0.1%3A{B's port}%2Fapi%3Fcase%3Dredirect%253A%2Bfrom%2Banother%2Borigin%252C%2Bwhich%2Bhas%2Bto%2Ballow%2Bthe%2Bredirect%2Btoo%26acao%3D*&acao=*",
+          "headers": {
+            "accept": "*/*",
+            "origin": "{A}",
+            "referer": "{A}/"
+          },
+          "body": ""
+        },
+        {
+          "server": "B",
+          "method": "GET",
+          "target": "/api?case=redirect%3A+from+another+origin%2C+which+has+to+allow+the+redirect+too&acao=*",
+          "headers": {
+            "accept": "*/*",
+            "origin": "{A}",
+            "referer": "{A}/"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "redirect: from another origin back to the page's",
+      "result": [
+        {
+          "type": "cors",
+          "status": 200,
+          "ok": true,
+          "statusText": "OK",
+          "url": "{A}/api?case=redirect%3A+from+another+origin+back+to+the+page%27s&acao=*",
+          "redirected": true,
+          "headers": [
+            [
+              "content-type",
+              "application/json"
+            ]
+          ],
+          "body": "{\"method\":\"GET\",\"body\":\"\"}"
+        },
+        {
+          "error": "TypeError: Failed to fetch"
+        },
+        {
+          "error": "TypeError: Failed to fetch"
+        }
+      ],
+      "requests": [
+        {
+          "server": "B",
+          "method": "GET",
+          "target": "/redirect?case=redirect%3A+from+another+origin+back+to+the+page%27s&to=http%3A%2F%2F127.0.0.1%3A{A's port}%2Fapi%3Fcase%3Dredirect%253A%2Bfrom%2Banother%2Borigin%2Bback%2Bto%2Bthe%2Bpage%2527s%26acao%3D*&acao=*",
+          "headers": {
+            "accept": "*/*",
+            "origin": "{A}",
+            "referer": "{A}/"
+          },
+          "body": ""
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=redirect%3A+from+another+origin+back+to+the+page%27s&acao=*",
+          "headers": {
+            "accept": "*/*",
+            "origin": "null",
+            "referer": "{A}/"
+          },
+          "body": ""
+        },
+        {
+          "server": "B",
+          "method": "GET",
+          "target": "/redirect?case=redirect%3A+from+another+origin+back+to+the+page%27s&to=http%3A%2F%2F127.0.0.1%3A{A's port}%2Fapi%3Fcase%3Dredirect%253A%2Bfrom%2Banother%2Borigin%2Bback%2Bto%2Bthe%2Bpage%2527s%26acao%3Dhttp%253A%252F%252F127.0.0.1%253A{A's port}&acao=*",
+          "headers": {
+            "accept": "*/*",
+            "origin": "{A}",
+            "referer": "{A}/"
+          },
+          "body": ""
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=redirect%3A+from+another+origin+back+to+the+page%27s&acao=http%3A%2F%2F127.0.0.1%3A{A's port}",
+          "headers": {
+            "accept": "*/*",
+            "origin": "null",
+            "referer": "{A}/"
+          },
+          "body": ""
+        },
+        {
+          "server": "B",
+          "method": "GET",
+          "target": "/redirect?case=redirect%3A+from+another+origin+back+to+the+page%27s&to=http%3A%2F%2F127.0.0.1%3A{A's port}%2Fapi%3Fcase%3Dredirect%253A%2Bfrom%2Banother%2Borigin%2Bback%2Bto%2Bthe%2Bpage%2527s&acao=*",
+          "headers": {
+            "accept": "*/*",
+            "origin": "{A}",
+            "referer": "{A}/"
+          },
+          "body": ""
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/api?case=redirect%3A+from+another+origin+back+to+the+page%27s",
+          "headers": {
+            "accept": "*/*",
+            "origin": "null",
+            "referer": "{A}/"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "redirect: Authorization does not follow to another origin",
+      "result": {
+        "type": "cors",
+        "status": 200,
+        "ok": true,
+        "statusText": "OK",
+        "url": "{B}/api?case=redirect%3A+Authorization+does+not+follow+to+another+origin&acao=*&acah=authorization",
+        "redirected": true,
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"method\":\"GET\",\"body\":\"\"}"
+      },
+      "requests": [
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/redirect?case=redirect%3A+Authorization+does+not+follow+to+another+origin&to=http%3A%2F%2F127.0.0.1%3A{B's port}%2Fapi%3Fcase%3Dredirect%253A%2BAuthorization%2Bdoes%2Bnot%2Bfollow%2Bto%2Banother%2Borigin%26acao%3D*%26acah%3Dauthorization",
+          "headers": {
+            "accept": "*/*",
+            "authorization": "Bearer x",
+            "referer": "{A}/page"
+          },
+          "body": ""
+        },
+        {
+          "server": "B",
+          "method": "GET",
+          "target": "/api?case=redirect%3A+Authorization+does+not+follow+to+another+origin&acao=*&acah=authorization",
+          "headers": {
+            "accept": "*/*",
+            "origin": "{A}",
+            "referer": "{A}/"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "redirect: to another origin with a request that needs a preflight",
+      "result": {
+        "type": "cors",
+        "status": 200,
+        "ok": true,
+        "statusText": "OK",
+        "url": "{B}/api?case=redirect%3A+to+another+origin+with+a+request+that+needs+a+preflight&acao=*&acah=x-custom",
+        "redirected": true,
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"method\":\"GET\",\"body\":\"\"}"
+      },
+      "requests": [
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/redirect?case=redirect%3A+to+another+origin+with+a+request+that+needs+a+preflight&to=http%3A%2F%2F127.0.0.1%3A{B's port}%2Fapi%3Fcase%3Dredirect%253A%2Bto%2Banother%2Borigin%2Bwith%2Ba%2Brequest%2Bthat%2Bneeds%2Ba%2Bpreflight%26acao%3D*%26acah%3Dx-custom",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page",
+            "x-custom": "1"
+          },
+          "body": ""
+        },
+        {
+          "server": "B",
+          "method": "OPTIONS",
+          "target": "/api?case=redirect%3A+to+another+origin+with+a+request+that+needs+a+preflight&acao=*&acah=x-custom",
+          "headers": {
+            "accept": "*/*",
+            "access-control-request-headers": "x-custom",
+            "access-control-request-method": "GET",
+            "origin": "{A}",
+            "referer": "{A}/"
+          },
+          "body": ""
+        },
+        {
+          "server": "B",
+          "method": "GET",
+          "target": "/api?case=redirect%3A+to+another+origin+with+a+request+that+needs+a+preflight&acao=*&acah=x-custom",
+          "headers": {
+            "accept": "*/*",
+            "origin": "{A}",
+            "referer": "{A}/",
+            "x-custom": "1"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "redirect: in no-cors mode",
+      "result": {
+        "type": "opaque",
+        "status": 0,
+        "ok": false,
+        "statusText": "",
+        "url": "",
+        "redirected": false,
+        "headers": [],
+        "body": ""
+      },
+      "requests": [
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/redirect?case=redirect%3A+in+no-cors+mode&to=http%3A%2F%2F127.0.0.1%3A{B's port}%2Fapi%3Fcase%3Dredirect%253A%2Bin%2Bno-cors%2Bmode",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page"
+          },
+          "body": ""
+        },
+        {
+          "server": "B",
+          "method": "GET",
+          "target": "/api?case=redirect%3A+in+no-cors+mode",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "redirect: in same-origin mode",
+      "result": {
+        "error": "TypeError: Failed to fetch"
+      },
+      "requests": [
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/redirect?case=redirect%3A+in+same-origin+mode&to=http%3A%2F%2F127.0.0.1%3A{B's port}%2Fapi%3Fcase%3Dredirect%253A%2Bin%2Bsame-origin%2Bmode%26acao%3D*",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "redirect: endlessly",
+      "result": {
+        "error": "TypeError: Failed to fetch"
+      },
+      "requests": [
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/redirect?case=redirect%3A+endlessly&to=itself",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page"
+          },
+          "body": ""
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/redirect?case=redirect%3A+endlessly&to=itself",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page"
+          },
+          "body": ""
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/redirect?case=redirect%3A+endlessly&to=itself",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page"
+          },
+          "body": ""
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/redirect?case=redirect%3A+endlessly&to=itself",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page"
+          },
+          "body": ""
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/redirect?case=redirect%3A+endlessly&to=itself",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page"
+          },
+          "body": ""
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/redirect?case=redirect%3A+endlessly&to=itself",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page"
+          },
+          "body": ""
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/redirect?case=redirect%3A+endlessly&to=itself",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page"
+          },
+          "body": ""
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/redirect?case=redirect%3A+endlessly&to=itself",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page"
+          },
+          "body": ""
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/redirect?case=redirect%3A+endlessly&to=itself",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page"
+          },
+          "body": ""
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/redirect?case=redirect%3A+endlessly&to=itself",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page"
+          },
+          "body": ""
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/redirect?case=redirect%3A+endlessly&to=itself",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page"
+          },
+          "body": ""
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/redirect?case=redirect%3A+endlessly&to=itself",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page"
+          },
+          "body": ""
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/redirect?case=redirect%3A+endlessly&to=itself",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page"
+          },
+          "body": ""
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/redirect?case=redirect%3A+endlessly&to=itself",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page"
+          },
+          "body": ""
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/redirect?case=redirect%3A+endlessly&to=itself",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page"
+          },
+          "body": ""
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/redirect?case=redirect%3A+endlessly&to=itself",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page"
+          },
+          "body": ""
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/redirect?case=redirect%3A+endlessly&to=itself",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page"
+          },
+          "body": ""
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/redirect?case=redirect%3A+endlessly&to=itself",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page"
+          },
+          "body": ""
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/redirect?case=redirect%3A+endlessly&to=itself",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page"
+          },
+          "body": ""
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/redirect?case=redirect%3A+endlessly&to=itself",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page"
+          },
+          "body": ""
+        },
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/redirect?case=redirect%3A+endlessly&to=itself",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "redirect: a Location that is not a URL",
+      "result": {
+        "error": "TypeError: Failed to fetch"
+      },
+      "requests": [
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/redirect?case=redirect%3A+a+Location+that+is+not+a+URL&to=http%3A%2F%2F",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "redirect: with redirect: error",
+      "result": {
+        "error": "TypeError: Failed to fetch"
+      },
+      "requests": [
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/redirect?case=redirect%3A+with+redirect%3A+error&to=http%3A%2F%2F127.0.0.1%3A{A's port}%2Fapi%3Fcase%3Dredirect%253A%2Bwith%2Bredirect%253A%2Berror",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "redirect: with redirect: manual",
+      "result": {
+        "type": "opaqueredirect",
+        "status": 0,
+        "ok": false,
+        "statusText": "",
+        "url": "{A}/redirect?case=redirect%3A+with+redirect%3A+manual&to=http%3A%2F%2F127.0.0.1%3A{A's port}%2Fapi%3Fcase%3Dredirect%253A%2Bwith%2Bredirect%253A%2Bmanual",
+        "redirected": false,
+        "headers": [],
+        "body": ""
+      },
+      "requests": [
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/redirect?case=redirect%3A+with+redirect%3A+manual&to=http%3A%2F%2F127.0.0.1%3A{A's port}%2Fapi%3Fcase%3Dredirect%253A%2Bwith%2Bredirect%253A%2Bmanual",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "redirect: a status that is not a redirect, with a Location",
+      "result": {
+        "type": "basic",
+        "status": 300,
+        "ok": false,
+        "statusText": "Multiple Choices",
+        "url": "{A}/redirect?case=redirect%3A+a+status+that+is+not+a+redirect%2C+with+a+Location&to=http%3A%2F%2F127.0.0.1%3A{A's port}%2Fapi%3Fcase%3Dredirect%253A%2Ba%2Bstatus%2Bthat%2Bis%2Bnot%2Ba%2Bredirect%252C%2Bwith%2Ba%2BLocation&rstatus=300",
+        "redirected": false,
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ],
+          [
+            "location",
+            "{A}/api?case=redirect%3A+a+status+that+is+not+a+redirect%2C+with+a+Location"
+          ]
+        ],
+        "body": ""
+      },
+      "requests": [
+        {
+          "server": "A",
+          "method": "GET",
+          "target": "/redirect?case=redirect%3A+a+status+that+is+not+a+redirect%2C+with+a+Location&to=http%3A%2F%2F127.0.0.1%3A{A's port}%2Fapi%3Fcase%3Dredirect%253A%2Ba%2Bstatus%2Bthat%2Bis%2Bnot%2Ba%2Bredirect%252C%2Bwith%2Ba%2BLocation&rstatus=300",
+          "headers": {
+            "accept": "*/*",
+            "referer": "{A}/page"
+          },
+          "body": ""
+        }
+      ]
     },
     {
       "name": "abort: before the response",

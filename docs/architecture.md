@@ -117,6 +117,10 @@ BiDi:
 - `browsingContext.getTree` は iframe の子コンテキストを入れ子で返す(下の「iframe」)
 - イベント: `browsingContext.contextCreated` / `browsingContext.contextDestroyed` / `navigationStarted` / `navigationFailed` / `navigationAborted` / `domContentLoaded` / `load`
 
+## リダイレクト
+
+HTTP のリダイレクト(301 / 302 / 303 / 307 / 308 で `Location` があるもの)は、応答を受け取る 1 か所(`runtime.rs` の `redirected`)で追う。文書、スクリプト、スタイルシートは 20 回まで追い、それを超えるか、行き先が http(s) でなければ失敗にする。`Location` にフラグメントが無ければ、もとの URL のフラグメントを引き継ぐ。ナビゲーションの結果の URL と、以後の `load` などのイベントの URL は行き着いた先になる(`navigationStarted` だけは頼まれた URL)。`fetch` のリダイレクトは、CORS の規則があるので `net/fetch.rs` の `follow` が決める。
+
 ## fetch と CORS
 
 スクリプトの `fetch` は 2 つに分かれている。
@@ -129,7 +133,8 @@ BiDi:
 正しさは Chromium との一致で確かめる: `tests/bidi/fetch.cases.ts` のスクリプトを両方で走らせ、スクリプトが見た結果と、サーバーに届いた要求(メソッド、`Origin`、`Referer`、`Access-Control-Request-*` など)を比べる。Chromium 側の記録は `bun tools/fetch-capture.ts` が `fetch.chromium.json` に書く。
 
 - 仕様と違って Chromium に合わせた点: `Access-Control-Allow-Headers: *` は `Authorization` も許す。
-- 未対応: リダイレクト(ネットワークエラーにする。#27)、cookie などの資格情報(送らない。`credentials: "include"` のときの許可の判定だけは行う。#29)、`Sec-Fetch-*` ヘッダー(same-site の判定に Public Suffix List が要る)、テキスト以外の本文、`XMLHttpRequest`、ストリーミング(いずれも #21 の続き)。
+- リダイレクトは追う(301 / 302 / 303 / 307 / 308、20 回まで)。メソッドの書き換え、別オリジンをまたいだときの `Origin: null`、`Authorization` の除去、`redirect: "error"` / `"manual"` は Chromium と一致を確認済み。
+- 未対応: cookie などの資格情報(送らない。`credentials: "include"` のときの許可の判定だけは行う。#29)、`Sec-Fetch-*` ヘッダー(same-site の判定に Public Suffix List が要る)、テキスト以外の本文、`XMLHttpRequest`、ストリーミング(いずれも #21 の続き)。
 
 ## スクリプトの値の受け渡し
 

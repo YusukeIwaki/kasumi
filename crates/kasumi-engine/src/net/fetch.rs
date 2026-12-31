@@ -5,9 +5,9 @@
 //! This is deliberately not in the script that implements `fetch`: the page
 //! is the party these rules restrain.
 //!
-//! Not here yet: redirects (a redirect is a network error), cookies and
-//! other credentials (requests carry none), and `Sec-Fetch-*` headers (they
-//! need the public suffix list to tell same-site from cross-site).
+//! Not here yet: cookies and other credentials (requests carry none), and
+//! `Sec-Fetch-*` headers (they need the public suffix list to tell same-site
+//! from cross-site).
 
 use std::time::{Duration, Instant};
 
@@ -28,6 +28,14 @@ pub(crate) enum Credentials {
     Include,
 }
 
+/// What to do when the response is a redirect (Fetch §2.2.5 "redirect mode").
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Redirect {
+    Follow,
+    Error,
+    Manual,
+}
+
 /// A request a script asked for.
 pub(crate) struct Fetch {
     pub method: String,
@@ -42,6 +50,16 @@ pub(crate) struct Fetch {
     pub origin: String,
     /// The URL of that document without its fragment, if it has one.
     pub referrer: Option<Url>,
+    pub redirect: Redirect,
+    /// How many redirects have been followed. `url` is where the last led.
+    pub redirects: u8,
+    /// The request has been to another origin. From then on its responses
+    /// are treated as that origin's, wherever redirects lead (Fetch §2.2.5
+    /// "response tainting").
+    pub left_origin: bool,
+    /// Redirects went from one foreign origin to another: the request no
+    /// longer says where it comes from (Fetch §2.2.5 "tainted origin").
+    pub origin_hidden: bool,
 }
 
 /// How much of a response the script gets to see (Fetch §2.2.6).
@@ -145,13 +163,19 @@ fn list(response: &Response, name: &str) -> Vec<String> {
 }
 
 impl Fetch {
+    /// Whether the request is, or has been, to another origin than the page's.
     pub fn is_cross_origin(&self) -> bool {
-        self.url.origin() != self.origin
+        self.left_origin || self.url.origin() != self.origin
     }
 
     /// Whether the response's origin has to allow the page to read it.
     fn uses_cors(&self) -> bool {
         self.is_cross_origin() && self.mode == Mode::Cors
+    }
+
+    /// The origin as the request states it.
+    fn stated_origin(&self) -> &str {
+        if self.origin_hidden { "null" } else { &self.origin }
     }
 
     /// Whether cookies and the like would go with the request. None exist
@@ -242,7 +266,7 @@ impl Fetch {
         // Fetch §4.5 step 12: serialize the origin for CORS requests and for
         // every method that is not GET or HEAD.
         if self.uses_cors() || !matches!(self.method.as_str(), "GET" | "HEAD") {
-            headers.push(("Origin".into(), self.origin.clone()));
+            headers.push(("Origin".into(), self.stated_origin().to_owned()));
         }
         if let Some(referer) = self.referer() {
             headers.push(("Referer".into(), referer));
@@ -260,11 +284,64 @@ impl Fetch {
         if !names.is_empty() {
             headers.push(("Access-Control-Request-Headers".to_owned(), names.join(",")));
         }
-        headers.push(("Origin".to_owned(), self.origin.clone()));
+        headers.push(("Origin".to_owned(), self.stated_origin().to_owned()));
         if let Some(referer) = self.referer() {
             headers.push(("Referer".to_owned(), referer));
         }
         headers
+    }
+
+    /// Fetch §4.4 "HTTP-redirect fetch": turns the request into the one for
+    /// where `response`, a redirect to `location`, leads.
+    pub fn follow(&mut self, response: &Response, location: &str) -> Result<(), String> {
+        // Fetch §4.3 step 5: a redirect from another origin is a response
+        // of that origin, and has to be allowed like any other.
+        if self.uses_cors() {
+            self.cors_check(response)?;
+        }
+        let next = super::url::parse(location, Some(&self.url))
+            .map_err(|error| format!("the redirect cannot be followed: {}", error.reason()))?;
+        if !next.is_http() {
+            return Err(format!("the redirect leads to a {}: URL", next.scheme()));
+        }
+        self.redirects += 1;
+        if self.redirects > 20 {
+            return Err("too many redirects".into());
+        }
+        let leaves_current = next.origin() != self.url.origin();
+        if self.mode == Mode::Cors
+            && next.has_credentials()
+            && (self.uses_cors() || next.origin() != self.origin)
+        {
+            return Err("a redirect of a CORS request leads to a URL with credentials".into());
+        }
+        if self.url.origin() != self.origin && leaves_current {
+            self.origin_hidden = true;
+        }
+        if self.url.origin() != self.origin {
+            self.left_origin = true;
+        }
+        // 301 and 302 turn a POST into a GET, 303 everything but GET and HEAD.
+        let becomes_get = match response.status {
+            301 | 302 => self.method == "POST",
+            303 => !matches!(self.method.as_str(), "GET" | "HEAD"),
+            _ => false,
+        };
+        if becomes_get {
+            self.method = "GET".into();
+            self.body = None;
+            self.headers.retain(|(name, _)| {
+                !matches!(
+                    name.as_str(),
+                    "content-encoding" | "content-language" | "content-location" | "content-type"
+                )
+            });
+        }
+        if leaves_current {
+            self.headers.retain(|(name, _)| name != "authorization");
+        }
+        self.url = next;
+        Ok(())
     }
 
     /// Fetch §4.9 "CORS check": whether the response lets this page read it.
@@ -275,11 +352,11 @@ impl Fetch {
         if !self.includes_credentials() && allowed == "*" {
             return Ok(());
         }
-        if allowed != self.origin {
+        if allowed != self.stated_origin() {
             return Err(format!(
                 "The 'Access-Control-Allow-Origin' header has the value '{allowed}', which is \
                  not the origin '{}'",
-                self.origin
+                self.stated_origin()
             ));
         }
         if self.includes_credentials()
@@ -336,9 +413,6 @@ impl Fetch {
 
     /// Whether the script may see the response, and how much of it.
     pub fn check_response(&self, response: &Response) -> Result<Exposure, String> {
-        if (300..400).contains(&response.status) && response.header("location").is_some() {
-            return Err("redirects are not supported yet".into());
-        }
         if !self.is_cross_origin() {
             return Ok(Exposure::Basic);
         }

@@ -45,6 +45,7 @@ type Send = (method: string, params: Record<string, unknown>) => Promise<any>;
 /** Runs inside the page, around every case. */
 const HELPERS = `
   const api = (origin, options) => origin + "/api?" + new URLSearchParams({ case: CASE, ...options });
+  const redirect = (origin, to, options = {}) => origin + "/redirect?" + new URLSearchParams({ case: CASE, to, ...options });
   const outcome = async (promise) => {
     try {
       const response = await promise;
@@ -54,6 +55,7 @@ const HELPERS = `
         ok: response.ok,
         statusText: response.statusText,
         url: response.url,
+        redirected: response.redirected,
         // Without the headers that the server software adds as it sees fit.
         headers: [...response.headers].filter(
           ([name]) => !["connection", "content-length", "date", "keep-alive"].includes(name),
@@ -90,9 +92,10 @@ export class FetchProbe {
     const text = JSON.stringify(value ?? null)
       .replaceAll(a, "{A}")
       .replaceAll(b, "{B}")
-      // An origin inside a query string.
-      .replaceAll(encodeURIComponent(a), "{A, encoded}")
-      .replaceAll(encodeURIComponent(b), "{B, encoded}");
+      // An origin inside a query string is percent-encoded, perhaps several
+      // times over: only its port still reads the same.
+      .replaceAll(new URL(a).port, "{A's port}")
+      .replaceAll(new URL(b).port, "{B's port}");
     return JSON.parse(text);
   }
 
@@ -106,6 +109,10 @@ export class FetchProbe {
    *   aceh, maxage      Access-Control-Expose-Headers, Access-Control-Max-Age
    *   xheader           the value of an X-Custom response header
    *   ms                answer after that many milliseconds
+   *
+   * /redirect answers with a redirect to `to` ("itself": to the same URL)
+   * with the status `rstatus` (302 unless given), and otherwise takes the
+   * same options.
    */
   private async answer(server: string, request: Request): Promise<Response> {
     const url = new URL(request.url);
@@ -114,7 +121,9 @@ export class FetchProbe {
         headers: { "Content-Type": "text/html; charset=utf-8" },
       });
     }
-    if (url.pathname !== "/api") return new Response("", { status: 404 });
+    if (url.pathname !== "/api" && url.pathname !== "/redirect") {
+      return new Response("", { status: 404 });
+    }
     const body = await request.text();
     const headers: Record<string, string> = {};
     for (const name of COMPARED) {
@@ -138,6 +147,11 @@ export class FetchProbe {
       return new Response(null, { status: Number(option("pstatus") ?? 204), headers: out });
     }
     set("Access-Control-Allow-Origin", option("acao"));
+    if (url.pathname === "/redirect") {
+      // "itself": a redirect that never ends.
+      out.set("Location", option("to") === "itself" ? url.href : (option("to") ?? ""));
+      return new Response(null, { status: Number(option("rstatus") ?? 302), headers: out });
+    }
     set("Access-Control-Expose-Headers", option("aceh"));
     set("X-Custom", option("xheader"));
     const status = Number(option("status") ?? 200);

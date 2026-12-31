@@ -17,7 +17,7 @@ use kasumi_tls::{Reactor, Waker};
 use crate::dom::{Document, NodeData, NodeId};
 use crate::js::{self, Page, Stylesheet};
 use crate::net::encoding;
-use crate::net::fetch::{Allowance, Exposure, Fetch};
+use crate::net::fetch::{Allowance, Exposure, Fetch, Redirect};
 use crate::net::http::{Client, RequestId, Response};
 use crate::net::url::{self, Url, UrlError};
 use crate::style::AuthorStyles;
@@ -57,6 +57,25 @@ pub(crate) enum Request {
 }
 
 type HelperReply = Box<dyn FnOnce(Result<HelperCall>) + Send>;
+
+/// A request that is under way.
+struct Load {
+    context: ContextId,
+    purpose: Purpose,
+    /// What was asked for last: after a redirect, where it led.
+    url: Url,
+    /// How many redirects have been followed.
+    redirects: u8,
+}
+
+impl Load {
+    fn new(context: ContextId, purpose: Purpose, url: Url) -> Load {
+        Load { context, purpose, url, redirects: 0 }
+    }
+}
+
+/// Fetch §4.4 step 5: more redirects than this is an error.
+const MOST_REDIRECTS: u8 = 20;
 
 /// A helper call whose answer is still to come.
 struct PendingAnswer {
@@ -282,7 +301,7 @@ struct Runtime {
     /// The deferred scripts of each context's document, in document order.
     deferred: HashMap<ContextId, Vec<Deferred>>,
     /// The requests under way: which context they belong to, and what for.
-    fetches: HashMap<RequestId, (ContextId, Purpose)>,
+    fetches: HashMap<RequestId, Load>,
     /// Requests that are answered once the context's style sheets have arrived.
     parked: Vec<Request>,
     next_context: u64,
@@ -538,30 +557,21 @@ impl Runtime {
                     credentials: request.credentials,
                     origin: origin.clone(),
                     referrer: referrer.clone(),
+                    redirect: request.redirect,
+                    redirects: 0,
+                    left_origin: false,
+                    origin_hidden: false,
                 };
                 started.push((context.info.id.clone(), request.id, Box::new(fetch)));
             }
             aborted.extend(page.aborted.drain(..).map(|script| (context.info.id.clone(), script)));
         }
         for (id, script, fetch) in started {
-            if let Some(reason) = fetch.refusal() {
-                self.fail_request(&id, script, &fetch, &reason);
-            } else if fetch.needs_preflight()
-                && !self
-                    .preflights
-                    .get(&(fetch.origin.clone(), fetch.url.href.clone()))
-                    .is_some_and(|allowance| allowance.covers(&fetch))
-            {
-                let request =
-                    self.client.request("OPTIONS", &fetch.url, &fetch.preflight_headers(), &[]);
-                self.fetches.insert(request, (id, Purpose::Preflight(script, fetch)));
-            } else {
-                self.send(&id, script, fetch);
-            }
+            self.launch(id, script, fetch);
         }
         for (id, script) in aborted {
             let client = &mut self.client;
-            self.fetches.retain(|request, (context, purpose)| {
+            self.fetches.retain(|request, Load { context, purpose, .. }| {
                 let found = *context == id
                     && matches!(purpose, Purpose::Preflight(number, _) | Purpose::Script(number, _) if *number == script);
                 if found {
@@ -572,12 +582,103 @@ impl Runtime {
         }
     }
 
+    /// Starts a request of a script, or its next leg after a redirect: sends
+    /// it, asks the other origin first, or refuses.
+    fn launch(&mut self, id: ContextId, script: u64, fetch: Box<Fetch>) {
+        if let Some(reason) = fetch.refusal() {
+            self.fail_request(&id, script, &fetch, &reason);
+        } else if fetch.needs_preflight()
+            && !self
+                .preflights
+                .get(&(fetch.origin.clone(), fetch.url.href.clone()))
+                .is_some_and(|allowance| allowance.covers(&fetch))
+        {
+            let request =
+                self.client.request("OPTIONS", &fetch.url, &fetch.preflight_headers(), &[]);
+            let url = fetch.url.clone();
+            self.fetches.insert(request, Load::new(id, Purpose::Preflight(script, fetch), url));
+        } else {
+            self.send(&id, script, fetch);
+        }
+    }
+
+    /// Follows the redirect that `response` is, if it is one. Returns what
+    /// is left to handle: nothing when the request went on to another URL.
+    fn redirected(
+        &mut self,
+        mut load: Load,
+        response: std::result::Result<Response, String>,
+    ) -> Option<(Load, std::result::Result<Response, String>)> {
+        let location = response.as_ref().ok().and_then(|response| {
+            let redirects = matches!(response.status, 301 | 302 | 303 | 307 | 308);
+            response.header("location").filter(|_| redirects).map(str::to_owned)
+        });
+        let (Some(location), Ok(redirect)) = (location, &response) else {
+            return Some((load, response));
+        };
+        let id = load.context.clone();
+        match load.purpose {
+            // Fetch §4.8 step 7: a preflight must be answered itself.
+            Purpose::Preflight(..) => {
+                Some((load, Err("the preflight was answered with a redirect".into())))
+            }
+            Purpose::Script(script, mut fetch) => {
+                match fetch.redirect {
+                    Redirect::Error => {
+                        self.fail_request(&id, script, &fetch, "the response is a redirect");
+                    }
+                    // The script gets a response that says nothing but that
+                    // there was a redirect.
+                    Redirect::Manual => {
+                        if let Ok(context) = self.context(&id) {
+                            let arguments = format!(
+                                "{script}, \"opaqueredirect\", 0, \"\", {}, \"\", \"\", false",
+                                js_string(fetch.url.without_fragment())
+                            );
+                            context.fire("fetched", &arguments);
+                        }
+                    }
+                    Redirect::Follow => match fetch.follow(redirect, &location) {
+                        Ok(()) => self.launch(id, script, fetch),
+                        Err(reason) => self.fail_request(&id, script, &fetch, &reason),
+                    },
+                }
+                None
+            }
+            _ => {
+                let mut next = match url::parse_fetchable(&location, Some(&load.url)) {
+                    Ok(next) => next,
+                    Err(error) => return Some((load, Err(error.reason()))),
+                };
+                if load.redirects >= MOST_REDIRECTS {
+                    let reason = format!("too many redirects: {}", load.url.href);
+                    return Some((load, Err(reason)));
+                }
+                next.inherit_fragment(&load.url);
+                // A navigation is to where the redirects lead.
+                if matches!(load.purpose, Purpose::Document)
+                    && let Ok(context) = self.context(&id)
+                    && let Some(navigation) = &mut context.navigation
+                {
+                    navigation.url = next.href.clone();
+                    navigation.stage = Stage::Requested(Some(next.clone()));
+                }
+                let request = self.client.get(&next);
+                load.url = next;
+                load.redirects += 1;
+                self.fetches.insert(request, load);
+                None
+            }
+        }
+    }
+
     /// Sends a request of a script that may be sent.
     fn send(&mut self, id: &str, script: u64, fetch: Box<Fetch>) {
         let body = fetch.body.as_deref().unwrap_or_default();
         let request =
             self.client.request(&fetch.method, &fetch.url, &fetch.request_headers(), body);
-        self.fetches.insert(request, (id.to_owned(), Purpose::Script(script, fetch)));
+        let url = fetch.url.clone();
+        self.fetches.insert(request, Load::new(id.to_owned(), Purpose::Script(script, fetch), url));
     }
 
     /// Tells a script that its request failed. Like a browser, it does not
@@ -590,7 +691,8 @@ impl Runtime {
             false => format!("the request for {} failed: {reason}", fetch.url.href),
         };
         warn(&format!("{}: {failure}", context.info.url));
-        context.fire("fetched", &format!("{script}, \"error\", 0, \"\", \"\", \"\", \"\""));
+        let arguments = format!("{script}, \"error\", 0, \"\", \"\", \"\", \"\", false");
+        context.fire("fetched", &arguments);
     }
 
     /// Passes on the answers that helpers promised and that have arrived.
@@ -992,7 +1094,8 @@ impl Runtime {
         match target {
             Target::Fetch(target) => {
                 let request = self.client.get(&target);
-                self.fetches.insert(request, (id.to_owned(), Purpose::Document));
+                let load = Load::new(id.to_owned(), Purpose::Document, target.clone());
+                self.fetches.insert(request, load);
                 navigation.stage = Stage::Requested(Some(target));
                 if let Ok(context) = self.context(id) {
                     context.navigation = Some(navigation);
@@ -1027,7 +1130,7 @@ impl Runtime {
     /// Abandons every request made for the context's current document.
     fn cancel_fetches(&mut self, id: &str) {
         let client = &mut self.client;
-        self.fetches.retain(|request, (context, _)| {
+        self.fetches.retain(|request, Load { context, .. }| {
             if context == id {
                 client.cancel(*request);
             }
@@ -1045,7 +1148,13 @@ impl Runtime {
 
     /// A response has arrived, or its request has failed.
     fn receive(&mut self, request: RequestId, response: std::result::Result<Response, String>) {
-        let Some((id, purpose)) = self.fetches.remove(&request) else { return };
+        let Some(load) = self.fetches.remove(&request) else { return };
+        // HTTP redirects are followed here, whatever the response is for.
+        let (load, response) = match self.redirected(load, response) {
+            Some(received) => received,
+            None => return,
+        };
+        let Load { context: id, purpose, .. } = load;
         let Ok(context) = self.context(&id) else { return };
         // A subresource that cannot be loaded contributes nothing.
         let page_url = context.info.url.clone();
@@ -1124,15 +1233,18 @@ impl Runtime {
                     .collect();
                 // An opaque response shows nothing of what arrived.
                 let arguments = match exposure {
-                    Exposure::Opaque => format!("{script}, \"opaque\", 0, \"\", \"\", \"\", \"\""),
+                    Exposure::Opaque => {
+                        format!("{script}, \"opaque\", 0, \"\", \"\", \"\", \"\", false")
+                    }
                     _ => format!(
-                        "{script}, {}, {}, {}, {}, {}, {}",
+                        "{script}, {}, {}, {}, {}, {}, {}, {}",
                         js_string(exposure.name()),
                         response.status,
                         js_string(&response.status_text),
                         js_string(fetch.url.without_fragment()),
                         js_string(&headers),
                         js_string(&String::from_utf8_lossy(&response.body)),
+                        fetch.redirects > 0,
                     ),
                 };
                 context.fire("fetched", &arguments);
@@ -1199,7 +1311,8 @@ impl Runtime {
                 Some(Script::Inline(code)) => context.evaluate(&code),
                 Some(Script::External { url, defer: false }) => {
                     let request = self.client.get(&url);
-                    self.fetches.insert(request, (id.to_owned(), Purpose::BlockingScript));
+                    let load = Load::new(id.to_owned(), Purpose::BlockingScript, url);
+                    self.fetches.insert(request, load);
                     navigation.stage = match navigation.stage {
                         Stage::Parsing { parser, .. } => Stage::Parsing { parser, blocked: true },
                         other => other,
@@ -1209,7 +1322,7 @@ impl Runtime {
                     let list = self.deferred.entry(id.to_owned()).or_default();
                     let request = self.client.get(&url);
                     let purpose = Purpose::DeferredScript(list.len());
-                    self.fetches.insert(request, (id.to_owned(), purpose));
+                    self.fetches.insert(request, Load::new(id.to_owned(), purpose, url));
                     list.push(Deferred::Loading);
                 }
             }
@@ -1516,7 +1629,7 @@ fn prepare_script(page: &Page, script: NodeId) -> Option<Script> {
 fn request_stylesheets(
     context: &mut BrowsingContext,
     client: &mut Client,
-    fetches: &mut HashMap<RequestId, (ContextId, Purpose)>,
+    fetches: &mut HashMap<RequestId, Load>,
 ) -> AuthorStyles {
     let page = &mut *context.page.borrow_mut();
     let mut missing = Vec::new();
@@ -1527,7 +1640,8 @@ fn request_stylesheets(
         }
         page.stylesheets.insert(target.href.clone(), Stylesheet::Loading);
         let request = client.get(&target);
-        fetches.insert(request, (context.info.id.clone(), Purpose::Stylesheet(target.href)));
+        let purpose = Purpose::Stylesheet(target.href.clone());
+        fetches.insert(request, Load::new(context.info.id.clone(), purpose, target));
     }
     styles
 }

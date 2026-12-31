@@ -8,8 +8,11 @@
 // `options` say (tests/support/fetch_probe.ts), and `outcome(promise)`
 // describes the response or the error a fetch ends with.
 //
-// Not covered, because kasumi does not support them yet: redirects, cookies,
-// bodies that are not text.
+// `redirect(origin, to, options)` is the URL of an endpoint that redirects to
+// `to`.
+//
+// Not covered, because kasumi does not support them yet: cookies, bodies that
+// are not text.
 
 export const CASES: Record<string, string> = {
   // ---- The same origin ----
@@ -132,6 +135,56 @@ export const CASES: Record<string, string> = {
     return outcome(fetch(api(B, {}), { mode: "no-cors", method: "PUT" }));`,
   "same-origin mode: another origin is refused": `
     return outcome(fetch(api(B, { acao: "*" }), { mode: "same-origin" }));`,
+
+  // ---- Redirects ----
+  "redirect: to the same origin": `return outcome(fetch(redirect(A, api(A, {}))));`,
+  "redirect: a relative Location": `return outcome(fetch(redirect(A, "api?relative=1")));`,
+  "redirect: a chain": `
+    return outcome(fetch(redirect(A, redirect(A, redirect(A, api(A, {}), { rstatus: 307 }), { rstatus: 301 }))));`,
+  "redirect: 301 turns POST into GET": `
+    return outcome(fetch(redirect(A, api(A, {}), { rstatus: 301 }), { method: "POST", body: "x" }));`,
+  "redirect: 302 turns POST into GET": `
+    return outcome(fetch(redirect(A, api(A, {})), { method: "POST", body: "x", headers: { "X-Custom": "kept" } }));`,
+  "redirect: 302 keeps PUT": `
+    return outcome(fetch(redirect(A, api(A, {})), { method: "PUT", body: "x" }));`,
+  "redirect: 303 turns PUT into GET": `
+    return outcome(fetch(redirect(A, api(A, {}), { rstatus: 303 }), { method: "PUT", body: "x" }));`,
+  "redirect: 307 keeps POST and its body": `
+    return outcome(fetch(redirect(A, api(A, {}), { rstatus: 307 }), { method: "POST", body: "kept" }));`,
+  "redirect: 308 keeps POST and its body": `
+    return outcome(fetch(redirect(A, api(A, {}), { rstatus: 308 }), { method: "POST", body: "kept" }));`,
+  "redirect: to another origin that allows it": `
+    return outcome(fetch(redirect(A, api(B, { acao: "*" }))));`,
+  "redirect: to another origin that does not allow it": `
+    return outcome(fetch(redirect(A, api(B, {}))));`,
+  "redirect: from another origin, which has to allow the redirect too": `
+    return [
+      await outcome(fetch(redirect(B, api(B, { acao: "*" })))),
+      await outcome(fetch(redirect(B, api(B, { acao: "*" }), { acao: "*" }))),
+    ];`,
+  "redirect: from another origin back to the page's": `
+    return [
+      await outcome(fetch(redirect(B, api(A, { acao: "*" }), { acao: "*" }))),
+      await outcome(fetch(redirect(B, api(A, { acao: A }), { acao: "*" }))),
+      await outcome(fetch(redirect(B, api(A, {}), { acao: "*" }))),
+    ];`,
+  "redirect: Authorization does not follow to another origin": `
+    return outcome(fetch(redirect(A, api(B, { acao: "*", acah: "authorization" })), { headers: { Authorization: "Bearer x" } }));`,
+  "redirect: to another origin with a request that needs a preflight": `
+    return outcome(fetch(redirect(A, api(B, { acao: "*", acah: "x-custom" })), { headers: { "X-Custom": "1" } }));`,
+  "redirect: in no-cors mode": `
+    return outcome(fetch(redirect(A, api(B, {})), { mode: "no-cors" }));`,
+  "redirect: in same-origin mode": `
+    return outcome(fetch(redirect(A, api(B, { acao: "*" })), { mode: "same-origin" }));`,
+  "redirect: endlessly": `
+    return outcome(fetch(redirect(A, "itself")));`,
+  "redirect: a Location that is not a URL": `return outcome(fetch(redirect(A, "http://")));`,
+  "redirect: with redirect: error": `
+    return outcome(fetch(redirect(A, api(A, {})), { redirect: "error" }));`,
+  "redirect: with redirect: manual": `
+    return outcome(fetch(redirect(A, api(A, {})), { redirect: "manual" }));`,
+  "redirect: a status that is not a redirect, with a Location": `
+    return outcome(fetch(redirect(A, api(A, {}), { rstatus: 300 })));`,
 
   // ---- Aborting ----
   "abort: before the response": `

@@ -84,6 +84,15 @@ impl Url {
         }
     }
 
+    /// Fetch §4.4 step 15: a redirect to a URL without a fragment keeps the
+    /// fragment of the URL that was asked for.
+    pub fn inherit_fragment(&mut self, from: &Url) {
+        if self.fragment.is_none() && from.fragment.is_some() {
+            self.fragment = from.fragment.clone();
+            self.href = self.serialize();
+        }
+    }
+
     pub fn has_credentials(&self) -> bool {
         !self.username.is_empty() || !self.password.is_empty()
     }
