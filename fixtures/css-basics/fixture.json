@@ -1,5 +1,5 @@
 {
-  "description": "CSS のパース、セレクタ照合、カスケード、カスタムプロパティ(var())を、display / visibility / list-style-type が a11y ツリーに与える影響で確かめる。font の一括指定。monospace の文字の大きさ。",
+  "description": "CSS のパース、セレクタ照合、カスケード、カスタムプロパティ(var())を、display / visibility / list-style-type が a11y ツリーに与える影響で確かめる。font の一括指定。monospace の文字の大きさ。list-style の一括指定。",
   "pages": [
     {
       "name": "display",
@@ -34,6 +34,12 @@
     {
       "name": "monospace-size",
       "path": "/monospace-size.html",
+      "a11y": "pass",
+      "image": "pass"
+    },
+    {
+      "name": "list-style",
+      "path": "/list-style.html",
       "a11y": "pass",
       "image": "pass"
     }

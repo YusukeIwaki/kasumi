@@ -2082,12 +2082,22 @@ fn apply(style: &mut Style, declaration: &Declaration, inherited: &Style) {
             }
         }
         name if name == "border" || name.starts_with("border-") => border(style, name, value),
-        // The shorthand: only its type component is computed.
+        // CSS Lists §3.4: the shorthand sets all three longhands, so a type
+        // that is left out goes back to its initial value. Only the type is
+        // kept; a position or an image is checked and dropped.
         "list-style" => {
-            if let Some(list_style) =
-                value.split_ascii_whitespace().find_map(|part| list_style(part, inherited))
-            {
-                style.list_style = list_style;
+            let mut kind = None;
+            let valid =
+                value.split_ascii_whitespace().all(|part| match list_style(part, inherited) {
+                    Some(found) => {
+                        // A second `none` is the image.
+                        kind.get_or_insert(found);
+                        true
+                    }
+                    None => matches!(part, "inside" | "outside") || part.starts_with("url("),
+                });
+            if valid {
+                style.list_style = kind.unwrap_or(ListStyle::Disc);
             }
         }
         _ => {}
