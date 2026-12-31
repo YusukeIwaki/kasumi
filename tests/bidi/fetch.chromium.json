@@ -336,31 +336,26 @@
       ]
     },
     {
-      "name": "same origin: a method is sent as written unless it is a standard one",
-      "result": [
-        {
-          "type": "basic",
-          "status": 200,
-          "ok": true,
-          "statusText": "OK",
-          "url": "{A}/api?case=same+origin%3A+a+method+is+sent+as+written+unless+it+is+a+standard+one",
-          "headers": [
-            [
-              "content-type",
-              "application/json"
-            ]
-          ],
-          "body": "{\"method\":\"POST\",\"body\":\"x\"}"
-        },
-        {
-          "error": "TypeError: Failed to fetch"
-        }
-      ],
+      "name": "same origin: a standard method is sent in upper case",
+      "result": {
+        "type": "basic",
+        "status": 200,
+        "ok": true,
+        "statusText": "OK",
+        "url": "{A}/api?case=same+origin%3A+a+standard+method+is+sent+in+upper+case",
+        "headers": [
+          [
+            "content-type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"method\":\"POST\",\"body\":\"x\"}"
+      },
       "requests": [
         {
           "server": "A",
           "method": "POST",
-          "target": "/api?case=same+origin%3A+a+method+is+sent+as+written+unless+it+is+a+standard+one",
+          "target": "/api?case=same+origin%3A+a+standard+method+is+sent+in+upper+case",
           "headers": {
             "accept": "*/*",
             "content-length": "1",

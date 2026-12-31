@@ -54,7 +54,10 @@ const HELPERS = `
         ok: response.ok,
         statusText: response.statusText,
         url: response.url,
-        headers: [...response.headers].filter(([name]) => !["date", "content-length"].includes(name)),
+        // Without the headers that the server software adds as it sees fit.
+        headers: [...response.headers].filter(
+          ([name]) => !["connection", "content-length", "date", "keep-alive"].includes(name),
+        ),
         body: await response.text(),
       };
     } catch (error) {
