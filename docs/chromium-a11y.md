@@ -4,7 +4,7 @@
 
 ## ノードが出るかどうか
 
-- `p` は、**直下にインラインの内容が並んでいるブロック**のときだけ `paragraph` になる。空の `p`、ブロックの子を持つ `p`、`display: inline` の `p` は出ない(中身だけが出る)。`display: inline-block` の `p` は出る。`display: flex` の `p` は出ない。
+- `p` は、**直下にインラインの内容が並んでいるブロック**のときだけ `paragraph` になる。空の `p`、ブロックの子を持つ `p`、`display: inline` の `p` は出ない(中身だけが出る)。空かどうかに高さは関係ない(`height` や padding を付けた空の `p` も出ない)が、空の `span` でも要素の子があれば出る。スクリプトが足した空の `p` も同じ。見出しと `blockquote` は空でも出る(`fixtures/a11y-empty-blocks`)。`display: inline-block` の `p` は出る。`display: flex` の `p` は出ない。
 - `tbody` は出ない(行が `table` の直下に並ぶ)。ただし **`id` を持つ `tbody` は `rowgroup` として出る**。`thead` と `tfoot` は常に `rowgroup`。
 - `alt=""` の `img` は出ない。`alt` 属性が無い `img` は名前なしの `image` として出る。
 - 名前の無い `section` と `role="region"` はランドマークにならない。名前の無い `form` は `form` として出る。

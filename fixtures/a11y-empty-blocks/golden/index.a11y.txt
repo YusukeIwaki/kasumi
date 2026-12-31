@@ -1,0 +1,21 @@
+RootWebArea "Empty blocks" focused
+  region "plain"
+  region "height"
+  region "min-height"
+  region "padding"
+  region "border"
+  region "margin"
+  region "white space"
+  region "empty span"
+    paragraph
+  region "empty span with height"
+    paragraph
+  region "hidden child"
+  region "heading"
+    heading level=2
+  region "plain heading"
+    heading level=2
+  region "quote"
+    blockquote
+  region "added by script"
+  region "added with height"

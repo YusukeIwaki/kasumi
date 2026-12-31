@@ -546,11 +546,13 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
         "rect" => {
             let id = node(0)?;
             let author = author_styles(page, &mut Vec::new());
+            let styles = page.styles(&author);
             let rects = page.layout(&author);
-            let area = rects.iter().find(|rect| rect.area == Some(id));
-            JsValue::String(area.map_or(String::new(), |rect| {
-                format!("{},{},{},{}", rect.x, rect.y, rect.width, rect.height)
-            }))
+            // The boxes of the element, one for each line of an inline element.
+            let boxes = layout::boxes(&rects, &page.document, &styles, id);
+            let texts: Vec<String> =
+                boxes.iter().map(|(x, y, w, h)| format!("{x},{y},{w},{h}")).collect();
+            JsValue::String(texts.join(";"))
         }
         // The resolved value of a property of an element, or "".
         "computed" => {

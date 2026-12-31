@@ -1,0 +1,6 @@
+{
+  "description": "中身の無いブロック(p、見出し、blockquote)が a11y ツリーに出る条件: 高さのある箱は出て、高さの無い箱は出ない。",
+  "pages": [
+    { "name": "index", "path": "/index.html", "a11y": "pass", "image": "failing" }
+  ]
+}

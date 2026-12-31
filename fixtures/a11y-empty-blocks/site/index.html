@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Empty blocks</title>
+<style>
+body { margin: 8px }
+section { margin-bottom: 4px }
+</style>
+</head>
+<body>
+<!-- Blocks without content: which of them Chromium keeps in the tree. -->
+<section aria-label="plain"><p></p></section>
+<section aria-label="height"><p style="height: 20px"></p></section>
+<section aria-label="min-height"><p style="min-height: 20px"></p></section>
+<section aria-label="padding"><p style="padding: 4px"></p></section>
+<section aria-label="border"><p style="border-top: 2px solid #203060"></p></section>
+<section aria-label="margin"><p style="margin: 30px 0"></p></section>
+<section aria-label="white space"><p style="height: 20px"> </p></section>
+<section aria-label="empty span"><p><span></span></p></section>
+<section aria-label="empty span with height"><p style="height: 20px"><span></span></p></section>
+<section aria-label="hidden child"><p style="height: 20px"><span style="display: none">x</span></p></section>
+<section aria-label="heading"><h2 style="height: 20px"></h2></section>
+<section aria-label="plain heading"><h2></h2></section>
+<section aria-label="quote"><blockquote style="height: 20px"></blockquote></section>
+<section aria-label="added by script" id="added"></section>
+<section aria-label="added with height" id="tall"></section>
+<script>
+document.getElementById("added").appendChild(document.createElement("p"));
+const tall = document.createElement("p");
+tall.style.height = "20px";
+document.getElementById("tall").appendChild(tall);
+</script>
+</body>
+</html>

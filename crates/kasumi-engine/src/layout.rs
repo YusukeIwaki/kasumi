@@ -76,6 +76,43 @@ pub(crate) fn hit(rects: &[Rect], x: f32, y: f32) -> Option<NodeId> {
     rects.iter().rev().filter(inside).find_map(|rect| rect.area)
 }
 
+/// The boxes of an element (CSSOM View §6 `getClientRects`): its box, or for
+/// an inline element one box for each line it has words or boxes on.
+pub(crate) fn boxes(
+    rects: &[Rect],
+    document: &Document,
+    styles: &Styles,
+    element: NodeId,
+) -> Vec<(f32, f32, f32, f32)> {
+    let inline = styles.get(element).is_some_and(|style| style.display == Display::Inline);
+    if !inline {
+        let area = rects.iter().find(|rect| rect.area == Some(element));
+        return area.map(|rect| (rect.x, rect.y, rect.width, rect.height)).into_iter().collect();
+    }
+    let mut lines: Vec<(f32, f32, f32, f32)> = Vec::new();
+    let inside = |rect: &&Rect| {
+        rect.width > 0.0
+            && rect.area.is_some_and(|node| document.is_inclusive_ancestor(element, node))
+    };
+    for rect in rects.iter().filter(inside) {
+        // What overlaps a line vertically is on it.
+        let line = lines
+            .iter_mut()
+            .find(|line| rect.y < line.1 + line.3 - 0.5 && line.1 < rect.y + rect.height - 0.5);
+        match line {
+            Some(line) => {
+                let right = (line.0 + line.2).max(rect.x + rect.width);
+                let bottom = (line.1 + line.3).max(rect.y + rect.height);
+                (line.0, line.1) = (line.0.min(rect.x), line.1.min(rect.y));
+                (line.2, line.3) = (right - line.0, bottom - line.1);
+            }
+            None => lines.push((rect.x, rect.y, rect.width, rect.height)),
+        }
+    }
+    lines.sort_by(|a, b| a.1.total_cmp(&b.1));
+    lines
+}
+
 /// Where the element is: its box, or for an inline element its first word or
 /// box. `(x, y, width, height)`; `None` if the element is not laid out.
 pub(crate) fn first_area(

@@ -111,3 +111,66 @@ test("DOM exceptions carry their name", async () => {
     ),
   ).toBe("HierarchyRequestError");
 });
+
+test("an inline element has a box for each line it is on", async () => {
+  // The widths of words are approximate, so this is told by relations, not
+  // by the numbers of Chromium.
+  await evaluate(`
+    document.body.innerHTML =
+      '<p id="p" style="width: 200px; margin: 0"><span id="short">one</span> <span id="long"><b>two</b> ' +
+      'words words words words words words words words words words</span></p><span id="empty"></span>';
+    0`);
+  type Box = { left: number; top: number; width: number; height: number };
+  const rects = async (id: string): Promise<Box[]> =>
+    JSON.parse(
+      (await evaluate(
+        `JSON.stringify([...document.getElementById("${id}").getClientRects()].map(({ left, top, width, height }) => ({ left, top, width, height })))`,
+      )) as string,
+    );
+  const none: Box = { left: NaN, top: NaN, width: NaN, height: NaN };
+  const short = await rects("short");
+  expect(short.length).toBe(1);
+  const one = short[0] ?? none;
+  expect(one.width).toBeGreaterThan(0);
+  expect(one.height).toBeGreaterThan(0);
+
+  const long = await rects("long");
+  expect(long.length).toBeGreaterThan(1);
+  const [first, second, last] = [long[0] ?? none, long[1] ?? none, long.at(-1) ?? none];
+  // The first line starts after "one"; the others at the left of the block.
+  expect(first.left).toBeGreaterThan(one.left + one.width - 1);
+  expect(second.left).toBe(one.left);
+  expect(second.top).toBeGreaterThan(first.top);
+  for (const { width } of long) expect(width).toBeLessThanOrEqual(200);
+
+  // The bounding box is the union of the lines.
+  const box = JSON.parse(
+    (await evaluate(`JSON.stringify(document.getElementById("long").getBoundingClientRect())`)) as string,
+  );
+  expect(box.left).toBe(one.left);
+  expect(box.top).toBe(first.top);
+  expect(box.bottom).toBe(last.top + last.height);
+  expect(await evaluate(`document.getElementById("empty").getClientRects().length`)).toBe(0);
+  expect(await evaluate(`document.getElementById("empty").getBoundingClientRect().width`)).toBe(0);
+});
+
+test("a computed style lists the properties it has", async () => {
+  const names = JSON.parse(
+    (await evaluate(`
+      const style = getComputedStyle(document.body);
+      const names = [];
+      for (let index = 0; index < style.length; index++) names.push(style[index]);
+      JSON.stringify(names)`)) as string,
+  ) as string[];
+  expect(names.length).toBeGreaterThan(30);
+  expect(names).toEqual([...names].sort());
+  expect(names).toContain("display");
+  expect(names).toContain("margin-top");
+  // Every listed property has a value.
+  const empty = await evaluate(`
+    const computed = getComputedStyle(document.body);
+    JSON.stringify([...computed].filter((name) => computed.getPropertyValue(name) === ""))`);
+  expect(empty).toBe("[]");
+  expect(await evaluate(`getComputedStyle(document.body).item(0)`)).toBe(names[0]);
+  expect(await evaluate(`getComputedStyle(document.body).item(9999)`)).toBe("");
+});

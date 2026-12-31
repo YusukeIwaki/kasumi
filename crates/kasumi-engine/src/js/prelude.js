@@ -1018,8 +1018,7 @@
       return domRect(boxOf(this) ?? [0, 0, 0, 0]);
     }
     getClientRects() {
-      const box = boxOf(this);
-      return box ? [domRect(box)] : [];
+      return boxesOf(this).map(domRect);
     }
     get offsetParent() {
       if (!boxOf(this) || ["body", "html"].includes(this.localName) || resolvedStyle(this, "position") === "fixed") return null;
@@ -1071,9 +1070,20 @@
   Object.defineProperties(Element.prototype, ParentNode);
 
   // ---- What the layout and the cascade say about an element (CSSOM View, CSSOM §9) ----
+  // The boxes of an element: one, or one for each line of an inline element.
+  const boxesOf = (element) => {
+    const boxes = call("rect", element[ID]);
+    return boxes === "" ? [] : boxes.split(";").map((box) => box.split(",").map(Number));
+  };
+  // CSSOM View §6: the bounding box is the union of the boxes.
   const boxOf = (element) => {
-    const box = call("rect", element[ID]);
-    return box === "" ? null : box.split(",").map(Number);
+    const boxes = boxesOf(element);
+    if (boxes.length === 0) return null;
+    const left = Math.min(...boxes.map((box) => box[0]));
+    const top = Math.min(...boxes.map((box) => box[1]));
+    const right = Math.max(...boxes.map((box) => box[0] + box[2]));
+    const bottom = Math.max(...boxes.map((box) => box[1] + box[3]));
+    return [left, top, right - left, bottom - top];
   };
   const resolvedStyle = (element, property) => call("computed", element[ID], property);
   const domRect = ([x, y, width, height]) => ({
@@ -1092,19 +1102,39 @@
     const origin = parent ? (boxOf(parent)?.[axis] ?? 0) + (parseFloat(resolvedStyle(parent, border)) || 0) : 0;
     return Math.round(box[axis] - origin);
   };
+  // The properties `resolved` in style.rs knows, in the order of CSSOM
+  // (alphabetical): what a computed style enumerates.
+  const SIDES = ["bottom", "left", "right", "top"];
+  const COMPUTED_PROPERTIES = [
+    "background-color",
+    ...SIDES.flatMap((side) => [`border-${side}-color`, `border-${side}-width`]),
+    "bottom", "box-sizing", "color", "display", "float", "font-size", "font-weight", "height", "left",
+    "line-height",
+    ...SIDES.map((side) => `margin-${side}`),
+    "opacity",
+    ...SIDES.map((side) => `padding-${side}`),
+    "position", "right", "text-align", "text-transform", "top", "visibility", "width", "z-index",
+  ].sort();
   const getComputedStyle = (element) => {
     if (!(element instanceof Element)) throw new TypeError("parameter 1 is not of type 'Element'");
     const api = {
       getPropertyValue: (name) => resolvedStyle(element, String(name)),
-      // The properties are not enumerated: only the ones asked for are computed.
-      length: 0,
+      // CSSOM §6.6.1: the properties that are computed here, in order.
+      length: COMPUTED_PROPERTIES.length,
+      item: (index) => COMPUTED_PROPERTIES[index] ?? "",
+      [Symbol.iterator]: () => COMPUTED_PROPERTIES[Symbol.iterator](),
       cssText: "",
       get [Symbol.toStringTag]() {
         return "CSSStyleDeclaration";
       },
     };
     return new Proxy(api, {
-      get: (target, key) => (typeof key === "symbol" || key in target ? target[key] : resolvedStyle(element, camelToKebab(key))),
+      get(target, key) {
+        if (typeof key === "symbol" || key in target) return target[key];
+        // An index is the name of a property.
+        if (/^\d+$/.test(key)) return COMPUTED_PROPERTIES[Number(key)];
+        return resolvedStyle(element, camelToKebab(key));
+      },
     });
   };
 
