@@ -49,8 +49,11 @@ test("DOM changes made by script.evaluate show up in the accessibility tree", as
 });
 
 test("a value that stops matching its pattern becomes invalid, for the tree and for locators", async () => {
-  await evaluate(`document.body.innerHTML = '<input id="code" pattern="[0-9]{3}" value="123" aria-label="Code">'`);
-  const tree = async () => format((await kasumi.bidi.send("kasumi:accessibility.getTree", { context })).root);
+  await evaluate(
+    `document.body.innerHTML = '<input id="code" pattern="[0-9]{3}" value="123" aria-label="Code">'`,
+  );
+  const tree = async () =>
+    format((await kasumi.bidi.send("kasumi:accessibility.getTree", { context })).root);
   expect(await tree()).toContain('textbox "Code" value="123"\n');
   await evaluate("document.getElementById('code').value = '12a'");
   expect(await tree()).toContain('textbox "Code" value="12a" invalid');
@@ -104,6 +107,21 @@ test("interface names are not enumerable and can be overwritten", async () => {
   expect(await evaluate("HTMLSpanElement")).toBe(1);
 });
 
+test("a canvas has a size and no context", async () => {
+  await evaluate(
+    "document.body.innerHTML = '<canvas id=plain></canvas><canvas id=sized width=640 height=\"24px\"></canvas>'; globalThis.plain = document.getElementById('plain'); globalThis.sized = document.getElementById('sized')",
+  );
+  expect(await evaluate("plain instanceof HTMLCanvasElement")).toBe(true);
+  expect(await evaluate("[plain.width, plain.height, sized.width, sized.height].join()")).toBe(
+    "300,150,640,24",
+  );
+  expect(await evaluate("sized.width = 10; sized.getAttribute('width')")).toBe("10");
+  // Nothing is drawn, and the page is told so the way a browser tells it
+  // that a kind of context is not supported.
+  expect(await evaluate("String(plain.getContext('2d'))")).toBe("null");
+  expect(await evaluate("String(plain.getContext('webgl'))")).toBe("null");
+});
+
 test("DOM exceptions carry their name", async () => {
   expect(
     await evaluate(
@@ -145,7 +163,9 @@ test("an inline element has a box for each line it is on", async () => {
 
   // The bounding box is the union of the lines.
   const box = JSON.parse(
-    (await evaluate(`JSON.stringify(document.getElementById("long").getBoundingClientRect())`)) as string,
+    (await evaluate(
+      `JSON.stringify(document.getElementById("long").getBoundingClientRect())`,
+    )) as string,
   );
   expect(box.left).toBe(one.left);
   expect(box.top).toBe(first.top);

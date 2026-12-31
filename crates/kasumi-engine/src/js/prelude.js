@@ -1320,6 +1320,8 @@
         return "HTMLImageElement";
       case "iframe":
         return "HTMLIFrameElement";
+      case "canvas":
+        return "HTMLCanvasElement";
       case "link":
         return "HTMLLinkElement";
       case "script":
@@ -1585,6 +1587,28 @@
         // The document inside is a context of its own (docs/architecture.md,
         // "iframe"): there is no contentWindow or contentDocument yet.
         return htmlElement(name, [["src", "url"], ["srcdoc"], ["name"], ["width"], ["height"], ["allow"], ["loading"]]);
+      case "HTMLCanvasElement": {
+        // HTML §4.12.5. Nothing is drawn (docs/features.md, "Canvas 2D"):
+        // there is no context of any kind, which a page finds out by asking.
+        const type = htmlElement(name);
+        const size = (attribute, fallback) => ({
+          configurable: true,
+          get() {
+            // HTML §2.3.4.2: a non-negative integer, or the default.
+            const value = /^[ \t\n\f\r]*\+?(\d+)/.exec(this.getAttribute(attribute) ?? "");
+            return value ? Number(value[1]) : fallback;
+          },
+          set(value) {
+            this.setAttribute(attribute, String(value));
+          },
+        });
+        Object.defineProperties(type.prototype, {
+          width: size("width", 300),
+          height: size("height", 150),
+          getContext: { configurable: true, writable: true, value: () => null },
+        });
+        return type;
+      }
       case "HTMLLinkElement":
         return htmlElement(name, [["href", "url"], ["rel"], ["media"], ["type"]]);
       case "HTMLScriptElement":
@@ -1767,6 +1791,7 @@
     "HTMLAnchorElement",
     "HTMLImageElement",
     "HTMLIFrameElement",
+    "HTMLCanvasElement",
     "HTMLLinkElement",
     "HTMLScriptElement",
     "HTMLStyleElement",
