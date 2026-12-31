@@ -233,8 +233,20 @@ impl Walker<'_> {
         }
         for (index, piece) in generated.pieces.iter().enumerate() {
             match piece {
+                // Chromium exposes generated text that is only white space
+                // as two spaces, wherever it is on its line.
+                Piece::Text(text) if text.chars().all(char::is_whitespace) => {
+                    let source = Source::Generated(node, pseudo, index);
+                    self.runs.push(Run {
+                        source,
+                        text: "  ".into(),
+                        visible: style.visible,
+                        exposed: true,
+                    });
+                    *line = Line::after_box(false);
+                }
                 // Chromium exposes a preserved line break in generated content as a space.
-                Piece::Text(text) => {
+                Piece::Text(text) | Piece::Counter(text) => {
                     let text = text.replace('\n', " ");
                     self.text(Source::Generated(node, pseudo, index), &text, &style, line);
                 }

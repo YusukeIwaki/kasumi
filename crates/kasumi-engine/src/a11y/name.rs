@@ -4,7 +4,7 @@ use super::text::collapse;
 use super::{Builder, text_content};
 use crate::css::PseudoElement;
 use crate::dom::{Element, NodeData, NodeId};
-use crate::style::Display;
+use crate::style::{Display, Piece};
 
 /// Roles whose name comes from their content when no author name is given (ARIA §5.2.8.5).
 const NAME_FROM_CONTENT: &[&str] = &[
@@ -188,9 +188,16 @@ pub(super) fn from_content(builder: &Builder, id: NodeId, skip: Option<NodeId>) 
         let display = generated.style.display;
         let block = !display.is_inline_level() && display != Display::Contents;
         output.pending_space |= block;
-        for index in 0..generated.pieces.len() {
-            if let Some(text) = builder.text.generated(id, pseudo, index) {
-                output.push(text);
+        for (index, piece) in generated.pieces.iter().enumerate() {
+            // Chromium leaves the text of counters out of names.
+            if matches!(piece, Piece::Counter(_)) {
+                continue;
+            }
+            match builder.text.generated(id, pseudo, index) {
+                // See `text::Walker::generated`: white space alone is a space.
+                Some(text) if text.trim().is_empty() => output.push(" "),
+                Some(text) => output.push(text),
+                None => {}
             }
         }
         output.pending_space |= block;

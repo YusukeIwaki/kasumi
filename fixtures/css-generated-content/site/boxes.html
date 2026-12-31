@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Generated boxes</title>
+<style>
+body { margin: 0; font-size: 40px }
+.row { position: relative; height: 180px; margin: 10px }
+.bar::before { content: ""; display: block; width: 600px; height: 60px; background: #203060 }
+.bar::after { content: ""; display: block; width: 300px; height: 60px; background: #c04020; margin-left: 700px }
+.overlay { background: #eee }
+.overlay::before { content: ""; position: absolute; left: 100px; top: 20px; width: 400px; height: 140px; background: #203060 }
+.overlay::after { content: ""; position: absolute; right: 0; bottom: 0; width: 200px; height: 90px; background: #ffd040 }
+.inline::before { content: ""; display: inline-block; width: 200px; height: 120px; background: #c04020; margin-right: 20px }
+.inline::after { content: " generated text after"; color: #203060 }
+.text::before { content: "Generated words before the text. "; background: #ffd040 }
+.badge::after { content: attr(data-count); display: inline-block; background: #203060; color: #fff; padding: 10px 60px; margin-left: 30px }
+.fill { height: 150px; background: #eee }
+.fill::before { content: ""; display: block; height: 100%; width: 50%; background: #203060; margin-left: 50% }
+.clearfix::after { content: ""; display: table; clear: both }
+.clearfix > div { float: left; width: 300px; height: 100px; background: #c04020 }
+</style>
+</head>
+<body>
+<div class="row bar"></div>
+<div class="row overlay"></div>
+<div class="row inline" style="height: auto">text</div>
+<p class="text" style="margin: 10px">Text of the element.</p>
+<p style="margin: 10px"><span class="badge" data-count="12">Inbox</span></p>
+<div class="fill" style="margin: 10px"></div>
+<div class="clearfix" style="margin: 10px; background: #203060"><div></div></div>
+</body>
+</html>

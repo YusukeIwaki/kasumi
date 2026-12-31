@@ -54,6 +54,8 @@ b, strong, th { font-weight: bold; }
 small, sub, sup { font-size: smaller; }
 a:any-link { color: #0000ee; text-decoration: underline; }
 u, ins { text-decoration: underline; }
+q::before { content: open-quote; }
+q::after { content: close-quote; }
 s, strike, del { text-decoration: line-through; }
 mark { background-color: #ffff00; }
 hr { margin-top: 8px; margin-bottom: 8px; border-top: 1px solid #808080; }
@@ -486,6 +488,9 @@ pub(crate) struct Generated {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Piece {
     Text(String),
+    /// The text of `counter()` or `counters()`. Chromium leaves it out of
+    /// accessible names.
+    Counter(String),
     /// `url()` or a gradient.
     Image,
 }
@@ -504,6 +509,17 @@ impl Styles {
     /// The tracks of a grid container.
     pub fn grid(&self, node: NodeId) -> Option<&Grid> {
         self.grids.get(&node.index())
+    }
+
+    /// The text of every pseudo-element that has a box, by [`NodeId::index`].
+    pub fn generated_text(&self) -> impl Iterator<Item = (usize, PseudoElement, String)> + '_ {
+        self.generated.iter().map(|((node, pseudo), generated)| {
+            let text = generated.pieces.iter().filter_map(|piece| match piece {
+                Piece::Text(text) | Piece::Counter(text) => Some(text.as_str()),
+                Piece::Image => None,
+            });
+            (*node, *pseudo, text.collect())
+        })
     }
 
     /// The generated content of a pseudo-element of `node`, if it has a box.
@@ -585,7 +601,25 @@ struct Counters {
 /// Content as declared: counters are resolved once all styles are known.
 enum Content {
     Piece(Piece),
-    Counter(String),
+    /// `counter(name, style)`, or with a separator `counters(name, separator, style)`.
+    Counter {
+        name: String,
+        style: String,
+        separator: Option<String>,
+    },
+    /// `open-quote` and `close-quote`; `silent` for the `no-` forms, which
+    /// only change the depth.
+    Quote {
+        open: bool,
+        silent: bool,
+    },
+}
+
+/// The `quotes` property (CSS Content §4.1), where it is declared.
+enum Quotes {
+    None,
+    /// Pairs of opening and closing marks, by depth.
+    Pairs(Vec<(String, String)>),
 }
 
 impl AuthorStyles {
@@ -616,7 +650,8 @@ pub(crate) fn compute(
         generated: HashMap::new(),
     };
     let mut counters: HashMap<usize, Counters> = HashMap::new();
-    let mut contents: Vec<(NodeId, PseudoElement, Style, Vec<Content>)> = Vec::new();
+    let mut contents: Vec<Pending> = Vec::new();
+    let mut quotes: HashMap<usize, Quotes> = HashMap::new();
     // Tree order guarantees that a parent is computed before its children.
     for node in document.elements() {
         let Some(element) = document.element(node) else {
@@ -751,12 +786,12 @@ pub(crate) fn compute(
             styles.grids.insert(node.index(), grid);
         }
 
-        let mut own = Counters::default();
-        for (_, declaration) in &matched {
-            match declaration.name.as_str() {
-                "counter-reset" => own.reset = counter_list(&declaration.value, 0),
-                "counter-increment" => own.increment = counter_list(&declaration.value, 1),
-                _ => {}
+        let own = Counters::declared(&matched);
+        for (_, declaration) in matched.iter().filter(|(_, d)| d.name == "quotes") {
+            match quotes_of(&declaration.value) {
+                Some(declared) => drop(quotes.insert(node.index(), declared)),
+                // `auto`, or not valid: the language decides.
+                None => drop(quotes.remove(&node.index())),
             }
         }
         if !own.reset.is_empty() || !own.increment.is_empty() {
@@ -783,38 +818,325 @@ pub(crate) fn compute(
                 .rev()
                 .filter(|(_, declaration)| declaration.name == "content")
                 .find_map(|(_, declaration)| content(&declaration.value, element));
-            if let Some(content) = content.flatten().filter(|content| !content.is_empty()) {
-                contents.push((node, pseudo, pseudo_style, content));
+            // Content that is empty still makes a box, which may be styled.
+            if let Some(content) = content.flatten() {
+                let counters = Counters::declared(&matched);
+                contents.push(Pending { node, pseudo, style: pseudo_style, content, counters });
             }
         }
     }
 
-    let uses_counters = contents
-        .iter()
-        .any(|(_, _, _, content)| content.iter().any(|item| matches!(item, Content::Counter(_))));
-    let values = if uses_counters {
-        let wanted: Vec<(NodeId, PseudoElement)> =
-            contents.iter().map(|(node, pseudo, _, _)| (*node, *pseudo)).collect();
-        counter_values(document, &styles, &counters, &wanted)
-    } else {
-        HashMap::new()
-    };
-    for (node, pseudo, style, content) in contents {
-        let mut pieces: Vec<Piece> = Vec::new();
-        for item in content {
-            let piece = match item {
-                Content::Piece(piece) => piece,
-                Content::Counter(name) => {
-                    let value = values.get(&(node.index(), pseudo, name)).copied().unwrap_or(0);
-                    pieces.push(Piece::Text(value.to_string()));
-                    continue;
-                }
-            };
-            pieces.push(piece);
-        }
-        styles.generated.insert((node.index(), pseudo), Generated { style, pieces });
-    }
+    styles.generated = resolve_generated(document, &styles, &counters, &quotes, contents);
     styles
+}
+
+/// The content of a pseudo-element, until its counters and quotes are resolved.
+struct Pending {
+    node: NodeId,
+    pseudo: PseudoElement,
+    style: Style,
+    content: Vec<Content>,
+    /// What the pseudo-element itself does to counters.
+    counters: Counters,
+}
+
+impl Counters {
+    fn declared(matched: &[Matched]) -> Counters {
+        let mut own = Counters::default();
+        for (_, declaration) in matched {
+            match declaration.name.as_str() {
+                "counter-reset" => own.reset = counter_list(&declaration.value, 0),
+                "counter-increment" => own.increment = counter_list(&declaration.value, 1),
+                _ => {}
+            }
+        }
+        own
+    }
+}
+
+/// `quotes`: `none`, or pairs of strings. `None` for `auto` and what is not valid.
+fn quotes_of(value: &str) -> Option<Quotes> {
+    if value.trim().eq_ignore_ascii_case("none") {
+        return Some(Quotes::None);
+    }
+    let chars: Vec<char> = value.trim().chars().collect();
+    let mut strings = Vec::new();
+    let mut position = 0;
+    while position < chars.len() {
+        if chars[position].is_whitespace() {
+            position += 1;
+            continue;
+        }
+        let (string, end) = css_string(&chars, position)?;
+        strings.push(string);
+        position = end;
+    }
+    let pairs: Vec<(String, String)> = strings
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|[open, close]| (open.clone(), close.clone()))
+        .collect();
+    (!pairs.is_empty() && strings.len() % 2 == 0).then_some(Quotes::Pairs(pairs))
+}
+
+/// The quotation marks of a language (CLDR), outer and inner: what
+/// `quotes: auto` uses.
+fn language_quotes(language: &str) -> [(&'static str, &'static str); 2] {
+    match language.split('-').next().unwrap_or("").to_ascii_lowercase().as_str() {
+        "fr" => [("\u{AB}", "\u{BB}"), ("\u{AB}", "\u{BB}")],
+        "de" => [("\u{201E}", "\u{201C}"), ("\u{201A}", "\u{2018}")],
+        "ja" => [("\u{300C}", "\u{300D}"), ("\u{300E}", "\u{300F}")],
+        _ => [("\u{201C}", "\u{201D}"), ("\u{2018}", "\u{2019}")],
+    }
+}
+
+/// CSS Counter Styles §6, for the predefined styles that pages use. A value
+/// the style cannot represent falls back to decimal.
+fn counter_text(value: i64, style: &str) -> String {
+    let alphabetic = |first: char, letters: i64| {
+        let mut text = Vec::new();
+        let mut rest = value;
+        while rest > 0 {
+            rest -= 1;
+            text.push(char::from_u32(first as u32 + (rest % letters) as u32).unwrap_or(first));
+            rest /= letters;
+        }
+        text.iter().rev().collect::<String>()
+    };
+    let roman = || {
+        const SYMBOLS: [(i64, &str); 13] = [
+            (1000, "m"),
+            (900, "cm"),
+            (500, "d"),
+            (400, "cd"),
+            (100, "c"),
+            (90, "xc"),
+            (50, "l"),
+            (40, "xl"),
+            (10, "x"),
+            (9, "ix"),
+            (5, "v"),
+            (4, "iv"),
+            (1, "i"),
+        ];
+        let mut rest = value;
+        let mut text = String::new();
+        for (worth, symbol) in SYMBOLS {
+            while rest >= worth {
+                text.push_str(symbol);
+                rest -= worth;
+            }
+        }
+        text
+    };
+    match style {
+        "none" => String::new(),
+        "disc" => "\u{2022}".into(),
+        "circle" => "\u{25E6}".into(),
+        "square" => "\u{25A0}".into(),
+        "decimal-leading-zero" if (0..10).contains(&value) => format!("0{value}"),
+        "lower-roman" if (1..4000).contains(&value) => roman(),
+        "upper-roman" if (1..4000).contains(&value) => roman().to_uppercase(),
+        "lower-alpha" | "lower-latin" if value >= 1 => alphabetic('a', 26),
+        "upper-alpha" | "upper-latin" if value >= 1 => alphabetic('A', 26),
+        // α to ω without the final sigma.
+        "lower-greek" if value >= 1 => {
+            let text = alphabetic('\u{3B1}', 24);
+            text.chars()
+                .map(|c| if c >= '\u{3C2}' { char::from_u32(c as u32 + 1).unwrap_or(c) } else { c })
+                .collect()
+        }
+        _ => value.to_string(),
+    }
+}
+
+/// Turns the declared content of the pseudo-elements into pieces. Counters
+/// (CSS Lists §4) and the depth of quotes (CSS Content §4.2) are state that
+/// runs through the document in tree order: a counter is in scope for the
+/// element that made it, its descendants, and its following siblings and
+/// their descendants.
+fn resolve_generated(
+    document: &Document,
+    styles: &Styles,
+    counters: &HashMap<usize, Counters>,
+    quotes: &HashMap<usize, Quotes>,
+    contents: Vec<Pending>,
+) -> HashMap<(usize, PseudoElement), Generated> {
+    struct Walk<'a> {
+        document: &'a Document,
+        styles: &'a Styles,
+        counters: &'a HashMap<usize, Counters>,
+        quotes: &'a HashMap<usize, Quotes>,
+        pending: HashMap<(usize, PseudoElement), Pending>,
+        /// The counters in scope: name, value, and the depth of the element that made it.
+        scope: Vec<(String, i64, usize)>,
+        quote_depth: usize,
+        resolved: HashMap<(usize, PseudoElement), Generated>,
+    }
+    impl Walk<'_> {
+        fn apply(&mut self, own: &Counters, depth: usize) {
+            for (name, value) in &own.reset {
+                let sibling = self.scope.iter_mut().rev().find(|c| c.0 == *name && c.2 == depth);
+                match sibling {
+                    Some(counter) => counter.1 = *value,
+                    None => self.scope.push((name.clone(), *value, depth)),
+                }
+            }
+            for (name, by) in &own.increment {
+                match self.scope.iter_mut().rev().find(|counter| counter.0 == *name) {
+                    Some(counter) => counter.1 += by,
+                    None => self.scope.push((name.clone(), *by, depth)),
+                }
+            }
+        }
+
+        /// The marks of the element at a depth of quotes: its `quotes`, or
+        /// its ancestors', or those of its language.
+        fn marks(&self, node: NodeId, depth: usize) -> (String, String) {
+            let mut ancestor = Some(node);
+            while let Some(current) = ancestor {
+                match self.quotes.get(&current.index()) {
+                    Some(Quotes::None) => return (String::new(), String::new()),
+                    Some(Quotes::Pairs(pairs)) => return pairs[depth.min(pairs.len() - 1)].clone(),
+                    None => ancestor = self.document.parent_element(current),
+                }
+            }
+            let mut ancestor = Some(node);
+            let mut language = "";
+            while let Some(current) = ancestor {
+                if let Some(lang) = self.document.element(current).and_then(|e| e.attribute("lang"))
+                {
+                    language = lang;
+                    break;
+                }
+                ancestor = self.document.parent_element(current);
+            }
+            let (open, close) = language_quotes(language)[depth.min(1)];
+            (open.to_owned(), close.to_owned())
+        }
+
+        fn resolve(&mut self, node: NodeId, pseudo: PseudoElement, depth: usize) {
+            let Some(pending) = self.pending.remove(&(node.index(), pseudo)) else { return };
+            // The counters of a pseudo-element are those of a child of its
+            // element: one it makes is gone after it.
+            let outer = self.scope.len();
+            self.apply(&pending.counters, depth + 1);
+            let mut pieces: Vec<Piece> = Vec::new();
+            for item in pending.content {
+                match item {
+                    Content::Piece(Piece::Text(text)) if text.is_empty() => {}
+                    Content::Piece(piece) => pieces.push(piece),
+                    Content::Counter { name, style, separator } => {
+                        let mut values = self.scope.iter().filter(|c| c.0 == name).map(|c| c.1);
+                        let text = match separator {
+                            None => counter_text(values.next_back().unwrap_or(0), &style),
+                            Some(separator) => {
+                                let mut all: Vec<String> =
+                                    values.map(|value| counter_text(value, &style)).collect();
+                                if all.is_empty() {
+                                    all.push(counter_text(0, &style));
+                                }
+                                all.join(&separator)
+                            }
+                        };
+                        if !text.is_empty() {
+                            pieces.push(Piece::Counter(text));
+                        }
+                    }
+                    Content::Quote { open, silent } => {
+                        // Closing leaves the depth first: the mark is that of
+                        // the level it closes.
+                        if !open {
+                            self.quote_depth = self.quote_depth.saturating_sub(1);
+                        }
+                        let (opening, closing) = self.marks(node, self.quote_depth);
+                        if open {
+                            self.quote_depth += 1;
+                        }
+                        let mark = if open { opening } else { closing };
+                        if !silent && !mark.is_empty() {
+                            pieces.push(Piece::Text(mark));
+                        }
+                    }
+                }
+            }
+            self.scope.truncate(outer);
+            self.resolved
+                .insert((node.index(), pseudo), Generated { style: pending.style, pieces });
+        }
+
+        fn element(&mut self, node: NodeId, depth: usize) {
+            // An element without a box does not touch counters.
+            if self.styles.get(node).is_none_or(|style| style.display == Display::None) {
+                return;
+            }
+            // HTML §15.3.7.3: lists count their items with `list-item`. An ol
+            // starts where it says, and counts down when it is reversed.
+            if let Some(element) = self.document.element(node) {
+                let items = || {
+                    let children = self.document.node(node).children.iter();
+                    children.filter(|child| self.document.is_element(**child, "li")).count() as i64
+                };
+                let reversed = |element: &Element| element.attribute("reversed").is_some();
+                match element.name.as_str() {
+                    "ol" | "ul" | "menu" | "dir" => {
+                        let start = element.attribute("start").and_then(|v| v.trim().parse().ok());
+                        let before = match (reversed(element) && element.name == "ol", start) {
+                            (true, start) => start.unwrap_or_else(items) + 1,
+                            (false, start) => {
+                                start.filter(|_| element.name == "ol").unwrap_or(1) - 1
+                            }
+                        };
+                        self.scope.push(("list-item".to_owned(), before, depth));
+                    }
+                    "li" => {
+                        let list = self.document.parent_element(node);
+                        let down = list
+                            .and_then(|list| self.document.element(list))
+                            .is_some_and(|list| list.name == "ol" && reversed(list));
+                        let own = Counters {
+                            reset: Vec::new(),
+                            increment: vec![("list-item".to_owned(), if down { -1 } else { 1 })],
+                        };
+                        self.apply(&own, depth);
+                    }
+                    _ => {}
+                }
+            }
+            if let Some(own) = self.counters.get(&node.index()) {
+                self.apply(own, depth);
+            }
+            self.resolve(node, PseudoElement::Marker, depth);
+            self.resolve(node, PseudoElement::Before, depth);
+            for child in &self.document.node(node).children {
+                if matches!(self.document.node(*child).data, NodeData::Element(_)) {
+                    self.element(*child, depth + 1);
+                }
+            }
+            self.resolve(node, PseudoElement::After, depth);
+            self.scope.retain(|counter| counter.2 <= depth);
+        }
+    }
+    let pending = contents.into_iter().map(|p| ((p.node.index(), p.pseudo), p)).collect();
+    let mut walk = Walk {
+        document,
+        styles,
+        counters,
+        quotes,
+        pending,
+        scope: Vec::new(),
+        quote_depth: 0,
+        resolved: HashMap::new(),
+    };
+    if !walk.pending.is_empty() {
+        for child in &document.node(Document::ROOT).children {
+            if matches!(document.node(*child).data, NodeData::Element(_)) {
+                walk.element(*child, 0);
+            }
+        }
+    }
+    walk.resolved
 }
 
 /// Sorts the declarations into cascade order and applies them on top of
@@ -850,76 +1172,6 @@ fn counter_list(value: &str, default: i64) -> Vec<(String, i64)> {
         }
     }
     list
-}
-
-/// The values of the counters each of the `wanted` pseudo-elements sees
-/// (CSS Lists §4.4): a counter is in scope for the element that made it, its
-/// descendants, and its following siblings and their descendants.
-fn counter_values(
-    document: &Document,
-    styles: &Styles,
-    counters: &HashMap<usize, Counters>,
-    wanted: &[(NodeId, PseudoElement)],
-) -> HashMap<(usize, PseudoElement, String), i64> {
-    struct Walk<'a> {
-        document: &'a Document,
-        styles: &'a Styles,
-        counters: &'a HashMap<usize, Counters>,
-        wanted: &'a [(NodeId, PseudoElement)],
-        /// The counters in scope: name, value, and the depth of the element that made it.
-        scope: Vec<(String, i64, usize)>,
-        values: HashMap<(usize, PseudoElement, String), i64>,
-    }
-    impl Walk<'_> {
-        fn record(&mut self, node: NodeId, pseudo: PseudoElement) {
-            if self.wanted.contains(&(node, pseudo)) {
-                for (name, value, _) in &self.scope {
-                    // The innermost counter of a name is the last one.
-                    self.values.insert((node.index(), pseudo, name.clone()), *value);
-                }
-            }
-        }
-
-        fn element(&mut self, node: NodeId, depth: usize) {
-            // An element without a box does not touch counters.
-            if self.styles.get(node).is_none_or(|style| style.display == Display::None) {
-                return;
-            }
-            if let Some(own) = self.counters.get(&node.index()) {
-                for (name, value) in &own.reset {
-                    let sibling =
-                        self.scope.iter_mut().rev().find(|c| c.0 == *name && c.2 == depth);
-                    match sibling {
-                        Some(counter) => counter.1 = *value,
-                        None => self.scope.push((name.clone(), *value, depth)),
-                    }
-                }
-                for (name, by) in &own.increment {
-                    match self.scope.iter_mut().rev().find(|counter| counter.0 == *name) {
-                        Some(counter) => counter.1 += by,
-                        None => self.scope.push((name.clone(), *by, depth)),
-                    }
-                }
-            }
-            self.record(node, PseudoElement::Marker);
-            self.record(node, PseudoElement::Before);
-            for child in &self.document.node(node).children {
-                if matches!(self.document.node(*child).data, NodeData::Element(_)) {
-                    self.element(*child, depth + 1);
-                }
-            }
-            self.record(node, PseudoElement::After);
-            self.scope.retain(|counter| counter.2 <= depth);
-        }
-    }
-    let mut walk =
-        Walk { document, styles, counters, wanted, scope: Vec::new(), values: HashMap::new() };
-    for child in &document.node(Document::ROOT).children {
-        if matches!(document.node(*child).data, NodeData::Element(_)) {
-            walk.element(*child, 0);
-        }
-    }
-    walk.values
 }
 
 /// The value of `content` (CSS Content §2). `None` when it is not valid, and
@@ -985,15 +1237,23 @@ fn content(value: &str, element: &Element) -> Option<Option<Vec<Content>>> {
             }
             let argument = argument.trim();
             match word.as_str() {
-                // Quotes as English has them; the nesting depth is not tracked.
-                "open-quote" => text(&mut items, "\u{201C}"),
-                "close-quote" => text(&mut items, "\u{201D}"),
-                "no-open-quote" | "no-close-quote" => {}
+                "open-quote" | "close-quote" | "no-open-quote" | "no-close-quote" => {
+                    let (open, silent) = (word.contains("open"), word.starts_with("no-"));
+                    items.push(Content::Quote { open, silent });
+                }
                 "attr" => text(&mut items, element.attribute(argument).unwrap_or("")),
-                // Only decimal numbers are produced, whatever the counter style.
-                "counter" => {
-                    let name = argument.split(',').next().unwrap_or("").trim();
-                    items.push(Content::Counter(name.to_owned()));
+                "counter" | "counters" => {
+                    let mut parts = css::split_top_level(argument, ',').into_iter().map(str::trim);
+                    let name = parts.next().unwrap_or("").to_owned();
+                    let separator = match word.as_str() {
+                        "counters" => {
+                            let quoted: Vec<char> = parts.next()?.chars().collect();
+                            Some(css_string(&quoted, 0)?.0)
+                        }
+                        _ => None,
+                    };
+                    let style = parts.next().unwrap_or("decimal").to_ascii_lowercase();
+                    items.push(Content::Counter { name, style, separator });
                 }
                 "url" | "image-set" | "linear-gradient" | "radial-gradient" | "conic-gradient" => {
                     items.push(Content::Piece(Piece::Image));

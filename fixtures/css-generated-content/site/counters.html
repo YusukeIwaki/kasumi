@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Counters and quotes</title>
+<style>
+body { counter-reset: section }
+h2 { counter-reset: sub; counter-increment: section }
+h2::before { content: counter(section, upper-roman) ". " }
+h3 { counter-increment: sub }
+h3::before { content: counter(section) "." counter(sub, lower-alpha) " " }
+.styles p::before { content: "[" counter(c, var) "] " }
+.styles { counter-reset: c 3 }
+.styles p { counter-increment: c }
+.nested ol { counter-reset: item; list-style: none; margin: 0; padding-left: 20px }
+.nested li { counter-increment: item }
+.nested li::before { content: counters(item, ".") " " }
+.dash li::before { content: counters(item, " - ", upper-alpha) ": " }
+.own::before { counter-increment: own 5; content: counter(own) " " }
+.own { counter-reset: own 10 }
+.after::after { counter-increment: tail; content: " (" counter(tail) ")" }
+.implicit li::before { content: "<" counter(list-item) "> " }
+.implicit ol { list-style: none }
+.missing::before { content: counter(nothing) "|" counter(nothing, upper-roman) "|" counters(nothing, ".") }
+.neg { counter-reset: n -2 }
+.neg p { counter-increment: n 2 }
+.neg p::before { content: counter(n) "/" counter(n, lower-roman) "/" counter(n, lower-alpha) " " }
+.q::before { content: open-quote }
+.q::after { content: close-quote }
+.custom { quotes: "<<" ">>" "<" ">" }
+.none { quotes: none }
+.noopen::before { content: no-open-quote }
+.noopen::after { content: close-quote }
+q.custom { quotes: "«" "»" "‹" "›" }
+</style>
+</head>
+<body>
+<h1>Counters and quotes</h1>
+<h2>First</h2>
+<h3>One</h3>
+<h3>Two</h3>
+<h2>Second</h2>
+<h3>Again</h3>
+<div class="styles">
+<p style="--x: 1">decimal by default</p>
+</div>
+<div class="styles"><p class="s1">a</p><p class="s2">b</p><p class="s3">c</p><p class="s4">d</p><p class="s5">e</p><p class="s6">f</p><p class="s7">g</p></div>
+<style>
+.s1::before { content: counter(c, decimal-leading-zero) " " !important }
+.s2::before { content: counter(c, lower-roman) " " !important }
+.s3::before { content: counter(c, upper-alpha) " " !important }
+.s4::before { content: counter(c, lower-greek) " " !important }
+.s5::before { content: counter(c, disc) "|" counter(c, circle) "|" counter(c, square) " " !important }
+.s6::before { content: counter(c, none) "|" counter(c, nonsense) " " !important }
+.s7::before { content: counter(c, upper-latin) counter(c, lower-latin) " " !important }
+</style>
+<div class="nested"><ol><li>one<ol><li>one one</li><li>one two<ol><li>deep</li></ol></li></ol></li><li>two</li></ol></div>
+<div class="nested dash"><ol><li>a<ol><li>b</li></ol></li></ol></div>
+<p class="own">the pseudo-element increments</p>
+<p class="after">first after</p><p class="after">second after</p>
+<div class="implicit"><ol><li>one</li><li value="7">seven</li><li>eight</li></ol><ol start="3" reversed><li>three</li><li>two</li></ol><ul><li>unordered</li></ul></div>
+<p class="missing">no such counter</p>
+<div class="neg"><p>zero</p><p>two</p><p>four</p></div>
+<p class="q">outer <span class="q">inner <span class="q">innermost</span></span></p>
+<p class="q custom">custom <span class="q">inner <span class="q">deepest repeats the last pair</span></span></p>
+<p class="q none">none</p>
+<p class="q">a <span class="noopen">skipped level <span class="q">closes one deeper</span></span></p>
+<p><q>q element <q>nested q</q></q> and <q class="custom">custom q</q></p>
+<p lang="fr"><q>français <q>imbriqué</q></q></p>
+<p lang="ja"><q>日本語<q>入れ子</q></q></p>
+<p lang="de"><q>deutsch <q>innen</q></q></p>
+</body>
+</html>

@@ -47,12 +47,15 @@
 
 - `::before` / `::after` の `content` は、要素の最初 / 最後の子の `StaticText` として出る。連続する文字列と `attr()` は 1 つの `StaticText` にまとまり、`counter()` は別の `StaticText` になる。`url()` は名前なしの `image`。
 - `content: "★" / "star"` のように代替テキストがあれば、それだけが出る。代替テキストが空なら何も出ない。
-- 生成された文字も普通の文字と同じように空白がまとめられる(行頭の空白は消える)。`white-space: pre` でも、文字列の中の改行(`\a`)は空白として出る。
+- 生成された文字も普通の文字と同じように空白がまとめられる(行頭の空白は消える)。ただし、空白だけの文字列(`counter(c) " "` の `" "` など)は、行のどこにあっても空白 2 つの `StaticText "  "` になる。`white-space: pre` でも、文字列の中の改行(`\a`)は空白として出る。
 - `display: block` の疑似要素を持つ `p` は、ブロックの子を持つので `paragraph` にならない。
 - 要素が `visibility: hidden` でも、疑似要素が `visible` なら文字は出る。
 - `img` `input` `br` などの置換要素は疑似要素を持たない。
 - `::marker` の `content` は `ListMarker` の名前になる。
-- 内容から作る名前(ボタン、リンク、見出し、セル、`aria-labelledby` の参照先)には生成された文字が含まれる。
+- 内容から作る名前(ボタン、リンク、見出し、セル、`aria-labelledby` の参照先)には生成された文字が含まれる。ただし `counter()` / `counters()` の文字は名前に入らない(`h2::before { content: counter(c) ". " }` の見出しの名前は `". 見出し"`)。引用符は入る。
+- カウンタの値が書式で表せないとき(roman や alpha の 0 以下)は decimal になる。知らない書式も decimal。書式 `none` は何も出さない。
+- `ol` の `li` の `value` 属性は `counter(list-item)` に効かない。`start` と `reversed` は効く。
+- 引用符は深さ 0 が “ ”、それより深いと ‘ ’。`lang` が fr なら « »(どの深さも)、ja なら 「」『』、de なら „ “ ‚ ‘。`no-open-quote` は文字を出さずに深さだけ変える。
 - `text-transform` は `StaticText` と、内容から作る名前に反映される。`aria-label`、`alt`、`placeholder`、リストマーカーには反映されない。テキスト入力の `value` はそのままで、子の `StaticText` だけが変換される。
 - `capitalize` は語頭の文字だけを大文字にする。語は英数字とアポストロフィの連なりで、要素の境界をまたぐ(`<b>ac</b>ross` は `Ac` と `ross`)。`3rd` は変わらず、`x-ray` は `X-Ray`、`_under` は `_Under`。
 - `white-space: pre-line` は改行をそのまま残し(`\n`)、改行の前後の空白と行頭・行末の空白を取り除く。

@@ -10,7 +10,9 @@
 //! flex containers (CSS Flexbox) and automatic table layout (CSS 2 §17).
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 
+use crate::css::PseudoElement;
 use crate::dom::{Document, Element, NodeData, NodeId};
 use crate::style::{
     Align, BOTTOM, Color, Display, Float, Inner, LEFT, ListStyle, Position, RIGHT, Size, Style,
@@ -178,6 +180,21 @@ struct Layout<'a> {
     sequence: Cell<usize>,
     /// The floats beside the block that is laid out next, for its flow to pick up.
     ambient: RefCell<Vec<FloatBox>>,
+    /// The text of the `::before` and `::after` boxes, by element and
+    /// whether it is `::after`.
+    generated: HashMap<(usize, bool), String>,
+}
+
+/// What a node of the box tree stands for. `::before` and `::after` have no
+/// node in the document: their boxes, and the text in them, get identifiers
+/// past the end of the document.
+#[derive(Clone, Copy)]
+enum Origin {
+    Node,
+    /// The box of a pseudo-element of this element; `true` for `::after`.
+    Pseudo(NodeId, bool),
+    /// The text in that box.
+    PseudoText(NodeId, bool),
 }
 
 /// A placed float: (is left, x, width, bottom edge), in the coordinates of
@@ -198,6 +215,14 @@ pub(crate) fn layout(
         layers: RefCell::new(Vec::new()),
         sequence: Cell::new(0),
         ambient: RefCell::new(Vec::new()),
+        generated: styles
+            .generated_text()
+            .filter_map(|(node, pseudo, text)| match pseudo {
+                PseudoElement::Before => Some(((node, false), text)),
+                PseudoElement::After => Some(((node, true), text)),
+                PseudoElement::Marker | PseudoElement::Other => None,
+            })
+            .collect(),
     };
     let Some(html) = document.child_element(Document::ROOT, "html") else {
         return (Vec::new(), Color::WHITE);
@@ -210,6 +235,10 @@ pub(crate) fn layout(
     // boxes without a positioned ancestor (CSS 2 §10.1).
     layout.out_of_flow(html, true, width, height, 0.0, 0.0, &mut rects);
     layout.stack(&mut rects);
+    // What is at a point of generated content is its element.
+    for rect in &mut rects {
+        rect.area = rect.area.map(|node| layout.owner(node).unwrap_or(node));
+    }
 
     // CSS Backgrounds §2.11.1: the root's background, or else the body's, covers the canvas.
     let background = [Some(html), document.child_element(html, "body")]
@@ -312,24 +341,103 @@ impl Layout<'_> {
         }
     }
 
+    fn origin(&self, id: NodeId) -> Origin {
+        let Some(extra) = id.index().checked_sub(self.document.len()) else {
+            return Origin::Node;
+        };
+        let element = NodeId::from_index(extra / 4);
+        match extra % 4 {
+            0 => Origin::Pseudo(element, false),
+            1 => Origin::Pseudo(element, true),
+            2 => Origin::PseudoText(element, false),
+            _ => Origin::PseudoText(element, true),
+        }
+    }
+
+    /// The box of `::before` or `::after` of an element, if it has one.
+    fn pseudo(&self, element: NodeId, after: bool) -> Option<NodeId> {
+        self.generated.contains_key(&(element.index(), after)).then(|| {
+            NodeId::from_index(self.document.len() + element.index() * 4 + usize::from(after))
+        })
+    }
+
     fn style(&self, id: NodeId) -> Option<&Style> {
-        self.styles.get(id)
+        match self.origin(id) {
+            Origin::Node => self.styles.get(id),
+            Origin::Pseudo(element, after) => {
+                let pseudo = if after { PseudoElement::After } else { PseudoElement::Before };
+                self.styles.generated(element, pseudo).map(|generated| &generated.style)
+            }
+            Origin::PseudoText(..) => None,
+        }
     }
 
     fn element(&self, id: NodeId) -> Option<&Element> {
-        self.document.element(id)
+        match self.origin(id) {
+            Origin::Node => self.document.element(id),
+            _ => None,
+        }
+    }
+
+    /// Whether the node makes a box of its own: an element or a pseudo-element.
+    fn is_box(&self, id: NodeId) -> bool {
+        self.element(id).is_some() || matches!(self.origin(id), Origin::Pseudo(..))
+    }
+
+    /// The text of a text node, or of the text in a pseudo-element.
+    fn text(&self, id: NodeId) -> Option<&str> {
+        match self.origin(id) {
+            Origin::Node => match &self.document.node(id).data {
+                NodeData::Text(text) => Some(text),
+                _ => None,
+            },
+            Origin::PseudoText(element, after) => {
+                self.generated.get(&(element.index(), after)).map(String::as_str)
+            }
+            Origin::Pseudo(..) => None,
+        }
+    }
+
+    /// The element that text or a generated box belongs to.
+    fn owner(&self, id: NodeId) -> Option<NodeId> {
+        match self.origin(id) {
+            Origin::Node => match self.document.node(id).data {
+                NodeData::Text(_) => self.document.node(id).parent,
+                _ => None,
+            },
+            Origin::Pseudo(element, _) | Origin::PseudoText(element, _) => Some(element),
+        }
+    }
+
+    /// The children in the box tree: those of the document between the
+    /// boxes of `::before` and `::after`.
+    fn tree_children(&self, id: NodeId) -> Vec<NodeId> {
+        match self.origin(id) {
+            Origin::Node => {
+                let mut children = Vec::new();
+                children.extend(self.pseudo(id, false));
+                children.extend(&self.document.node(id).children);
+                children.extend(self.pseudo(id, true));
+                children
+            }
+            Origin::Pseudo(..) => {
+                let text = NodeId::from_index(id.index() + 2);
+                self.text(text).filter(|text| !text.is_empty()).map(|_| text).into_iter().collect()
+            }
+            Origin::PseudoText(..) => Vec::new(),
+        }
     }
 
     /// The children that generate in-flow boxes, with `display: contents` flattened.
     fn box_children(&self, id: NodeId, output: &mut Vec<NodeId>) {
-        for child in &self.document.node(id).children {
-            match (&self.document.node(*child).data, self.style(*child)) {
-                (NodeData::Text(_), _) => output.push(*child),
-                (NodeData::Element(_), Some(style)) => match style.display {
+        for child in self.tree_children(id) {
+            match (self.text(child), self.style(child)) {
+                (Some(_), _) => output.push(child),
+                (None, Some(style)) => match style.display {
                     Display::None => {}
                     _ if matches!(style.position, Position::Absolute | Position::Fixed) => {}
-                    Display::Contents => self.box_children(*child, output),
-                    _ => output.push(*child),
+                    Display::Contents => self.box_children(child, output),
+                    _ => output.push(child),
                 },
                 _ => {}
             }
@@ -343,16 +451,17 @@ impl Layout<'_> {
     }
 
     fn is_inline_level(&self, id: NodeId) -> bool {
-        match &self.document.node(id).data {
-            NodeData::Text(_) => true,
-            _ => self
+        match self.text(id) {
+            Some(_) => true,
+            None => self
                 .style(id)
                 .is_some_and(|style| style.display.is_inline_level() && style.float == Float::None),
         }
     }
 
     fn is_blank_text(&self, id: NodeId) -> bool {
-        matches!(&self.document.node(id).data, NodeData::Text(text) if text.trim_matches(|c: char| c.is_ascii_whitespace()).is_empty())
+        self.text(id)
+            .is_some_and(|text| text.trim_matches(|c: char| c.is_ascii_whitespace()).is_empty())
     }
 
     /// Lays out a box as a block whose width fits its content (CSS 2 §10.3.5),
@@ -715,7 +824,7 @@ impl Layout<'_> {
         claimed: bool,
         output: &mut Vec<NodeId>,
     ) {
-        for child in &self.document.node(id).children {
+        for child in &self.tree_children(id) {
             let Some(style) = self.style(*child) else { continue };
             if style.display == Display::None {
                 continue;
@@ -1142,22 +1251,19 @@ impl Layout<'_> {
 
     /// Flattens an inline-level node into words, spaces and atomic boxes.
     fn inline_items(&self, id: NodeId, inherited: &Style, available: f32, items: &mut Vec<Inline>) {
-        let element = match &self.document.node(id).data {
-            NodeData::Text(text) => {
-                let owner = self.document.node(id).parent.filter(|_| inherited.visible);
-                return self.words(text, inherited, owner, items);
-            }
-            NodeData::Element(element) => element,
-            _ => return,
-        };
+        if let Some(text) = self.text(id) {
+            let owner = self.owner(id).filter(|_| inherited.visible);
+            return self.words(text, inherited, owner, items);
+        }
         let Some(style) = self.style(id) else { return };
-        let name = element.name.as_str();
+        let element = self.element(id);
+        let name = element.map_or("", |element| element.name.as_str());
+        let intrinsic = element.and_then(|element| self.intrinsic_size(id, element, style));
         if name == "br" {
             items.push(Inline::Break);
             return;
         }
-        let replaced = self.intrinsic_size(id, element, style).is_some();
-        if style.display == Display::Inline && !replaced {
+        if style.display == Display::Inline && intrinsic.is_none() {
             for child in self.children(id) {
                 self.inline_items(child, style, available, items);
             }
@@ -1173,7 +1279,7 @@ impl Layout<'_> {
             + style.border[RIGHT]
             + style.padding[LEFT].resolve(available)
             + style.padding[RIGHT].resolve(available);
-        let mut fragment = match self.intrinsic_size(id, element, style) {
+        let mut fragment = match intrinsic {
             Some((width, height)) => {
                 let forced = Forced {
                     width: style
@@ -1598,7 +1704,7 @@ impl Layout<'_> {
         let measured: Vec<Item> = items
             .iter()
             .map(|node| {
-                let Some(item) = self.style(*node).filter(|_| self.element(*node).is_some()) else {
+                let Some(item) = self.style(*node).filter(|_| self.is_box(*node)) else {
                     // Text directly in the container is an anonymous item.
                     let base = self.inline(&[*node], style, f32::MAX, &[]).max_content;
                     return Item {
@@ -1679,21 +1785,19 @@ impl Layout<'_> {
             }
             let mut fragments: Vec<(Fragment, bool)> = line
                 .iter()
-                .map(|item| {
-                    match self.style(item.node).filter(|_| self.element(item.node).is_some()) {
-                        Some(item_style) => {
-                            let forced = Forced { width: Some(item.used), ..Forced::default() };
-                            let stretch = item_style.align_self.unwrap_or(style.align_items)
-                                == Align::Stretch
-                                && item_style.height == Size::Auto;
-                            (self.block(item.node, item.used + item.margins, forced), stretch)
-                        }
-                        None => {
-                            let mut fragment =
-                                self.inline(&[item.node], style, item.used.max(1.0), &[]);
-                            fragment.width = item.used;
-                            (fragment, false)
-                        }
+                .map(|item| match self.style(item.node).filter(|_| self.is_box(item.node)) {
+                    Some(item_style) => {
+                        let forced = Forced { width: Some(item.used), ..Forced::default() };
+                        let stretch = item_style.align_self.unwrap_or(style.align_items)
+                            == Align::Stretch
+                            && item_style.height == Size::Auto;
+                        (self.block(item.node, item.used + item.margins, forced), stretch)
+                    }
+                    None => {
+                        let mut fragment =
+                            self.inline(&[item.node], style, item.used.max(1.0), &[]);
+                        fragment.width = item.used;
+                        (fragment, false)
                     }
                 })
                 .collect();
@@ -1774,7 +1878,7 @@ impl Layout<'_> {
         let mut fragments = Vec::new();
         let mut max_content = 0.0f32;
         for node in items {
-            let Some(item) = self.style(*node).filter(|_| self.element(*node).is_some()) else {
+            let Some(item) = self.style(*node).filter(|_| self.is_box(*node)) else {
                 let fragment = self.inline(&[*node], style, width, &[]);
                 max_content = max_content.max(fragment.max_content);
                 fragments.push((fragment, Align::Start));

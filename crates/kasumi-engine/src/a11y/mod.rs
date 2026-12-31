@@ -201,8 +201,9 @@ impl Builder<'_> {
     pub(super) fn has_inline_children(&self, id: NodeId) -> bool {
         fn scan(builder: &Builder, id: NodeId, found: &mut bool) -> bool {
             for pseudo in [PseudoElement::Before, PseudoElement::After] {
-                match builder.styles.generated(id, pseudo).map(|generated| generated.style.display)
-                {
+                // A pseudo-element without content makes no difference here.
+                let generated = builder.styles.generated(id, pseudo);
+                match generated.filter(|g| !g.pieces.is_empty()).map(|g| g.style.display) {
                     None | Some(Display::None) => {}
                     Some(display) if display.is_inline_level() => *found = true,
                     Some(_) => return false,
@@ -266,7 +267,7 @@ impl Builder<'_> {
         let pieces = generated.pieces.iter().enumerate();
         pieces
             .filter_map(|(index, piece)| match piece {
-                Piece::Text(_) => {
+                Piece::Text(_) | Piece::Counter(_) => {
                     let text = self.text.generated(id, pseudo, index)?;
                     Some(AxNode::named("StaticText", text))
                 }
@@ -380,7 +381,7 @@ impl Builder<'_> {
         // `::marker { content: ... }` replaces the marker (CSS Lists §3.1).
         if let Some(marker) = self.styles.generated(item, PseudoElement::Marker) {
             let text = marker.pieces.iter().filter_map(|piece| match piece {
-                Piece::Text(text) => Some(text.as_str()),
+                Piece::Text(text) | Piece::Counter(text) => Some(text.as_str()),
                 Piece::Image => None,
             });
             return Some(text.collect());

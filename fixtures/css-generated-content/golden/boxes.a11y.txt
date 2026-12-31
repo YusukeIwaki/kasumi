@@ -1,0 +1,9 @@
+RootWebArea "Generated boxes" focused
+  StaticText "text"
+  StaticText " generated text after"
+  paragraph
+    StaticText "Generated words before the text. "
+    StaticText "Text of the element."
+  paragraph
+    StaticText "Inbox"
+    StaticText "12"

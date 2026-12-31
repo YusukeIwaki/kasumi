@@ -1,0 +1,243 @@
+RootWebArea "Counters and quotes" focused
+  heading "Counters and quotes" level=1
+    StaticText "Counters and quotes"
+  heading ". First" level=2
+    StaticText "I"
+    StaticText ". "
+    StaticText "First"
+  heading ". One" level=3
+    StaticText "1"
+    StaticText "."
+    StaticText "a"
+    StaticText "  "
+    StaticText "One"
+  heading ". Two" level=3
+    StaticText "1"
+    StaticText "."
+    StaticText "b"
+    StaticText "  "
+    StaticText "Two"
+  heading ". Second" level=2
+    StaticText "II"
+    StaticText ". "
+    StaticText "Second"
+  heading ". Again" level=3
+    StaticText "2"
+    StaticText "."
+    StaticText "a"
+    StaticText "  "
+    StaticText "Again"
+  paragraph
+    StaticText "["
+    StaticText "4"
+    StaticText "] "
+    StaticText "decimal by default"
+  paragraph
+    StaticText "04"
+    StaticText "  "
+    StaticText "a"
+  paragraph
+    StaticText "v"
+    StaticText "  "
+    StaticText "b"
+  paragraph
+    StaticText "F"
+    StaticText "  "
+    StaticText "c"
+  paragraph
+    StaticText "η"
+    StaticText "  "
+    StaticText "d"
+  paragraph
+    StaticText "•"
+    StaticText "|"
+    StaticText "◦"
+    StaticText "|"
+    StaticText "■"
+    StaticText "  "
+    StaticText "e"
+  paragraph
+    StaticText "|"
+    StaticText "9"
+    StaticText "  "
+    StaticText "f"
+  paragraph
+    StaticText "J"
+    StaticText "j"
+    StaticText "  "
+    StaticText "g"
+  list
+    listitem level=1
+      StaticText "1"
+      StaticText "  "
+      StaticText "one"
+      list
+        listitem level=2
+          StaticText "1.1"
+          StaticText "  "
+          StaticText "one one"
+        listitem level=2
+          StaticText "1.2"
+          StaticText "  "
+          StaticText "one two"
+          list
+            listitem level=3
+              StaticText "1.2.1"
+              StaticText "  "
+              StaticText "deep"
+    listitem level=1
+      StaticText "2"
+      StaticText "  "
+      StaticText "two"
+  list
+    listitem level=1
+      StaticText "A"
+      StaticText ": "
+      StaticText "a"
+      list
+        listitem level=2
+          StaticText "A - A"
+          StaticText ": "
+          StaticText "b"
+  paragraph
+    StaticText "15"
+    StaticText "  "
+    StaticText "the pseudo-element increments"
+  paragraph
+    StaticText "first after"
+    StaticText " ("
+    StaticText "1"
+    StaticText ")"
+  paragraph
+    StaticText "second after"
+    StaticText " ("
+    StaticText "1"
+    StaticText ")"
+  list
+    listitem level=1
+      StaticText "<"
+      StaticText "1"
+      StaticText "> "
+      StaticText "one"
+    listitem level=1
+      StaticText "<"
+      StaticText "2"
+      StaticText "> "
+      StaticText "seven"
+    listitem level=1
+      StaticText "<"
+      StaticText "3"
+      StaticText "> "
+      StaticText "eight"
+  list
+    listitem level=1
+      StaticText "<"
+      StaticText "3"
+      StaticText "> "
+      StaticText "three"
+    listitem level=1
+      StaticText "<"
+      StaticText "2"
+      StaticText "> "
+      StaticText "two"
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "<"
+      StaticText "1"
+      StaticText "> "
+      StaticText "unordered"
+  paragraph
+    StaticText "0"
+    StaticText "|"
+    StaticText "0"
+    StaticText "|"
+    StaticText "0"
+    StaticText "no such counter"
+  paragraph
+    StaticText "0"
+    StaticText "/"
+    StaticText "0"
+    StaticText "/"
+    StaticText "0"
+    StaticText "  "
+    StaticText "zero"
+  paragraph
+    StaticText "2"
+    StaticText "/"
+    StaticText "ii"
+    StaticText "/"
+    StaticText "b"
+    StaticText "  "
+    StaticText "two"
+  paragraph
+    StaticText "4"
+    StaticText "/"
+    StaticText "iv"
+    StaticText "/"
+    StaticText "d"
+    StaticText "  "
+    StaticText "four"
+  paragraph
+    StaticText "“"
+    StaticText "outer "
+    StaticText "‘"
+    StaticText "inner "
+    StaticText "‘"
+    StaticText "innermost"
+    StaticText "’"
+    StaticText "’"
+    StaticText "”"
+  paragraph
+    StaticText "<<"
+    StaticText "custom "
+    StaticText "<"
+    StaticText "inner "
+    StaticText "<"
+    StaticText "deepest repeats the last pair"
+    StaticText ">"
+    StaticText ">"
+    StaticText ">>"
+  paragraph
+    StaticText "none"
+  paragraph
+    StaticText "“"
+    StaticText "a "
+    StaticText "skipped level "
+    StaticText "‘"
+    StaticText "closes one deeper"
+    StaticText "’"
+    StaticText "’"
+    StaticText "”"
+  paragraph
+    StaticText "“"
+    StaticText "q element "
+    StaticText "‘"
+    StaticText "nested q"
+    StaticText "’"
+    StaticText "”"
+    StaticText " and "
+    StaticText "«"
+    StaticText "custom q"
+    StaticText "»"
+  paragraph
+    StaticText "«"
+    StaticText "français "
+    StaticText "«"
+    StaticText "imbriqué"
+    StaticText "»"
+    StaticText "»"
+  paragraph
+    StaticText "「"
+    StaticText "日本語"
+    StaticText "『"
+    StaticText "入れ子"
+    StaticText "』"
+    StaticText "」"
+  paragraph
+    StaticText "„"
+    StaticText "deutsch "
+    StaticText "‚"
+    StaticText "innen"
+    StaticText "‘"
+    StaticText "“"
