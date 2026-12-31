@@ -8,6 +8,7 @@
 
 use std::cell::RefCell;
 pub(crate) mod form;
+pub(crate) mod history;
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -20,6 +21,7 @@ use crate::net::url::{self, Url};
 use crate::style::{self, AuthorStyles, Styles};
 use crate::{JsException, JsValue, a11y, html};
 pub(crate) use form::{Post, Submission};
+pub(crate) use history::{HistoryView, Move};
 
 /// Evaluated in every new realm, before any page script.
 pub(crate) const PRELUDE: &str = include_str!("prelude.js");
@@ -43,6 +45,10 @@ pub(crate) struct Page {
     /// Where a link that was followed or a form that was submitted leads.
     /// The event loop picks it up and starts the navigation.
     pub follow: Option<Submission>,
+    /// The session history as the document sees it.
+    pub history: HistoryView,
+    /// What scripts have done to the history since the event loop last looked.
+    pub moves: Vec<Move>,
     /// The requests scripts have made (`fetch`) since the event loop last
     /// looked. It sends them.
     pub requests: Vec<ScriptRequest>,
@@ -597,17 +603,43 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
             JsValue::Undefined
         }
         "navigate" => {
-            // A link was followed (HTML §7.4.2.2 "navigate"). Fragments within
-            // the document and URLs that cannot be fetched lead nowhere yet.
-            let reference = string(0)?;
+            // A link was followed or `location` was set (HTML §7.4.2.2
+            // "navigate"): to a fragment of the document at once, to another
+            // document when the event loop gets to it. URLs that cannot be
+            // fetched lead nowhere.
+            let (reference, replace) = (string(0)?, flag(1));
+            if url::parse(reference, page.url.as_ref()).is_err() {
+                return Err(format!("SyntaxError: '{reference}' is not a valid URL."));
+            }
             if let Ok(target) = url::parse_fetchable(reference, page.url.as_ref()) {
-                let strip = |href: &str| href.split('#').next().unwrap_or_default().to_owned();
-                let fragment_only = target.href.contains('#')
-                    && page.url.as_ref().is_some_and(|url| strip(&url.href) == strip(&target.href));
-                if !fragment_only {
-                    page.follow = Some(Submission { url: target, post: None });
+                if page.is_fragment_of_document(&target) {
+                    page.go_to_fragment(target, replace);
+                } else {
+                    page.follow = Some(Submission { url: target, post: None, replace });
                 }
             }
+            JsValue::Undefined
+        }
+        "setState" => {
+            let state = match arguments.first() {
+                Some(JsValue::String(state)) => Some(state.clone()),
+                _ => None,
+            };
+            let reference = match arguments.get(1) {
+                Some(JsValue::String(reference)) => Some(reference.as_str()),
+                _ => None,
+            };
+            page.set_state(state, reference, flag(2))?;
+            JsValue::Undefined
+        }
+        "historyLength" => JsValue::Number(page.history.length as f64),
+        "historyState" => page.history.state.clone().map_or(JsValue::Null, JsValue::String),
+        "go" => {
+            let delta = match arguments.first() {
+                Some(JsValue::Number(delta)) => *delta as i64,
+                _ => 0,
+            };
+            page.moves.push(Move::Go(delta));
             JsValue::Undefined
         }
         "location" => JsValue::String(page.href()),

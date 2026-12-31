@@ -81,13 +81,13 @@ test("load arrives on its own, after the command was answered", async () => {
   // No further command is sent: the event has to come by itself.
   const loaded = await kasumi.bidi.waitForEvent("browsingContext.load");
   expect(loaded.params).toMatchObject({ context, navigation, url: `${server.origin}/slow?ms=200` });
-  expect(eventNames()).toEqual(["navigationStarted", "domContentLoaded", "load"]);
+  expect(eventNames()).toEqual(["navigationStarted", "navigationCommitted", "domContentLoaded", "load"]);
 });
 
 test('wait "interactive" answers at domContentLoaded, before the style sheets are in', async () => {
   await kasumi.bidi.send("session.subscribe", { events: ["browsingContext"] });
   await navigate("/slow-style?ms=200", "interactive");
-  expect(eventNames()).toEqual(["navigationStarted", "domContentLoaded"]);
+  expect(eventNames()).toEqual(["navigationStarted", "navigationCommitted", "domContentLoaded"]);
   expect(await evaluate("document.readyState")).toBe("interactive");
 
   await kasumi.bidi.waitForEvent("browsingContext.load");

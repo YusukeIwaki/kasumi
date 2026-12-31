@@ -16,6 +16,8 @@ pub(crate) struct Submission {
     pub url: Url,
     /// `None`: a GET request, with the form's data in the URL.
     pub post: Option<Post>,
+    /// The document that comes takes the place of this one in the history.
+    pub replace: bool,
 }
 
 /// HTML §4.10.21.3 "form submission algorithm", from the point where the
@@ -55,7 +57,11 @@ pub(crate) fn submit(page: &Page, form: NodeId, submitter: Option<NodeId>) -> Op
     let entries = entry_list(document, form, submitter);
     if method != "post" {
         // "Mutate action URL": the data replaces the query.
-        return Some(Submission { url: action.with_query(&urlencoded(&entries)), post: None });
+        return Some(Submission {
+            url: action.with_query(&urlencoded(&entries)),
+            post: None,
+            replace: false,
+        });
     }
     let enctype = setting("formenctype", "enctype");
     let post = if enctype == "multipart/form-data" {
@@ -82,7 +88,7 @@ pub(crate) fn submit(page: &Page, form: NodeId, submitter: Option<NodeId>) -> Op
         };
         Post { content_type: content_type.into(), body: body.into_bytes() }
     };
-    Some(Submission { url: action, post: Some(post) })
+    Some(Submission { url: action, post: Some(post), replace: false })
 }
 
 /// HTML §4.10.21.4 "constructing the entry list": the names and values of

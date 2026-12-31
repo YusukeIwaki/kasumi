@@ -210,7 +210,7 @@
 
   // Event handler IDL attributes (HTML §8.1.8.1): `target.onclick = fn`.
   const HANDLERS = Symbol("handlers");
-  for (const type of ["click", "load", "error", "input", "change", "submit", "keydown", "keyup", "focus", "blur", "DOMContentLoaded"]) {
+  for (const type of ["click", "load", "error", "input", "change", "submit", "keydown", "keyup", "focus", "blur", "DOMContentLoaded", "popstate", "hashchange"]) {
     Object.defineProperty(EventTarget.prototype, `on${type.toLowerCase()}`, {
       configurable: true,
       get() {
@@ -911,6 +911,21 @@
         return class SVGElement extends Element {};
       case "MathMLElement":
         return class MathMLElement extends Element {};
+      case "PopStateEvent":
+        return class PopStateEvent extends Event {
+          constructor(type, init = {}) {
+            super(type, init);
+            this.state = init.state ?? null;
+          }
+        };
+      case "HashChangeEvent":
+        return class HashChangeEvent extends Event {
+          constructor(type, init = {}) {
+            super(type, init);
+            this.oldURL = String(init.oldURL ?? "");
+            this.newURL = String(init.newURL ?? "");
+          }
+        };
       case "SubmitEvent":
         return class SubmitEvent extends Event {
           constructor(type, init = {}) {
@@ -961,6 +976,8 @@
     "SVGElement",
     "MathMLElement",
     "SubmitEvent",
+    "PopStateEvent",
+    "HashChangeEvent",
   ]) {
     // Reading the name makes the interface. A script can also put something
     // else under it.
@@ -1000,6 +1017,9 @@
     }
     get location() {
       return location();
+    }
+    set location(value) {
+      go(value);
     }
     get defaultView() {
       return globalThis;
@@ -1208,10 +1228,202 @@
   const internals = { readyState: "loading" };
   const windowTarget = new EventTarget();
   const document = wrap(0);
+
+  // ---- Location and History (HTML §7.2.4, §7.2.5) ----
+  //
+  // The session history belongs to the engine. Navigating to a fragment and
+  // pushState take effect at once; everything else happens when the event
+  // loop gets to it.
+
   // Few documents read their own address, and parsing it is not free.
   let address = null;
-  const location = () => (address ??= Object.assign(new URL(call("location")), { assign() {}, replace() {}, reload() {} }));
-  Object.defineProperty(globalThis, "location", { configurable: true, enumerable: true, get: location, set() {} });
+  // `history.state`, once it has been read: { value }.
+  let historyState = null;
+  const here = () => (address ??= new URL(call("location")));
+  const forget = () => {
+    address = null;
+    historyState = null;
+  };
+  // Navigates this context (HTML §7.4.2.2).
+  const go = (reference, replace = false) => {
+    call("navigate", String(reference), replace);
+    forget();
+  };
+  class Location {
+    get href() {
+      return call("location");
+    }
+    set href(value) {
+      go(value);
+    }
+    get origin() {
+      return here().origin;
+    }
+    get protocol() {
+      return here().protocol;
+    }
+    set protocol(value) {
+      go(`${String(value).replace(/:.*$/s, "")}://${this.host}${this.pathname}${this.search}${this.hash}`);
+    }
+    get host() {
+      return here().host;
+    }
+    set host(value) {
+      go(`${this.protocol}//${value}${this.pathname}${this.search}${this.hash}`);
+    }
+    get hostname() {
+      return here().hostname;
+    }
+    set hostname(value) {
+      go(`${this.protocol}//${value}${this.port && `:${this.port}`}${this.pathname}${this.search}${this.hash}`);
+    }
+    get port() {
+      return here().port;
+    }
+    set port(value) {
+      go(`${this.protocol}//${this.hostname}:${value}${this.pathname}${this.search}${this.hash}`);
+    }
+    get pathname() {
+      return here().pathname;
+    }
+    set pathname(value) {
+      go(`${this.origin}/${String(value).replace(/^\//, "").replace(/[?#]/g, encodeURIComponent)}${this.search}${this.hash}`);
+    }
+    get search() {
+      return here().search;
+    }
+    set search(value) {
+      const query = String(value).replace(/^\?/, "").replace(/#/g, "%23");
+      go(`${this.origin}${this.pathname}${query && `?${query}`}${this.hash}`);
+    }
+    get hash() {
+      return here().hash;
+    }
+    set hash(value) {
+      const target = call("resolve", `${this.href.split("#")[0]}#${String(value).replace(/^#/, "")}`);
+      // Setting the fragment the document is at already does nothing.
+      if (target !== this.href) go(target);
+    }
+    assign(url) {
+      go(url);
+    }
+    replace(url) {
+      go(url, true);
+    }
+    reload() {
+      call("go", 0);
+    }
+    toString() {
+      return this.href;
+    }
+  }
+  const locationObject = new Location();
+  const location = () => locationObject;
+  Object.defineProperty(globalThis, "location", { configurable: true, enumerable: true, get: location, set: go });
+
+  // What pushState stores has to outlive the document, so it is kept as
+  // text: JSON, with ["tag", ...] for what JSON cannot say. Functions, symbols
+  // and nodes cannot be stored, as the structured clone algorithm has it; a
+  // cycle cannot either, and objects of other classes (RegExp, typed arrays,
+  // errors) come back as plain objects, which is less than it does.
+  const serializeState = (state) => {
+    if (state === null) return null;
+    const open = new Set();
+    const refuse = (value) => {
+      throw new DOMException(`${typeof value === "symbol" ? "A symbol" : String(value)} could not be cloned.`, "DataCloneError");
+    };
+    const encode = (value) => {
+      switch (typeof value) {
+        case "undefined":
+          return ["u"];
+        case "boolean":
+        case "string":
+          return value;
+        case "number":
+          return Number.isFinite(value) && !Object.is(value, -0) ? value : ["n", Object.is(value, -0) ? "-0" : String(value)];
+        case "bigint":
+          return ["b", String(value)];
+        case "function":
+        case "symbol":
+          return refuse(value);
+      }
+      if (value === null) return null;
+      if (value instanceof Node || open.has(value)) return refuse(value);
+      open.add(value);
+      let encoded;
+      if (value instanceof Date) encoded = ["d", value.getTime()];
+      else if (Array.isArray(value)) encoded = ["a", Array.from(value, encode)];
+      else if (value instanceof Map) encoded = ["m", [...value].map(([key, item]) => [encode(key), encode(item)])];
+      else if (value instanceof Set) encoded = ["s", [...value].map(encode)];
+      else encoded = ["o", Object.keys(value).map((key) => [key, encode(value[key])])];
+      open.delete(value);
+      return encoded;
+    };
+    return JSON.stringify(encode(state));
+  };
+  const deserializeState = (text) => {
+    if (text === null) return null;
+    const decode = (encoded) => {
+      if (!Array.isArray(encoded)) return encoded;
+      const [tag, content] = encoded;
+      switch (tag) {
+        case "u":
+          return undefined;
+        case "n":
+          return Number(content);
+        case "b":
+          return BigInt(content);
+        case "d":
+          return new Date(content);
+        case "a":
+          return content.map(decode);
+        case "m":
+          return new Map(content.map(([key, item]) => [decode(key), decode(item)]));
+        case "s":
+          return new Set(content.map(decode));
+        default:
+          return Object.fromEntries(content.map(([key, item]) => [key, decode(item)]));
+      }
+    };
+    return decode(JSON.parse(text));
+  };
+  const setState = (state, url, replace) => {
+    // Like Chromium, an empty URL is no URL: the fragment stays too.
+    call("setState", serializeState(state), url === undefined || url === null || String(url) === "" ? null : String(url), replace);
+    forget();
+  };
+  // Documents do not scroll (there is nothing to restore), so this is only
+  // remembered.
+  let scrollRestoration = "auto";
+  class History {
+    get length() {
+      return call("historyLength");
+    }
+    get state() {
+      return (historyState ??= { value: deserializeState(call("historyState")) }).value;
+    }
+    get scrollRestoration() {
+      return scrollRestoration;
+    }
+    set scrollRestoration(value) {
+      if (value === "auto" || value === "manual") scrollRestoration = value;
+    }
+    pushState(state, unused, url) {
+      setState(state, url, false);
+    }
+    replaceState(state, unused, url) {
+      setState(state, url, true);
+    }
+    back() {
+      call("go", -1);
+    }
+    forward() {
+      call("go", 1);
+    }
+    go(delta = 0) {
+      call("go", Math.trunc(Number(delta)) || 0);
+    }
+  }
 
   const print = (level) => (...values) => {
     const text = values.map((value) => (typeof value === "string" ? value : value instanceof Error ? String(value) : (JSON.stringify(value) ?? String(value))));
@@ -1225,6 +1437,9 @@
     parent: globalThis,
     frames: globalThis,
     document,
+    history: new History(),
+    Location,
+    History,
     console: { log: print("log"), info: print("info"), warn: print("warn"), error: print("error"), debug: print("debug") },
     navigator: { userAgent: "kasumi", language: "en-US", languages: ["en-US"], onLine: true, cookieEnabled: false, platform: "" },
     innerWidth: 1280,
@@ -1758,7 +1973,12 @@
           return {
             after() {
               const target = (element.getAttribute("target") ?? "").toLowerCase();
-              if ((target === "" || target === "_self") && !element.hasAttribute("download")) call("navigate", element.getAttribute("href"));
+              if ((target === "" || target === "_self") && !element.hasAttribute("download")) {
+                // A link whose URL does not parse leads nowhere.
+                try {
+                  go(element.getAttribute("href"));
+                } catch {}
+              }
             },
           };
         case "input":
@@ -2085,6 +2305,19 @@
     },
     fire(target, type, bubbles) {
       (target === "window" ? windowTarget : document).dispatchEvent(new Event(type, { bubbles }));
+    },
+    // The document is shown for another entry of the history now: after a
+    // navigation to a fragment, or going back or forward within the
+    // document. `state` is what that entry stores. Like Chromium, popstate
+    // comes in both cases, and before hashchange.
+    traversed(state, from, to) {
+      forget();
+      historyState = { value: deserializeState(state) };
+      windowTarget.dispatchEvent(new (interfaceOf("PopStateEvent"))("popstate", { state: historyState.value }));
+      const page = (url) => url.split("#")[0];
+      if (from !== to && page(from) === page(to)) {
+        windowTarget.dispatchEvent(new (interfaceOf("HashChangeEvent"))("hashchange", { oldURL: from, newURL: to }));
+      }
     },
     pointerDown: (...args) => user().pointerDown(...args),
     pointerUp: (...args) => user().pointerUp(...args),

@@ -1,0 +1,23 @@
+RootWebArea "History" focused
+  heading "History" level=1
+    StaticText "History"
+  navigation
+    link "Jump to the section"
+      StaticText "Jump to the section"
+    StaticText " "
+    link "Another page"
+      StaticText "Another page"
+    StaticText " "
+    link "This page"
+      StaticText "This page"
+  form
+    LabelText
+      StaticText "Search "
+      textbox "Search" value="tea"
+        StaticText "tea"
+    button "Go"
+      StaticText "Go"
+  heading "The section" level=2
+    StaticText "The section"
+  paragraph
+    StaticText "Fragments lead here without loading anything."

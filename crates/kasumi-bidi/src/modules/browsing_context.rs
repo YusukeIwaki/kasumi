@@ -1,4 +1,4 @@
-use std::time::UNIX_EPOCH;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use kasumi_engine::{Clip, ContextInfo, NavigationInfo, NavigationWait};
 use serde_json::{Value, json};
@@ -72,6 +72,15 @@ pub fn dispatch(session: &mut Session, command: &str, params: &Value) -> Command
             };
             let png = session.engine.screenshot(id, document, clip)?;
             Ok(json!({ "data": base64(&png) }))
+        }
+        "traverseHistory" => {
+            let context = params::string(params, "context")?;
+            let delta = params
+                .get("delta")
+                .and_then(Value::as_i64)
+                .ok_or_else(|| BidiError::invalid_argument("\"delta\" must be an integer"))?;
+            session.engine.traverse_history(context, delta)?;
+            Ok(json!({}))
         }
         "close" => {
             session.engine.close_context(params::string(params, "context")?)?;
@@ -154,37 +163,58 @@ pub fn navigate(
 ) -> Result<(), BidiError> {
     let context = params::string(params, "context")?;
     let url = params::string(params, "url")?;
-    let wait = match params.get("wait").map(Value::as_str) {
-        None | Some(Some("none")) => NavigationWait::Started,
-        Some(Some("interactive")) => NavigationWait::Interactive,
-        Some(Some("complete")) => NavigationWait::Complete,
-        Some(_) => {
-            return Err(BidiError::invalid_argument(
-                "\"wait\" must be \"none\", \"interactive\" or \"complete\"",
-            ));
-        }
-    };
-    session.engine.navigate(context, url, wait, move |result| {
-        answer(match result {
-            Ok(navigation) => {
-                Ok(json!({ "navigation": navigation.navigation, "url": navigation.url }))
-            }
-            Err(error) => Err(error.into()),
-        });
-    });
+    let wait = readiness(params)?;
+    session.engine.navigate(context, url, wait, move |result| answer(navigate_result(result)));
     Ok(())
+}
+
+/// `browsingContext.reload`. Answers like `navigate`.
+pub fn reload(
+    session: &mut Session,
+    params: &Value,
+    answer: impl FnOnce(CommandResult) + Send + 'static,
+) -> Result<(), BidiError> {
+    let context = params::string(params, "context")?;
+    // There is no cache to ignore: every reload fetches the document.
+    if params.get("ignoreCache").is_some_and(|ignore| !ignore.is_boolean()) {
+        return Err(BidiError::invalid_argument("\"ignoreCache\" must be a boolean"));
+    }
+    let wait = readiness(params)?;
+    session.engine.reload(context, wait, move |result| answer(navigate_result(result)));
+    Ok(())
+}
+
+/// `browsingContext.ReadinessState`, the `wait` of a command that navigates.
+fn readiness(params: &Value) -> Result<NavigationWait, BidiError> {
+    match params.get("wait").map(Value::as_str) {
+        None | Some(Some("none")) => Ok(NavigationWait::Started),
+        Some(Some("interactive")) => Ok(NavigationWait::Interactive),
+        Some(Some("complete")) => Ok(NavigationWait::Complete),
+        Some(_) => Err(BidiError::invalid_argument(
+            "\"wait\" must be \"none\", \"interactive\" or \"complete\"",
+        )),
+    }
+}
+
+/// `browsingContext.NavigateResult`.
+fn navigate_result(result: kasumi_engine::Result<NavigationInfo>) -> CommandResult {
+    let navigation = result?;
+    Ok(json!({ "navigation": navigation.navigation, "url": navigation.url }))
 }
 
 /// `browsingContext.NavigationInfo`.
 pub fn navigation_info(navigation: &NavigationInfo) -> Value {
-    let timestamp =
-        navigation.at.duration_since(UNIX_EPOCH).map_or(0, |since| since.as_millis() as u64);
     json!({
         "context": navigation.context,
         "navigation": navigation.navigation,
-        "timestamp": timestamp,
+        "timestamp": timestamp(navigation.at),
         "url": navigation.url,
     })
+}
+
+/// Milliseconds since the epoch.
+pub fn timestamp(at: SystemTime) -> u64 {
+    at.duration_since(UNIX_EPOCH).map_or(0, |since| since.as_millis() as u64)
 }
 
 /// `browsingContext.Info` for a context as an event reports it: with its

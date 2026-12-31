@@ -3,13 +3,16 @@
 use kasumi_engine::Event;
 use serde_json::{Value, json};
 
-use crate::modules::browsing_context::{info, navigation_info};
+use crate::modules::browsing_context::{info, navigation_info, timestamp};
 
 /// Every event this implementation can emit.
 const EVENTS: &[&str] = &[
     "browsingContext.contextCreated",
     "browsingContext.contextDestroyed",
     "browsingContext.navigationStarted",
+    "browsingContext.navigationCommitted",
+    "browsingContext.fragmentNavigated",
+    "browsingContext.historyUpdated",
     "browsingContext.navigationFailed",
     "browsingContext.navigationAborted",
     "browsingContext.domContentLoaded",
@@ -34,6 +37,20 @@ pub fn to_bidi(event: &Event) -> (&'static str, Value) {
         Event::NavigationStarted(navigation) => {
             ("browsingContext.navigationStarted", navigation_info(navigation))
         }
+        Event::NavigationCommitted(navigation) => {
+            ("browsingContext.navigationCommitted", navigation_info(navigation))
+        }
+        Event::FragmentNavigated(navigation) => {
+            ("browsingContext.fragmentNavigated", navigation_info(navigation))
+        }
+        Event::HistoryUpdated(update) => (
+            "browsingContext.historyUpdated",
+            json!({
+                "context": update.context,
+                "timestamp": timestamp(update.at),
+                "url": update.url,
+            }),
+        ),
         Event::NavigationFailed(navigation) => {
             ("browsingContext.navigationFailed", navigation_info(navigation))
         }

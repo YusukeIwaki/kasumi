@@ -115,7 +115,8 @@ BiDi:
 - `browsingContext.navigate`(`http:`、`https:`(Linux と macOS / iOS)、`about:blank`。URL は WHATWG URL のパーサで読む。Chromium と同じく現在の文書を基準にはせず、相対 URL は `invalid argument`。IDNA、IPv6、`file:`、認証情報つきの URL は未対応で `unknown error`。期待値は `bun tools/url-capture.ts` で Chromium から採取する。リダイレクト、cookie は未対応。gzip と deflate の応答は展開する。本文は UTF-8 の HTML として解釈する(「外部クレート」の文字コードの項)。`wait` は仕様どおりで、省略時は `none`)
 - `script.evaluate` / `script.callFunction` / `script.disown` / `script.getRealms`(値の直列化は下の「スクリプトの値の受け渡し」。`awaitPromise: true` なら、スクリプトが作った Promise(Chromium と同じく `then` を持つもの全般)が決着するまで応答を待つ。待っているあいだも他のコマンドは処理される。文書がナビゲーションで入れ替わると `unknown error`、コンテキストが閉じられると `no such frame` で終わる。サンドボックスは未対応)
 - `browsingContext.getTree` は iframe の子コンテキストを入れ子で返す(下の「iframe」)
-- イベント: `browsingContext.contextCreated` / `browsingContext.contextDestroyed` / `navigationStarted` / `navigationFailed` / `navigationAborted` / `domContentLoaded` / `load`
+- `browsingContext.reload`(`ignoreCache` は受け取るだけ: キャッシュが無いので常に取り直す) / `browsingContext.traverseHistory`(下の「履歴」)
+- イベント: `browsingContext.contextCreated` / `browsingContext.contextDestroyed` / `navigationStarted` / `navigationCommitted` / `fragmentNavigated` / `historyUpdated` / `navigationFailed` / `navigationAborted` / `domContentLoaded` / `load`
 
 ## form の送信
 
@@ -125,6 +126,22 @@ BiDi:
 
 - 仕様と違って Chromium に合わせた点: ボタンの `formenctype` は `Content-Type` を決めるが、本文が text/plain の形になるのは form 自身の `enctype` も text/plain のときだけで、それ以外は urlencoded になる(multipart は別で、ボタンの指定どおり)。
 - 未対応: 送信前の入力の検証(`required` など)、`target`(常に同じコンテキストで開く)、ファイル、画像ボタンのクリック位置(0 を送る)、Enter キーなどによる暗黙の送信の一部。
+
+## 履歴
+
+コンテキストごとのセッション履歴は `runtime.rs` の `History` が持つ: エントリーの列(URL、`pushState` の状態、どの文書のものか)と現在位置。最初のエントリーは、コンテキストを作ったときの `about:blank`。文書は覚えておかない(bfcache は無い)。**戻る・進む・再読み込みは、そのエントリーの URL を GET で取り直す**(#27 の決定。軽さを優先)。
+
+- 文書を替える遷移(BiDi の `navigate`、リンク、form、`location` への代入)は、文書が届いたとき(`commit`)にエントリーを足す。`location.replace`、今と同じ URL への遷移、文書の `load` より前にスクリプトが始めた遷移は、足さずに今のエントリーを置き換える(Chromium と同じ)。
+- 文書を替えない変化は、スクリプトから見てその場で起きる: フラグメントだけの遷移と `history.pushState` / `replaceState` は、ホスト操作の中でページの URL と履歴の見え方(`js/history.rs` の `HistoryView`)を書き換え、何をしたか(`Move`)を残す。イベントループがそれを拾って `History` に反映し、イベントを出す(`follow_links`)。
+- `history.back()` / `forward()` / `go()` と `browsingContext.traverseHistory` は、行き先が同じ文書のエントリーなら文書をそのままにして `popstate`(フラグメントだけが違えば続けて `hashchange`)を起こし、別の文書なら取り直す。取り直した文書には、そのエントリーの状態が `history.state` として戻る。
+- BiDi のイベント: 文書を替える遷移は `navigationStarted` → `navigationCommitted` → `domContentLoaded` → `load`。フラグメントだけの遷移と、同じ文書の中の戻る・進むは `fragmentNavigated`。`pushState` / `replaceState` は `historyUpdated`。
+
+正しさは Chromium との一致で確かめる: `fixtures/nav-history` で `tests/bidi/history.cases.ts` の手順を両方で踏み、手順ごとに URL、`history.length`、`history.state`、文書に届いたイベント、BiDi のイベントを比べる(記録は `bun tools/history-capture.ts`。Chromium の側は、比べられるように bfcache を切って採る)。
+
+- 仕様と違って Chromium に合わせた点: フラグメントだけの遷移でも `popstate` が(`hashchange` より先に)起きる。`pushState` の URL が空文字列なら URL を変えない。`hashchange` は、フラグメント以外が同じ URL の間を動いたときだけ起きる。
+- Chromium と違う点: POST で届いた文書に戻るときも GET で取り直す(Chromium は再送信を確かめる)。`load` より前の遷移は、利用者のクリックによるものでもエントリーを置き換える(Chromium はスクリプトが始めたものだけ)。`browsingContext.reload` の引数が不正なら、仕様どおり何もせず `invalid argument`(Chromium は再読み込みしてからエラーを返す)。
+- `pushState` の状態は文書より長生きするので、文字列にして持つ(プレリュードの `serializeState`)。JSON で書けるものに加えて `undefined`、`NaN` など、`Date`、`Map`、`Set`、`BigInt` は元どおりに戻る。循環は `DataCloneError`、それ以外のクラスのオブジェクトはただのオブジェクトになる。
+- 未対応: `pageshow` / `pagehide` / `beforeunload` / `unload`、Navigation API(`window.navigation`)、`history.scrollRestoration` の効果(スクロールが無いので覚えるだけ)、iframe の中の遷移を親の履歴に入れること(iframe は自分の履歴を持つ)。
 
 ## リダイレクト
 

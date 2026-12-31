@@ -76,6 +76,10 @@ impl Url {
         format!("{}://{}", self.scheme, self.authority())
     }
 
+    pub fn fragment(&self) -> Option<&str> {
+        self.fragment.as_deref()
+    }
+
     /// The URL without its fragment.
     pub fn without_fragment(&self) -> &str {
         match &self.fragment {

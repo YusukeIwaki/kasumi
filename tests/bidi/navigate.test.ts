@@ -59,7 +59,7 @@ test("navigate to a 404 page succeeds", async () => {
   expect(await currentUrl()).toBe(`${server.origin}/missing`);
 });
 
-test("subscribed clients receive navigationStarted, domContentLoaded and load in order", async () => {
+test("subscribed clients receive navigationStarted, navigationCommitted, domContentLoaded and load in order", async () => {
   await kasumi.bidi.send("session.subscribe", { events: ["browsingContext"] });
   const url = `${server.origin}/length`;
   const before = Date.now();
@@ -68,6 +68,7 @@ test("subscribed clients receive navigationStarted, domContentLoaded and load in
 
   expect(kasumi.bidi.events.map((event) => event.method)).toEqual([
     "browsingContext.navigationStarted",
+    "browsingContext.navigationCommitted",
     "browsingContext.domContentLoaded",
     "browsingContext.load",
   ]);
@@ -114,4 +115,47 @@ test("navigate to about:blank succeeds without a request", async () => {
   await navigate("about:blank");
   expect(requests).toHaveLength(0);
   expect(await currentUrl()).toBe("about:blank");
+});
+
+// What reload and traverseHistory do to the document and the history is
+// compared with Chromium in history.test.ts. These are the answers the
+// specification gives and Chromium does not (it reloads before it refuses).
+
+test("reload answers like navigate, with a navigation of its own", async () => {
+  const first = await navigate(`${server.origin}/length`, "complete");
+  const again = await kasumi.bidi.send("browsingContext.reload", { context, wait: "complete" });
+  expect(again.url).toBe(`${server.origin}/length`);
+  expect(again.navigation).not.toBe(first.navigation);
+});
+
+test("reload rejects what it does not understand, and reloads nothing", async () => {
+  await navigate(`${server.origin}/length`, "complete");
+  await kasumi.bidi.send("session.subscribe", { events: ["browsingContext"] });
+  for (const params of [{ wait: "sometime" }, { ignoreCache: "yes" }]) {
+    const error = await kasumi.bidi.send("browsingContext.reload", { context, ...params }).catch((e) => e);
+    expect(error.code).toBe("invalid argument");
+  }
+  expect(kasumi.bidi.events).toEqual([]);
+});
+
+test("reload and traverseHistory in an unknown context fail with no such frame", async () => {
+  for (const [command, params] of [
+    ["reload", {}],
+    ["traverseHistory", { delta: -1 }],
+  ] as const) {
+    const error = await kasumi.bidi.send(`browsingContext.${command}`, { context: "nope", ...params }).catch((e) => e);
+    expect(error.code).toBe("no such frame");
+  }
+});
+
+test("traverseHistory rejects a delta that is not an integer", async () => {
+  for (const delta of [undefined, "1", 0.5]) {
+    const error = await kasumi.bidi.send("browsingContext.traverseHistory", { context, delta }).catch((e) => e);
+    expect(error.code).toBe("invalid argument");
+  }
+});
+
+test("traverseHistory beyond the history fails with no such history entry", async () => {
+  const error = await kasumi.bidi.send("browsingContext.traverseHistory", { context, delta: 1 }).catch((e) => e);
+  expect(error.code).toBe("no such history entry");
 });

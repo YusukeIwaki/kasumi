@@ -141,6 +141,10 @@ impl Session {
             let answer = self.answer_later(id);
             return modules::browsing_context::navigate(self, params, answer).map(|()| None);
         }
+        if method == "browsingContext.reload" {
+            let answer = self.answer_later(id);
+            return modules::browsing_context::reload(self, params, answer).map(|()| None);
+        }
         if method == "script.evaluate" || method == "script.callFunction" {
             let answer = Box::new(self.answer_later(id));
             return match name {

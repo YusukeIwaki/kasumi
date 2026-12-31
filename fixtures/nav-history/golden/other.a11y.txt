@@ -1,0 +1,6 @@
+RootWebArea "Other" focused
+  heading "Another page" level=1
+    StaticText "Another page"
+  paragraph
+    link "Back to the first page"
+      StaticText "Back to the first page"

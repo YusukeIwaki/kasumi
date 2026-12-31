@@ -67,6 +67,14 @@ pub struct NavigationInfo {
     pub at: SystemTime,
 }
 
+/// A change of a context's history that is not a navigation.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HistoryInfo {
+    pub context: ContextId,
+    pub url: String,
+    pub at: SystemTime,
+}
+
 /// Something the user does with the mouse.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum PointerAction {
@@ -107,6 +115,13 @@ pub enum Event {
     ContextCreated(ContextInfo),
     ContextDestroyed(ContextInfo),
     NavigationStarted(NavigationInfo),
+    /// The context shows the document of the navigation from now on.
+    NavigationCommitted(NavigationInfo),
+    /// The context moved within its document: to a fragment, or to another
+    /// entry of the history that belongs to the same document.
+    FragmentNavigated(NavigationInfo),
+    /// A script changed the history without navigating (`history.pushState`).
+    HistoryUpdated(HistoryInfo),
     NavigationFailed(NavigationInfo),
     /// The navigation was given up before `load`, for another one.
     NavigationAborted(NavigationInfo),
@@ -123,6 +138,8 @@ pub enum EngineError {
     NavigationFailed(String),
     /// The navigation was given up: another one started, or the context closed.
     NavigationAborted,
+    /// The history of the context does not reach that far.
+    NoSuchHistoryEntry(i64),
     /// The context's current document has no node with that number.
     NoSuchNode(u64),
     /// A point outside the document, or an element that is not laid out.
@@ -142,6 +159,9 @@ impl std::fmt::Display for EngineError {
             EngineError::InvalidUrl(reason) => write!(f, "invalid URL: {reason}"),
             EngineError::NavigationFailed(reason) => write!(f, "navigation failed: {reason}"),
             EngineError::NavigationAborted => f.write_str("navigation aborted"),
+            EngineError::NoSuchHistoryEntry(delta) => {
+                write!(f, "the history has no entry {delta} steps from the current one")
+            }
             EngineError::NoSuchNode(node) => write!(f, "no such node: {node}"),
             EngineError::OutOfBounds => f.write_str("the target is outside the document"),
             EngineError::DocumentUnloaded => {
@@ -246,6 +266,27 @@ impl Engine {
         if let Err(runtime::Request::Navigate(.., done)) = self.send(request) {
             done(Err(EngineError::Stopped));
         }
+    }
+
+    /// Reloads the context's document. `done` is called as for [`navigate`].
+    ///
+    /// [`navigate`]: Engine::navigate
+    pub fn reload(
+        &self,
+        id: &str,
+        wait: NavigationWait,
+        done: impl FnOnce(Result<NavigationInfo>) + Send + 'static,
+    ) {
+        let request = runtime::Request::Reload(id.to_owned(), wait, Box::new(done));
+        if let Err(runtime::Request::Reload(.., done)) = self.send(request) {
+            done(Err(EngineError::Stopped));
+        }
+    }
+
+    /// Moves the context `delta` entries through its history (negative:
+    /// back) and returns at once; the events tell how the move goes.
+    pub fn traverse_history(&self, id: &str, delta: i64) -> Result<()> {
+        self.call(|reply| runtime::Request::Traverse(id.to_owned(), delta, reply))?
     }
 
     /// The accessibility tree of the context's current document.

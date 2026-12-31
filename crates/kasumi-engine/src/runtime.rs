@@ -15,15 +15,15 @@ use kasumi_js::Context as JsContext;
 use kasumi_tls::{Reactor, Waker};
 
 use crate::dom::{Document, NodeData, NodeId};
-use crate::js::{self, Page, Stylesheet};
+use crate::js::{self, HistoryView, Move, Page, Stylesheet};
 use crate::net::encoding;
 use crate::net::fetch::{Allowance, Exposure, Fetch, Redirect};
 use crate::net::http::{Client, RequestId, Response};
 use crate::net::url::{self, Url, UrlError};
 use crate::style::AuthorStyles;
 use crate::{
-    AxNode, ContextId, ContextInfo, EngineError, Event, HelperCall, JsValue, KeyAction,
-    NavigationInfo, NavigationWait, PointerAction, Result, a11y, html, layout, paint,
+    AxNode, ContextId, ContextInfo, EngineError, Event, HelperCall, HistoryInfo, JsValue,
+    KeyAction, NavigationInfo, NavigationWait, PointerAction, Result, a11y, html, layout, paint,
 };
 
 /// Receives every event. Returns `false` once it is no longer interested.
@@ -39,6 +39,8 @@ pub(crate) enum Request {
     Contexts(Sender<Vec<ContextInfo>>),
     Context(Lookup, Sender<Result<ContextInfo>>),
     Navigate(ContextId, String, NavigationWait, NavigationReply),
+    Reload(ContextId, NavigationWait, NavigationReply),
+    Traverse(ContextId, i64, Sender<Result<()>>),
     AccessibilityTree(ContextId, Sender<Result<AxNode>>),
     Screenshot(ContextId, bool, Option<crate::Clip>, Sender<Result<Vec<u8>>>),
     Pointer(ContextId, Vec<PointerAction>, Sender<Result<()>>),
@@ -137,6 +139,8 @@ impl Request {
             | Request::Context(..) => None,
             Request::CloseContext(id, _)
             | Request::Navigate(id, ..)
+            | Request::Reload(id, ..)
+            | Request::Traverse(id, ..)
             | Request::AccessibilityTree(id, _)
             | Request::Screenshot(id, ..)
             | Request::Pointer(id, ..)
@@ -155,6 +159,7 @@ struct BrowsingContext {
     page: Rc<RefCell<Page>>,
     /// The navigation under way, from its start until `load`.
     navigation: Option<Navigation>,
+    history: History,
     /// Where the mouse pointer is, and which of its buttons are down.
     pointer: (f64, f64),
     buttons: Vec<u8>,
@@ -207,6 +212,64 @@ impl FrameSource {
             FrameSource::Blank => "about:blank".into(),
         }
     }
+}
+
+/// The session history of a context (HTML §7.4.1): the documents it has
+/// shown, and the entries scripts have added to them. A document is not kept
+/// when the context leaves it; going back fetches it again.
+struct History {
+    entries: Vec<Entry>,
+    /// The entry the context shows.
+    index: usize,
+}
+
+struct Entry {
+    /// `None`: about:blank.
+    url: Option<Url>,
+    /// What `history.pushState` stored, as the prelude serialized it.
+    state: Option<String>,
+    /// Entries with the same number belong to one document: moving between
+    /// them loads nothing.
+    document: u64,
+}
+
+impl Entry {
+    fn href(&self) -> String {
+        self.url.as_ref().map_or("about:blank".to_owned(), |url| url.href.clone())
+    }
+}
+
+impl History {
+    fn current(&self) -> &Entry {
+        &self.entries[self.index]
+    }
+
+    /// Adds an entry after the current one, in place of what was ahead.
+    fn push(&mut self, entry: Entry) {
+        self.entries.truncate(self.index + 1);
+        self.entries.push(entry);
+        self.index += 1;
+    }
+
+    fn view(&self) -> HistoryView {
+        HistoryView {
+            index: self.index,
+            length: self.entries.len(),
+            state: self.current().state.clone(),
+        }
+    }
+}
+
+/// What a navigation does to the history when its document arrives.
+#[derive(Clone, Copy, PartialEq)]
+enum Handling {
+    /// A new entry after the current one.
+    Push,
+    /// The new document takes the place of the current entry.
+    Replace,
+    /// The document is fetched again for the entry at this position, which
+    /// keeps its state: going back or forward, or reloading.
+    Traverse(usize),
 }
 
 /// Where a navigation leads.
@@ -267,6 +330,7 @@ struct Navigation {
     /// told. `None` once they have been.
     waiting: Option<(NavigationWait, NavigationReply)>,
     stage: Stage,
+    handling: Handling,
 }
 
 impl Navigation {
@@ -463,6 +527,16 @@ impl Runtime {
                 let _ = reply.send(self.lookup(&by));
             }
             Request::Navigate(id, url, wait, reply) => self.navigate(&id, &url, wait, reply),
+            Request::Reload(id, wait, reply) => match self.context(&id) {
+                Ok(context) => {
+                    let index = context.history.index;
+                    self.revisit(&id, index, wait, reply);
+                }
+                Err(error) => reply(Err(error)),
+            },
+            Request::Traverse(id, delta, reply) => {
+                let _ = reply.send(self.traverse(&id, delta));
+            }
             Request::AccessibilityTree(id, reply) => match self.styles(&id) {
                 Ok(Some(author)) => {
                     let _ = reply.send(self.context(&id).map(|context| {
@@ -833,6 +907,10 @@ impl Runtime {
             js,
             page,
             navigation: None,
+            history: History {
+                entries: vec![Entry { url: None, state: None, document: self.next_realm }],
+                index: 0,
+            },
             pointer: (0.0, 0.0),
             buttons: Vec::new(),
             keys: Vec::new(),
@@ -1077,6 +1155,10 @@ impl Runtime {
             js,
             page,
             navigation: None,
+            history: History {
+                entries: vec![Entry { url: None, state: None, document: self.next_realm }],
+                index: 0,
+            },
             pointer: (0.0, 0.0),
             buttons: Vec::new(),
             keys: Vec::new(),
@@ -1095,7 +1177,9 @@ impl Runtime {
         if let Ok(context) = self.context(id) {
             context.waking = true;
         }
-        self.start_navigation(id, target, NavigationWait::Started, Box::new(|_| {}));
+        // What an iframe shows first takes the place of its blank document.
+        let started = NavigationWait::Started;
+        self.start_navigation(id, target, Handling::Replace, started, Box::new(|_| {}));
     }
 
     /// The context's navigation has ended, one way or another: what waited
@@ -1151,17 +1235,131 @@ impl Runtime {
                 return reply(Err(EngineError::NavigationFailed(reason)));
             }
         };
-        self.start_navigation(id, target, wait, reply);
+        let Ok(context) = self.context(id) else { return };
+        if let Target::Fetch(target) = &target {
+            // To a fragment of the document that is shown: nothing is loaded.
+            let mut page = context.page.borrow_mut();
+            if page.is_fragment_of_document(target) {
+                page.go_to_fragment(target.clone(), false);
+                let moved = page.moves.pop();
+                drop(page);
+                if let Some(Move::Fragment { replace, from, to }) = moved {
+                    reply(Ok(self.fragment_navigated(id, replace, &from, to)));
+                }
+                return;
+            }
+        }
+        // Navigating to the URL that is shown replaces its entry, as in Chromium.
+        let handling = match &target {
+            Target::Fetch(target) if context.history.current().href() == target.href => {
+                Handling::Replace
+            }
+            _ => Handling::Push,
+        };
+        self.start_navigation(id, target, handling, wait, reply);
+    }
+
+    /// Fetches the document of the history entry at `index` again and shows
+    /// it for that entry.
+    fn revisit(&mut self, id: &str, index: usize, wait: NavigationWait, reply: NavigationReply) {
+        let Ok(context) = self.context(id) else { return };
+        let target = match &context.history.entries[index].url {
+            Some(url) => Target::Fetch(url.clone()),
+            None => Target::Inline { url: "about:blank".into(), base: None, source: String::new() },
+        };
+        self.start_navigation(id, target, Handling::Traverse(index), wait, reply);
+    }
+
+    /// Moves `delta` entries through the context's history.
+    fn traverse(&mut self, id: &str, delta: i64) -> Result<()> {
+        let context = self.context(id)?;
+        let history = &mut context.history;
+        let index = (history.index as i64)
+            .checked_add(delta)
+            .filter(|index| (0..history.entries.len() as i64).contains(index));
+        let Some(index) = index.map(|index| index as usize) else {
+            return Err(EngineError::NoSuchHistoryEntry(delta));
+        };
+        if delta == 0 {
+            return Ok(());
+        }
+        if history.entries[index].document != history.current().document {
+            self.revisit(id, index, NavigationWait::Started, Box::new(|_| {}));
+            return Ok(());
+        }
+        // Another entry of the same document: it stays, and is told.
+        history.index = index;
+        let entry = history.current();
+        let (url, state) = (entry.url.clone(), entry.state.clone());
+        let view = history.view();
+        let from = {
+            let mut page = context.page.borrow_mut();
+            let from = page.href();
+            page.url = url;
+            page.history = view;
+            from
+        };
+        let to = context.history.current().href();
+        context.info.url = to.clone();
+        let info = self.next_navigation_info(id, &to);
+        self.emit(Event::FragmentNavigated(info));
+        self.traversed(id, state.as_deref(), &from, &to);
+        Ok(())
+    }
+
+    /// A navigation that is over as soon as it has begun.
+    fn next_navigation_info(&mut self, id: &str, url: &str) -> NavigationInfo {
+        self.next_navigation += 1;
+        NavigationInfo {
+            context: id.to_owned(),
+            navigation: format!("navigation-{}", self.next_navigation),
+            url: url.to_owned(),
+            at: SystemTime::now(),
+        }
+    }
+
+    /// Tells the context's document that it is shown for another entry of
+    /// the history now (`popstate`, `hashchange`).
+    fn traversed(&mut self, id: &str, state: Option<&str>, from: &str, to: &str) {
+        let Ok(context) = self.context(id) else { return };
+        let state = state.map_or("null".to_owned(), js_string);
+        context.fire("traversed", &format!("{state}, {}, {}", js_string(from), js_string(to)));
+    }
+
+    /// The page has navigated to a fragment of its document: the history
+    /// follows, and the document and whoever listens are told.
+    fn fragment_navigated(
+        &mut self,
+        id: &str,
+        replace: bool,
+        from: &str,
+        to: Url,
+    ) -> NavigationInfo {
+        let href = to.href.clone();
+        if let Ok(context) = self.context(id) {
+            let document = context.history.current().document;
+            let entry = Entry { url: Some(to), state: None, document };
+            match replace {
+                true => context.history.entries[context.history.index] = entry,
+                false => context.history.push(entry),
+            }
+            context.info.url = href.clone();
+        }
+        let info = self.next_navigation_info(id, &href);
+        self.emit(Event::FragmentNavigated(info.clone()));
+        self.traversed(id, None, from, &href);
+        info
     }
 
     fn start_navigation(
         &mut self,
         id: &str,
         target: Target,
+        handling: Handling,
         wait: NavigationWait,
         reply: NavigationReply,
     ) {
-        self.abort_navigation(id);
+        let previous = self.context(id).ok().and_then(|context| context.navigation.take());
 
         self.next_navigation += 1;
         let mut navigation = Navigation {
@@ -1172,9 +1370,14 @@ impl Runtime {
             },
             waiting: Some((wait, reply)),
             stage: Stage::Requested(None),
+            handling,
         };
         let info = navigation.info(id);
         self.emit(Event::NavigationStarted(info.clone()));
+        // The navigation that was under way gives way to this one.
+        if let Some(previous) = previous {
+            self.abort(id, previous);
+        }
         navigation.reached(NavigationWait::Started, &info);
 
         match target {
@@ -1208,10 +1411,7 @@ impl Runtime {
     }
 
     /// Gives up the context's navigation, if one is under way.
-    fn abort_navigation(&mut self, id: &str) {
-        let Some(navigation) = self.context(id).ok().and_then(|c| c.navigation.take()) else {
-            return;
-        };
+    fn abort(&mut self, id: &str, navigation: Navigation) {
         self.cancel_fetches(id);
         self.emit(Event::NavigationAborted(navigation.info(id)));
         if let Some((_, reply)) = navigation.waiting {
@@ -1374,9 +1574,34 @@ impl Runtime {
         let mut parser = html::Parser::new(source);
         let mut page = Page { url: target, ..Page::default() };
         std::mem::swap(parser.document_mut(), &mut page.document);
+        // The history takes the document in.
+        let history = &mut context.history;
+        let entry = Entry { url: page.url.clone(), state: None, document: realm_id };
+        match navigation.handling {
+            Handling::Push => history.push(entry),
+            Handling::Replace => history.entries[history.index] = entry,
+            Handling::Traverse(index) => {
+                // The entries scripts added to the document that was shown
+                // for this entry belong to the new one now.
+                let old = history.entries[index].document;
+                let same = |entry: &Entry| entry.document == old;
+                let first = (0..index).rev().take_while(|at| same(&history.entries[*at])).last();
+                let last = (index..history.entries.len())
+                    .take_while(|at| same(&history.entries[*at]))
+                    .last();
+                for entry in &mut history.entries[first.unwrap_or(index)..=last.unwrap_or(index)] {
+                    entry.document = realm_id;
+                }
+                history.entries[index].url = entry.url;
+                history.index = index;
+            }
+        }
+        page.history = history.view();
         navigation.stage = Stage::Parsing { parser, blocked: false };
         context.info.url = navigation.url.clone();
+        let info = navigation.info(id);
         context.show(page, realm_id);
+        self.emit(Event::NavigationCommitted(info));
         self.retry_parked();
         self.advance(id);
     }
@@ -1404,7 +1629,15 @@ impl Runtime {
             let prepared = prepare_script(&context.page.borrow(), script);
             match prepared {
                 None => {}
-                Some(Script::Inline(code)) => context.evaluate(&code),
+                Some(Script::Inline(code)) => {
+                    context.evaluate(&code);
+                    if context.page.borrow().follow.is_some() {
+                        // The script navigates away: the rest of the document
+                        // is not needed. `follow_links` takes it from here.
+                        context.navigation = Some(navigation);
+                        return;
+                    }
+                }
                 Some(Script::External { url, defer: false }) => {
                     let request = self.client.get(&url);
                     let load = Load::new(id.to_owned(), Purpose::BlockingScript, url);
@@ -1514,14 +1747,51 @@ impl Runtime {
         Ok(())
     }
 
-    /// Starts the navigations that links asked for.
+    /// Carries out what scripts have done to the history, and starts the
+    /// navigations that links, forms and scripts asked for.
     fn follow_links(&mut self) {
-        let followed: Vec<(ContextId, Target)> = self
+        // Telling a document that it moved may make it move again.
+        for _ in 0..8 {
+            let moved: Vec<(ContextId, Vec<Move>)> = self
+                .contexts
+                .iter()
+                .filter_map(|context| {
+                    let moves = std::mem::take(&mut context.page.borrow_mut().moves);
+                    (!moves.is_empty()).then(|| (context.info.id.clone(), moves))
+                })
+                .collect();
+            if moved.is_empty() {
+                break;
+            }
+            for (id, moves) in moved {
+                for step in moves {
+                    self.record(&id, step);
+                }
+            }
+        }
+        for context in &self.contexts {
+            let mut page = context.page.borrow_mut();
+            if !page.moves.is_empty() {
+                // More than that waits for the next turn of the loop.
+                page.wake_at(Instant::now());
+            }
+        }
+
+        let followed: Vec<(ContextId, Target, Handling)> = self
             .contexts
             .iter()
             .filter_map(|context| {
                 let mut page = context.page.borrow_mut();
                 let submission = page.follow.take()?;
+                // Like Chromium, a document that leaves before it has loaded
+                // leaves no entry behind, and neither does one that is
+                // asked for again.
+                let again = submission.post.is_none()
+                    && page.url.as_ref().is_some_and(|url| url.href == submission.url.href);
+                let handling = match submission.replace || context.navigation.is_some() || again {
+                    true => Handling::Replace,
+                    false => Handling::Push,
+                };
                 // A document without a URL of its own says nothing about itself.
                 let target = match &page.url {
                     Some(referrer) => {
@@ -1531,11 +1801,43 @@ impl Runtime {
                     }
                     None => Target::Fetch(submission.url),
                 };
-                Some((context.info.id.clone(), target))
+                Some((context.info.id.clone(), target, handling))
             })
             .collect();
-        for (id, target) in followed {
-            self.start_navigation(&id, target, NavigationWait::Started, Box::new(|_| {}));
+        for (id, target, handling) in followed {
+            self.start_navigation(&id, target, handling, NavigationWait::Started, Box::new(|_| {}));
+        }
+    }
+
+    /// Brings the context's history up to date with what a script of its
+    /// document did.
+    fn record(&mut self, id: &str, step: Move) {
+        match step {
+            Move::State { replace, url, state } => {
+                let Ok(context) = self.context(id) else { return };
+                let document = context.history.current().document;
+                let entry = Entry { url, state, document };
+                let href = entry.href();
+                match replace {
+                    true => context.history.entries[context.history.index] = entry,
+                    false => context.history.push(entry),
+                }
+                context.info.url = href.clone();
+                let info = HistoryInfo { context: id.to_owned(), url: href, at: SystemTime::now() };
+                self.emit(Event::HistoryUpdated(info));
+            }
+            Move::Fragment { replace, from, to } => {
+                self.fragment_navigated(id, replace, &from, to);
+            }
+            Move::Go(0) => {
+                let Ok(context) = self.context(id) else { return };
+                let index = context.history.index;
+                self.revisit(id, index, NavigationWait::Started, Box::new(|_| {}));
+            }
+            // Beyond the ends of the history there is nowhere to go.
+            Move::Go(delta) => {
+                let _ = self.traverse(id, delta);
+            }
         }
     }
 

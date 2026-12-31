@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>History</title>
+<style>
+  body { font: 16px/1.5 sans-serif; margin: 24px; }
+  nav a { margin-right: 16px; }
+  section { margin-top: 24px; padding: 16px; background: #e8eef7; }
+</style>
+<script src="log.js"></script>
+</head>
+<body>
+<h1>History</h1>
+<nav>
+  <a id="to-section" href="#section">Jump to the section</a>
+  <a id="to-other" href="other.html">Another page</a>
+  <a id="to-here" href="index.html">This page</a>
+</nav>
+<form id="search" action="other.html">
+  <label>Search <input name="q" value="tea"></label>
+  <button id="search-go">Go</button>
+</form>
+<section id="section">
+  <h2>The section</h2>
+  <p>Fragments lead here without loading anything.</p>
+</section>
+</body>
+</html>

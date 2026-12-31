@@ -8,6 +8,7 @@ pub enum ErrorCode {
     MoveTargetOutOfBounds,
     NoSuchFrame,
     NoSuchHandle,
+    NoSuchHistoryEntry,
     NoSuchNode,
     SessionNotCreated,
     UnableToCaptureScreen,
@@ -25,6 +26,7 @@ impl ErrorCode {
             ErrorCode::MoveTargetOutOfBounds => "move target out of bounds",
             ErrorCode::NoSuchFrame => "no such frame",
             ErrorCode::NoSuchHandle => "no such handle",
+            ErrorCode::NoSuchHistoryEntry => "no such history entry",
             ErrorCode::NoSuchNode => "no such node",
             ErrorCode::SessionNotCreated => "session not created",
             ErrorCode::UnableToCaptureScreen => "unable to capture screen",
@@ -58,6 +60,7 @@ impl From<kasumi_engine::EngineError> for BidiError {
             kasumi_engine::EngineError::InvalidUrl(_) => ErrorCode::InvalidArgument,
             kasumi_engine::EngineError::DocumentUnloaded => ErrorCode::UnknownError,
             kasumi_engine::EngineError::NoSuchNode(_) => ErrorCode::NoSuchNode,
+            kasumi_engine::EngineError::NoSuchHistoryEntry(_) => ErrorCode::NoSuchHistoryEntry,
             kasumi_engine::EngineError::OutOfBounds => ErrorCode::MoveTargetOutOfBounds,
             kasumi_engine::EngineError::NothingToCapture => ErrorCode::UnableToCaptureScreen,
             kasumi_engine::EngineError::NavigationFailed(_)

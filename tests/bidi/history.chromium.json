@@ -1,0 +1,1687 @@
+{
+  "chromium": "Chrome/159.0.8154.112/@320e043c27115e490236803d38a3bac84239eff5",
+  "cases": [
+    {
+      "name": "pushState adds an entry, back and forward move between them",
+      "steps": [
+        {
+          "answer": {
+            "navigation": "n1",
+            "url": "/index.html"
+          },
+          "url": "/index.html",
+          "title": "History",
+          "length": 2,
+          "state": null,
+          "log": [],
+          "events": [
+            "navigationStarted /index.html n1",
+            "navigationCommitted /index.html n1",
+            "domContentLoaded /index.html n1",
+            "load /index.html n1"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/index.html?page=1",
+          "title": "History",
+          "length": 3,
+          "state": {
+            "page": 1
+          },
+          "log": [],
+          "events": [
+            "historyUpdated /index.html?page=1 null"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/index.html?page=2",
+          "title": "History",
+          "length": 4,
+          "state": {
+            "page": 2
+          },
+          "log": [],
+          "events": [
+            "historyUpdated /index.html?page=2 null"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/index.html?page=1",
+          "title": "History",
+          "length": 4,
+          "state": {
+            "page": 1
+          },
+          "log": [
+            "popstate {\"page\":1} at /index.html?page=1"
+          ],
+          "events": [
+            "fragmentNavigated /index.html?page=1 n2"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/index.html",
+          "title": "History",
+          "length": 4,
+          "state": null,
+          "log": [
+            "popstate null at /index.html"
+          ],
+          "events": [
+            "fragmentNavigated /index.html n3"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/index.html?page=1",
+          "title": "History",
+          "length": 4,
+          "state": {
+            "page": 1
+          },
+          "log": [
+            "popstate {\"page\":1} at /index.html?page=1"
+          ],
+          "events": [
+            "fragmentNavigated /index.html?page=1 n4"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "pushState after going back drops the entries ahead",
+      "steps": [
+        {
+          "answer": {
+            "navigation": "n1",
+            "url": "/index.html"
+          },
+          "url": "/index.html",
+          "title": "History",
+          "length": 2,
+          "state": null,
+          "log": [],
+          "events": [
+            "navigationStarted /index.html n1",
+            "navigationCommitted /index.html n1",
+            "domContentLoaded /index.html n1",
+            "load /index.html n1"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/index.html?a",
+          "title": "History",
+          "length": 3,
+          "state": 1,
+          "log": [],
+          "events": [
+            "historyUpdated /index.html?a null"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/index.html?b",
+          "title": "History",
+          "length": 4,
+          "state": 2,
+          "log": [],
+          "events": [
+            "historyUpdated /index.html?b null"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/index.html",
+          "title": "History",
+          "length": 4,
+          "state": null,
+          "log": [
+            "popstate null at /index.html"
+          ],
+          "events": [
+            "fragmentNavigated /index.html n2"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/index.html?c",
+          "title": "History",
+          "length": 3,
+          "state": 3,
+          "log": [],
+          "events": [
+            "historyUpdated /index.html?c null"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/index.html?c",
+          "title": "History",
+          "length": 3,
+          "state": 3,
+          "log": [],
+          "events": []
+        }
+      ]
+    },
+    {
+      "name": "replaceState changes the entry in place",
+      "steps": [
+        {
+          "answer": {
+            "navigation": "n1",
+            "url": "/index.html"
+          },
+          "url": "/index.html",
+          "title": "History",
+          "length": 2,
+          "state": null,
+          "log": [],
+          "events": [
+            "navigationStarted /index.html n1",
+            "navigationCommitted /index.html n1",
+            "domContentLoaded /index.html n1",
+            "load /index.html n1"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/elsewhere?x#y",
+          "title": "History",
+          "length": 2,
+          "state": {
+            "replaced": true
+          },
+          "log": [],
+          "events": [
+            "historyUpdated /elsewhere?x#y null"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/elsewhere?x#y",
+          "title": "History",
+          "length": 3,
+          "state": null,
+          "log": [],
+          "events": [
+            "historyUpdated /elsewhere?x#y null"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/elsewhere?x#y",
+          "title": "History",
+          "length": 3,
+          "state": {
+            "replaced": true
+          },
+          "log": [
+            "popstate {\"replaced\":true} at /elsewhere?x#y"
+          ],
+          "events": [
+            "fragmentNavigated /elsewhere?x#y n2"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "pushState: what it accepts",
+      "steps": [
+        {
+          "answer": {
+            "navigation": "n1",
+            "url": "/index.html"
+          },
+          "url": "/index.html",
+          "title": "History",
+          "length": 2,
+          "state": null,
+          "log": [],
+          "events": [
+            "navigationStarted /index.html n1",
+            "navigationCommitted /index.html n1",
+            "domContentLoaded /index.html n1",
+            "load /index.html n1"
+          ]
+        },
+        {
+          "answer": "throws SecurityError",
+          "url": "/index.html",
+          "title": "History",
+          "length": 2,
+          "state": null,
+          "log": [],
+          "events": []
+        },
+        {
+          "answer": "throws DataCloneError",
+          "url": "/index.html",
+          "title": "History",
+          "length": 2,
+          "state": null,
+          "log": [],
+          "events": []
+        },
+        {
+          "answer": "ok",
+          "url": "/index.html#in-place",
+          "title": "History",
+          "length": 3,
+          "state": {
+            "nested": [
+              1,
+              "two",
+              null,
+              {
+                "three": true
+              }
+            ]
+          },
+          "log": [],
+          "events": [
+            "historyUpdated /index.html#in-place null"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/index.html#in-place",
+          "title": "History",
+          "length": 3,
+          "state": null,
+          "log": [],
+          "events": [
+            "historyUpdated /index.html#in-place null"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "location.hash: a fragment navigation",
+      "steps": [
+        {
+          "answer": {
+            "navigation": "n1",
+            "url": "/index.html"
+          },
+          "url": "/index.html",
+          "title": "History",
+          "length": 2,
+          "state": null,
+          "log": [],
+          "events": [
+            "navigationStarted /index.html n1",
+            "navigationCommitted /index.html n1",
+            "domContentLoaded /index.html n1",
+            "load /index.html n1"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/index.html#section",
+          "title": "History",
+          "length": 3,
+          "state": null,
+          "log": [
+            "popstate null at /index.html#section",
+            "hashchange /index.html -> /index.html#section"
+          ],
+          "events": [
+            "fragmentNavigated /index.html#section n2"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/index.html#section",
+          "title": "History",
+          "length": 3,
+          "state": null,
+          "log": [],
+          "events": []
+        },
+        {
+          "answer": "ok",
+          "url": "/index.html#",
+          "title": "History",
+          "length": 4,
+          "state": null,
+          "log": [
+            "popstate null at /index.html",
+            "hashchange /index.html#section -> /index.html#"
+          ],
+          "events": [
+            "fragmentNavigated /index.html# n3"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/index.html#section",
+          "title": "History",
+          "length": 4,
+          "state": null,
+          "log": [
+            "popstate null at /index.html#section",
+            "hashchange /index.html# -> /index.html#section"
+          ],
+          "events": [
+            "fragmentNavigated /index.html#section n4"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a link to a fragment",
+      "steps": [
+        {
+          "answer": {
+            "navigation": "n1",
+            "url": "/index.html"
+          },
+          "url": "/index.html",
+          "title": "History",
+          "length": 2,
+          "state": null,
+          "log": [],
+          "events": [
+            "navigationStarted /index.html n1",
+            "navigationCommitted /index.html n1",
+            "domContentLoaded /index.html n1",
+            "load /index.html n1"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/index.html#section",
+          "title": "History",
+          "length": 3,
+          "state": null,
+          "log": [
+            "popstate null at /index.html#section",
+            "hashchange /index.html -> /index.html#section"
+          ],
+          "events": [
+            "fragmentNavigated /index.html#section n2"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/index.html#section",
+          "title": "History",
+          "length": 3,
+          "state": null,
+          "log": [
+            "popstate null at /index.html#section"
+          ],
+          "events": [
+            "fragmentNavigated /index.html#section n3"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/index.html",
+          "title": "History",
+          "length": 3,
+          "state": null,
+          "log": [
+            "popstate null at /index.html",
+            "hashchange /index.html#section -> /index.html"
+          ],
+          "events": [
+            "fragmentNavigated /index.html n4"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/index.html#section",
+          "title": "History",
+          "length": 3,
+          "state": null,
+          "log": [
+            "popstate null at /index.html#section",
+            "hashchange /index.html -> /index.html#section"
+          ],
+          "events": [
+            "fragmentNavigated /index.html#section n5"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "location.href to a fragment of this document",
+      "steps": [
+        {
+          "answer": {
+            "navigation": "n1",
+            "url": "/index.html"
+          },
+          "url": "/index.html",
+          "title": "History",
+          "length": 2,
+          "state": null,
+          "log": [],
+          "events": [
+            "navigationStarted /index.html n1",
+            "navigationCommitted /index.html n1",
+            "domContentLoaded /index.html n1",
+            "load /index.html n1"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/index.html#section",
+          "title": "History",
+          "length": 3,
+          "state": null,
+          "log": [
+            "popstate null at /index.html#section",
+            "hashchange /index.html -> /index.html#section"
+          ],
+          "events": [
+            "fragmentNavigated /index.html#section n2"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/index.html#other",
+          "title": "History",
+          "length": 4,
+          "state": null,
+          "log": [
+            "popstate null at /index.html#other",
+            "hashchange /index.html#section -> /index.html#other"
+          ],
+          "events": [
+            "fragmentNavigated /index.html#other n3"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/index.html#other",
+          "title": "History",
+          "length": 4,
+          "state": null,
+          "log": [
+            "popstate null at /index.html#other"
+          ],
+          "events": [
+            "fragmentNavigated /index.html#other n4"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "back over pushState and a fragment: popstate, then hashchange",
+      "steps": [
+        {
+          "answer": {
+            "navigation": "n1",
+            "url": "/index.html"
+          },
+          "url": "/index.html",
+          "title": "History",
+          "length": 2,
+          "state": null,
+          "log": [],
+          "events": [
+            "navigationStarted /index.html n1",
+            "navigationCommitted /index.html n1",
+            "domContentLoaded /index.html n1",
+            "load /index.html n1"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/index.html#one",
+          "title": "History",
+          "length": 3,
+          "state": "s",
+          "log": [],
+          "events": [
+            "historyUpdated /index.html#one null"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/index.html#two",
+          "title": "History",
+          "length": 4,
+          "state": null,
+          "log": [
+            "popstate null at /index.html#two",
+            "hashchange /index.html#one -> /index.html#two"
+          ],
+          "events": [
+            "fragmentNavigated /index.html#two n2"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/index.html#one",
+          "title": "History",
+          "length": 4,
+          "state": "s",
+          "log": [
+            "popstate \"s\" at /index.html#one",
+            "hashchange /index.html#two -> /index.html#one"
+          ],
+          "events": [
+            "fragmentNavigated /index.html#one n3"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/index.html",
+          "title": "History",
+          "length": 4,
+          "state": null,
+          "log": [
+            "popstate null at /index.html",
+            "hashchange /index.html#one -> /index.html"
+          ],
+          "events": [
+            "fragmentNavigated /index.html n4"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "location.href to another document, and back",
+      "steps": [
+        {
+          "answer": {
+            "navigation": "n1",
+            "url": "/index.html"
+          },
+          "url": "/index.html",
+          "title": "History",
+          "length": 2,
+          "state": null,
+          "log": [],
+          "events": [
+            "navigationStarted /index.html n1",
+            "navigationCommitted /index.html n1",
+            "domContentLoaded /index.html n1",
+            "load /index.html n1"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/other.html?from=href",
+          "title": "Other",
+          "length": 3,
+          "state": null,
+          "log": [],
+          "events": [
+            "navigationStarted /other.html?from=href n2",
+            "navigationCommitted /other.html?from=href n2",
+            "domContentLoaded /other.html?from=href n2",
+            "load /other.html?from=href n2"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/index.html",
+          "title": "History",
+          "length": 3,
+          "state": null,
+          "log": [],
+          "events": [
+            "navigationStarted /index.html n3",
+            "navigationCommitted /index.html n3",
+            "domContentLoaded /index.html n3",
+            "load /index.html n3"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/other.html?from=href",
+          "title": "Other",
+          "length": 3,
+          "state": null,
+          "log": [],
+          "events": [
+            "navigationStarted /other.html?from=href n4",
+            "navigationCommitted /other.html?from=href n4",
+            "domContentLoaded /other.html?from=href n4",
+            "load /other.html?from=href n4"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "location.assign and location.replace",
+      "steps": [
+        {
+          "answer": {
+            "navigation": "n1",
+            "url": "/index.html"
+          },
+          "url": "/index.html",
+          "title": "History",
+          "length": 2,
+          "state": null,
+          "log": [],
+          "events": [
+            "navigationStarted /index.html n1",
+            "navigationCommitted /index.html n1",
+            "domContentLoaded /index.html n1",
+            "load /index.html n1"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/other.html?assign",
+          "title": "Other",
+          "length": 3,
+          "state": null,
+          "log": [],
+          "events": [
+            "navigationStarted /other.html?assign n2",
+            "navigationCommitted /other.html?assign n2",
+            "domContentLoaded /other.html?assign n2",
+            "load /other.html?assign n2"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/index.html?replace",
+          "title": "History",
+          "length": 3,
+          "state": null,
+          "log": [],
+          "events": [
+            "navigationStarted /index.html?replace n3",
+            "navigationCommitted /index.html?replace n3",
+            "domContentLoaded /index.html?replace n3",
+            "load /index.html?replace n3"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/index.html",
+          "title": "History",
+          "length": 3,
+          "state": null,
+          "log": [],
+          "events": [
+            "navigationStarted /index.html n4",
+            "navigationCommitted /index.html n4",
+            "domContentLoaded /index.html n4",
+            "load /index.html n4"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "location = and document.location =",
+      "steps": [
+        {
+          "answer": {
+            "navigation": "n1",
+            "url": "/index.html"
+          },
+          "url": "/index.html",
+          "title": "History",
+          "length": 2,
+          "state": null,
+          "log": [],
+          "events": [
+            "navigationStarted /index.html n1",
+            "navigationCommitted /index.html n1",
+            "domContentLoaded /index.html n1",
+            "load /index.html n1"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/other.html?window",
+          "title": "Other",
+          "length": 3,
+          "state": null,
+          "log": [],
+          "events": [
+            "navigationStarted /other.html?window n2",
+            "navigationCommitted /other.html?window n2",
+            "domContentLoaded /other.html?window n2",
+            "load /other.html?window n2"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/index.html?document",
+          "title": "History",
+          "length": 4,
+          "state": null,
+          "log": [],
+          "events": [
+            "navigationStarted /index.html?document n3",
+            "navigationCommitted /index.html?document n3",
+            "domContentLoaded /index.html?document n3",
+            "load /index.html?document n3"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "the parts of location",
+      "steps": [
+        {
+          "answer": {
+            "navigation": "n1",
+            "url": "/index.html"
+          },
+          "url": "/index.html",
+          "title": "History",
+          "length": 2,
+          "state": null,
+          "log": [],
+          "events": [
+            "navigationStarted /index.html n1",
+            "navigationCommitted /index.html n1",
+            "domContentLoaded /index.html n1",
+            "load /index.html n1"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/index.html?q=1",
+          "title": "History",
+          "length": 3,
+          "state": null,
+          "log": [],
+          "events": [
+            "navigationStarted /index.html?q=1 n2",
+            "navigationCommitted /index.html?q=1 n2",
+            "domContentLoaded /index.html?q=1 n2",
+            "load /index.html?q=1 n2"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/other.html?q=1",
+          "title": "Other",
+          "length": 4,
+          "state": null,
+          "log": [],
+          "events": [
+            "navigationStarted /other.html?q=1 n3",
+            "navigationCommitted /other.html?q=1 n3",
+            "domContentLoaded /other.html?q=1 n3",
+            "load /other.html?q=1 n3"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/other.html?q=1",
+          "title": "Other",
+          "length": 4,
+          "state": null,
+          "log": [
+            "http: 127.0.0.1 /other.html ?q=1  true true"
+          ],
+          "events": []
+        }
+      ]
+    },
+    {
+      "name": "location.replace to a fragment",
+      "steps": [
+        {
+          "answer": {
+            "navigation": "n1",
+            "url": "/index.html"
+          },
+          "url": "/index.html",
+          "title": "History",
+          "length": 2,
+          "state": null,
+          "log": [],
+          "events": [
+            "navigationStarted /index.html n1",
+            "navigationCommitted /index.html n1",
+            "domContentLoaded /index.html n1",
+            "load /index.html n1"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/index.html#replaced",
+          "title": "History",
+          "length": 2,
+          "state": null,
+          "log": [
+            "popstate null at /index.html#replaced",
+            "hashchange /index.html -> /index.html#replaced"
+          ],
+          "events": [
+            "fragmentNavigated /index.html#replaced n2"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/index.html#again",
+          "title": "History",
+          "length": 2,
+          "state": null,
+          "log": [
+            "popstate null at /index.html#again",
+            "hashchange /index.html#replaced -> /index.html#again"
+          ],
+          "events": [
+            "fragmentNavigated /index.html#again n3"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "location.assign with a URL that does not parse",
+      "steps": [
+        {
+          "answer": {
+            "navigation": "n1",
+            "url": "/index.html"
+          },
+          "url": "/index.html",
+          "title": "History",
+          "length": 2,
+          "state": null,
+          "log": [],
+          "events": [
+            "navigationStarted /index.html n1",
+            "navigationCommitted /index.html n1",
+            "domContentLoaded /index.html n1",
+            "load /index.html n1"
+          ]
+        },
+        {
+          "answer": "throws SyntaxError",
+          "url": "/index.html",
+          "title": "History",
+          "length": 2,
+          "state": null,
+          "log": [],
+          "events": []
+        }
+      ]
+    },
+    {
+      "name": "location.reload()",
+      "steps": [
+        {
+          "answer": {
+            "navigation": "n1",
+            "url": "/index.html"
+          },
+          "url": "/index.html",
+          "title": "History",
+          "length": 2,
+          "state": null,
+          "log": [],
+          "events": [
+            "navigationStarted /index.html n1",
+            "navigationCommitted /index.html n1",
+            "domContentLoaded /index.html n1",
+            "load /index.html n1"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/index.html?pushed",
+          "title": "History",
+          "length": 3,
+          "state": {
+            "kept": 1
+          },
+          "log": [],
+          "events": [
+            "historyUpdated /index.html?pushed null"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/index.html?pushed",
+          "title": "History",
+          "length": 3,
+          "state": {
+            "kept": 1
+          },
+          "log": [],
+          "events": [
+            "navigationStarted /index.html?pushed n2",
+            "navigationCommitted /index.html?pushed n2",
+            "domContentLoaded /index.html?pushed n2",
+            "load /index.html?pushed n2"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "history.go(0) reloads",
+      "steps": [
+        {
+          "answer": {
+            "navigation": "n1",
+            "url": "/index.html"
+          },
+          "url": "/index.html",
+          "title": "History",
+          "length": 2,
+          "state": null,
+          "log": [],
+          "events": [
+            "navigationStarted /index.html n1",
+            "navigationCommitted /index.html n1",
+            "domContentLoaded /index.html n1",
+            "load /index.html n1"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/index.html",
+          "title": "History",
+          "length": 2,
+          "state": null,
+          "log": [],
+          "events": [
+            "navigationStarted /index.html n2",
+            "navigationCommitted /index.html n2",
+            "domContentLoaded /index.html n2",
+            "load /index.html n2"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "history.go beyond the ends does nothing",
+      "steps": [
+        {
+          "answer": {
+            "navigation": "n1",
+            "url": "/index.html"
+          },
+          "url": "/index.html",
+          "title": "History",
+          "length": 2,
+          "state": null,
+          "log": [],
+          "events": [
+            "navigationStarted /index.html n1",
+            "navigationCommitted /index.html n1",
+            "domContentLoaded /index.html n1",
+            "load /index.html n1"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/index.html",
+          "title": "History",
+          "length": 2,
+          "state": null,
+          "log": [],
+          "events": []
+        },
+        {
+          "answer": "ok",
+          "url": "/index.html",
+          "title": "History",
+          "length": 2,
+          "state": null,
+          "log": [],
+          "events": []
+        }
+      ]
+    },
+    {
+      "name": "a link to another document, and browsingContext.traverseHistory",
+      "steps": [
+        {
+          "answer": {
+            "navigation": "n1",
+            "url": "/index.html"
+          },
+          "url": "/index.html",
+          "title": "History",
+          "length": 2,
+          "state": null,
+          "log": [],
+          "events": [
+            "navigationStarted /index.html n1",
+            "navigationCommitted /index.html n1",
+            "domContentLoaded /index.html n1",
+            "load /index.html n1"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/other.html",
+          "title": "Other",
+          "length": 3,
+          "state": null,
+          "log": [],
+          "events": [
+            "navigationStarted /other.html n2",
+            "navigationCommitted /other.html n2",
+            "domContentLoaded /other.html n2",
+            "load /other.html n2"
+          ]
+        },
+        {
+          "answer": {},
+          "url": "/index.html",
+          "title": "History",
+          "length": 3,
+          "state": null,
+          "log": [],
+          "events": [
+            "navigationStarted /index.html n3",
+            "navigationCommitted /index.html n3",
+            "domContentLoaded /index.html n3",
+            "load /index.html n3"
+          ]
+        },
+        {
+          "answer": {},
+          "url": "/other.html",
+          "title": "Other",
+          "length": 3,
+          "state": null,
+          "log": [],
+          "events": [
+            "navigationStarted /other.html n4",
+            "navigationCommitted /other.html n4",
+            "domContentLoaded /other.html n4",
+            "load /other.html n4"
+          ]
+        },
+        {
+          "answer": {},
+          "url": "/other.html",
+          "title": "Other",
+          "length": 3,
+          "state": null,
+          "log": [],
+          "events": []
+        }
+      ]
+    },
+    {
+      "name": "traverseHistory beyond the ends",
+      "steps": [
+        {
+          "answer": {
+            "navigation": "n1",
+            "url": "/index.html"
+          },
+          "url": "/index.html",
+          "title": "History",
+          "length": 2,
+          "state": null,
+          "log": [],
+          "events": [
+            "navigationStarted /index.html n1",
+            "navigationCommitted /index.html n1",
+            "domContentLoaded /index.html n1",
+            "load /index.html n1"
+          ]
+        },
+        {
+          "answer": {
+            "error": "no such history entry"
+          },
+          "url": "/index.html",
+          "title": "History",
+          "length": 2,
+          "state": null,
+          "log": [],
+          "events": []
+        },
+        {
+          "answer": {
+            "error": "no such history entry"
+          },
+          "url": "/index.html",
+          "title": "History",
+          "length": 2,
+          "state": null,
+          "log": [],
+          "events": []
+        }
+      ]
+    },
+    {
+      "name": "traverseHistory to the blank document the context began with",
+      "steps": [
+        {
+          "answer": {
+            "navigation": "n1",
+            "url": "/index.html"
+          },
+          "url": "/index.html",
+          "title": "History",
+          "length": 2,
+          "state": null,
+          "log": [],
+          "events": [
+            "navigationStarted /index.html n1",
+            "navigationCommitted /index.html n1",
+            "domContentLoaded /index.html n1",
+            "load /index.html n1"
+          ]
+        },
+        {
+          "answer": {},
+          "url": "about:blank",
+          "title": "",
+          "length": 2,
+          "state": null,
+          "log": [],
+          "events": [
+            "navigationStarted about:blank n2",
+            "navigationCommitted about:blank n2",
+            "domContentLoaded about:blank n2",
+            "load about:blank n2"
+          ]
+        },
+        {
+          "answer": {},
+          "url": "/index.html",
+          "title": "History",
+          "length": 2,
+          "state": null,
+          "log": [],
+          "events": [
+            "navigationStarted /index.html n3",
+            "navigationCommitted /index.html n3",
+            "domContentLoaded /index.html n3",
+            "load /index.html n3"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "traverseHistory within a document",
+      "steps": [
+        {
+          "answer": {
+            "navigation": "n1",
+            "url": "/index.html"
+          },
+          "url": "/index.html",
+          "title": "History",
+          "length": 2,
+          "state": null,
+          "log": [],
+          "events": [
+            "navigationStarted /index.html n1",
+            "navigationCommitted /index.html n1",
+            "domContentLoaded /index.html n1",
+            "load /index.html n1"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/index.html?n=1",
+          "title": "History",
+          "length": 3,
+          "state": {
+            "n": 1
+          },
+          "log": [],
+          "events": [
+            "historyUpdated /index.html?n=1 null"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/index.html?n=1#x",
+          "title": "History",
+          "length": 4,
+          "state": null,
+          "log": [
+            "popstate null at /index.html?n=1#x",
+            "hashchange /index.html?n=1 -> /index.html?n=1#x"
+          ],
+          "events": [
+            "fragmentNavigated /index.html?n=1#x n2"
+          ]
+        },
+        {
+          "answer": {},
+          "url": "/index.html",
+          "title": "History",
+          "length": 4,
+          "state": null,
+          "log": [
+            "popstate null at /index.html"
+          ],
+          "events": [
+            "fragmentNavigated /index.html n3"
+          ]
+        },
+        {
+          "answer": {},
+          "url": "/index.html?n=1#x",
+          "title": "History",
+          "length": 4,
+          "state": null,
+          "log": [
+            "popstate null at /index.html?n=1#x"
+          ],
+          "events": [
+            "fragmentNavigated /index.html?n=1#x n4"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "state comes back with its entry in a new document",
+      "steps": [
+        {
+          "answer": {
+            "navigation": "n1",
+            "url": "/index.html"
+          },
+          "url": "/index.html",
+          "title": "History",
+          "length": 2,
+          "state": null,
+          "log": [],
+          "events": [
+            "navigationStarted /index.html n1",
+            "navigationCommitted /index.html n1",
+            "domContentLoaded /index.html n1",
+            "load /index.html n1"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/index.html",
+          "title": "History",
+          "length": 2,
+          "state": {
+            "scroll": 3
+          },
+          "log": [],
+          "events": [
+            "historyUpdated /index.html null"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/other.html",
+          "title": "Other",
+          "length": 3,
+          "state": null,
+          "log": [],
+          "events": [
+            "navigationStarted /other.html n2",
+            "navigationCommitted /other.html n2",
+            "domContentLoaded /other.html n2",
+            "load /other.html n2"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/other.html?pushed",
+          "title": "Other",
+          "length": 4,
+          "state": {
+            "other": true
+          },
+          "log": [],
+          "events": [
+            "historyUpdated /other.html?pushed null"
+          ]
+        },
+        {
+          "answer": {},
+          "url": "/index.html",
+          "title": "History",
+          "length": 4,
+          "state": {
+            "scroll": 3
+          },
+          "log": [],
+          "events": [
+            "navigationStarted /index.html n3",
+            "navigationCommitted /index.html n3",
+            "domContentLoaded /index.html n3",
+            "load /index.html n3"
+          ]
+        },
+        {
+          "answer": {},
+          "url": "/other.html?pushed",
+          "title": "Other",
+          "length": 4,
+          "state": {
+            "other": true
+          },
+          "log": [],
+          "events": [
+            "navigationStarted /other.html?pushed n4",
+            "navigationCommitted /other.html?pushed n4",
+            "domContentLoaded /other.html?pushed n4",
+            "load /other.html?pushed n4"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a link to the document's own URL",
+      "steps": [
+        {
+          "answer": {
+            "navigation": "n1",
+            "url": "/index.html"
+          },
+          "url": "/index.html",
+          "title": "History",
+          "length": 2,
+          "state": null,
+          "log": [],
+          "events": [
+            "navigationStarted /index.html n1",
+            "navigationCommitted /index.html n1",
+            "domContentLoaded /index.html n1",
+            "load /index.html n1"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/index.html",
+          "title": "History",
+          "length": 2,
+          "state": null,
+          "log": [],
+          "events": [
+            "navigationStarted /index.html n2",
+            "navigationCommitted /index.html n2",
+            "domContentLoaded /index.html n2",
+            "load /index.html n2"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "navigate to the URL that is already shown",
+      "steps": [
+        {
+          "answer": {
+            "navigation": "n1",
+            "url": "/index.html"
+          },
+          "url": "/index.html",
+          "title": "History",
+          "length": 2,
+          "state": null,
+          "log": [],
+          "events": [
+            "navigationStarted /index.html n1",
+            "navigationCommitted /index.html n1",
+            "domContentLoaded /index.html n1",
+            "load /index.html n1"
+          ]
+        },
+        {
+          "answer": {
+            "navigation": "n2",
+            "url": "/index.html"
+          },
+          "url": "/index.html",
+          "title": "History",
+          "length": 2,
+          "state": null,
+          "log": [],
+          "events": [
+            "navigationStarted /index.html n2",
+            "navigationCommitted /index.html n2",
+            "domContentLoaded /index.html n2",
+            "load /index.html n2"
+          ]
+        },
+        {
+          "answer": {
+            "navigation": "n3",
+            "url": "/index.html#section"
+          },
+          "url": "/index.html#section",
+          "title": "History",
+          "length": 3,
+          "state": null,
+          "log": [
+            "popstate null at /index.html#section",
+            "hashchange /index.html -> /index.html#section"
+          ],
+          "events": [
+            "fragmentNavigated /index.html#section n3"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "navigate to a fragment of the document that is shown",
+      "steps": [
+        {
+          "answer": {
+            "navigation": "n1",
+            "url": "/index.html"
+          },
+          "url": "/index.html",
+          "title": "History",
+          "length": 2,
+          "state": null,
+          "log": [],
+          "events": [
+            "navigationStarted /index.html n1",
+            "navigationCommitted /index.html n1",
+            "domContentLoaded /index.html n1",
+            "load /index.html n1"
+          ]
+        },
+        {
+          "answer": {
+            "navigation": "n2",
+            "url": "/index.html#section"
+          },
+          "url": "/index.html#section",
+          "title": "History",
+          "length": 3,
+          "state": null,
+          "log": [
+            "popstate null at /index.html#section",
+            "hashchange /index.html -> /index.html#section"
+          ],
+          "events": [
+            "fragmentNavigated /index.html#section n2"
+          ]
+        },
+        {
+          "answer": {},
+          "url": "/index.html",
+          "title": "History",
+          "length": 3,
+          "state": null,
+          "log": [
+            "popstate null at /index.html",
+            "hashchange /index.html#section -> /index.html"
+          ],
+          "events": [
+            "fragmentNavigated /index.html n3"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a form sent with GET, and back",
+      "steps": [
+        {
+          "answer": {
+            "navigation": "n1",
+            "url": "/index.html"
+          },
+          "url": "/index.html",
+          "title": "History",
+          "length": 2,
+          "state": null,
+          "log": [],
+          "events": [
+            "navigationStarted /index.html n1",
+            "navigationCommitted /index.html n1",
+            "domContentLoaded /index.html n1",
+            "load /index.html n1"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/other.html?q=tea",
+          "title": "Other",
+          "length": 3,
+          "state": null,
+          "log": [],
+          "events": [
+            "navigationStarted /other.html?q=tea n2",
+            "navigationCommitted /other.html?q=tea n2",
+            "domContentLoaded /other.html?q=tea n2",
+            "load /other.html?q=tea n2"
+          ]
+        },
+        {
+          "answer": {},
+          "url": "/index.html",
+          "title": "History",
+          "length": 3,
+          "state": null,
+          "log": [],
+          "events": [
+            "navigationStarted /index.html n3",
+            "navigationCommitted /index.html n3",
+            "domContentLoaded /index.html n3",
+            "load /index.html n3"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "leaving while the document loads",
+      "steps": [
+        {
+          "answer": {
+            "error": "unknown error"
+          },
+          "url": "/other.html",
+          "title": "Other",
+          "length": 2,
+          "state": null,
+          "log": [],
+          "events": [
+            "navigationStarted /early.html n1",
+            "navigationCommitted /early.html n1",
+            "navigationStarted /other.html n2",
+            "navigationAborted /early.html n1",
+            "navigationCommitted /other.html n2",
+            "domContentLoaded /other.html n2",
+            "load /other.html n2"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "browsingContext.reload",
+      "steps": [
+        {
+          "answer": {
+            "navigation": "n1",
+            "url": "/index.html"
+          },
+          "url": "/index.html",
+          "title": "History",
+          "length": 2,
+          "state": null,
+          "log": [],
+          "events": [
+            "navigationStarted /index.html n1",
+            "navigationCommitted /index.html n1",
+            "domContentLoaded /index.html n1",
+            "load /index.html n1"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/index.html?reload#here",
+          "title": "History",
+          "length": 3,
+          "state": {
+            "kept": 2
+          },
+          "log": [],
+          "events": [
+            "historyUpdated /index.html?reload#here null"
+          ]
+        },
+        {
+          "answer": {
+            "navigation": "n2",
+            "url": "/index.html?reload#here"
+          },
+          "url": "/index.html?reload#here",
+          "title": "History",
+          "length": 3,
+          "state": {
+            "kept": 2
+          },
+          "log": [],
+          "events": [
+            "navigationStarted /index.html?reload#here n2",
+            "navigationCommitted /index.html?reload#here n2",
+            "domContentLoaded /index.html?reload#here n2",
+            "load /index.html?reload#here n2"
+          ]
+        },
+        {
+          "answer": {
+            "navigation": "n3",
+            "url": "/index.html?reload#here"
+          },
+          "url": "/index.html?reload#here",
+          "title": "History",
+          "length": 3,
+          "state": {
+            "kept": 2
+          },
+          "log": [],
+          "events": [
+            "navigationStarted /index.html?reload#here n3",
+            "navigationCommitted /index.html?reload#here n3",
+            "domContentLoaded /index.html?reload#here n3",
+            "load /index.html?reload#here n3"
+          ]
+        },
+        {
+          "answer": {
+            "navigation": "n4",
+            "url": "/index.html?reload#here"
+          },
+          "url": "/index.html?reload#here",
+          "title": "History",
+          "length": 3,
+          "state": {
+            "kept": 2
+          },
+          "log": [],
+          "events": [
+            "navigationStarted /index.html?reload#here n4",
+            "navigationCommitted /index.html?reload#here n4",
+            "domContentLoaded /index.html?reload#here n4",
+            "load /index.html?reload#here n4"
+          ]
+        }
+      ]
+    }
+  ]
+}
