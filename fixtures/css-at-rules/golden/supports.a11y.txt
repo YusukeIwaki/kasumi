@@ -1,0 +1,28 @@
+RootWebArea "@supports" focused
+  heading "@supports" level=1
+    StaticText "@supports"
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "e: unsupported vendor property"
+    listitem level=1
+      ListMarker "• "
+      StaticText "f: not, supported"
+    listitem level=1
+      ListMarker "• "
+      StaticText "g: and, one unsupported"
+    listitem level=1
+      ListMarker "• "
+      StaticText "k: selector() with an unknown pseudo-class"
+    listitem level=1
+      ListMarker "• "
+      StaticText "m: and mixed with or"
+    listitem level=1
+      ListMarker "• "
+      StaticText "p: unsupported @supports in @media"
+    listitem level=1
+      ListMarker "• "
+      StaticText "s: not without a space"
+    listitem level=1
+      ListMarker "• "
+      StaticText "v: trailing semicolon"

@@ -4,8 +4,11 @@
 //! Only the properties that something consumes are computed. Today that is the
 //! accessibility tree, which needs to know what is rendered and where lines break.
 
-use crate::css::{self, Declaration, Rule};
-use crate::dom::{Document, Namespace, NodeId};
+use std::collections::HashMap;
+use std::sync::OnceLock;
+
+use crate::css::{self, Declaration, Key, Layers, PseudoElement, Rule, State};
+use crate::dom::{Document, Element, Namespace, NodeData, NodeId};
 
 /// The UA style sheet (HTML Standard §15.3), restricted to the computed properties.
 const UA_STYLE_SHEET: &str = r#"
@@ -94,6 +97,14 @@ impl Display {
     pub fn is_inline_level(self) -> bool {
         matches!(self, Display::Inline | Display::InlineBlock)
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum TextTransform {
+    None,
+    Uppercase,
+    Lowercase,
+    Capitalize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -209,6 +220,9 @@ pub(crate) struct Style {
     pub list_style: ListStyle,
     /// `white-space` preserves spaces and line breaks.
     pub preserve_whitespace: bool,
+    /// `white-space: pre-line`: spaces collapse, line breaks are preserved.
+    pub pre_line: bool,
+    pub text_transform: TextTransform,
     /// In pixels.
     pub font_size: f32,
     pub bold: bool,
@@ -263,6 +277,8 @@ impl Style {
         visible: true,
         list_style: ListStyle::Disc,
         preserve_whitespace: false,
+        pre_line: false,
+        text_transform: TextTransform::None,
         font_size: 16.0,
         bold: false,
         monospace: false,
@@ -308,6 +324,8 @@ impl Style {
             visible: parent.visible,
             list_style: parent.list_style,
             preserve_whitespace: parent.preserve_whitespace,
+            pre_line: parent.pre_line,
+            text_transform: parent.text_transform,
             font_size: parent.font_size,
             bold: parent.bold,
             monospace: parent.monospace,
@@ -326,15 +344,39 @@ impl Style {
 #[derive(Default)]
 pub(crate) struct AuthorStyles {
     pub rules: Vec<Rule>,
+    pub layers: Layers,
 }
 
-/// The computed style of every element, indexed by [`NodeId::index`].
-pub(crate) struct Styles(Vec<Option<Style>>);
+/// The computed style of every element, indexed by [`NodeId::index`], and
+/// the content their pseudo-elements generate.
+pub(crate) struct Styles {
+    elements: Vec<Option<Style>>,
+    generated: HashMap<(usize, PseudoElement), Generated>,
+}
+
+/// A `::before`, `::after` or `::marker` that has content (CSS Content §2).
+pub(crate) struct Generated {
+    pub style: Style,
+    pub pieces: Vec<Piece>,
+}
+
+/// One part of generated content. Chromium makes a text of its own for each.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Piece {
+    Text(String),
+    /// `url()` or a gradient.
+    Image,
+}
 
 impl Styles {
     /// The style of an element. Other nodes have no style of their own.
     pub fn get(&self, node: NodeId) -> Option<&Style> {
-        self.0.get(node.index()).and_then(Option::as_ref)
+        self.elements.get(node.index()).and_then(Option::as_ref)
+    }
+
+    /// The generated content of a pseudo-element of `node`, if it has a box.
+    pub fn generated(&self, node: NodeId, pseudo: PseudoElement) -> Option<&Generated> {
+        self.generated.get(&(node.index(), pseudo))
     }
 }
 
@@ -351,69 +393,421 @@ enum Level {
     UserAgentImportant,
 }
 
-pub(crate) fn compute(document: &Document, author: &AuthorStyles) -> Styles {
-    let user_agent = css::parse_stylesheet(UA_STYLE_SHEET);
-    let mut styles = Styles(vec![None; document.len()]);
+/// The rules of a style sheet, by what their selectors need of an element
+/// to match it, so that an element is only tested against rules that could.
+struct Index<'a> {
+    rules: &'a [Rule],
+    /// (rule, selector) pairs.
+    buckets: HashMap<Key<'a>, Vec<(u32, u32)>>,
+}
+
+impl<'a> Index<'a> {
+    fn new(rules: &'a [Rule]) -> Self {
+        let mut buckets: HashMap<Key, Vec<(u32, u32)>> = HashMap::new();
+        for (rule_index, rule) in rules.iter().enumerate() {
+            for (selector_index, selector) in rule.selectors.iter().enumerate() {
+                let entry = (rule_index as u32, selector_index as u32);
+                buckets.entry(selector.key()).or_default().push(entry);
+            }
+        }
+        Index { rules, buckets }
+    }
+
+    /// Calls `found` with each selector that could match the element, and its rule.
+    fn candidates(
+        &self,
+        element: &Element,
+        mut found: impl FnMut(u32, &'a Rule, &'a css::Selector),
+    ) {
+        let id = element.attribute("id").map(Key::Id);
+        let classes = element.attribute("class").unwrap_or("").split_ascii_whitespace();
+        let keys = id
+            .into_iter()
+            .chain(classes.map(Key::Class))
+            .chain([Key::Type(element.name.as_str()), Key::Any]);
+        for key in keys {
+            for (rule, selector) in self.buckets.get(&key).map_or(&[][..], Vec::as_slice) {
+                let rule_ref = &self.rules[*rule as usize];
+                found(*rule, rule_ref, &rule_ref.selectors[*selector as usize]);
+            }
+        }
+    }
+}
+
+fn user_agent_rules() -> &'static [Rule] {
+    static RULES: OnceLock<Vec<Rule>> = OnceLock::new();
+    RULES.get_or_init(|| css::parse_stylesheet(UA_STYLE_SHEET, &mut Layers::default()).rules)
+}
+
+/// A declaration that applies, with what orders it in the cascade
+/// (CSS Cascade 5 §6.1): origin and importance, layer, specificity, order.
+type Matched<'a> = ((Level, u32, u32, u32), &'a Declaration);
+
+/// What an element's counters are told to do (CSS Lists §4).
+#[derive(Default)]
+struct Counters {
+    reset: Vec<(String, i64)>,
+    increment: Vec<(String, i64)>,
+}
+
+/// Content as declared: counters are resolved once all styles are known.
+enum Content {
+    Piece(Piece),
+    Counter(String),
+}
+
+pub(crate) fn compute(document: &Document, author: &AuthorStyles, state: State) -> Styles {
+    let user_agent = Index::new(user_agent_rules());
+    let author_index = Index::new(&author.rules);
+    let ranks = author.layers.ranks();
+    // Unlayered rules are in a layer after all others (CSS Cascade 5 §6.4.3),
+    // and for important declarations the order of the layers is reversed.
+    const UNLAYERED: u32 = u32::MAX / 2;
+    let mut styles = Styles { elements: vec![None; document.len()], generated: HashMap::new() };
+    let mut counters: HashMap<usize, Counters> = HashMap::new();
+    let mut contents: Vec<(NodeId, PseudoElement, Style, Vec<Content>)> = Vec::new();
     // Tree order guarantees that a parent is computed before its children.
     for node in document.elements() {
         let Some(element) = document.element(node) else {
             continue;
         };
-        let mut matched: Vec<(Level, u32, &Declaration)> = Vec::new();
+        let mut matched: Vec<Matched> = Vec::new();
+        let mut generated: [Vec<Matched>; 3] = Default::default();
         let sheets = [
-            (&user_agent.rules, Level::UserAgent, Level::UserAgentImportant),
-            (&author.rules, Level::Author, Level::AuthorImportant),
+            (&user_agent, Level::UserAgent, Level::UserAgentImportant),
+            (&author_index, Level::Author, Level::AuthorImportant),
         ];
-        for (rules, normal, important) in sheets {
+        for (index, normal, important) in sheets {
             // The UA style sheet is for HTML elements only (HTML §15.3 opens
             // with `@namespace "http://www.w3.org/1999/xhtml"`).
             if normal == Level::UserAgent && element.namespace != Namespace::Html {
                 continue;
             }
-            for rule in rules {
-                // A rule applies with the specificity of its most specific matching selector.
-                let specificity = rule
-                    .selectors
-                    .iter()
-                    .filter(|s| s.matches(document, node))
-                    .map(|s| s.specificity)
-                    .max();
-                let Some(specificity) = specificity else {
-                    continue;
+            index.candidates(element, |order, rule, selector| {
+                let target = match selector.pseudo_element {
+                    None => &mut matched,
+                    Some(PseudoElement::Before) => &mut generated[0],
+                    Some(PseudoElement::After) => &mut generated[1],
+                    Some(PseudoElement::Marker) => &mut generated[2],
+                    Some(PseudoElement::Other) => return,
                 };
-                for declaration in &rule.declarations {
-                    let level = if declaration.important { important } else { normal };
-                    matched.push((level, specificity, declaration));
+                if !selector.matches(document, state, node) {
+                    return;
                 }
-            }
+                let layer = rule.layer.map_or(UNLAYERED, |layer| ranks[layer]);
+                for declaration in &rule.declarations {
+                    let key = match declaration.important {
+                        true => (important, u32::MAX - layer, selector.specificity, order),
+                        false => (normal, layer, selector.specificity, order),
+                    };
+                    target.push((key, declaration));
+                }
+            });
         }
         let hints = presentational_hints(element);
-        matched.extend(hints.iter().map(|declaration| (Level::Hint, 0, declaration)));
+        matched.extend(hints.iter().map(|declaration| ((Level::Hint, 0, 0, 0), declaration)));
         let inline = element.attribute("style").map(css::parse_declarations).unwrap_or_default();
         for declaration in &inline {
             let level = if declaration.important { Level::InlineImportant } else { Level::Inline };
-            matched.push((level, 0, declaration));
+            matched.push(((level, 0, 0, 0), declaration));
         }
-        // Stable: declarations that tie stay in source order, so the later one wins.
-        matched.sort_by_key(|(level, specificity, _)| (*level, *specificity));
 
         let parent = document.parent_element(node).and_then(|parent| styles.get(parent)).copied();
         let inherited = parent.unwrap_or(Style::INITIAL);
-        let mut style = Style::inherit(&inherited);
-        // Lengths in em refer to the element's own font size, so that is settled first.
-        for (_, _, declaration) in
-            matched.iter().filter(|(_, _, declaration)| declaration.name == "font-size")
-        {
-            apply(&mut style, declaration, &inherited);
+        let style = cascade(&mut matched, &inherited);
+        styles.elements[node.index()] = Some(style);
+
+        let mut own = Counters::default();
+        for (_, declaration) in &matched {
+            match declaration.name.as_str() {
+                "counter-reset" => own.reset = counter_list(&declaration.value, 0),
+                "counter-increment" => own.increment = counter_list(&declaration.value, 1),
+                _ => {}
+            }
         }
-        for (_, _, declaration) in
-            matched.iter().filter(|(_, _, declaration)| declaration.name != "font-size")
-        {
-            apply(&mut style, declaration, &inherited);
+        if !own.reset.is_empty() || !own.increment.is_empty() {
+            counters.insert(node.index(), own);
         }
-        styles.0[node.index()] = Some(style);
+
+        let pseudos = [PseudoElement::Before, PseudoElement::After, PseudoElement::Marker];
+        for (pseudo, mut matched) in pseudos.into_iter().zip(generated) {
+            // Replaced elements and controls generate no content (CSS Content §2).
+            const NO_CONTENT: [&str; 13] = [
+                "img", "input", "br", "textarea", "select", "iframe", "video", "audio", "canvas",
+                "object", "embed", "meter", "progress",
+            ];
+            if matched.is_empty()
+                || element.namespace != Namespace::Html
+                || NO_CONTENT.contains(&element.name.as_str())
+            {
+                continue;
+            }
+            let pseudo_style = cascade(&mut matched, &style);
+            // The winning declaration is the last valid one.
+            let content = matched
+                .iter()
+                .rev()
+                .filter(|(_, declaration)| declaration.name == "content")
+                .find_map(|(_, declaration)| content(&declaration.value, element));
+            if let Some(content) = content.flatten().filter(|content| !content.is_empty()) {
+                contents.push((node, pseudo, pseudo_style, content));
+            }
+        }
+    }
+
+    let uses_counters = contents
+        .iter()
+        .any(|(_, _, _, content)| content.iter().any(|item| matches!(item, Content::Counter(_))));
+    let values = if uses_counters {
+        let wanted: Vec<(NodeId, PseudoElement)> =
+            contents.iter().map(|(node, pseudo, _, _)| (*node, *pseudo)).collect();
+        counter_values(document, &styles, &counters, &wanted)
+    } else {
+        HashMap::new()
+    };
+    for (node, pseudo, style, content) in contents {
+        let mut pieces: Vec<Piece> = Vec::new();
+        for item in content {
+            let piece = match item {
+                Content::Piece(piece) => piece,
+                Content::Counter(name) => {
+                    let value = values.get(&(node.index(), pseudo, name)).copied().unwrap_or(0);
+                    pieces.push(Piece::Text(value.to_string()));
+                    continue;
+                }
+            };
+            pieces.push(piece);
+        }
+        styles.generated.insert((node.index(), pseudo), Generated { style, pieces });
     }
     styles
+}
+
+/// Sorts the declarations into cascade order and applies them on top of
+/// what is inherited.
+fn cascade(matched: &mut [Matched], inherited: &Style) -> Style {
+    // Declarations that tie on everything else apply in source order.
+    matched.sort_by_key(|(key, _)| *key);
+    let mut style = Style::inherit(inherited);
+    // Lengths in em refer to the element's own font size, so that is settled first.
+    for (_, declaration) in
+        matched.iter().filter(|(_, declaration)| declaration.name == "font-size")
+    {
+        apply(&mut style, declaration, inherited);
+    }
+    for (_, declaration) in
+        matched.iter().filter(|(_, declaration)| declaration.name != "font-size")
+    {
+        apply(&mut style, declaration, inherited);
+    }
+    style
+}
+
+/// The value of `counter-reset` or `counter-increment`: names, each with an
+/// optional number.
+fn counter_list(value: &str, default: i64) -> Vec<(String, i64)> {
+    let mut list: Vec<(String, i64)> = Vec::new();
+    for word in value.split_ascii_whitespace() {
+        match (word.parse::<i64>(), list.last_mut()) {
+            (Ok(number), Some(last)) => last.1 = number,
+            (Ok(_), None) => return Vec::new(),
+            (Err(_), _) if word.eq_ignore_ascii_case("none") => return Vec::new(),
+            (Err(_), _) => list.push((word.to_owned(), default)),
+        }
+    }
+    list
+}
+
+/// The values of the counters each of the `wanted` pseudo-elements sees
+/// (CSS Lists §4.4): a counter is in scope for the element that made it, its
+/// descendants, and its following siblings and their descendants.
+fn counter_values(
+    document: &Document,
+    styles: &Styles,
+    counters: &HashMap<usize, Counters>,
+    wanted: &[(NodeId, PseudoElement)],
+) -> HashMap<(usize, PseudoElement, String), i64> {
+    struct Walk<'a> {
+        document: &'a Document,
+        styles: &'a Styles,
+        counters: &'a HashMap<usize, Counters>,
+        wanted: &'a [(NodeId, PseudoElement)],
+        /// The counters in scope: name, value, and the depth of the element that made it.
+        scope: Vec<(String, i64, usize)>,
+        values: HashMap<(usize, PseudoElement, String), i64>,
+    }
+    impl Walk<'_> {
+        fn record(&mut self, node: NodeId, pseudo: PseudoElement) {
+            if self.wanted.contains(&(node, pseudo)) {
+                for (name, value, _) in &self.scope {
+                    // The innermost counter of a name is the last one.
+                    self.values.insert((node.index(), pseudo, name.clone()), *value);
+                }
+            }
+        }
+
+        fn element(&mut self, node: NodeId, depth: usize) {
+            // An element without a box does not touch counters.
+            if self.styles.get(node).is_none_or(|style| style.display == Display::None) {
+                return;
+            }
+            if let Some(own) = self.counters.get(&node.index()) {
+                for (name, value) in &own.reset {
+                    let sibling =
+                        self.scope.iter_mut().rev().find(|c| c.0 == *name && c.2 == depth);
+                    match sibling {
+                        Some(counter) => counter.1 = *value,
+                        None => self.scope.push((name.clone(), *value, depth)),
+                    }
+                }
+                for (name, by) in &own.increment {
+                    match self.scope.iter_mut().rev().find(|counter| counter.0 == *name) {
+                        Some(counter) => counter.1 += by,
+                        None => self.scope.push((name.clone(), *by, depth)),
+                    }
+                }
+            }
+            self.record(node, PseudoElement::Marker);
+            self.record(node, PseudoElement::Before);
+            for child in &self.document.node(node).children {
+                if matches!(self.document.node(*child).data, NodeData::Element(_)) {
+                    self.element(*child, depth + 1);
+                }
+            }
+            self.record(node, PseudoElement::After);
+            self.scope.retain(|counter| counter.2 <= depth);
+        }
+    }
+    let mut walk =
+        Walk { document, styles, counters, wanted, scope: Vec::new(), values: HashMap::new() };
+    for child in &document.node(Document::ROOT).children {
+        if matches!(document.node(*child).data, NodeData::Element(_)) {
+            walk.element(*child, 0);
+        }
+    }
+    walk.values
+}
+
+/// The value of `content` (CSS Content §2). `None` when it is not valid, and
+/// `Some(None)` when it is `none` or `normal`: no box is generated.
+fn content(value: &str, element: &Element) -> Option<Option<Vec<Content>>> {
+    let value = value.trim();
+    if value.eq_ignore_ascii_case("none") || value.eq_ignore_ascii_case("normal") {
+        return Some(None);
+    }
+    let mut items: Vec<Content> = Vec::new();
+    let text = |items: &mut Vec<Content>, text: &str| match items.last_mut() {
+        Some(Content::Piece(Piece::Text(last))) => last.push_str(text),
+        _ => items.push(Content::Piece(Piece::Text(text.to_owned()))),
+    };
+    let chars: Vec<char> = value.chars().collect();
+    let mut position = 0;
+    while position < chars.len() {
+        let c = chars[position];
+        if c.is_whitespace() {
+            position += 1;
+        } else if c == '"' || c == '\'' {
+            let (string, end) = css_string(&chars, position)?;
+            text(&mut items, &string);
+            position = end;
+        } else if c == '/' {
+            // CSS Content §2.3: what follows is the text alternative, which
+            // is what the accessibility tree and the name get instead.
+            let rest: String = chars[position + 1..].iter().collect();
+            let rest = rest.trim();
+            let (alternative, end) = css_string(&rest.chars().collect::<Vec<char>>(), 0)?;
+            if end != rest.chars().count() {
+                return None;
+            }
+            items.clear();
+            text(&mut items, &alternative);
+            break;
+        } else {
+            let start = position;
+            while position < chars.len()
+                && !chars[position].is_whitespace()
+                && chars[position] != '('
+            {
+                position += 1;
+            }
+            let word: String =
+                chars[start..position].iter().collect::<String>().to_ascii_lowercase();
+            let mut argument = String::new();
+            if chars.get(position) == Some(&'(') {
+                let mut depth = 0;
+                loop {
+                    match chars.get(position)? {
+                        '(' => depth += 1,
+                        ')' => depth -= 1,
+                        _ => {}
+                    }
+                    position += 1;
+                    if depth == 0 {
+                        break;
+                    }
+                    argument.push(chars[position - 1]);
+                }
+                argument.remove(0);
+            }
+            let argument = argument.trim();
+            match word.as_str() {
+                // Quotes as English has them; the nesting depth is not tracked.
+                "open-quote" => text(&mut items, "\u{201C}"),
+                "close-quote" => text(&mut items, "\u{201D}"),
+                "no-open-quote" | "no-close-quote" => {}
+                "attr" => text(&mut items, element.attribute(argument).unwrap_or("")),
+                // Only decimal numbers are produced, whatever the counter style.
+                "counter" => {
+                    let name = argument.split(',').next().unwrap_or("").trim();
+                    items.push(Content::Counter(name.to_owned()));
+                }
+                "url" | "image-set" | "linear-gradient" | "radial-gradient" | "conic-gradient" => {
+                    items.push(Content::Piece(Piece::Image));
+                }
+                _ => return None,
+            }
+        }
+    }
+    items.retain(|item| !matches!(item, Content::Piece(Piece::Text(text)) if text.is_empty()));
+    Some(Some(items))
+}
+
+/// CSS Syntax §4.3.5 Consume a string token that starts at `start`: the
+/// string, and the position after its closing quote.
+fn css_string(chars: &[char], start: usize) -> Option<(String, usize)> {
+    let quote = *chars.get(start).filter(|c| matches!(c, '"' | '\''))?;
+    let mut string = String::new();
+    let mut position = start + 1;
+    loop {
+        let c = *chars.get(position)?;
+        position += 1;
+        if c == quote {
+            return Some((string, position));
+        }
+        if c != '\\' {
+            string.push(c);
+            continue;
+        }
+        // CSS Syntax §4.3.7 Consume an escaped code point.
+        let hex_start = position;
+        while position - hex_start < 6 && chars.get(position).is_some_and(char::is_ascii_hexdigit) {
+            position += 1;
+        }
+        if position > hex_start {
+            let hex: String = chars[hex_start..position].iter().collect();
+            let code = u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32);
+            string.push(code.unwrap_or('\u{FFFD}'));
+            if chars.get(position).is_some_and(|c| c.is_whitespace()) {
+                position += 1;
+            }
+        } else {
+            match *chars.get(position)? {
+                '\n' => {}
+                c => string.push(c),
+            }
+            position += 1;
+        }
+    }
 }
 
 fn presentational_hints(element: &crate::dom::Element) -> Vec<Declaration> {
@@ -476,6 +870,21 @@ fn apply(style: &mut Style, declaration: &Declaration, inherited: &Style) {
                 "normal" | "nowrap" | "pre-line" | "initial" => false,
                 "pre" | "pre-wrap" | "break-spaces" => true,
                 "inherit" | "unset" => inherited.preserve_whitespace,
+                _ => return,
+            };
+            style.pre_line = match value {
+                "pre-line" => true,
+                "inherit" | "unset" => inherited.pre_line,
+                _ => false,
+            };
+        }
+        "text-transform" => {
+            style.text_transform = match value {
+                "none" | "initial" => TextTransform::None,
+                "uppercase" => TextTransform::Uppercase,
+                "lowercase" => TextTransform::Lowercase,
+                "capitalize" => TextTransform::Capitalize,
+                "inherit" | "unset" => inherited.text_transform,
                 _ => return,
             };
         }

@@ -2,6 +2,7 @@
 
 use super::text::collapse;
 use super::{Builder, text_content};
+use crate::css::PseudoElement;
 use crate::dom::{Element, NodeData, NodeId};
 use crate::style::Display;
 
@@ -171,7 +172,32 @@ pub(super) fn from_content(builder: &Builder, id: NodeId, skip: Option<NodeId>) 
             self.text.push_str(piece);
         }
     }
+    /// AccName 2F.ii: the content of `::before` and `::after` is part of the name.
+    fn generated(builder: &Builder, id: NodeId, pseudo: PseudoElement, output: &mut Accumulator) {
+        let Some(generated) = builder.styles.generated(id, pseudo) else {
+            return;
+        };
+        let display = generated.style.display;
+        let block = !display.is_inline_level() && display != Display::Contents;
+        output.pending_space |= block;
+        for index in 0..generated.pieces.len() {
+            if let Some(text) = builder.text.generated(id, pseudo, index) {
+                output.push(text);
+            }
+        }
+        output.pending_space |= block;
+    }
     fn collect(builder: &Builder, id: NodeId, skip: Option<NodeId>, output: &mut Accumulator) {
+        generated(builder, id, PseudoElement::Before, output);
+        collect_children(builder, id, skip, output);
+        generated(builder, id, PseudoElement::After, output);
+    }
+    fn collect_children(
+        builder: &Builder,
+        id: NodeId,
+        skip: Option<NodeId>,
+        output: &mut Accumulator,
+    ) {
         for child in &builder.document.node(id).children {
             let element = match &builder.document.node(*child).data {
                 NodeData::Text(_) => {

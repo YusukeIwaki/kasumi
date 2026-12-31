@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Text transforms</title>
+<style>
+.upper { text-transform: uppercase }
+.lower { text-transform: lowercase }
+.cap { text-transform: capitalize }
+.none { text-transform: none }
+.pre-line { white-space: pre-line }
+.pre-wrap { white-space: pre-wrap }
+.nowrap { white-space: nowrap }
+.upper-before::before { content: "before "; text-transform: uppercase }
+</style>
+</head>
+<body>
+<h1>Text transforms</h1>
+<p class="upper">upper case straße ǆ i</p>
+<p class="lower">LOWER Case ΣΑΣ İ</p>
+<p class="cap">capitalize each word, it's "quoted" 3rd x-ray élan _under</p>
+<p class="cap">split <b>ac</b>ross elem<i>ents</i></p>
+<p class="upper">inherited <span>by a child</span> <span class="none">but reset</span></p>
+<p><button class="upper">button</button> <a class="upper" href="#x">link</a></p>
+<h2 class="cap">heading name</h2>
+<p><input class="upper" value="value" aria-label="input value"> <input class="upper" placeholder="placeholder"></p>
+<p class="upper"><img alt="alt text" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"> <span aria-label="aria label">content</span></p>
+<p class="upper-before">generated</p>
+<ol class="upper"><li>list item</li></ol>
+<p class="pre-line">  first   line
+second line
+
+  after an empty line  </p>
+<p class="pre-wrap">  kept   spaces
+and line  </p>
+<p class="nowrap">  no   wrap
+collapses  </p>
+<div class="pre-line">in a div
+<span>span on line two</span>
+</div>
+</body>
+</html>

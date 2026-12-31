@@ -1,0 +1,7 @@
+{
+  "description": ":has() と、状態に依存する疑似クラス。フォーカスが無いときの :focus / :focus-within / :focus-visible と、URL のフラグメントが指す :target。規則が効いたかどうかは display: none で消えた項目で確かめる(フォーカスがあるときは tests/bidi/css-state.test.ts)。",
+  "pages": [
+    { "name": "has", "path": "/has.html", "a11y": "pass", "image": "pass" },
+    { "name": "state", "path": "/state.html#target", "a11y": "pass", "image": "pass" }
+  ]
+}

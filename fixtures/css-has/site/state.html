@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>State pseudo-classes</title>
+<style>
+#focused:focus + .a { display: none }
+#other:focus + .b { display: none }
+.c:focus-within > .gone { display: none }
+.d:focus-within > .gone { display: none }
+#focused:focus-visible ~ .e { display: none }
+#target:target .gone { display: none }
+#not-target:target .gone { display: none }
+:target + .h { display: none }
+form:has(:focus) > .i { display: none }
+#focused:hover ~ .j, #focused:active ~ .j, a:visited ~ .j { display: none }
+body:focus-within > .k { display: none }
+:root:focus-within .l { display: none }
+</style>
+</head>
+<body>
+<h1>State pseudo-classes</h1>
+<form class="c">
+<input id="focused" aria-label="Focused">
+<span class="a">a: after the focused element</span>
+<input id="other" aria-label="Other">
+<span class="b">b: after an element without focus</span>
+<span class="gone">c: in a form that has the focus inside</span>
+<span class="e">e: focus-visible on a text field</span>
+<span class="i">i: :has(:focus)</span>
+<a href="#target">link</a>
+<span class="j">j: hover, active, visited</span>
+</form>
+<p class="d"><span class="gone">d: no focus inside</span></p>
+<p id="target">target <span class="gone">f: in the target</span></p>
+<p class="h">h: after the target</p>
+<p id="not-target"><span class="gone">g: not the target</span></p>
+<p class="k">k: body has the focus inside</p>
+<p><span class="l">l: the root has the focus inside</span></p>
+</body>
+</html>

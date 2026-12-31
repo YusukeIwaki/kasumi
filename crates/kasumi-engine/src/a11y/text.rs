@@ -3,8 +3,11 @@
 //! The accessibility tree does not use the layout, so lines are approximated
 //! from `display`: text flows on one line until a block-level box starts or ends.
 
+use std::collections::HashMap;
+
+use crate::css::PseudoElement;
 use crate::dom::{Document, NodeData, NodeId};
-use crate::style::{Display, Styles};
+use crate::style::{Display, Piece, Style, Styles, TextTransform};
 
 /// Elements that are replaced or atomic inline boxes: content before and after
 /// them is on the same line, but white space does not collapse across them.
@@ -13,8 +16,20 @@ const ATOMIC_INLINE: &[&str] = &[
     "canvas", "object", "embed", "svg", "math",
 ];
 
-/// The rendered, visible text of each text node, indexed by [`NodeId::index`].
-pub(super) struct RenderedText(Vec<Option<Rendered>>);
+/// The rendered, visible text of each text node, indexed by [`NodeId::index`],
+/// and of each piece of generated content.
+pub(super) struct RenderedText {
+    nodes: Vec<Option<Rendered>>,
+    generated: HashMap<(usize, PseudoElement, usize), Rendered>,
+}
+
+/// Where a run of text comes from.
+#[derive(Clone, Copy)]
+enum Source {
+    Node(NodeId),
+    /// A piece of the content of a pseudo-element of the element.
+    Generated(NodeId, PseudoElement, usize),
+}
 
 struct Rendered {
     text: String,
@@ -24,14 +39,19 @@ struct Rendered {
 impl RenderedText {
     /// The text as laid out.
     pub fn get(&self, node: NodeId) -> Option<&str> {
-        self.0.get(node.index())?.as_ref().map(|rendered| rendered.text.as_str())
+        self.nodes.get(node.index())?.as_ref().map(|rendered| rendered.text.as_str())
+    }
+
+    /// The text of a piece of generated content, as laid out.
+    pub fn generated(&self, node: NodeId, pseudo: PseudoElement, piece: usize) -> Option<&str> {
+        self.generated.get(&(node.index(), pseudo, piece)).map(|rendered| rendered.text.as_str())
     }
 
     /// The text as exposed in the accessibility tree. Chromium leaves out a
     /// lone space that sits next to an inline-block box, such as a form
     /// control, or next to an svg or a formula.
     pub fn exposed(&self, node: NodeId) -> Option<&str> {
-        let rendered = self.0.get(node.index())?.as_ref()?;
+        let rendered = self.nodes.get(node.index())?.as_ref()?;
         rendered.exposed.then_some(rendered.text.as_str())
     }
 }
@@ -44,20 +64,27 @@ struct Line {
     after_space: bool,
     /// The previous thing on the line is an inline-block box, an svg or a formula.
     after_inline_block: bool,
+    /// The last character of the text before, for `text-transform: capitalize`.
+    previous: Option<char>,
 }
 
 impl Line {
     fn start() -> Line {
-        Line { last_text: None, after_space: true, after_inline_block: false }
+        Line { last_text: None, after_space: true, after_inline_block: false, previous: None }
     }
 
     fn after_box(inline_block: bool) -> Line {
-        Line { last_text: None, after_space: false, after_inline_block: inline_block }
+        Line {
+            last_text: None,
+            after_space: false,
+            after_inline_block: inline_block,
+            previous: None,
+        }
     }
 }
 
 struct Run {
-    node: NodeId,
+    source: Source,
     text: String,
     visible: bool,
     exposed: bool,
@@ -75,13 +102,47 @@ pub(super) fn render(document: &Document, styles: &Styles, root: NodeId) -> Rend
     walker.element_children(root, &mut line);
     walker.end_line(&mut line);
 
-    let mut rendered: Vec<Option<Rendered>> = (0..document.len()).map(|_| None).collect();
+    let mut nodes: Vec<Option<Rendered>> = (0..document.len()).map(|_| None).collect();
+    let mut generated = HashMap::new();
     for run in walker.runs {
-        if run.visible && !run.text.is_empty() {
-            rendered[run.node.index()] = Some(Rendered { text: run.text, exposed: run.exposed });
+        if !run.visible || run.text.is_empty() {
+            continue;
+        }
+        let rendered = Rendered { text: run.text, exposed: run.exposed };
+        match run.source {
+            Source::Node(node) => nodes[node.index()] = Some(rendered),
+            Source::Generated(node, pseudo, piece) => {
+                generated.insert((node.index(), pseudo, piece), rendered);
+            }
         }
     }
-    RenderedText(rendered)
+    RenderedText { nodes, generated }
+}
+
+/// CSS Text §2.1 `text-transform`. `previous` is the character before the
+/// text: `capitalize` raises the first letter of each word, and a word does
+/// not start after a letter, a digit or an apostrophe.
+pub(super) fn transform(text: &str, transform: TextTransform, previous: Option<char>) -> String {
+    match transform {
+        TextTransform::None => text.to_owned(),
+        TextTransform::Uppercase => text.to_uppercase(),
+        TextTransform::Lowercase => text.to_lowercase(),
+        TextTransform::Capitalize => {
+            let mut output = String::with_capacity(text.len());
+            let mut previous = previous;
+            for c in text.chars() {
+                let inside =
+                    previous.is_some_and(|p| p.is_alphanumeric() || p == '\'' || p == '\u{2019}');
+                if c.is_alphabetic() && !inside {
+                    output.extend(c.to_uppercase());
+                } else {
+                    output.push(c);
+                }
+                previous = Some(c);
+            }
+            output
+        }
+    }
 }
 
 /// CSS Text §4.1.1, phase I for `white-space: normal`: runs of white space become one space.
@@ -93,6 +154,23 @@ pub(super) fn collapse(text: &str) -> String {
             output.push(c);
         } else if !output.ends_with(' ') {
             output.push(' ');
+        }
+    }
+    output
+}
+
+/// CSS Text §4.1.1 for `white-space: pre-line`: line breaks are kept, and the
+/// spaces around them are removed.
+fn collapse_lines(text: &str) -> String {
+    let mut output = String::with_capacity(text.len());
+    for (index, line) in text.split('\n').enumerate() {
+        let line = collapse(line);
+        if index == 0 {
+            output.push_str(&line);
+        } else {
+            output.truncate(output.trim_end_matches(' ').len());
+            output.push('\n');
+            output.push_str(line.trim_start_matches(' '));
         }
     }
     output
@@ -114,6 +192,7 @@ impl Walker<'_> {
             return;
         };
         let blockify = style.display == Display::Flex;
+        self.generated(parent, PseudoElement::Before, blockify, line);
         for child in self.document.node(parent).children.clone() {
             match &self.document.node(child).data {
                 NodeData::Text(text) => {
@@ -122,12 +201,12 @@ impl Walker<'_> {
                         None => text.clone(),
                     };
                     if !blockify {
-                        self.text(child, &text, style.preserve_whitespace, style.visible, line);
+                        self.text(Source::Node(child), &text, &style, line);
                     } else if !text.trim_matches(|c: char| c.is_ascii_whitespace()).is_empty() {
                         // Text directly in a flex container is an anonymous flex item;
                         // white space alone makes none (CSS Flexbox §4).
                         self.end_line(line);
-                        self.text(child, &text, style.preserve_whitespace, style.visible, line);
+                        self.text(Source::Node(child), &text, &style, line);
                         self.end_line(line);
                     }
                 }
@@ -135,15 +214,47 @@ impl Walker<'_> {
                 _ => {}
             }
         }
+        self.generated(parent, PseudoElement::After, blockify, line);
     }
 
-    fn text(&mut self, node: NodeId, text: &str, preserve: bool, visible: bool, line: &mut Line) {
-        if preserve {
-            self.runs.push(Run { node, text: text.to_owned(), visible, exposed: true });
+    /// The content of `::before` or `::after`, where the box of the
+    /// pseudo-element is: first or last in its element.
+    fn generated(&mut self, node: NodeId, pseudo: PseudoElement, blockify: bool, line: &mut Line) {
+        let Some(generated) = self.styles.generated(node, pseudo) else {
+            return;
+        };
+        let style = generated.style;
+        let block = match style.display {
+            Display::None => return,
+            display => blockify || !(display.is_inline_level() || display == Display::Contents),
+        };
+        if block {
+            self.end_line(line);
+        }
+        for (index, piece) in generated.pieces.iter().enumerate() {
+            match piece {
+                // Chromium exposes a preserved line break in generated content as a space.
+                Piece::Text(text) => {
+                    let text = text.replace('\n', " ");
+                    self.text(Source::Generated(node, pseudo, index), &text, &style, line);
+                }
+                Piece::Image => *line = Line::after_box(false),
+            }
+        }
+        if block {
+            self.end_line(line);
+        }
+    }
+
+    fn text(&mut self, source: Source, text: &str, style: &Style, line: &mut Line) {
+        let visible = style.visible;
+        if style.preserve_whitespace {
+            let text = transform(text, style.text_transform, None);
+            self.runs.push(Run { source, text, visible, exposed: true });
             *line = Line::after_box(false);
             return;
         }
-        let mut text = collapse(text);
+        let mut text = if style.pre_line { collapse_lines(text) } else { collapse(text) };
         if line.after_space && text.starts_with(' ') {
             text.remove(0);
         }
@@ -151,10 +262,12 @@ impl Walker<'_> {
             return;
         }
         let exposed = !(text == " " && line.after_inline_block);
-        line.after_space = text.ends_with(' ');
+        let text = transform(&text, style.text_transform, line.previous);
+        line.after_space = text.ends_with([' ', '\n']);
         line.after_inline_block = false;
+        line.previous = text.chars().last();
         line.last_text = Some(self.runs.len());
-        self.runs.push(Run { node, text, visible, exposed });
+        self.runs.push(Run { source, text, visible, exposed });
     }
 
     fn element(&mut self, node: NodeId, blockify: bool, line: &mut Line) {

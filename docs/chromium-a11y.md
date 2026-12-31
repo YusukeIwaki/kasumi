@@ -38,6 +38,20 @@
 - トークン要素の中の文字は、テキストノードごとに前後の空白が取り除かれる(`<mtext>text <b>bold</b></mtext>` は `text` と `bold`)。
 - `math` の名前になるのは `aria-label` だけで、`alttext` は名前にならない。`role` があればそのロールになる(`<mi role="button">B</mi>` は `button "𝐵"`)。
 
+## 生成内容と文字の変換
+
+- `::before` / `::after` の `content` は、要素の最初 / 最後の子の `StaticText` として出る。連続する文字列と `attr()` は 1 つの `StaticText` にまとまり、`counter()` は別の `StaticText` になる。`url()` は名前なしの `image`。
+- `content: "★" / "star"` のように代替テキストがあれば、それだけが出る。代替テキストが空なら何も出ない。
+- 生成された文字も普通の文字と同じように空白がまとめられる(行頭の空白は消える)。`white-space: pre` でも、文字列の中の改行(`\a`)は空白として出る。
+- `display: block` の疑似要素を持つ `p` は、ブロックの子を持つので `paragraph` にならない。
+- 要素が `visibility: hidden` でも、疑似要素が `visible` なら文字は出る。
+- `img` `input` `br` などの置換要素は疑似要素を持たない。
+- `::marker` の `content` は `ListMarker` の名前になる。
+- 内容から作る名前(ボタン、リンク、見出し、セル、`aria-labelledby` の参照先)には生成された文字が含まれる。
+- `text-transform` は `StaticText` と、内容から作る名前に反映される。`aria-label`、`alt`、`placeholder`、リストマーカーには反映されない。テキスト入力の `value` はそのままで、子の `StaticText` だけが変換される。
+- `capitalize` は語頭の文字だけを大文字にする。語は英数字とアポストロフィの連なりで、要素の境界をまたぐ(`<b>ac</b>ross` は `Ac` と `ross`)。`3rd` は変わらず、`x-ray` は `X-Ray`、`_under` は `_Under`。
+- `white-space: pre-line` は改行をそのまま残し(`\n`)、改行の前後の空白と行頭・行末の空白を取り除く。
+
 ## 名前
 
 - `aria-label` は連続する空白を 1 つにまとめるが、**前後の空白は取り除かない**。

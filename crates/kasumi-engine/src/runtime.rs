@@ -22,7 +22,7 @@ use crate::net::url::{self, Url, UrlError};
 use crate::style::AuthorStyles;
 use crate::{
     AxNode, ContextId, ContextInfo, EngineError, Event, HelperCall, JsValue, KeyAction,
-    NavigationInfo, NavigationWait, PointerAction, Result, a11y, html, layout, paint, style,
+    NavigationInfo, NavigationWait, PointerAction, Result, a11y, html, layout, paint,
 };
 
 /// Receives every event. Returns `false` once it is no longer interested.
@@ -396,7 +396,7 @@ impl Runtime {
                 Ok(Some(author)) => {
                     let _ = reply.send(self.context(&id).map(|context| {
                         let page = context.page.borrow();
-                        let styles = style::compute(&page.document, &author);
+                        let styles = page.styles(&author);
                         a11y::build(&page.document, &styles, page.focus())
                     }));
                 }
@@ -409,7 +409,7 @@ impl Runtime {
                 Ok(Some(author)) => {
                     let _ = reply.send(self.context(&id).map(|context| {
                         let page = context.page.borrow();
-                        let styles = style::compute(&page.document, &author);
+                        let styles = page.styles(&author);
                         let (width, height) = crate::VIEWPORT;
                         let (rects, background) =
                             layout::layout(&page.document, &styles, width as f32, height as f32);
@@ -1329,7 +1329,7 @@ fn js_string(text: &str) -> String {
 
 /// Lays out the page for the viewport and returns its rectangles.
 fn lay_out(page: &Page, author: &AuthorStyles) -> Vec<layout::Rect> {
-    let styles = style::compute(&page.document, author);
+    let styles = page.styles(author);
     let (width, height) = crate::VIEWPORT;
     layout::layout(&page.document, &styles, width as f32, height as f32).0
 }

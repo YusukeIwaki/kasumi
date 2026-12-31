@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Generated content</title>
+<style>
+.before::before { content: "Before: " }
+.after::after { content: " :after" }
+.both::before { content: "[" }
+.both::after { content: "]" }
+.empty::before { content: "" }
+.none::before { content: none }
+.normal::before { content: normal }
+.attr::before { content: attr(data-label) ": " }
+.attr-missing::before { content: attr(data-missing) "x" }
+.concat::before { content: "one" " two " 'three' }
+.escape::before { content: "\201C quoted\201D  and \41 \a newline" }
+.alt::before { content: "★" / "star " }
+.alt-empty::before { content: "★" / "" }
+.block::before { content: "Block before"; display: block }
+.hidden::before { content: "hidden"; display: none }
+.invisible::before { content: "invisible"; visibility: hidden }
+.legacy:before { content: "legacy " }
+.quotes::before { content: open-quote }
+.quotes::after { content: close-quote }
+.counter { counter-increment: item }
+.counter::before { content: counter(item) ". " }
+.spaces::before { content: "  two  spaces  " }
+.link::after { content: " (external)" }
+.button::before { content: "+ " }
+.heading::before { content: "§ " }
+.important::before { content: "low" }
+.important.important::before { content: "high: " }
+.on-img::before, .on-input::before, .on-br::before { content: "never" }
+.inherit { visibility: hidden }
+.inherit::before { content: "visible again"; visibility: visible }
+.emptyhost::before { content: "only generated" }
+.url::before { content: url(missing.png) }
+.child::before { content: "A" }
+.child > b::before { content: "B" }
+.cell::before { content: "cell: " }
+.marker::marker { content: "→ " }
+.unknown::before { content: nonsense "x" }
+.ws::before { content: "pre\a line"; white-space: pre }
+</style>
+</head>
+<body>
+<h1>Generated content</h1>
+<p class="before">text</p>
+<p class="after">text</p>
+<p class="both">text</p>
+<p class="empty">empty string</p>
+<p class="none">none</p>
+<p class="normal">normal</p>
+<p class="attr" data-label="Label">attr()</p>
+<p class="attr-missing">missing attr()</p>
+<p class="concat">concatenation</p>
+<p class="escape">escapes</p>
+<p class="alt">alternative text</p>
+<p class="alt-empty">empty alternative text</p>
+<p class="block">display: block</p>
+<p class="hidden">display: none</p>
+<p class="invisible">visibility: hidden</p>
+<p class="legacy">single colon</p>
+<p class="quotes">quotes</p>
+<p class="counter">counter</p>
+<p class="counter">counter again</p>
+<p class="spaces">spaces in the string</p>
+<p><a class="link" href="#x">link</a></p>
+<p><button class="button">Add</button></p>
+<h2 class="heading">Heading</h2>
+<p class="important">cascade</p>
+<p><img class="on-img" alt="image" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"> <input class="on-input" aria-label="input"> line<br class="on-br">break</p>
+<p class="inherit">hidden host</p>
+<p class="emptyhost"></p>
+<div class="emptyhost"></div>
+<span class="emptyhost"></span>
+<p class="url">url()</p>
+<p class="child">parent <b>child</b></p>
+<table><tr><th>Header</th></tr><tr><td class="cell">data</td></tr></table>
+<ul><li class="marker">::marker content</li><li class="before">list item</li></ul>
+<p class="unknown">invalid content</p>
+<p class="ws">preserved white space</p>
+<label>Name <input class="labelled"></label>
+<p><span class="before" id="ref">referenced</span> <input aria-labelledby="ref"></p>
+</body>
+</html>

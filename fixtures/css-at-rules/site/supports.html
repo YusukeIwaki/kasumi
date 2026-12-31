@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>@supports</title>
+<style>
+@supports (display: flex) { .a { display: none } }
+@supports (display: flex) and (visibility: hidden) { .b { display: none } }
+@supports (-moz-appearance: none) or (display: block) { .c { display: none } }
+@supports not (-moz-appearance: none) { .d { display: none } }
+@supports (-moz-appearance: none) { .e { display: none } }
+@supports not (display: flex) { .f { display: none } }
+@supports (display: flex) and (-moz-appearance: none) { .g { display: none } }
+@supports ((display: flex) or (-moz-appearance: none)) and (not (-ms-filter: none)) { .h { display: none } }
+@supports selector(a > b) { .i { display: none } }
+@supports selector(:has(a)) { .j { display: none } }
+@supports selector(:-moz-focusring) { .k { display: none } }
+@supports (--custom: anything at all) { .l { display: none } }
+@supports (display: flex) or (display: block) and (display: inline) { .m { display: none } }
+@supports (display: flex) { @supports (visibility: hidden) { .n { display: none } } }
+@supports (display: flex) { @media (min-width: 100px) { .o { display: none } } }
+@media (min-width: 100px) { @supports (-moz-appearance: none) { .p { display: none } } }
+@SUPPORTS (DISPLAY: FLEX) { .q { display: none } }
+@supports (display:flex){.r{display:none}}
+@supports not(display: flex) { .s { display: none } }
+@supports (-webkit-appearance: none) { .t { display: none } }
+@supports (display: flex !important) { .u { display: none } }
+@supports (display: flex;) { .v { display: none } }
+</style>
+</head>
+<body>
+<h1>@supports</h1>
+<ul>
+<li class="a">a: supported declaration</li>
+<li class="b">b: and, both supported</li>
+<li class="c">c: or, one supported</li>
+<li class="d">d: not, unsupported</li>
+<li class="e">e: unsupported vendor property</li>
+<li class="f">f: not, supported</li>
+<li class="g">g: and, one unsupported</li>
+<li class="h">h: nested parentheses</li>
+<li class="i">i: selector()</li>
+<li class="j">j: selector(:has())</li>
+<li class="k">k: selector() with an unknown pseudo-class</li>
+<li class="l">l: custom property</li>
+<li class="m">m: and mixed with or</li>
+<li class="n">n: @supports in @supports</li>
+<li class="o">o: @media in @supports</li>
+<li class="p">p: unsupported @supports in @media</li>
+<li class="q">q: upper case</li>
+<li class="r">r: no spaces</li>
+<li class="s">s: not without a space</li>
+<li class="t">t: -webkit- property</li>
+<li class="u">u: !important</li>
+<li class="v">v: trailing semicolon</li>
+</ul>
+</body>
+</html>

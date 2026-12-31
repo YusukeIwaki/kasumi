@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>:has()</title>
+<style>
+.a:has(b) { display: none }
+.b:has(b) { display: none }
+.c:has(> b) { display: none }
+.d:has(> b) { display: none }
+.e:has(+ .next) { display: none }
+.f:has(+ .next) { display: none }
+.g:has(~ .later) { display: none }
+.h:has(b, i) { display: none }
+.i:has(span b) { display: none }
+.j:has(.outside b) { display: none }
+.k:not(:has(b)) { display: none }
+.l:has(b):has(i) { display: none }
+.m:has(input:checked) { display: none }
+.n:has(> span > b) { display: none }
+.o:has(+ li b) { display: none }
+li:has(.marker) + .p { display: none }
+ul:has(.q-trigger) .q { display: none }
+.r:has(:not(b)) { display: none }
+.s:has(b:nth-child(2)) { display: none }
+.t:has(:is(b, i)) { display: none }
+/* The specificity of :has() is that of its most specific argument. */
+.u:has(#u-id) { display: list-item }
+.u.u { display: none }
+.v:has() { display: none }
+.w:has(:has(b)) { display: none }
+</style>
+</head>
+<body class="outside">
+<h1>:has()</h1>
+<ul>
+<li class="a">a: has a <b>descendant</b></li>
+<li class="b">b: has no such descendant</li>
+<li class="c">c: has a <b>child</b></li>
+<li class="d">d: has it <span>as a <b>grandchild</b></span> only</li>
+<li class="e">e: next sibling matches</li>
+<li class="next f">f: next sibling does not match</li>
+<li class="g">g: a later sibling matches</li>
+<li class="h">h: list, second <i>matches</i></li>
+<li class="i">i: complex <span>argument <b>inside</b></span></li>
+<li class="j">j: the left part must be <b>inside</b> too</li>
+<li class="k">k: :not(:has())</li>
+<li class="l">l: two :has(), <b>one</b> matches</li>
+<li class="m">m: <input type="checkbox" checked aria-label="Checked"> state inside</li>
+<li class="n">n: <span>child <b>chain</b></span></li>
+<li class="o">o: next sibling's descendant</li>
+<li class="later">later: <b>bold</b> <span class="marker">marker</span></li>
+<li class="p">p: :has() left of a combinator</li>
+<li class="q">q: :has() on an ancestor <span class="q-trigger">trigger</span></li>
+<li class="r">r: :not() <i>inside</i></li>
+<li class="s">s: <i>first</i> <b>second</b></li>
+<li class="t">t: :is() <i>inside</i></li>
+<li class="u">u: <b id="u-id">specificity</b></li>
+<li class="v">v: empty :has() is invalid</li>
+<li class="w">w: nested <span>:has() <b>is invalid</b></span></li>
+</ul>
+</body>
+</html>

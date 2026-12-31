@@ -1,0 +1,44 @@
+RootWebArea ":has()" focused
+  heading ":has()" level=1
+    StaticText ":has()"
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "b: has no such descendant"
+    listitem level=1
+      ListMarker "• "
+      StaticText "d: has it "
+      StaticText "as a "
+      StaticText "grandchild"
+      StaticText " only"
+    listitem level=1
+      ListMarker "• "
+      StaticText "f: next sibling does not match"
+    listitem level=1
+      ListMarker "• "
+      StaticText "j: the left part must be "
+      StaticText "inside"
+      StaticText " too"
+    listitem level=1
+      ListMarker "• "
+      StaticText "l: two :has(), "
+      StaticText "one"
+      StaticText " matches"
+    listitem level=1
+      ListMarker "• "
+      StaticText "later: "
+      StaticText "bold"
+      StaticText " "
+      StaticText "marker"
+    listitem level=1
+      ListMarker "• "
+      StaticText "u: "
+      StaticText "specificity"
+    listitem level=1
+      ListMarker "• "
+      StaticText "v: empty :has() is invalid"
+    listitem level=1
+      ListMarker "• "
+      StaticText "w: nested "
+      StaticText ":has() "
+      StaticText "is invalid"
