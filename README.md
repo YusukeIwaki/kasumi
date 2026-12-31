@@ -22,7 +22,7 @@ AI エージェントが使うための超軽量ブラウザエンジン。
 - **HTML と CSS**: HTML のパース(`document.write` を含む)、カスケード、カスタムプロパティ(`var()`)、`@media` / `@supports` / `@layer` / `@container`、入れ子、`:has()`、`::before` / `::after` の生成内容
 - **レイアウトと描画**: ブロック、インライン、float、flex、grid、表、位置指定と `z-index`。文字はグリフではなく帯として描く
 - **スクリプト**: インライン、外部、`defer`、`async`、スクリプトが挿入したスクリプトとスタイルシート。タイマー、Promise、`fetch`(CORS、ストリーミング)、XMLHttpRequest、履歴(`pushState`)
-- **DOM**: ノードの操作、イベント(`onclick="..."` を含む)、フォームと `select` の状態、`MutationObserver`、`localStorage` / `sessionStorage`(メモリ上だけ)、`getBoundingClientRect` / `getComputedStyle`
+- **DOM**: ノードの操作、イベント(`onclick="..."` を含む)、フォームと `select` の状態、`MutationObserver`、`IntersectionObserver`、`localStorage` / `sessionStorage`(メモリ上だけ)、`getBoundingClientRect` / `getComputedStyle`
 - **BiDi**: `kasumi:accessibility.getTree`、`browsingContext.captureScreenshot`(範囲指定つき)、`script.evaluate` / `script.callFunction`、`browsingContext.locateNodes`、`input.performActions`(クリックとキー入力)、`navigate` / `reload` / `traverseHistory`、`storage`
 
 まだできないこと:
@@ -30,7 +30,7 @@ AI エージェントが使うための超軽量ブラウザエンジン。
 - ES modules(`<script type="module">`、`import`)、WebSocket
 - 画像のデコード(大きさだけ確保して灰色の箱になる)、Canvas / WebGL
 - UTF-8 以外の文字コード
-- `IntersectionObserver` / `ResizeObserver`
+- `ResizeObserver`
 - スクロール(当面持たない方針。文書は動かず、ビューポートの外もそのままクリックできる)
 
 Vite でビルドした React の SPA は、ES modules で読み込まれるのでまだ動かない(#22)。Next.js は、Pages Router でビルドした記事サイトの検索・クライアント遷移・操作が通る(`fixtures/next-pages-router`、#109)。App Router(#28)は、まだ通しで確かめていない。対応している BiDi のコマンドと細かい制限は [docs/architecture.md](docs/architecture.md) の「現在の実装範囲」。

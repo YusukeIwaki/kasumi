@@ -98,6 +98,10 @@ pub(crate) struct Page {
     /// The inserted `link` elements whose style sheet is on its way, with
     /// the address it was requested at.
     pub awaited_sheets: Vec<(NodeId, String)>,
+    /// The document has targets of an `IntersectionObserver`.
+    pub observing: bool,
+    /// What the document was like when those targets were last checked.
+    pub observed: Option<StylesKey>,
     /// The styles computed last, and what they were computed from.
     pub computed: RefCell<Option<(StylesKey, Rc<Styles>)>>,
     /// The layout made last, and what it was made from.
@@ -168,13 +172,36 @@ impl Page {
         self.focused.filter(|node| self.document.is_inclusive_ancestor(Document::ROOT, *node))
     }
 
+    /// What the styles and the layout of the document depend on.
+    pub fn styles_key(&self) -> StylesKey {
+        let state = self.state();
+        let arrived =
+            self.stylesheets.values().filter(|s| !matches!(s, Stylesheet::Loading)).count();
+        (self.document.revision(), arrived, state.focused, state.target)
+    }
+
+    /// The styles and the layout of the document as it is now. The style
+    /// sheets are only parsed when what was computed last is out of date:
+    /// scripts ask for boxes one element at a time.
+    pub fn laid_out_now(&self) -> (Rc<Styles>, Rc<Vec<layout::Rect>>) {
+        let key = self.styles_key();
+        let fresh = |known: &StylesKey| *known == key;
+        let styles = self.computed.borrow().as_ref().filter(|(k, _)| fresh(k)).map(|c| c.1.clone());
+        let rects = self.laid_out.borrow().as_ref().filter(|(k, _)| fresh(k)).map(|l| l.1.clone());
+        match (styles, rects) {
+            (Some(styles), Some(rects)) => (styles, rects),
+            _ => {
+                let author = author_styles(self, &mut Vec::new());
+                (self.styles(&author), self.layout(&author))
+            }
+        }
+    }
+
     /// The computed styles of the document. `author` is what
     /// [`author_styles`] returns for the page as it is now.
     pub fn styles(&self, author: &AuthorStyles) -> Rc<Styles> {
         let state = self.state();
-        let arrived =
-            self.stylesheets.values().filter(|s| !matches!(s, Stylesheet::Loading)).count();
-        let key = (self.document.revision(), arrived, state.focused, state.target);
+        let key = self.styles_key();
         let mut computed = self.computed.borrow_mut();
         match &*computed {
             Some((known, styles)) if *known == key => styles.clone(),
@@ -649,9 +676,7 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
         // or "" if it has none.
         "rect" => {
             let id = node(0)?;
-            let author = author_styles(page, &mut Vec::new());
-            let styles = page.styles(&author);
-            let rects = page.layout(&author);
+            let (styles, rects) = page.laid_out_now();
             // The boxes of the element, one for each line of an inline element.
             let boxes = layout::boxes(&rects, &page.document, &styles, id);
             let texts: Vec<String> =
@@ -661,9 +686,7 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
         // The resolved value of a property of an element, or "".
         "computed" => {
             let id = node(0)?;
-            let author = author_styles(page, &mut Vec::new());
-            let styles = page.styles(&author);
-            let rects = page.layout(&author);
+            let (styles, rects) = page.laid_out_now();
             let size = rects
                 .iter()
                 .find(|rect| rect.area == Some(id))
@@ -936,6 +959,13 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
                 let context = page.cookie_context();
                 page.jar.borrow_mut().receive(url, string(0)?, false, context, cookie::now());
             }
+            JsValue::Undefined
+        }
+        // Whether the document has targets of an IntersectionObserver. Saying
+        // so again asks for a check: there is a new target.
+        "observing" => {
+            page.observing = flag(0);
+            page.observed = None;
             JsValue::Undefined
         }
         // Web storage (HTML §12.2). The first argument says which area:

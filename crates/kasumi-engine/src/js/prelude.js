@@ -9,6 +9,9 @@
 
   const ID = Symbol("id");
   const KEY = Symbol("constructor key");
+  // The size of the viewport, which is fixed.
+  const VIEWPORT_WIDTH = 1280;
+  const VIEWPORT_HEIGHT = 1024;
   const wrappers = new Map();
   const ids = (list) => (list === "" ? [] : list.split(",").map(Number));
 
@@ -1571,6 +1574,10 @@
         };
       case "Storage":
         return storages().Storage;
+      case "IntersectionObserver":
+        return intersections().IntersectionObserver;
+      case "IntersectionObserverEntry":
+        return intersections().IntersectionObserverEntry;
       case "PopStateEvent":
         return class PopStateEvent extends Event {
           constructor(type, init = {}) {
@@ -1695,6 +1702,8 @@
     "PopStateEvent",
     "StorageEvent",
     "Storage",
+    "IntersectionObserver",
+    "IntersectionObserverEntry",
     "HashChangeEvent",
     "ProgressEvent",
   ]) {
@@ -2351,6 +2360,152 @@
       call("go", Math.trunc(Number(delta)) || 0);
     }
   }
+  // ---- IntersectionObserver ----
+  //
+  // Made when a script first names it. The engine asks for a check
+  // (`__kasumi.checkIntersections`) when a document with observed targets has
+  // changed; a document without them is not laid out for this.
+  let intersectionApi = null;
+  const intersections = () => (intersectionApi ??= makeIntersections());
+  const makeIntersections = () => {
+    // The observers with targets, in the order they began to observe.
+    const observing = [];
+    const NOTHING = [0, 0, 0, 0];
+    const CHECK = Symbol("check");
+    const NOTIFY = Symbol("notify");
+    class IntersectionObserverEntry {
+      constructor(init) {
+        Object.assign(this, init);
+      }
+    }
+    class IntersectionObserver {
+      #callback;
+      #root;
+      #margins;
+      #thresholds;
+      // What each target was last reported as: [threshold index, isIntersecting].
+      #targets = new Map();
+      #records = [];
+      constructor(callback, options = {}) {
+        if (typeof callback !== "function") throw new TypeError("Failed to construct 'IntersectionObserver': parameter 1 is not of type 'Function'.");
+        const root = options.root ?? null;
+        if (root !== null && !(root instanceof Element) && !(root instanceof Document)) {
+          throw new TypeError("Failed to construct 'IntersectionObserver': member root is not of type '(Document or Element)'.");
+        }
+        // Top, right, bottom and left, as the margin shorthand spreads them.
+        const parts = String(options.rootMargin ?? "0px").trim().split(/\s+/).map((part) => /^(-?(?:\d+\.?\d*|\.\d+))(px|%)$/.exec(part));
+        if (parts.length > 4 || parts.includes(null)) {
+          throw new DOMException("Failed to construct 'IntersectionObserver': rootMargin must be specified in pixels or percent.", "SyntaxError");
+        }
+        const margins = parts.map(([, amount, unit]) => [Number(amount), unit]);
+        const threshold = options.threshold ?? 0;
+        const thresholds = (Array.isArray(threshold) ? threshold : [threshold]).map((value) => (typeof value === "number" ? value : NaN));
+        if (thresholds.some(Number.isNaN)) throw new TypeError("Failed to construct 'IntersectionObserver': The provided double value is non-finite.");
+        if (thresholds.some((value) => value < 0 || value > 1)) throw new RangeError("Failed to construct 'IntersectionObserver': Threshold values must be numbers between 0 and 1");
+        this.#callback = callback;
+        this.#root = root;
+        this.#margins = [margins[0], margins[1] ?? margins[0], margins[2] ?? margins[0], margins[3] ?? margins[1] ?? margins[0]];
+        this.#thresholds = thresholds.length === 0 ? [0] : thresholds.sort((a, b) => a - b);
+      }
+      get root() {
+        return this.#root;
+      }
+      get rootMargin() {
+        return this.#margins.map(([amount, unit]) => `${amount}${unit}`).join(" ");
+      }
+      get thresholds() {
+        return [...this.#thresholds];
+      }
+      observe(target) {
+        if (!(target instanceof Element)) throw new TypeError("Failed to execute 'observe' on 'IntersectionObserver': parameter 1 is not of type 'Element'.");
+        if (this.#targets.has(target)) return;
+        this.#targets.set(target, null);
+        if (!observing.includes(this)) observing.push(this);
+        // A new target is reported whether the document changes or not.
+        call("observing", true);
+      }
+      unobserve(target) {
+        if (!(target instanceof Element)) throw new TypeError("Failed to execute 'unobserve' on 'IntersectionObserver': parameter 1 is not of type 'Element'.");
+        this.#targets.delete(target);
+        if (this.#targets.size === 0) this.#stop();
+      }
+      disconnect() {
+        this.#targets.clear();
+        this.#records = [];
+        this.#stop();
+      }
+      takeRecords() {
+        return this.#records.splice(0);
+      }
+      #stop() {
+        if (observing.includes(this)) observing.splice(observing.indexOf(this), 1);
+        if (observing.length === 0) call("observing", false);
+      }
+      // The root intersection rectangle: the viewport or the box of the
+      // root, grown by the margins. Clipping by `overflow` is not looked at.
+      #rootBox(target) {
+        const root = this.#root instanceof Element ? this.#root : null;
+        if (root && (root === target || !root.contains(target))) return null;
+        const box = root ? boxOf(root) : [0, 0, VIEWPORT_WIDTH, VIEWPORT_HEIGHT];
+        if (!box) return null;
+        const [top, right, bottom, left] = this.#margins.map(([amount, unit], side) => (unit === "px" ? amount : (amount / 100) * box[side % 2 === 0 ? 3 : 2]));
+        // Chromium snaps the edges to whole pixels.
+        const [x, y] = [Math.round(box[0] - left), Math.round(box[1] - top)];
+        return [x, y, Math.round(box[0] + box[2] + right) - x, Math.round(box[1] + box[3] + bottom) - y];
+      }
+      // Queues an entry for each target whose state has changed.
+      [CHECK]() {
+        for (const [target, before] of this.#targets) {
+          const bounds = target.isConnected ? boxOf(target) : null;
+          const root = bounds && this.#rootBox(target);
+          let [intersection, ratio, index] = [NOTHING, 0, 0];
+          if (root) {
+            const [left, top] = [Math.max(bounds[0], root[0]), Math.max(bounds[1], root[1])];
+            const right = Math.min(bounds[0] + bounds[2], root[0] + root[2]);
+            const bottom = Math.min(bounds[1] + bounds[3], root[1] + root[3]);
+            // Touching edges count, so that a box without an area can intersect.
+            if (right >= left && bottom >= top) {
+              intersection = [left, top, right - left, bottom - top];
+              const area = bounds[2] * bounds[3];
+              ratio = area > 0 ? (intersection[2] * intersection[3]) / area : 1;
+              index = this.#thresholds.filter((threshold) => threshold <= ratio).length;
+            }
+          }
+          // Like Chromium: below the lowest threshold it does not intersect.
+          const isIntersecting = index > 0;
+          if (before && before[0] === index && before[1] === isIntersecting) continue;
+          this.#targets.set(target, [index, isIntersecting]);
+          this.#records.push(
+            new IntersectionObserverEntry({
+              time: performance.now(),
+              rootBounds: domRect(root ?? NOTHING),
+              boundingClientRect: domRect(root ? bounds : NOTHING),
+              intersectionRect: domRect(intersection),
+              isIntersecting,
+              intersectionRatio: ratio,
+              target,
+            }),
+          );
+        }
+      }
+      [NOTIFY]() {
+        const records = this.takeRecords();
+        if (records.length > 0) this.#callback.call(this, records, this);
+      }
+    }
+    const check = () => {
+      for (const observer of [...observing]) observer[CHECK]();
+      for (const observer of [...observing]) {
+        try {
+          observer[NOTIFY]();
+        } catch (error) {
+          console.error(error?.stack ? `${error}\n${error.stack}` : String(error));
+        }
+      }
+    };
+    return { IntersectionObserver, IntersectionObserverEntry, check };
+  };
+
   // ---- Web storage (HTML §12.2) ----
   //
   // The items are kept by the engine, for all documents. Made when a script
@@ -2467,8 +2622,8 @@
     History,
     console: { log: print("log"), info: print("info"), warn: print("warn"), error: print("error"), debug: print("debug") },
     navigator: { userAgent: "kasumi", language: "en-US", languages: ["en-US"], onLine: true, cookieEnabled: true, platform: "" },
-    innerWidth: 1280,
-    innerHeight: 1024,
+    innerWidth: VIEWPORT_WIDTH,
+    innerHeight: VIEWPORT_HEIGHT,
     outerWidth: 1280,
     outerHeight: 1024,
     devicePixelRatio: 1,
@@ -4288,6 +4443,8 @@
         windowTarget.dispatchEvent(new (interfaceOf("HashChangeEvent"))("hashchange", { oldURL: from, newURL: to }));
       }
     },
+    // The document has changed, and it has targets of an IntersectionObserver.
+    checkIntersections: () => intersectionApi?.check(),
     // Another document has changed a storage area that this one shares.
     storageChanged(session, key, oldValue, newValue, url) {
       const storageArea = session ? globalThis.sessionStorage : globalThis.localStorage;

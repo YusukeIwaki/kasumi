@@ -684,6 +684,7 @@ pub(crate) fn spawn() -> (Sender<Request>, Waker) {
                 runtime.run_timers();
                 runtime.follow_links();
                 runtime.start_requests();
+                runtime.check_observers();
                 runtime.broadcast_storage();
                 runtime.deliver_answers();
                 let now = Instant::now();
@@ -702,6 +703,7 @@ pub(crate) fn spawn() -> (Sender<Request>, Waker) {
                 }
                 runtime.follow_links();
                 runtime.start_requests();
+                runtime.check_observers();
                 runtime.broadcast_storage();
                 runtime.deliver_answers();
             }
@@ -1659,6 +1661,36 @@ impl Runtime {
                         context.evaluate(&code);
                     }
                 }
+            }
+        }
+    }
+
+    /// Has the documents with targets of an `IntersectionObserver` look at
+    /// them again, if they have changed since they last did. This is the
+    /// only place such a document is laid out without being asked.
+    fn check_observers(&mut self) {
+        // What an observer is told may change the document again.
+        for round in 0..4 {
+            let mut checked = false;
+            for context in &mut self.contexts {
+                {
+                    let mut page = context.page.borrow_mut();
+                    let key = page.styles_key();
+                    if !page.observing || page.observed == Some(key) {
+                        continue;
+                    }
+                    if round == 3 {
+                        // More than that waits for the next turn of the loop.
+                        page.wake_at(Instant::now());
+                        continue;
+                    }
+                    page.observed = Some(key);
+                }
+                checked = true;
+                context.evaluate("__kasumi.checkIntersections()");
+            }
+            if !checked {
+                break;
             }
         }
     }

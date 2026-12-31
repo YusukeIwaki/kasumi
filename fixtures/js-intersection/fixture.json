@@ -1,0 +1,6 @@
+{
+  "description": "IntersectionObserver: ビューポートや要素との交差、しきい値、rootMargin、文書が変わったときの通知。/ は通知を受けるたびに結果を書き足すページで、/after.html は書き終えた状態(Chromium で / を開いて書き出したもの)。ゴールデンは後者だけで、tests/bidi/intersection.test.ts が / の終わった状態を after のゴールデンと比べる。",
+  "pages": [
+    { "name": "after", "path": "/after.html", "a11y": "pass", "image": "pass" }
+  ]
+}

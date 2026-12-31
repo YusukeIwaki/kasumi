@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>IntersectionObserver</title>
+<style>
+body { margin: 0; }
+.box { width: 100px; height: 100px; background: #1c4bb8; }
+#edge { margin-top: 874px; }
+#spacer { height: 1500px; }
+#below, #hidden { position: relative; top: -200px; }
+#log { position: absolute; left: 300px; top: 0; margin: 0; font-size: 10px; }
+#frame { position: absolute; left: 150px; top: 200px; width: 100px; height: 100px; background: #dddddd; }
+#inside { position: absolute; left: 50px; top: 50px; width: 100px; height: 100px; background: #e03a2f; }
+#outside { position: absolute; left: 0; top: 300px; width: 10px; height: 10px; }
+</style>
+</head>
+<body>
+<h1 style="position: absolute; left: 300px; top: -40px">IntersectionObserver</h1>
+<div id="top" class="box"></div>
+<div id="edge" class="box"></div>
+<div id="spacer"></div>
+<div id="below" class="box"></div>
+<div id="hidden" class="box" style="display: none"></div>
+<div id="point" style="position: absolute; left: 20px; top: 500px"></div>
+<div id="far-point" style="position: absolute; left: 20px; top: 5000px"></div>
+<div id="frame"><div id="inside"></div><div id="outside"></div></div>
+<ol id="log"></ol>
+<script>
+const log = (label, value) => {
+  const item = document.createElement("li");
+  item.textContent = `${label}: ${typeof value === "string" ? value : JSON.stringify(value)}`;
+  document.getElementById("log").appendChild(item);
+};
+const attempt = (label, action) => {
+  try {
+    log(label, action());
+  } catch (error) {
+    log(label, error.name);
+  }
+};
+const $ = (id) => document.getElementById(id);
+const rect = (r) => (r === null ? null : [r.x, r.y, r.width, r.height].map(Math.round).join(" "));
+const describe = (entry) =>
+  `${entry.target.id} ${entry.isIntersecting} ${Math.round(entry.intersectionRatio * 100) / 100} [${rect(entry.intersectionRect)}] of [${rect(entry.boundingClientRect)}] in [${rect(entry.rootBounds)}]`;
+
+// An observer whose batches of entries can be awaited one at a time.
+const watch = (options) => {
+  const batches = [];
+  let waiting = null;
+  const observer = new IntersectionObserver((entries, self) => {
+    batches.push({ entries, self });
+    waiting?.();
+  }, options);
+  const next = async () => {
+    if (batches.length === 0) await new Promise((resolve) => (waiting = resolve));
+    waiting = null;
+    return batches.shift();
+  };
+  // Resolves with how many batches came in a while: for when none should.
+  const quiet = () => new Promise((resolve) => setTimeout(() => resolve(batches.splice(0).length), 300));
+  return { observer, next, quiet };
+};
+
+globalThis.done = (async () => {
+  log("typeof", [typeof IntersectionObserver, typeof IntersectionObserverEntry]);
+  const main = watch();
+  log("defaults", [main.observer.root, main.observer.rootMargin, main.observer.thresholds]);
+  for (const id of ["top", "edge", "below", "hidden", "point", "far-point"]) main.observer.observe($(id));
+  log("nothing comes synchronously", main.observer.takeRecords().length);
+  let batch = await main.next();
+  log("first batch", batch.entries.length);
+  for (const entry of batch.entries) log("entry", describe(entry));
+  const [first] = batch.entries;
+  log("entry type", [first instanceof IntersectionObserverEntry, typeof first.time, first.target === $("top"), batch.self === main.observer]);
+  log("observing again adds nothing", (main.observer.observe($("top")), await main.quiet()));
+
+  $("spacer").style.display = "none";
+  batch = await main.next();
+  for (const entry of batch.entries) log("after the spacer went", describe(entry));
+  $("hidden").style.display = "block";
+  batch = await main.next();
+  for (const entry of batch.entries) log("after showing", describe(entry));
+  $("top").style.width = "200px";
+  log("a change that keeps the ratio tells nothing", await main.quiet());
+  $("top").style.display = "none";
+  batch = await main.next();
+  for (const entry of batch.entries) log("after hiding", describe(entry));
+  $("top").style.display = "";
+  batch = await main.next();
+  log("and showing again", batch.entries.map((entry) => entry.isIntersecting));
+
+  main.observer.unobserve($("below"));
+  $("spacer").style.display = "";
+  batch = await main.next();
+  log("unobserved targets are left out", batch.entries.map((entry) => entry.target.id));
+  main.observer.disconnect();
+  $("spacer").style.display = "none";
+  log("nothing after disconnect", await main.quiet());
+  $("spacer").style.display = "";
+
+  // Thresholds: the edge box is half inside the viewport.
+  for (const threshold of [0.25, 0.75, [0, 0.5, 1], [0.5], 1]) {
+    const thresholds = watch({ threshold });
+    thresholds.observer.observe($("edge"));
+    batch = await thresholds.next();
+    log(`threshold ${JSON.stringify(threshold)}`, [thresholds.observer.thresholds, describe(batch.entries[0])]);
+    thresholds.observer.disconnect();
+  }
+  const crossing = watch({ threshold: [0.25, 0.75] });
+  crossing.observer.observe($("edge"));
+  await crossing.next();
+  $("edge").style.marginTop = "854px";
+  log("70% does not cross a threshold", await crossing.quiet());
+  $("edge").style.marginTop = "834px";
+  batch = await crossing.next();
+  log("90% crosses one", describe(batch.entries[0]));
+  $("edge").style.marginTop = "874px";
+  await crossing.next();
+  crossing.observer.disconnect();
+
+  // The margin grows or shrinks the root.
+  for (const rootMargin of ["0px 0px -100px 0px", "10px", "0px 0px 50%", "-10% 5px", "1px 2px 3px 4px"]) {
+    const margins = watch({ rootMargin });
+    margins.observer.observe($("edge"));
+    batch = await margins.next();
+    log(`rootMargin ${rootMargin}`, [margins.observer.rootMargin, describe(batch.entries[0])]);
+    margins.observer.disconnect();
+  }
+
+  // An element as the root.
+  const framed = watch({ root: $("frame") });
+  framed.observer.observe($("inside"));
+  framed.observer.observe($("outside"));
+  framed.observer.observe($("top"));
+  batch = await framed.next();
+  log("root", framed.observer.root === $("frame"));
+  for (const entry of batch.entries) log("in the frame", describe(entry));
+  framed.observer.disconnect();
+
+  // A queue that is taken is not delivered.
+  const taken = watch();
+  taken.observer.observe($("top"));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  log("takeRecords", [typeof taken.observer.takeRecords().length, await taken.quiet() <= 1]);
+  taken.observer.disconnect();
+
+  // A target that is not in the document.
+  const detached = watch();
+  const loose = document.createElement("div");
+  detached.observer.observe(loose);
+  batch = await detached.next();
+  log("detached target", describe(batch.entries[0]).trim());
+  loose.id = "loose";
+  loose.className = "box";
+  loose.style.cssText = "position: absolute; left: 0; top: 600px";
+  document.body.appendChild(loose);
+  batch = await detached.next();
+  log("once attached", describe(batch.entries[0]));
+  loose.remove();
+  batch = await detached.next();
+  log("once removed", describe(batch.entries[0]));
+  detached.observer.disconnect();
+
+  attempt("without a callback", () => new IntersectionObserver());
+  attempt("threshold out of range", () => new IntersectionObserver(() => {}, { threshold: 1.5 }));
+  attempt("threshold that is no number", () => new IntersectionObserver(() => {}, { threshold: "half" }));
+  attempt("margin with a bad unit", () => new IntersectionObserver(() => {}, { rootMargin: "1em" }));
+  attempt("margin with five values", () => new IntersectionObserver(() => {}, { rootMargin: "1px 1px 1px 1px 1px" }));
+  attempt("root that is no element", () => new IntersectionObserver(() => {}, { root: "body" }));
+  attempt("observing what is no element", () => main.observer.observe(document.createTextNode("text")));
+  attempt("unobserving what was not observed", () => main.observer.unobserve($("frame")));
+  attempt("sorted thresholds", () => new IntersectionObserver(() => {}, { threshold: [1, 0, 0.5] }).thresholds);
+  return document.getElementById("log").children.length;
+})();
+</script>
+</body>
+</html>
