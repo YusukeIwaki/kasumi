@@ -14,7 +14,8 @@ const PAGE = `
   <p><input type="radio" name="size" id="small" checked> <input type="radio" name="size" id="large"></p>
   <p><button id="off" disabled>Off</button> <input type="checkbox" id="stubborn"></p>
   <p><a id="link" href="LINK"><b id="bold">Go</b> there</a></p>
-  <div id="far" style="margin-top: 3000px">Far away</div>`;
+  <div id="far" style="margin-top: 3000px">Far away</div>
+  <p><button id="below">Below</button></p>`;
 
 const SCRIPT = `
   globalThis.log = [];
@@ -227,6 +228,79 @@ test("an unknown element origin fails with no such node", async () => {
     { type: "pointerMove", x: 0, y: 0, origin: { type: "element", element: { sharedId: "x" } } },
   ]).catch((e) => e);
   expect(error.code).toBe("no such node");
+});
+
+/** A scrollIntoView action on a node, and a click on it, as one performActions. */
+const scrollAndClick = (target: Json, scroll: Json = {}) => {
+  const origin = { type: "element", element: { sharedId: target.sharedId } };
+  return kasumi.bidi.send("input.performActions", {
+    context,
+    actions: [
+      { type: "none", id: "none", actions: [{ type: "scrollIntoView", element: origin, ...scroll }] },
+      {
+        type: "pointer",
+        id: "mouse",
+        parameters: { pointerType: "mouse" },
+        actions: [
+          { type: "pause" },
+          { type: "pointerMove", x: 0, y: 0, origin },
+          { type: "pointerDown", button: 0 },
+          { type: "pointerUp", button: 0 },
+        ],
+      },
+    ],
+  });
+};
+
+test("scrollIntoView, then a click, reaches a button below the viewport", async () => {
+  await evaluate("globalThis.scrolls = 0; addEventListener('scroll', () => scrolls++, true); 0");
+  expect(await evaluate("below.getBoundingClientRect().top > 1024")).toBe(true);
+  await scrollAndClick(await node("#below"));
+  expect(await log()).toEndWith("click:below");
+  // Nothing scrolls: every element is in view already.
+  expect(await evaluate("scrollY")).toBe(0);
+  expect(await evaluate("scrolls")).toBe(0);
+
+  const options = { onlyIfNecessary: false, block: "center", inline: "start" };
+  await scrollAndClick(await node("#below"), options);
+  expect(await log()).toEndWith("click:below");
+  expect(await evaluate("scrollY")).toBe(0);
+  expect(await evaluate("scrolls")).toBe(0);
+});
+
+test("a malformed scrollIntoView is an invalid argument, and nothing is performed", async () => {
+  const target = await node("#below");
+  const origin = { type: "element", element: { sharedId: target.sharedId } };
+  for (const scroll of [
+    { element: undefined },
+    { element: "viewport" },
+    { element: { sharedId: target.sharedId } },
+    { element: { type: "element", element: {} } },
+    { onlyIfNecessary: "yes" },
+    { block: "top" },
+    { block: 1 },
+    { inline: "middle" },
+    { inline: null },
+  ]) {
+    const error = await scrollAndClick(target, scroll).catch((e) => e);
+    expect(error.code).toBe("invalid argument");
+  }
+  expect(await log()).toBe("");
+  // Only a source of type "none" scrolls.
+  const error = await pointer([{ type: "scrollIntoView", element: origin }]).catch((e) => e);
+  expect(error.code).toBe("invalid argument");
+});
+
+test("scrollIntoView of an unknown node fails with no such node", async () => {
+  const error = await scrollAndClick({ sharedId: "x" }).catch((e) => e);
+  expect(error.code).toBe("no such node");
+});
+
+test("scrollIntoView of an element that is not laid out fails", async () => {
+  await evaluate("below.style.display = 'none'; 0");
+  const error = await scrollAndClick(await node("#below")).catch((e) => e);
+  expect(error.code).toBe("move target out of bounds");
+  expect(await log()).toBe("");
 });
 
 test("performActions rejects malformed actions", async () => {

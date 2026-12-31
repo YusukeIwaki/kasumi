@@ -31,6 +31,10 @@ enum Step {
         x: f64,
         y: f64,
     },
+    /// Bringing a node, given by its sharedId, into view.
+    ScrollIntoView {
+        shared_id: String,
+    },
 }
 
 fn invalid<T>(message: &str) -> Result<T, BidiError> {
@@ -52,7 +56,7 @@ fn perform_actions(session: &mut Session, params: &Value) -> CommandResult {
             return invalid("the \"actions\" of an input source must be a list");
         };
         let steps: Result<Vec<Step>, BidiError> = match params::string(source, "type")? {
-            "none" => actions.iter().map(pause).collect(),
+            "none" => actions.iter().map(none_step).collect(),
             "pointer" => {
                 let kind = source.get("parameters").and_then(|p| p.get("pointerType"));
                 match kind.map(Value::as_str) {
@@ -85,6 +89,13 @@ fn perform_actions(session: &mut Session, params: &Value) -> CommandResult {
                 Step::Pointer(action) => *action,
                 Step::Key(action) => {
                     session.engine.keyboard(&context.id, std::slice::from_ref(action))?;
+                    continue;
+                }
+                Step::ScrollIntoView { shared_id } => {
+                    // The document does not scroll, and all of it can be
+                    // clicked: a node that is laid out is in view already.
+                    let node = node_number(&context, shared_id)?;
+                    session.engine.center(&context.id, node)?;
                     continue;
                 }
                 Step::MoveToNode { shared_id, x, y } => {
@@ -126,11 +137,38 @@ fn duration(action: &Value) -> Result<Duration, BidiError> {
     }
 }
 
-fn pause(action: &Value) -> Result<Step, BidiError> {
+fn none_step(action: &Value) -> Result<Step, BidiError> {
     match params::string(action, "type")? {
         "pause" => Ok(Step::Pause(duration(action)?)),
-        _ => invalid("an input source of type \"none\" can only pause"),
+        "scrollIntoView" => {
+            // Where the node should end up makes no difference without
+            // scrolling, but what says so must still be well-formed.
+            if action.get("onlyIfNecessary").is_some_and(|only| !only.is_boolean()) {
+                return invalid("\"onlyIfNecessary\" must be a boolean");
+            }
+            for key in ["block", "inline"] {
+                let alignment = action.get(key).map(Value::as_str);
+                if !matches!(alignment, None | Some(Some("start" | "center" | "end" | "nearest"))) {
+                    return invalid(
+                        "\"block\" and \"inline\" must be start, center, end or nearest",
+                    );
+                }
+            }
+            match action.get("element").map(element_origin) {
+                Some(Some(shared_id)) => {
+                    Ok(Step::ScrollIntoView { shared_id: shared_id.to_owned() })
+                }
+                _ => invalid("\"element\" must be an element origin with a \"sharedId\""),
+            }
+        }
+        _ => invalid("an input source of type \"none\" can only pause or scroll into view"),
     }
+}
+
+/// The sharedId of the node of an `input.ElementOrigin`.
+fn element_origin(origin: &Value) -> Option<&str> {
+    origin.get("type").filter(|kind| *kind == "element")?;
+    origin.get("element")?.get("sharedId")?.as_str()
 }
 
 fn key_step(action: &Value) -> Result<Step, BidiError> {
