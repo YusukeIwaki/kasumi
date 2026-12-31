@@ -37,7 +37,7 @@ td, th { display: table-cell; }
 button, input, select, textarea, meter, progress { display: inline-block; }
 
 pre, listing, plaintext, xmp, textarea { white-space: pre; }
-pre, code, kbd, samp, tt, listing, plaintext, xmp { font-family: monospace; font-size: 13px; }
+pre, code, kbd, samp, tt, listing, plaintext, xmp { font-family: monospace; }
 
 body { margin: 8px; }
 p, dl, ul, ol, menu, dir, pre, figure, blockquote { margin-top: 1em; margin-bottom: 1em; }
@@ -236,6 +236,12 @@ pub(crate) struct Style {
     pub font_size: f32,
     pub bold: bool,
     pub monospace: bool,
+    /// The font family is the generic `monospace` and nothing else: the
+    /// default font size is then 13px, not 16px, as in Chromium.
+    fixed_default: bool,
+    /// How the font size was given, which decides whether it follows that
+    /// default.
+    size_origin: SizeOrigin,
     /// A serif face, which sets narrower than a sans-serif one. The default font is serif.
     pub serif: bool,
     /// The height of a line in pixels, or `None` for `normal`.
@@ -408,6 +414,8 @@ impl Style {
         font_size: 16.0,
         bold: false,
         monospace: false,
+        fixed_default: false,
+        size_origin: SizeOrigin::Keyword(3),
         serif: true,
         line_height: None,
         line_factor: None,
@@ -468,6 +476,8 @@ impl Style {
             font_size: parent.font_size,
             bold: parent.bold,
             monospace: parent.monospace,
+            fixed_default: parent.fixed_default,
+            size_origin: parent.size_origin,
             serif: parent.serif,
             line_height: parent.line_height,
             line_factor: parent.line_factor,
@@ -1317,22 +1327,36 @@ fn cascade(matched: &mut [Matched], inherited: &Style) -> Style {
     matched.sort_by_key(|(key, _)| *key);
     let mut style = Style::inherit(inherited);
     // Lengths in em refer to the element's own font size, so that is settled first.
-    // The `font` shorthand sets it too; the rest of the shorthand waits.
+    // The `font` shorthand sets it too; the rest of the shorthand waits. The
+    // family comes along, because the default size depends on it.
     for (_, declaration) in matched.iter() {
         match declaration.name.as_str() {
-            "font-size" => apply(&mut style, declaration, inherited),
+            "font-size" | "font-family" => apply(&mut style, declaration, inherited),
             "font" => {
                 if let Some(font) = font_shorthand(&declaration.value) {
-                    let size = Declaration {
-                        name: "font-size".to_owned(),
-                        value: font.size,
-                        important: false,
-                    };
-                    apply(&mut style, &size, inherited);
+                    for (name, value) in [("font-size", font.size), ("font-family", font.family)] {
+                        let longhand =
+                            Declaration { name: name.to_owned(), value, important: false };
+                        apply(&mut style, &longhand, inherited);
+                    }
                 }
             }
             _ => {}
         }
+    }
+    // Chromium: text whose family is just `monospace` is smaller by default.
+    // A size that is a keyword is looked up for that default; one that is
+    // relative to such a size is scaled when the family changes to or from
+    // monospace; a length is left alone.
+    match style.size_origin {
+        SizeOrigin::Keyword(index) => {
+            style.font_size = KEYWORD_SIZES[usize::from(style.fixed_default)][usize::from(index)];
+        }
+        SizeOrigin::Relative if style.fixed_default != inherited.fixed_default => {
+            let scale = if style.fixed_default { 13.0 / 16.0 } else { 16.0 / 13.0 };
+            style.font_size *= scale;
+        }
+        _ => {}
     }
     for (_, declaration) in
         matched.iter().filter(|(_, declaration)| declaration.name != "font-size")
@@ -1346,6 +1370,24 @@ fn cascade(matched: &mut [Matched], inherited: &Style) -> Style {
     }
     style
 }
+
+/// Where a font size comes from, as far as Chromium's rule for the size of
+/// monospace text cares.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum SizeOrigin {
+    /// `xx-small` to `xx-large`, by index: the size is looked up again when
+    /// the family becomes monospace or stops being it.
+    Keyword(u8),
+    /// Relative to a size that is itself a keyword or relative: scaled by
+    /// 13/16 when the family becomes monospace.
+    Relative,
+    /// A length. It stays what it is, also for descendants.
+    Absolute,
+}
+
+/// The font sizes of the keywords, for the default sizes 16px and 13px.
+const KEYWORD_SIZES: [[f32; 7]; 2] =
+    [[9.0, 10.0, 13.0, 16.0, 18.0, 24.0, 32.0], [9.0, 10.0, 12.0, 13.0, 16.0, 20.0, 26.0]];
 
 /// The parts of the `font` shorthand (CSS Fonts §4.7) that are used.
 struct Font {
@@ -1646,20 +1688,30 @@ fn apply(style: &mut Style, declaration: &Declaration, inherited: &Style) {
         }
         "font-size" => {
             let parent = inherited.font_size;
-            style.font_size = match value {
-                "xx-small" => 9.0,
-                "x-small" => 10.0,
-                "small" => 13.0,
-                "medium" | "initial" => 16.0,
-                "large" => 18.0,
-                "x-large" => 24.0,
-                "xx-large" => 32.0,
-                "smaller" => parent / 1.2,
-                "larger" => parent * 1.2,
-                "inherit" | "unset" => parent,
+            const KEYWORDS: [&str; 7] =
+                ["xx-small", "x-small", "small", "medium", "large", "x-large", "xx-large"];
+            let keyword = if value == "initial" { "medium" } else { value };
+            // What is relative to the parent's size is as absolute as that is.
+            let relative = match inherited.size_origin {
+                SizeOrigin::Absolute => SizeOrigin::Absolute,
+                _ => SizeOrigin::Relative,
+            };
+            let ems = value.ends_with("em") && !value.ends_with("rem");
+            (style.font_size, style.size_origin) = match value {
+                _ if KEYWORDS.contains(&keyword) => {
+                    let index = KEYWORDS.iter().position(|known| *known == keyword).unwrap_or(3);
+                    // The size itself is settled in `cascade`, with the family.
+                    (KEYWORD_SIZES[0][index], SizeOrigin::Keyword(index as u8))
+                }
+                "smaller" => (parent / 1.2, relative),
+                "larger" => (parent * 1.2, relative),
+                "inherit" | "unset" => (parent, inherited.size_origin),
                 _ => match length(value, parent) {
-                    Some(Size::Px(px)) if px >= 0.0 => px,
-                    Some(Size::Fraction(fraction)) => parent * fraction,
+                    Some(Size::Px(px)) if px >= 0.0 => (
+                        px,
+                        if ems || value.ends_with("ex") { relative } else { SizeOrigin::Absolute },
+                    ),
+                    Some(Size::Fraction(fraction)) => (parent * fraction, relative),
                     _ => return,
                 },
             };
@@ -1701,6 +1753,10 @@ fn apply(style: &mut Style, declaration: &Declaration, inherited: &Style) {
                 "gothic",
             ];
             style.monospace = value.contains("monospace") || value.contains("courier");
+            style.fixed_default = match value {
+                "inherit" | "unset" => inherited.fixed_default,
+                _ => value == "monospace",
+            };
             style.serif = !style.monospace && !sans.iter().any(|family| value.contains(family));
         }
         "line-height" => {

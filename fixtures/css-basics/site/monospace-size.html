@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The size of monospace text</title>
+<style>
+body { margin: 8px }
+p, pre, h1, div { margin: 0 0 4px }
+.mono { font-family: monospace }
+.twice { font-family: monospace, monospace }
+.named { font-family: "Courier New", monospace }
+.serif { font-family: serif }
+.px40 { font-size: 40px }
+.em2 { font-size: 2em }
+.large { font-size: large }
+.pad { padding-left: 1em }
+#out { font: 12px/14px sans-serif }
+#out div { margin: 0 }
+</style>
+</head>
+<body>
+<p>text <code id="code">code</code> <kbd id="kbd">kbd</kbd> <samp id="samp">samp</samp></p>
+<h1>heading <code id="in-heading">code</code></h1>
+<div class="px40">forty <code id="in-px">code</code></div>
+<div class="em2">two em <code id="in-em">code</code></div>
+<div class="large">large <code id="in-large">code</code></div>
+<div class="px40"><div class="em2"><code id="in-px-em">c</code></div></div>
+<p><span class="mono" id="mono">mono</span> <span class="twice" id="twice">twice</span> <span class="named" id="named">named</span></p>
+<pre id="pre">pre <code id="pre-code">code</code> <span class="serif" id="pre-serif">serif</span></pre>
+<pre class="px40" id="pre-px">pre <span class="serif" id="pre-px-serif">serif</span></pre>
+<p><span id="font-em" style="font: 2em monospace">a</span> <span id="percent" class="mono" style="font-size: 100%">b</span> <span id="medium" class="mono" style="font-size: medium">c</span> <span id="rem" class="mono" style="font-size: 1rem">d</span> <span id="px" class="mono" style="font-size: 16px">e</span></p>
+<p><code id="padded" class="pad">padded</code> <span class="mono"><span id="nested" class="mono">nested</span> <span id="back" class="serif">back</span></span></p>
+<p class="mono"><span id="xx-small" style="font-size: xx-small">a</span> <span id="x-small" style="font-size: x-small">a</span> <span id="small" style="font-size: small">a</span> <span id="k-large" style="font-size: large">a</span> <span id="x-large" style="font-size: x-large">a</span> <span id="xx-large" style="font-size: xx-large">a</span> <span id="smaller" style="font-size: smaller">a</span> <span id="larger" style="font-size: larger">a</span></p>
+<p class="large"><span id="large-mono" class="mono">large mono</span> <span class="mono"><span id="large-back" class="serif">back</span></span></p>
+<div id="out"></div>
+<script>
+const out = document.getElementById("out");
+for (const element of [...document.querySelectorAll("[id]:not(#out)")]) {
+  const style = getComputedStyle(element);
+  const line = document.createElement("div");
+  line.textContent = `${element.id}: ${style.fontSize}${element.id === "padded" ? ` ${style.paddingLeft}` : ""}`;
+  out.appendChild(line);
+}
+</script>
+</body>
+</html>
