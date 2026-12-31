@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>document.write and currentScript</title>
+<script>var headScript = document.currentScript;</script>
+</head>
+<body>
+<h1>document.write and currentScript</h1>
+<p id="first">Before <script id="inline">document.write("<b id=written>written</b> and <i>more</i>");var inlineScript = document.currentScript;</script> after</p>
+<script>document.write("<p id=split>split ");document.write("across calls</p>");</script>
+<script>document.write("<ul id=made><li>one", "<li>two</ul>");document.writeln("<p>line</p>");</script>
+<script>document.write("<script>document.write('<p id=nested>nested write</p>'); var nestedScript = document.currentScript;<\/script><p id=after-nested>after nested</p>");</script>
+<script id="ext" src="external.js"></script>
+<table><tr><td><script>document.write("<span>in a cell</span>");</script></td></tr></table>
+<ul id="log"></ul>
+<script src="/log.js"></script>
+<script>
+const me = document.currentScript;
+log("currentScript", [headScript.parentNode.localName, inlineScript.id, me.localName, me === document.scripts[document.scripts.length - 1], nestedScript.parentNode.localName]);
+log("written", [document.getElementById("written").parentNode.id, document.getElementById("first").textContent]);
+log("order", Array.from(document.body.children, (element) => element.id || element.localName).slice(0, 9));
+log("list", document.getElementById("made").children.length);
+document.addEventListener("DOMContentLoaded", () => {
+  log("currentScript in a listener", document.currentScript);
+});
+function later() { return document.currentScript; }
+log("in a function called by the script", later() === me);
+const made = document.createElement("script");
+made.textContent = "log('currentScript of an inserted script', document.currentScript === document.querySelector('#inserted'))";
+made.id = "inserted";
+document.body.appendChild(made);
+log("restored", document.currentScript === me);
+</script>
+</body>
+</html>

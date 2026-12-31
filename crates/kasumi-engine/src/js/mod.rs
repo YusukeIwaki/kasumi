@@ -19,7 +19,7 @@ use crate::dom::{Document, Element, Namespace, NodeData, NodeId};
 use crate::net::fetch::{Credentials, Mode, Redirect};
 use crate::net::url::{self, Url};
 use crate::style::{self, AuthorStyles, Styles};
-use crate::{JsException, JsValue, a11y, html};
+use crate::{JsException, JsValue, a11y, html, layout};
 pub(crate) use form::{Post, Submission};
 pub(crate) use history::{HistoryView, Move};
 
@@ -58,8 +58,13 @@ pub(crate) struct Page {
     /// last looked: the token of the call, and the answer or what the promise
     /// was rejected with.
     pub answers: Vec<(u64, Result<String, String>)>,
+    /// What scripts have written with `document.write` and the parser has
+    /// not been given yet.
+    pub written: String,
     /// The styles computed last, and what they were computed from.
     pub computed: RefCell<Option<(StylesKey, Rc<Styles>)>>,
+    /// The layout made last, and what it was made from.
+    pub laid_out: RefCell<Option<(StylesKey, Rc<Vec<layout::Rect>>)>>,
 }
 
 /// Everything the computed styles depend on: the document, how many of its
@@ -118,6 +123,23 @@ impl Page {
                 let styles = Rc::new(style::compute(&self.document, author, state));
                 *computed = Some((key, styles.clone()));
                 styles
+            }
+        }
+    }
+
+    /// The layout of the document for the viewport: its rectangles.
+    pub fn layout(&self, author: &AuthorStyles) -> Rc<Vec<layout::Rect>> {
+        let styles = self.styles(author);
+        let key = self.computed.borrow().as_ref().map(|(key, _)| *key);
+        let mut laid_out = self.laid_out.borrow_mut();
+        match (&*laid_out, key) {
+            (Some((known, rects)), Some(key)) if *known == key => rects.clone(),
+            _ => {
+                let (width, height) = crate::VIEWPORT;
+                let rects =
+                    Rc::new(layout::layout(&self.document, &styles, width as f32, height as f32).0);
+                *laid_out = key.map(|key| (key, rects.clone()));
+                rects
             }
         }
     }
@@ -416,6 +438,69 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
             if let Some(element) = page.document.element_mut(id) {
                 element.checked = Some(checked);
             }
+            JsValue::Undefined
+        }
+        // HTML §4.10.10: the selectedness of an option. `null` forgets what
+        // was set, which leaves the attribute to decide.
+        "setSelected" => {
+            let id = node(0)?;
+            let selected = match arguments.get(1) {
+                Some(JsValue::Boolean(selected)) => Some(*selected),
+                _ => None,
+            };
+            if let Some(element) = page.document.element_mut(id) {
+                element.checked = selected;
+            }
+            JsValue::Undefined
+        }
+        "selectedOptions" => node_list(page.document.selected_options(node(0)?)),
+        // HTML §4.10.21.5 the reset algorithm of a control: back to its defaults.
+        "resetControl" => {
+            if let Some(element) = page.document.element_mut(node(0)?) {
+                element.value = None;
+                element.checked = None;
+            }
+            JsValue::Undefined
+        }
+        "revision" => JsValue::Number(page.document.revision() as f64),
+        // The script elements among a node and its descendants, if the node
+        // is in the document: the ones to run when it has been inserted.
+        "scripts" => {
+            let root = node(0)?;
+            let document = &page.document;
+            let connected = document.is_inclusive_ancestor(Document::ROOT, root);
+            let scripts = std::iter::once(root).chain(document.descendants(root)).filter(|node| {
+                connected && document.element(*node).is_some_and(|e| e.is_html("script"))
+            });
+            node_list(scripts)
+        }
+        // The border box of an element in the layout, as "x,y,width,height",
+        // or "" if it has none.
+        "rect" => {
+            let id = node(0)?;
+            let author = author_styles(page, &mut Vec::new());
+            let rects = page.layout(&author);
+            let area = rects.iter().find(|rect| rect.area == Some(id));
+            JsValue::String(area.map_or(String::new(), |rect| {
+                format!("{},{},{},{}", rect.x, rect.y, rect.width, rect.height)
+            }))
+        }
+        // The resolved value of a property of an element, or "".
+        "computed" => {
+            let id = node(0)?;
+            let author = author_styles(page, &mut Vec::new());
+            let styles = page.styles(&author);
+            let rects = page.layout(&author);
+            let size = rects
+                .iter()
+                .find(|rect| rect.area == Some(id))
+                .map(|rect| (rect.width, rect.height));
+            let property = string(1)?;
+            let value = styles.get(id).and_then(|style| style::resolved(style, property, size));
+            JsValue::String(value.unwrap_or_default())
+        }
+        "write" => {
+            page.written.push_str(string(0)?);
             JsValue::Undefined
         }
         "attributeNames" => {

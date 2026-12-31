@@ -1,0 +1,79 @@
+RootWebArea "Event handler attributes" focused
+  heading "Event handler attributes" level=1
+    StaticText "Event handler attributes"
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "property is a function: [\"function\",\"onclick\",1,\"object\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "source: function onclick(event) { log('onclick attribute', [this.id, event.type, event === window.event, typeof event.target.click]); return false }"
+    listitem level=1
+      ListMarker "• "
+      StaticText "onclick attribute: [\"b\",\"click\",true,\"function\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "return false cancels: [false,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "span first: s"
+    listitem level=1
+      ListMarker "• "
+      StaticText "bubbled to div: s"
+    listitem level=1
+      ListMarker "• "
+      StaticText "syntax error in an attribute: object"
+    listitem level=1
+      ListMarker "• "
+      StaticText "set later: late"
+    listitem level=1
+      ListMarker "• "
+      StaticText "replaced: late"
+    listitem level=1
+      ListMarker "• "
+      StaticText "removed: null"
+    listitem level=1
+      ListMarker "• "
+      StaticText "property does not set the attribute: null"
+    listitem level=1
+      ListMarker "• "
+      StaticText "property: runs"
+    listitem level=1
+      ListMarker "• "
+      StaticText "non-function: null"
+    listitem level=1
+      ListMarker "• "
+      StaticText "listener order: attribute keeps its place"
+    listitem level=1
+      ListMarker "• "
+      StaticText "listener order: listener after attribute"
+    listitem level=1
+      ListMarker "• "
+      StaticText "scope: form and element: [\"object\",\"v\",\"i\",\"function\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "onsubmit: f"
+    listitem level=1
+      ListMarker "• "
+      StaticText "from innerHTML: i"
+    listitem level=1
+      ListMarker "• "
+      StaticText "on* properties exist: [true,true,true,null]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "mouseover attribute: mouseover"
+    listitem level=1
+      ListMarker "• "
+      StaticText "window.onload ran before the listener: [true,\"load\"]"
+  button "Button"
+    StaticText "Button"
+  link "Link"
+    StaticText "Link"
+  form
+    textbox value="v"
+      StaticText "v"
+  StaticText "Span"
+  paragraph
+    StaticText "Bad"
+  paragraph
+    StaticText "Late"

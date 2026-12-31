@@ -24,6 +24,42 @@
       "path": "/query.html",
       "a11y": "pass",
       "image": "pass"
+    },
+    {
+      "name": "collections",
+      "path": "/collections.html",
+      "a11y": "pass",
+      "image": "failing"
+    },
+    {
+      "name": "mutation",
+      "path": "/mutation.html",
+      "a11y": "pass",
+      "image": "pass"
+    },
+    {
+      "name": "handlers",
+      "path": "/handlers.html",
+      "a11y": "pass",
+      "image": "pass"
+    },
+    {
+      "name": "forms",
+      "path": "/forms.html",
+      "a11y": "pass",
+      "image": "pass"
+    },
+    {
+      "name": "write",
+      "path": "/write.html",
+      "a11y": "pass",
+      "image": "pass"
+    },
+    {
+      "name": "geometry",
+      "path": "/geometry.html",
+      "a11y": "pass",
+      "image": "pass"
     }
   ]
 }

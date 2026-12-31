@@ -207,11 +207,14 @@ fn selected_options(document: &Document, select: NodeId, element: &Element) -> V
     let has = |option: NodeId, name: &str| {
         document.element(option).is_some_and(|option| option.attribute(name).is_some())
     };
+    let selected =
+        |option: &NodeId| document.element(*option).is_some_and(|option| option.is_selected());
     let chosen: Vec<NodeId> = if element.attribute("multiple").is_some() {
-        options.iter().copied().filter(|option| has(*option, "selected")).collect()
+        options.iter().copied().filter(selected).collect()
     } else {
-        let shown = options.iter().rfind(|option| has(**option, "selected")).or(options.first());
-        shown.copied().into_iter().collect()
+        // One at most: the last of them, as for a drop-down.
+        let all = document.selected_options(select);
+        all.last().copied().into_iter().collect()
     };
     chosen.into_iter().filter(|option| !has(*option, "disabled")).collect()
 }

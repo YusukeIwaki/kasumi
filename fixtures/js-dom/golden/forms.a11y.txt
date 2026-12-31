@@ -1,0 +1,100 @@
+RootWebArea "Form state" focused
+  heading "Form state" level=1
+    StaticText "Form state"
+  form
+    combobox value="First"
+      MenuListPopup
+        option "First" selected
+        option "Second"
+    listbox multiselectable
+      option "One" selected
+      option "Two" selected
+      option "Three" selected
+    combobox
+      MenuListPopup
+    combobox value="X"
+      MenuListPopup
+        group "G"
+          option "X" selected
+        option "Y" disabled
+        option "Z"
+    textbox value="kept"
+      StaticText "kept"
+    checkbox checked
+    textbox value="start" multiline
+      StaticText "start"
+    radio
+    radio checked
+    group
+      textbox
+    button "Go"
+      StaticText "Go"
+    button "img"
+  textbox
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "single: [\"b\",1,3,\"select-one\",3,[\"Beta\"]]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "multi: [\"1\",0,\"select-multiple\",[\"One\",\"Three\"]]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "empty: [\"\",-1,0]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "option: [\"Gamma\",\"Gamma\",2,true,true,true,\"Alpha\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "set value: [\"a\",0,false,true,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "set selectedIndex: [\"Gamma\",[\"Gamma\"]]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "set option.selected: [\"b\",false]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "unknown value: [\"\",-1]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "multi toggles: [\"Two\",\"Three\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "multi set value: [\"One\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "grouped: [3,\"x\",true,\"z\",null]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "add: [4,\"d\",3,false]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "remove: [3,\"a\",0]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "options.length: [2,[\"Alpha\",\"Beta\"]]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "emptied select: [\"\",-1]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "reparsed: [\"Second\",1]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "elements: [\"single\",\"multi\",\"empty\",\"select-one\",\"text\",\"check\",\"area\",\"r\",\"r\",\"set\",\"inside\",\"go\",\"outside\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "elements by name: [\"text\",2,\"2\",\"[object RadioNodeList]\",\"check\",\"text\",13,\"outside\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "form owner: [true,true,\"form\",\"main\",null]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "reset: [\"initial\",true,\"start\",\"2\",\"Second\",[\"One\",\"Three\"],1]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "reset prevented: kept"
+    listitem level=1
+      ListMarker "• "
+      StaticText "defaults: [\"initial\",true,\"start\"]"

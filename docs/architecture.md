@@ -214,7 +214,8 @@ iframe の中身は、**必要になるまで読み込まない**(#68 の決定)
 - `select` は現行の仕様と Chromium に合わせ、専用の挿入モードを持たない。中の `option` / `optgroup` / `hr` が前の `option` や `optgroup` を閉じ、`select` と `input` の開始タグが `select` を閉じる。それ以外のタグは中に入る。
 - `template` の中身は、要素の子ではなく `Element::content` が指すフラグメントに入る。スクリプトからは `content`、直列化(`innerHTML`)もそちらを見る。
 - SVG と MathML の要素は `Element::namespace` で区別する。名前が同じでも HTML の要素としては扱わない(`a`、`title`、`script` など)。SVG の中の `script` は実行しない。MathML は a11y のロールが未対応で、中身だけが出る。
-- 未対応: `frameset`、`document.write`。
+- `document.write` は、パース中に限り対応する。書かれた文字列は、書いたスクリプトが終わってからパーサの入力の現在位置に差し込む(`html::Parser::write`)。**呼び出しの最中にはパースされない**ので、同じスクリプトの続きからは、書いた要素がまだ見えない(Chromium では見える。ホスト操作の中からスクリプトを評価できないための制限)。読み込みが終わったあとの `document.write` は何もしない。
+- 未対応: `frameset`。
 
 ## キーボードの入力
 
@@ -344,7 +345,12 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 - 呼び出しごとに文字列の受け渡しがあるので速くはない。60fps を狙わない前提での選択。遅さが問題になったら、よく使う操作から専用の経路に置き換える。
 - エンジンからスクリプトへの通知(`DOMContentLoaded`、`load`、`readyState`)は、プレリュードが公開する `__kasumi` を評価して行う。
 - プレリュードは全コンテキストが起動時に評価するので、そこで作るものと動かすものがコンテキストあたりのメモリになる。要素ごとのインターフェースやユーザーの操作のように、使わない文書が多いものは、最初に使われたときに作る関数(`interfaceOf`、`user`)の中に置く。内訳は「並列と I/O」。
-- レイアウトの結果はまだスクリプトから見えない。`getBoundingClientRect` はすべて 0 を返し、`getClientRects` は空、`scrollIntoView` は何もしない。
+- コレクション: プレリュードの中ではノードの列は配列(`childrenOf`、`elementsOf`、`queryAll`)。スクリプトには `NodeList` / `HTMLCollection` を渡す。添字と名前でのアクセスのために `Proxy` で、ライブなものは文書の改訂番号(`Document::revision`)が変わっていたら読み直す。`children` / `childNodes` などは、同じノードからは同じオブジェクトを返す。
+- 木の変更は、プレリュードの `insert` / `detach` / `replaceAll` / `setData` と `setAttribute` / `removeAttribute` を必ず通す。`MutationObserver` への記録、スクリプトが挿入した `script` 要素の実行(インラインのものだけ)、`on*` 属性の反映がここに掛かっている。**パーサが読み込み中に足すノードはここを通らないので、`MutationObserver` には見えない。**
+- イベントハンドラ: `onclick="..."` などの属性は、最初に必要になったとき(そのイベントが届いたとき、プロパティが読まれたとき)にコンパイルする。スコープは要素 → フォーム → 文書。`window.onload = fn` は、グローバルオブジェクトに定義しておかず、スクリプトが作った普通のプロパティをイベントの配送時に読む(グローバルオブジェクトのプロパティはコンテキストごとのメモリが大きいため)。そのため `"onload" in window` は、設定するまで false(Chromium は true)。要素の `on*` プロパティは、よく使われる 20 種類だけを持つ。
+- `select` の選択状態は、`option` ごとに `Element::checked` に持つ(チェックボックスと同じ欄)。どれが選ばれているかは `Document::selected_options` が決め、a11y・フォームの送信・`:checked`・スクリプトが同じものを見る。
+- レイアウトの結果は、`getBoundingClientRect`、`offset*`、`client*`、`getComputedStyle` から見える。呼ばれたときにレイアウトし、結果は文書が変わるまで `Page::layout` が保持する。インライン要素は自分の箱を持たないので、矩形は 0。`getComputedStyle` が返すのは、エンジンが算出しているプロパティだけ(それ以外は空文字列)。`scrollIntoView` は何もしない。
+- `IntersectionObserver` と `ResizeObserver` は無い(描画の機会とスクロールが無いエンジンで、いつ・何を知らせるかが未定)。
 
 パーサは `</script>` ごとに止まり、その時点までの木に対してスクリプトを実行する(`runtime.rs` の `advance`)。外部スクリプトと `defer` に対応。`async` は `defer` と同じ扱い、`type="module"` は未対応。タイマーは実時間で動く。`script.evaluate` / `script.callFunction` の `awaitPromise` は必須の引数として受け取るが、Promise は待たない(#18)。
 

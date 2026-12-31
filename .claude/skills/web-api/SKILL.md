@@ -20,5 +20,7 @@ description: スクリプトから見える Web API(DOM のメソッドやプロ
 - ページのスクリプトにホスト関数を見せない。プレリュードの外から呼べるのは `__kasumi` の関数だけで、ここには権限の要る操作を置かない。
 - ホスト操作の中からスクリプトを評価しない(再入できない)。
 - 属性を映すだけのプロパティは `reflect` に 1 行足す。属性と別に状態を持つもの(`input.value` など)は `stateful`。
-- 未実装の API を、黙って何もしない関数として置かない。置くなら、レイアウトの結果がスクリプトに届くまでの `getBoundingClientRect` のように理由をコメントに書く。
-- コレクション(`children`、`querySelectorAll` の結果)は今は静的な配列。ライブなコレクションに依存するコードは動かない。
+- 未実装の API を、黙って何もしない関数として置かない。置くなら、スクロールが無い間の `scrollIntoView` のように理由をコメントに書く。
+- プレリュードの中でノードの列が要るときは、配列を返す `childrenOf` / `elementsOf` / `queryAll` を使う。`children` や `querySelectorAll` はスクリプト向けの `HTMLCollection` / `NodeList` で、配列のメソッドを持たない。
+- 木や属性を変えるときは、ホスト操作を直接呼ばず `insert` / `detach` / `replaceAll` / `setData` / `setAttribute` を通す(`MutationObserver` への記録がここに掛かっている)。
+- プレリュードの一番外側に書いたものは、全コンテキストがメモリを払う。使わない文書が多いものは、最初に使われたときに作る関数の中に置く(`makeObservers`、`makeControl` など)。足したら `bun tools/many-contexts.ts` で 1 コンテキストあたりの増分を測る。

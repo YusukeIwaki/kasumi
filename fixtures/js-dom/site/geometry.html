@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Geometry and computed style</title>
+<style>
+body { margin: 0 }
+#box { position: absolute; left: 100px; top: 50px; width: 200px; height: 80px; padding: 10px; border: 5px solid #204060; margin: 7px; color: rgb(10, 20, 30); background-color: #ff8000; font-size: 20px; display: flex }
+#inner { width: 50px; height: 30px; margin-left: 20px }
+#hidden { display: none; width: 10px }
+#invisible { visibility: hidden }
+#flow { width: 50%; height: 40px; margin: 300px 0 0 40px; font-weight: bold; text-transform: uppercase }
+.pct { width: 25%; height: 10px }
+#log { margin-top: 20px }
+</style>
+</head>
+<body>
+<h1 style="margin: 0; height: 40px">Geometry and computed style</h1>
+<div id="box"><div id="inner"></div></div>
+<div id="hidden"></div>
+<div id="invisible"></div>
+<div id="flow"><div class="pct" id="pct"></div><span id="span" style="color: red; opacity: 0.5">inline</span></div>
+<ul id="log"></ul>
+<script src="/log.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const rect = (element) => { const r = element.getBoundingClientRect(); return [r.x, r.y, r.width, r.height, r.left, r.top, r.right, r.bottom]; };
+log("rect of an absolute box", rect($("box")));
+log("rect of a flex item", rect($("inner")));
+log("rect of a block", rect($("flow")));
+log("rect of a percentage width", rect($("pct")));
+log("rect of display none", rect($("hidden")));
+log("rect of a detached element", rect(document.createElement("div")));
+log("rect type", [Object.prototype.toString.call($("box").getBoundingClientRect()), typeof $("box").getBoundingClientRect().toJSON]);
+log("offset", [$("box").offsetLeft, $("box").offsetTop, $("box").offsetWidth, $("box").offsetHeight, $("box").offsetParent.localName]);
+log("offset of a child", [$("inner").offsetLeft, $("inner").offsetTop, $("inner").offsetWidth, $("inner").offsetHeight, $("inner").offsetParent.id]);
+log("client", [$("box").clientWidth, $("box").clientHeight, $("box").clientLeft, $("box").clientTop]);
+log("offset of display none", [$("hidden").offsetWidth, $("hidden").offsetHeight, $("hidden").offsetParent]);
+log("getClientRects", [$("box").getClientRects().length, $("hidden").getClientRects().length, $("box").getClientRects()[0].width]);
+log("viewport", [innerWidth, innerHeight, document.documentElement.clientWidth, document.documentElement.clientHeight, scrollX, scrollY, devicePixelRatio]);
+const style = getComputedStyle($("box"));
+log("computed", [style.display, style.position, style.width, style.height, style.color, style.backgroundColor, style.fontSize, style.visibility, style.opacity]);
+log("computed edges", [style.marginLeft, style.paddingTop, style.borderTopWidth, style.borderLeftColor, style.left, style.top, style.zIndex]);
+log("getPropertyValue", [style.getPropertyValue("background-color"), style.getPropertyValue("font-size"), style.getPropertyValue("no-such-property")]);
+log("other elements", [getComputedStyle($("hidden")).display, getComputedStyle($("invisible")).visibility, getComputedStyle($("flow")).fontWeight, getComputedStyle($("flow")).textTransform, getComputedStyle($("span")).color, getComputedStyle($("span")).opacity, getComputedStyle($("span")).display, getComputedStyle($("span")).textTransform]);
+log("percentage resolves", [getComputedStyle($("pct")).width, getComputedStyle($("flow")).width, getComputedStyle($("flow")).marginTop]);
+log("live", (() => { $("invisible").style.visibility = "visible"; return getComputedStyle($("invisible")).visibility; })());
+log("style object", [Object.prototype.toString.call(style), typeof style.length, style.cssText]);
+attempt("not an element", () => getComputedStyle(null));
+</script>
+</body>
+</html>

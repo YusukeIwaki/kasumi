@@ -288,15 +288,7 @@ fn header_role(document: &Document, id: NodeId, element: &Element) -> &'static s
 /// The option a drop-down shows: the last one marked selected, else the
 /// first one (HTML §4.10.7).
 pub(super) fn shown_option(document: &Document, select: NodeId) -> Option<NodeId> {
-    let options: Vec<NodeId> = document
-        .descendants(select)
-        .into_iter()
-        .filter(|node| document.is_element(*node, "option"))
-        .collect();
-    let selected = |option: &&NodeId| {
-        document.element(**option).is_some_and(|option| option.attribute("selected").is_some())
-    };
-    options.iter().rfind(selected).or(options.first()).copied()
+    document.selected_options(select).first().copied()
 }
 
 fn input(builder: &Builder, element: &Element, context: &Context) -> Native {
@@ -358,11 +350,7 @@ pub(super) fn select(builder: &Builder, id: NodeId, element: &Element) -> Native
         .into_iter()
         .filter_map(|node| document.element(node).filter(|e| e.name == "option").map(|e| (node, e)))
         .collect();
-    // HTML §4.10.7: a drop-down shows the last option marked selected, else the first one.
-    let shown = options
-        .iter()
-        .rposition(|(_, option)| option.attribute("selected").is_some())
-        .or((!options.is_empty()).then_some(0));
+    let chosen = document.selected_options(id);
 
     let mut value = None;
     let mut index = 0;
@@ -392,13 +380,13 @@ pub(super) fn select(builder: &Builder, id: NodeId, element: &Element) -> Native
         }
         nodes
     }
+    let _ = &options;
     let mut option_node = |node: NodeId, option: &Element, in_disabled_group: bool| {
         let label = match option.attribute("label") {
             Some(label) => label.to_owned(),
             None => collapse(&text_content(document, node)).trim().to_owned(),
         };
-        let selected =
-            if is_listbox { option.attribute("selected").is_some() } else { shown == Some(index) };
+        let selected = chosen.contains(&node);
         index += 1;
         if selected && !is_listbox {
             value = Some(label.clone());

@@ -95,6 +95,12 @@ impl Element {
         self.checked.unwrap_or_else(|| self.attribute("checked").is_some())
     }
 
+    /// The selectedness of an option (HTML §4.10.10): the state a script
+    /// or the user has given it, else the `selected` attribute.
+    pub fn is_selected(&self) -> bool {
+        self.checked.unwrap_or_else(|| self.attribute("selected").is_some())
+    }
+
     pub fn attribute(&self, name: &str) -> Option<&str> {
         self.attributes.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str())
     }
@@ -362,6 +368,31 @@ impl Document {
     }
 
     /// The first child of `parent` that is an element named `name`.
+    /// The options of a select that are selected (HTML §4.10.7). A list box
+    /// has the ones that say so. A drop-down has one: the last that says so,
+    /// or the first option as long as nothing has changed the selection.
+    pub fn selected_options(&self, select: NodeId) -> Vec<NodeId> {
+        let options: Vec<NodeId> = self
+            .descendants(select)
+            .into_iter()
+            .filter(|node| self.is_element(*node, "option"))
+            .collect();
+        let is =
+            |option: &NodeId, test: fn(&Element) -> bool| self.element(*option).is_some_and(test);
+        let mut selected =
+            options.iter().copied().filter(|option| is(option, Element::is_selected));
+        let list_box = self.element(select).is_some_and(|select| {
+            let rows = select.attribute("size").and_then(|size| size.trim().parse::<u32>().ok());
+            select.attribute("multiple").is_some() || rows.is_some_and(|rows| rows > 1)
+        });
+        if list_box {
+            return selected.collect();
+        }
+        let untouched = !options.iter().any(|option| is(option, |option| option.checked.is_some()));
+        let first = options.first().copied().filter(|_| untouched);
+        selected.next_back().or(first).into_iter().collect()
+    }
+
     pub fn child_element(&self, parent: NodeId, name: &str) -> Option<NodeId> {
         self.node(parent).children.iter().copied().find(|child| self.is_element(*child, name))
     }

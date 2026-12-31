@@ -22,6 +22,8 @@
     if (value === globalThis) return "window";
     if (kasumi.nodeId(value) !== undefined) return "node";
     if (Array.isArray(value)) return "array";
+    if (value instanceof NodeList) return "nodelist";
+    if (value instanceof HTMLCollection) return "htmlcollection";
     if (value instanceof RegExp) return "regexp";
     if (value instanceof Date) return "date";
     if (value instanceof Map) return "map";
@@ -81,6 +83,8 @@
       pairs.map(([key, item]) => [typeof key === "string" ? key : inner(key), inner(item)]);
     switch (remote.type) {
       case "array":
+      case "nodelist":
+      case "htmlcollection":
         if (depth !== 0) remote.value = Array.from(value, inner);
         break;
       case "object":

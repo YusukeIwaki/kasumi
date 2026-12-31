@@ -1596,6 +1596,110 @@ fn border(style: &mut Style, name: &str, value: &str) {
     }
 }
 
+/// The resolved value of a property, as `getComputedStyle` gives it (CSSOM
+/// §9): `None` for a property that is not computed here. `size`: the border
+/// box of the element, if it has one.
+pub(crate) fn resolved(style: &Style, property: &str, size: Option<(f32, f32)>) -> Option<String> {
+    fn px(value: f32) -> String {
+        let rounded = (value * 10000.0).round() / 10000.0;
+        format!("{rounded}px")
+    }
+    fn rgb(color: Color) -> String {
+        match color.a {
+            255 => format!("rgb({}, {}, {})", color.r, color.g, color.b),
+            alpha => {
+                let alpha = (f32::from(alpha) / 255.0 * 1000.0).round() / 1000.0;
+                format!("rgba({}, {}, {}, {alpha})", color.r, color.g, color.b)
+            }
+        }
+    }
+    let length = |size: Size| match size {
+        Size::Auto => "auto".to_owned(),
+        Size::Px(value) => px(value),
+        Size::Fraction(fraction) => format!("{}%", fraction * 100.0),
+    };
+    let side = |name: &str| {
+        ["top", "right", "bottom", "left"]
+            .iter()
+            .position(|side| name.split('-').any(|part| part == *side))
+    };
+    // The content box, which `width` and `height` are of unless box-sizing says otherwise.
+    let extent = |total: f32, sides: [usize; 2]| {
+        let edges: f32 =
+            sides.iter().map(|side| style.padding[*side].resolve(0.0) + style.border[*side]).sum();
+        px(if style.border_box { total } else { (total - edges).max(0.0) })
+    };
+    let boxed = size.filter(|_| style.display != Display::None && style.display != Display::Inline);
+    Some(match property {
+        "display" => match (style.display, style.inner) {
+            (Display::None, _) => "none",
+            (Display::Contents, _) => "contents",
+            (Display::ListItem, _) => "list-item",
+            (Display::InlineBlock, Inner::Flex) => "inline-flex",
+            (Display::InlineBlock, Inner::Grid) => "inline-grid",
+            (Display::InlineBlock, Inner::Table) => "inline-table",
+            (Display::InlineBlock, _) => "inline-block",
+            (_, Inner::Flex) => "flex",
+            (_, Inner::Grid) => "grid",
+            (_, Inner::Table) => "table",
+            (_, Inner::TableRowGroup) => "table-row-group",
+            (_, Inner::TableRow) => "table-row",
+            (_, Inner::TableCell) => "table-cell",
+            (_, Inner::TableCaption) => "table-caption",
+            (Display::Inline, _) => "inline",
+            _ => "block",
+        }
+        .to_owned(),
+        "position" => match style.position {
+            Position::Static => "static",
+            Position::Relative => "relative",
+            Position::Absolute => "absolute",
+            Position::Fixed => "fixed",
+        }
+        .to_owned(),
+        "visibility" => if style.visible { "visible" } else { "hidden" }.to_owned(),
+        "opacity" => format!("{}", style.opacity),
+        "color" => rgb(style.color),
+        "background-color" => rgb(style.background),
+        "font-size" => px(style.font_size),
+        "font-weight" => if style.bold { "700" } else { "400" }.to_owned(),
+        "text-transform" => match style.text_transform {
+            TextTransform::None => "none",
+            TextTransform::Uppercase => "uppercase",
+            TextTransform::Lowercase => "lowercase",
+            TextTransform::Capitalize => "capitalize",
+        }
+        .to_owned(),
+        "text-align" => match style.text_align {
+            TextAlign::Start => "start",
+            TextAlign::Center => "center",
+            TextAlign::End => "end",
+        }
+        .to_owned(),
+        "float" => match style.float {
+            Float::None => "none",
+            Float::Left => "left",
+            Float::Right => "right",
+        }
+        .to_owned(),
+        "box-sizing" => if style.border_box { "border-box" } else { "content-box" }.to_owned(),
+        "z-index" => style.z_index.map_or("auto".to_owned(), |z| z.to_string()),
+        "line-height" => style.line_height.map_or("normal".to_owned(), px),
+        "width" => boxed.map_or(length(style.width), |(width, _)| extent(width, [LEFT, RIGHT])),
+        "height" => boxed.map_or(length(style.height), |(_, height)| extent(height, [TOP, BOTTOM])),
+        "top" | "right" | "bottom" | "left" => length(style.inset[side(property)?]),
+        name if name.starts_with("margin-") => length(style.margin[side(name)?]),
+        name if name.starts_with("padding-") => length(style.padding[side(name)?]),
+        name if name.starts_with("border-") && name.ends_with("-width") => {
+            px(style.border[side(name)?])
+        }
+        name if name.starts_with("border-") && name.ends_with("-color") => {
+            rgb(style.border_color[side(name)?].unwrap_or(style.color))
+        }
+        _ => return None,
+    })
+}
+
 /// A color value on its own, as the value of a color input.
 pub(crate) fn parse_color(value: &str) -> Option<Color> {
     color(&value.trim().to_ascii_lowercase(), Color::BLACK)

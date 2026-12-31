@@ -1,0 +1,90 @@
+RootWebArea "MutationObserver" focused
+  heading "MutationObserver" level=1
+    StaticText "MutationObserver"
+  emphasis
+    StaticText "new"
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "types: [\"function\",\"[object MutationObserver]\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "nothing delivered synchronously: [\"end of script\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "delivered: [13,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "record: childList | renamed | moved | | two | | |"
+    listitem level=1
+      ListMarker "• "
+      StaticText "record: childList | renamed | HR | | | one | |"
+    listitem level=1
+      ListMarker "• "
+      StaticText "record: attributes | renamed | | | | | class | a"
+    listitem level=1
+      ListMarker "• "
+      StaticText "record: attributes | renamed | | | | | class | b"
+    listitem level=1
+      ListMarker "• "
+      StaticText "record: attributes | renamed | | | | | class | b"
+    listitem level=1
+      ListMarker "• "
+      StaticText "record: attributes | moved | | | | | data-x |"
+    listitem level=1
+      ListMarker "• "
+      StaticText "record: childList | renamed | | two | one | moved | |"
+    listitem level=1
+      ListMarker "• "
+      StaticText "record: characterData | #text | | | | | | one"
+    listitem level=1
+      ListMarker "• "
+      StaticText "record: childList | one | #text | #text | | | |"
+    listitem level=1
+      ListMarker "• "
+      StaticText "record: childList | renamed | B,I | | moved | | |"
+    listitem level=1
+      ListMarker "• "
+      StaticText "record: childList | renamed | | moved | one | B | |"
+    listitem level=1
+      ListMarker "• "
+      StaticText "record: attributes | moved | | | | | id | three"
+    listitem level=1
+      ListMarker "• "
+      StaticText "record: attributes | renamed | | | | | id | box"
+    listitem level=1
+      ListMarker "• "
+      StaticText "order: [\"end of script\",\"callback\",\"microtask\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "takeRecords: [\"attributes | renamed | | | | | title | \"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "takeRecords again: 0"
+    listitem level=1
+      ListMarker "• "
+      StaticText "observe without options: TypeError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "observe a non-node: TypeError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "delivered: [5,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "record: attributes | renamed | | | | | lang |"
+    listitem level=1
+      ListMarker "• "
+      StaticText "record: attributes | renamed | | | | | title |"
+    listitem level=1
+      ListMarker "• "
+      StaticText "record: attributes | renamed | | | | | title | t"
+    listitem level=1
+      ListMarker "• "
+      StaticText "record: childList | HR | U | | | | |"
+    listitem level=1
+      ListMarker "• "
+      StaticText "record: childList | renamed | em | HR,one,B,I | | | |"
+    listitem level=1
+      ListMarker "• "
+      StaticText "direct children only: [\"childList | renamed | em | HR,one,B,I | | | | \"]"

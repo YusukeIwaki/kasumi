@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Event handler attributes</title></head>
+<body onload="log('body onload', [this === window, event.type, typeof event.target])">
+<h1>Event handler attributes</h1>
+<ul id="log"></ul>
+<script src="/log.js"></script>
+<button id="b" onclick="log('onclick attribute', [this.id, event.type, event === window.event, typeof event.target.click]); return false">Button</button>
+<a id="a" href="#x" onclick="return false">Link</a>
+<form id="f" onsubmit="log('onsubmit', this.id); return false"><input id="i" name="field" value="v" oninput="log('scope: form and element', [typeof field, value, id, typeof getElementById])"></form>
+<div id="d" onclick="log('bubbled to div', event.target.id)"><span id="s" onclick="log('span first', event.currentTarget.id)">Span</span></div>
+<p id="bad" onclick="this is not javascript">Bad</p>
+<p id="late">Late</p>
+<script>
+const b = document.getElementById("b");
+log("property is a function", [typeof b.onclick, b.onclick.name, b.onclick.length, typeof document.getElementById("late").onclick]);
+log("source", b.onclick.toString().replace(/\s+/g, " "));
+const click = new MouseEvent("click", { bubbles: true, cancelable: true });
+log("return false cancels", [b.dispatchEvent(click), click.defaultPrevented]);
+document.getElementById("s").click();
+attempt("syntax error in an attribute", () => typeof document.getElementById("bad").onclick);
+document.getElementById("bad").click();
+const late = document.getElementById("late");
+late.setAttribute("onclick", "log('set later', this.id)");
+late.click();
+late.setAttribute("onclick", "log('replaced', this.id)");
+late.click();
+late.removeAttribute("onclick");
+late.click();
+log("removed", late.onclick);
+late.onclick = () => log("property", "runs");
+log("property does not set the attribute", late.getAttribute("onclick"));
+late.click();
+late.onclick = "not a function";
+log("non-function", late.onclick);
+b.addEventListener("click", () => log("listener order", "listener after attribute"));
+b.setAttribute("onclick", "log('listener order', 'attribute keeps its place')");
+b.click();
+document.getElementById("i").dispatchEvent(new Event("input", { bubbles: true }));
+document.getElementById("f").dispatchEvent(new Event("submit", { cancelable: true }));
+const made = document.createElement("div");
+made.innerHTML = '<i onclick="log(\'from innerHTML\', this.localName)">i</i>';
+made.firstChild.click();
+log("on* properties exist", ["onclick" in b, "onmouseover" in b, "onchange" in document, b.onmouseover]);
+let loaded = "not yet";
+window.onload = function (event) { loaded = [this === window, event.type]; };
+window.addEventListener("load", () => log("window.onload ran before the listener", loaded));
+const order = document.createElement("button");
+order.setAttribute("onmouseover", "log('mouseover attribute', event.type)");
+order.dispatchEvent(new MouseEvent("mouseover"));
+</script>
+</body>
+</html>

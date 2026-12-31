@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>MutationObserver</title></head>
+<body>
+<h1>MutationObserver</h1>
+<div id="box" class="a"><p id="one">one</p><p id="two">two</p></div>
+<div id="other" hidden></div>
+<ul id="log"></ul>
+<script src="/log.js"></script>
+<script>
+const box = document.getElementById("box");
+const id = (node) => (node ? node.id || node.nodeName : null);
+const show = (record) => [
+  record.type, id(record.target), Array.from(record.addedNodes, id), Array.from(record.removedNodes, id),
+  id(record.previousSibling), id(record.nextSibling), record.attributeName, record.oldValue,
+].join(" | ");
+const order = [];
+const observer = new MutationObserver((records, self) => {
+  order.push("callback");
+  log("delivered", [records.length, self === observer]);
+  for (const record of records) log("record", show(record));
+});
+log("types", [typeof MutationObserver, Object.prototype.toString.call(observer)]);
+observer.observe(box, { childList: true, attributes: true, attributeOldValue: true, subtree: true, characterData: true, characterDataOldValue: true });
+const three = document.createElement("p");
+three.id = "three";
+box.appendChild(three);
+box.insertBefore(document.createElement("hr"), box.firstChild);
+box.setAttribute("class", "b");
+box.setAttribute("class", "b");
+box.removeAttribute("class");
+box.removeAttribute("missing");
+three.setAttribute("data-x", "1");
+box.removeChild(document.getElementById("two"));
+document.getElementById("one").firstChild.data = "uno";
+document.getElementById("one").textContent = "eins";
+const fragment = document.createDocumentFragment();
+fragment.append(document.createElement("b"), document.createElement("i"));
+box.appendChild(fragment);
+document.getElementById("other").appendChild(three);
+three.id = "moved";
+box.id = "renamed";
+order.push("end of script");
+log("nothing delivered synchronously", order);
+queueMicrotask(() => order.push("microtask"));
+Promise.resolve().then(() => {
+  log("order", order);
+  const second = new MutationObserver(() => log("second", "must not run"));
+  second.observe(box, { attributes: true, attributeFilter: ["title"] });
+  box.setAttribute("lang", "en");
+  box.setAttribute("title", "t");
+  log("takeRecords", second.takeRecords().map(show));
+  log("takeRecords again", second.takeRecords().length);
+  box.setAttribute("title", "u");
+  second.disconnect();
+  const direct = new MutationObserver((records) => log("direct children only", records.map(show)));
+  direct.observe(box, { childList: true });
+  box.firstElementChild.appendChild(document.createElement("u"));
+  box.innerHTML = "<em id='em'>new</em>";
+  attempt("observe without options", () => new MutationObserver(() => {}).observe(box, {}));
+  attempt("observe a non-node", () => new MutationObserver(() => {}).observe(null, { childList: true }));
+});
+</script>
+</body>
+</html>
