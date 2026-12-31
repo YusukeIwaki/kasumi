@@ -1,0 +1,30 @@
+RootWebArea "Names that repeat" focused
+  heading "Paste support" level=3
+    link "Paste support"
+      StaticText "Paste support"
+  heading "Flex wrapper" level=3
+    link "Flex wrapper"
+      StaticText "Flex wrapper"
+  heading "Nested spans" level=3
+    link "Nested spans"
+      StaticText "Nested spans"
+  heading "Issue about drag and drop" level=3
+    link "Drag and drop"
+      StaticText "Drag and drop"
+  link "[Bug] a block inside a link"
+    StaticText "[Bug] a block inside a link"
+  link "needs-triage"
+    StaticText "needs-triage"
+  button "Two parts"
+    StaticText "Two"
+    StaticText " "
+    StaticText "parts"
+  button "Create a new item"
+    StaticText "Create"
+    StaticText "a new item"
+  link "Text and bold and a button"
+    StaticText "Text and "
+    StaticText "bold"
+    StaticText " and "
+    button "a button"
+      StaticText "a button"

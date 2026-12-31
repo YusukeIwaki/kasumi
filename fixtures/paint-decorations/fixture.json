@@ -1,7 +1,7 @@
 {
   "description": "装飾の描画: border-radius、opacity、box-shadow、枠線の style、下線、無効なフォーム部品の淡色表示。インラインの箱の背景・枠・padding・margin。",
   "pages": [
-    { "name": "decorations", "path": "/decorations.html", "a11y": "pass", "image": "pass" },
-    { "name": "inline-boxes", "path": "/inline-boxes.html", "a11y": "pass", "image": "pass" }
+    { "name": "decorations", "path": "/decorations.html", "a11y": "pass", "image": "pass", "snapshot": "pass" },
+    { "name": "inline-boxes", "path": "/inline-boxes.html", "a11y": "pass", "image": "pass", "snapshot": "pass" }
   ]
 }

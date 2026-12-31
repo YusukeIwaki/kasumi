@@ -124,7 +124,7 @@ fn time_fields(time: Option<&Time>) -> Vec<AxNode> {
 
 /// The value of a date or time input, if it is valid for the type
 /// (HTML §4.10.5.1: the value sanitization algorithm empties what is not).
-fn sanitized<'a>(kind: &str, element: &'a Element) -> Option<&'a str> {
+pub(crate) fn sanitized<'a>(kind: &str, element: &'a Element) -> Option<&'a str> {
     let value = element.current_value()?;
     let valid = match kind {
         "date" => parse_date(value).is_some(),
@@ -310,7 +310,7 @@ pub(super) fn is_invalid(
 
 /// The value of a range input: clamped to its range and moved to the
 /// nearest step (HTML §4.10.5.1.13).
-pub(super) fn range_value(element: &Element) -> f64 {
+pub(crate) fn range_value(element: &Element) -> f64 {
     let attribute = |name: &str, default: f64| {
         element.attribute(name).and_then(|v| v.parse::<f64>().ok()).unwrap_or(default)
     };

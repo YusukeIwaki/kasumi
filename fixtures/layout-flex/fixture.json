@@ -5,19 +5,22 @@
       "name": "row",
       "path": "/row.html",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "pass"
     },
     {
       "name": "column",
       "path": "/column.html",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "pass"
     },
     {
       "name": "column-grow",
       "path": "/column-grow.html",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "pass"
     }
   ]
 }

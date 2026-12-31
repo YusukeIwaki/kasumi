@@ -1,0 +1,62 @@
+- generic [active] [ref=e1]:
+  - heading "Images and lists" [level=1] [ref=e2]
+  - paragraph [ref=e3]:
+    - img "A red square" [ref=e4]
+    - text: text after image
+  - paragraph [ref=e5]: decorative image
+  - paragraph [ref=e6]: image without alt
+  - paragraph [ref=e8]:
+    - link [ref=e9] [cursor=pointer]:
+      - /url: /home
+      - img "Home" [ref=e10]
+  - figure "Figure caption" [ref=e11]:
+    - img "Chart" [ref=e12]
+  - list [ref=e14]:
+    - listitem [ref=e15]: First
+    - listitem [ref=e16]:
+      - text: Second
+      - list [ref=e17]:
+        - listitem [ref=e18]:
+          - text: Nested bullet
+          - list [ref=e19]:
+            - listitem [ref=e20]: Deep bullet
+    - listitem [ref=e21]: Third
+  - list [ref=e22]:
+    - listitem [ref=e23]: Five
+    - listitem [ref=e24]: Four
+  - list [ref=e25]:
+    - listitem [ref=e26]: Lower alpha
+    - listitem [ref=e27]: Jump to e
+  - generic [ref=e28]:
+    - term [ref=e29]: Term
+    - definition [ref=e30]: Definition
+    - term [ref=e31]: Another term
+    - definition [ref=e32]: Another definition
+  - separator [ref=e33]
+  - blockquote [ref=e34]:
+    - paragraph [ref=e35]: A quoted paragraph.
+  - paragraph [ref=e36]:
+    - text: "Inline:"
+    - emphasis [ref=e37]: emphasis
+    - text: ","
+    - code [ref=e38]: code
+    - text: ","
+    - mark [ref=e39]: mark
+    - text: ","
+    - deletion [ref=e40]: deleted
+    - text: ","
+    - insertion [ref=e41]: inserted
+    - text: ","
+    - subscript [ref=e42]: sub
+    - text: ","
+    - superscript [ref=e43]: sup
+    - text: ", ARIA,"
+    - time [ref=e44]: 30 December
+    - text: ", small, b, i, span."
+  - generic [ref=e45]: preformatted text kept
+  - paragraph [ref=e46]: Linebreak
+  - group [ref=e47]:
+    - generic "Summary" [ref=e48]
+  - group [ref=e49]:
+    - generic "Open summary" [ref=e50]
+    - paragraph [ref=e51]: Visible details

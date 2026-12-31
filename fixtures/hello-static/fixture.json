@@ -5,7 +5,8 @@
       "name": "index",
       "path": "/",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "pass"
     }
   ]
 }

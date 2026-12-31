@@ -1,0 +1,3 @@
+- generic [active] [ref=e1]:
+  - heading "gzip in chunks" [level=1] [ref=e2]
+  - paragraph [ref=e3]: The gzip stream arrives a few bytes at a time.

@@ -1,0 +1,47 @@
+- generic [active] [ref=e1]:
+  - heading "Accessible names" [level=1] [ref=e2]
+  - button "Close dialog" [ref=e3]: X
+  - button "Accessible names" [ref=e4]: Ignored content
+  - button "First second" [ref=e5]: Ignored
+  - text: First second
+  - button "Falls back to content" [ref=e6]
+  - button "Empty label uses content" [ref=e7]
+  - button "Trimmed label" [ref=e8]: x
+  - button "Title only" [ref=e9]
+  - button "Content wins" [ref=e10]
+  - button [ref=e11]:
+    - img "Image name" [ref=e12]
+    - text: and text
+  - button "Star" [ref=e13]: ★ Star
+  - button "Visible" [ref=e14]
+  - button "Hidden label text" [ref=e15]: Named by hidden
+  - link "Link label" [ref=e16] [cursor=pointer]:
+    - /url: /a
+    - text: link text
+  - link "link with title" [ref=e17] [cursor=pointer]:
+    - /url: /b
+  - link [ref=e18] [cursor=pointer]:
+    - /url: /c
+  - link:
+    - /url: /d
+  - heading "Heading label" [level=2] [ref=e19]: Heading content
+  - heading [level=2] [ref=e20]:
+    - text: Heading with
+    - emphasis [ref=e21]: nested
+    - text: spacing
+  - paragraph [ref=e22]: Paragraph content
+  - generic "Div label" [ref=e23]: Div content
+  - list "List label" [ref=e24]:
+    - listitem [ref=e25]: Item
+  - img "ARIA over alt" [ref=e26]
+  - img "Image title" [ref=e27]
+  - navigation [ref=e28]:
+    - heading "Nav heading" [level=2] [ref=e29]
+  - region [ref=e30]:
+    - heading "Section heading" [level=2] [ref=e31]
+  - table "Table label" [ref=e32]:
+    - rowgroup [ref=e33]:
+      - row [ref=e34]:
+        - cell "Cell" [ref=e35]
+  - button "Described" [ref=e36]
+  - paragraph [ref=e37]: Description text

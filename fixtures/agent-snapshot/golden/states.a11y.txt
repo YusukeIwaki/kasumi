@@ -1,0 +1,47 @@
+RootWebArea "States" focused
+  paragraph
+    button "First"
+      StaticText "First"
+    button "Focused on load" focused
+      StaticText "Focused on load"
+  StaticText "Cannot take the focus"
+  paragraph
+    textbox "A placeholder"
+    textbox "With a value" value="typed"
+      StaticText "typed"
+    textbox "Named"
+  paragraph
+    checkbox "Checked" checked
+    checkbox "Unchecked"
+    StaticText " "
+    checkbox "Mixed" checked=mixed
+      StaticText "Mixed"
+  paragraph
+    button "Pressed" pressed
+      StaticText "Pressed"
+    button "Expanded" expanded
+      StaticText "Expanded"
+    button "Collapsed"
+      StaticText "Collapsed"
+    button "Disabled" disabled
+      StaticText "Disabled"
+  paragraph
+    textbox "Invalid" invalid
+    textbox "Misspelled" invalid
+  tablist
+    tab "Selected tab" selected
+      StaticText "Selected tab"
+    tab "Other tab"
+      StaticText "Other tab"
+  heading "A heading by role" level=4
+    StaticText "A heading by role"
+  paragraph
+    StaticText "Text with: a colon, a #hash, and \"quotes\"."
+  paragraph
+    StaticText "123"
+  paragraph
+    StaticText "yes"
+  button "- starts with a dash"
+    StaticText "- starts with a dash"
+  button "Name: with a colon"
+    StaticText "Name: with a colon"

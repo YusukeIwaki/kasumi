@@ -1,4 +1,4 @@
 {
   "description": "select の中身のパース: 省略された option / optgroup の終了タグ、hr、その他のタグ、select を閉じるタグ(select、input、表のタグ)と閉じないタグ(textarea)。",
-  "pages": [{ "name": "index", "path": "/", "a11y": "pass", "image": "pass" }]
+  "pages": [{ "name": "index", "path": "/", "a11y": "pass", "image": "pass", "snapshot": "pass" }]
 }

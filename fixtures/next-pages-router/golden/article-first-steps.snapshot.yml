@@ -1,0 +1,76 @@
+- generic [active] [ref=e1]:
+  - generic [ref=e3]:
+    - banner [ref=e4]:
+      - link "Kiji | 技術メモの置き場" [ref=e5] [cursor=pointer]:
+        - /url: /
+        - text: Kiji
+      - search [ref=e6]:
+        - searchbox "記事をさがす" [ref=e7]
+    - main [ref=e8]:
+      - article [ref=e9]:
+        - generic [ref=e10]:
+          - generic [aria-hidden] [ref=e11]: 📱
+          - 'heading "はじめての iOS MDM: 端末を登録するまで" [level=1] [ref=e12]'
+          - generic [ref=e13]:
+            - generic [ref=e14]: ひなた
+            - generic [ref=e15]:
+              - time [ref=e16]: 2026/03/02
+              - text: に公開
+        - generic [ref=e17]:
+          - generic [ref=e18]:
+            - list "トピック" [ref=e19]:
+              - listitem [ref=e20]:
+                - link "iOS" [ref=e21] [cursor=pointer]:
+                  - /url: /search?q=iOS
+              - listitem [ref=e22]:
+                - link "MDM" [ref=e23] [cursor=pointer]:
+                  - /url: /search?q=MDM
+            - generic [ref=e24]:
+              - paragraph [ref=e25]:
+                - text: 社内で配る iPhone を
+                - strong [ref=e26]: MDM
+                - text: で管理することになったので、最初に調べたことをまとめます。
+              - heading "MDM でできること" [level=2] [ref=e27]
+              - list [ref=e28]:
+                - listitem [ref=e29]: 設定をまとめて配る
+                - listitem [ref=e30]: アプリを配る
+                - listitem [ref=e31]: なくした端末を遠隔で消去する
+              - heading "登録の流れ" [level=2] [ref=e32]
+              - list [ref=e33]:
+                - listitem [ref=e34]: サーバーが登録用のプロファイルを作る
+                - listitem [ref=e35]: 端末がプロファイルを入れる
+                - listitem [ref=e36]: 端末がサーバーに定期的に問い合わせる
+              - code [ref=e38]: "POST /checkin MessageType: Authenticate"
+              - blockquote [ref=e39]:
+                - paragraph [ref=e40]: プッシュ通知は「問い合わせに来て」という合図だけを運びます。
+              - heading "まとめ" [level=2] [ref=e41]
+              - paragraph [ref=e42]:
+                - text: 次回は
+                - link "構成プロファイルの設計" [ref=e43] [cursor=pointer]:
+                  - /url: /sora/articles/ios-mdm-profile-design
+                - text: を見ていきます。
+          - complementary [ref=e44]:
+            - heading "目次" [level=2] [ref=e45]
+            - list [ref=e46]:
+              - listitem [ref=e47]:
+                - link "MDM でできること" [ref=e48] [cursor=pointer]:
+                  - /url: "#overview"
+              - listitem [ref=e49]:
+                - link "登録の流れ" [ref=e50] [cursor=pointer]:
+                  - /url: "#enroll"
+              - listitem [ref=e51]:
+                - link "まとめ" [ref=e52] [cursor=pointer]:
+                  - /url: "#summary"
+            - button "いいね 12" [ref=e53]:
+              - text: いいね
+              - generic [ref=e54]: "12"
+    - contentinfo [ref=e55]:
+      - navigation "フッター" [ref=e56]:
+        - list [ref=e57]:
+          - listitem [ref=e58]:
+            - link "トップ" [ref=e59] [cursor=pointer]:
+              - /url: /
+          - listitem [ref=e60]:
+            - link "検索" [ref=e61] [cursor=pointer]:
+              - /url: /search
+  - alert [ref=e62]

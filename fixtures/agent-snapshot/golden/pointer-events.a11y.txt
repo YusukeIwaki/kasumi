@@ -1,0 +1,11 @@
+RootWebArea "Pointer events" focused
+  button "Cannot be pointed at"
+    StaticText "Cannot be pointed at"
+  button "Turned back on"
+    StaticText "Turned back on"
+  button "Inside initial"
+    StaticText "Inside initial"
+  button "Inside auto"
+    StaticText "Inside auto"
+  button "Inside none"
+    StaticText "Inside none"

@@ -1,0 +1,13 @@
+- generic [active] [ref=e1]:
+  - heading "Hello, kasumi" [level=1] [ref=e2]
+  - paragraph [ref=e3]:
+    - text: A paragraph with a
+    - link "link" [ref=e4] [cursor=pointer]:
+      - /url: /about
+    - text: and
+    - strong [ref=e5]: strong
+    - text: text.
+  - list [ref=e6]:
+    - listitem [ref=e7]: First item
+    - listitem [ref=e8]: Second item
+  - button "Press me" [ref=e9]

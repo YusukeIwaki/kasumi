@@ -1,0 +1,7 @@
+- generic [active] [ref=e1]:
+  - heading "@layer" [level=1] [ref=e2]
+  - list [ref=e3]:
+    - listitem [ref=e4]: "a: unlayered beats layered"
+    - listitem [ref=e5]: "c: order of first mention"
+    - listitem [ref=e6]: "i: nested layer"
+    - listitem [ref=e7]: "l: media in a layer"

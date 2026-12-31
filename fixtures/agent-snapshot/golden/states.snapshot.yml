@@ -1,0 +1,35 @@
+- generic [ref=e1]:
+  - paragraph [ref=e2]:
+    - button "First" [ref=e3]
+    - button "Focused on load" [active] [ref=e4]
+  - generic [ref=e5]: Cannot take the focus
+  - paragraph [ref=e6]:
+    - textbox "A placeholder" [ref=e7]
+    - textbox "With a value" [ref=e8]: typed
+    - textbox "Named" [ref=e9]:
+      - /placeholder: Shown as a property
+  - paragraph [ref=e10]:
+    - generic [ref=e11]:
+      - checkbox "Checked" [checked] [ref=e12]
+      - text: Checked
+    - generic [ref=e13]:
+      - checkbox "Unchecked" [ref=e14]
+      - text: Unchecked
+    - checkbox "Mixed" [checked=mixed] [ref=e15]
+  - paragraph [ref=e16]:
+    - button "Pressed" [pressed] [ref=e17]
+    - button "Expanded" [expanded] [ref=e18]
+    - button "Collapsed" [ref=e19]
+    - button "Disabled" [disabled] [ref=e20]
+  - paragraph [ref=e21]:
+    - textbox "Invalid" [invalid] [ref=e22]
+    - textbox "Misspelled" [invalid=spelling] [ref=e23]
+  - tablist [ref=e24]:
+    - tab "Selected tab" [selected] [ref=e25]
+    - tab "Other tab" [ref=e26]
+  - heading "A heading by role" [level=4] [ref=e27]
+  - paragraph [ref=e28]: "Text with: a colon, a #hash, and \"quotes\"."
+  - paragraph [ref=e29]: "123"
+  - paragraph [ref=e30]: "yes"
+  - button "- starts with a dash" [ref=e31]
+  - 'button "Name: with a colon" [ref=e32]'

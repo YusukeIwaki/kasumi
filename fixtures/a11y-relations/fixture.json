@@ -1,6 +1,6 @@
 {
   "description": "要素同士の関係を表す ARIA 属性: aria-owns による子の付け替えと、aria-activedescendant。",
   "pages": [
-    { "name": "owns", "path": "/owns.html", "a11y": "pass", "image": "pass" }
+    { "name": "owns", "path": "/owns.html", "a11y": "pass", "image": "pass", "snapshot": "pass" }
   ]
 }

@@ -1,4 +1,4 @@
 {
   "description": "数千の規則を持つスタイルシート(ユーティリティクラスのフレームワーク相当)と、その一部だけを使う 300 行のページ。規則の索引が照合の結果を変えないことを確かめ、スタイル計算の時間を測る対象にする。",
-  "pages": [{ "name": "index", "path": "/", "a11y": "pass", "image": "pass" }]
+  "pages": [{ "name": "index", "path": "/", "a11y": "pass", "image": "pass", "snapshot": "pass" }]
 }

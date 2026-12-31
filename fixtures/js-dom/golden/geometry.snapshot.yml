@@ -1,0 +1,25 @@
+- generic [active] [ref=e1]:
+  - heading "Geometry and computed style" [level=1] [ref=e2]
+  - generic [ref=e5]: inline
+  - list [ref=e7]:
+    - listitem [ref=e8]: "rect of an absolute box: [107,57,230,110,107,57,337,167]"
+    - listitem [ref=e9]: "rect of a flex item: [142,72,50,30,142,72,192,102]"
+    - listitem [ref=e10]: "rect of a block: [40,340,640,40,40,340,680,380]"
+    - listitem [ref=e11]: "rect of a percentage width: [40,340,160,10,40,340,200,350]"
+    - listitem [ref=e12]: "rect of display none: [0,0,0,0,0,0,0,0]"
+    - listitem [ref=e13]: "rect of a detached element: [0,0,0,0,0,0,0,0]"
+    - listitem [ref=e14]: "rect type: [\"[object DOMRect]\",\"function\"]"
+    - listitem [ref=e15]: "offset: [107,57,230,110,\"body\"]"
+    - listitem [ref=e16]: "offset of a child: [30,10,50,30,\"box\"]"
+    - listitem [ref=e17]: "client: [220,100,5,5]"
+    - listitem [ref=e18]: "offset of display none: [0,0,null]"
+    - listitem [ref=e19]: "getClientRects: [1,0,230]"
+    - listitem [ref=e20]: "viewport: [1280,1024,1280,1024,0,0,1]"
+    - listitem [ref=e21]: "computed: [\"flex\",\"absolute\",\"200px\",\"80px\",\"rgb(10, 20, 30)\",\"rgb(255, 128, 0)\",\"20px\",\"visible\",\"1\"]"
+    - listitem [ref=e22]: "computed edges: [\"7px\",\"10px\",\"5px\",\"rgb(32, 64, 96)\",\"100px\",\"50px\",\"auto\"]"
+    - listitem [ref=e23]: "getPropertyValue: [\"rgb(255, 128, 0)\",\"20px\",\"\"]"
+    - listitem [ref=e24]: "other elements: [\"none\",\"hidden\",\"700\",\"uppercase\",\"rgb(255, 0, 0)\",\"0.5\",\"inline\",\"uppercase\"]"
+    - listitem [ref=e25]: "percentage resolves: [\"160px\",\"640px\",\"300px\"]"
+    - listitem [ref=e26]: "live: visible"
+    - listitem [ref=e27]: "style object: [\"[object CSSStyleDeclaration]\",\"number\",\"\"]"
+    - listitem [ref=e28]: "not an element: TypeError"

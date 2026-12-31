@@ -1,0 +1,88 @@
+- generic [active] [ref=e1]:
+  - navigation "メインメニュー" [ref=e2]:
+    - link "かすみカンファレンス 2027" [ref=e3] [cursor=pointer]:
+      - /url: /
+    - list [ref=e4]:
+      - listitem [ref=e5]:
+        - link "タイムテーブル" [ref=e6] [cursor=pointer]:
+          - /url: /timetable
+      - listitem [ref=e7]:
+        - link "プロポーザル" [ref=e8] [cursor=pointer]:
+          - /url: /proposal/all
+      - listitem [ref=e9]:
+        - link "ログイン" [ref=e10] [cursor=pointer]:
+          - /url: /login
+  - main [ref=e11]:
+    - heading "プロポーザル一覧" [level=1] [ref=e12]
+    - paragraph [ref=e13]: 6 件中 2 件を表示
+    - list "トラックで絞り込む" [ref=e14]:
+      - listitem [ref=e15]:
+        - link "すべて" [ref=e16] [cursor=pointer]:
+          - /url: /proposal/all
+      - listitem [ref=e17]:
+        - link "レギュラートーク" [ref=e18] [cursor=pointer]:
+          - /url: /proposal/all?track=%E3%83%AC%E3%82%AE%E3%83%A5%E3%83%A9%E3%83%BC%E3%83%88%E3%83%BC%E3%82%AF
+      - listitem [ref=e19]:
+        - link "LT" [ref=e20] [cursor=pointer]:
+          - /url: /proposal/all?track=LT
+      - listitem [ref=e21]:
+        - link "チョークトーク" [ref=e22] [cursor=pointer]:
+          - /url: /proposal/all?track=%E3%83%81%E3%83%A7%E3%83%BC%E3%82%AF%E3%83%88%E3%83%BC%E3%82%AF
+      - listitem [ref=e23]:
+        - link "スポンサーセッション" [ref=e24] [cursor=pointer]:
+          - /url: /proposal/all?track=%E3%82%B9%E3%83%9D%E3%83%B3%E3%82%B5%E3%83%BC%E3%82%BB%E3%83%83%E3%82%B7%E3%83%A7%E3%83%B3
+    - article [ref=e25]:
+      - paragraph [ref=e26]: LT
+      - heading [level=2] [ref=e27]:
+        - link "5分でわかる文字コードの歴史" [ref=e28] [cursor=pointer]:
+          - /url: /proposal/105
+      - paragraph [ref=e29]:
+        - generic [ref=e30]: 林 けんじ
+        - link "林 けんじ のプロフィール" [ref=e31] [cursor=pointer]:
+          - /url: https://social.example/hayashi_k
+          - text: "@hayashi_k"
+      - heading "扱うテーマ / 技術要素" [level=3] [ref=e32]
+      - paragraph [ref=e33]: 文字コード
+      - heading "背景 / 課題設定" [level=3] [ref=e34]
+      - paragraph [ref=e35]: 文字化けの原因を説明できなかった。
+      - heading "このセッションで得られること" [level=3] [ref=e36]
+      - list [ref=e37]:
+        - listitem [ref=e38]: 主要な文字コードの関係
+      - generic [ref=e39]:
+        - term [ref=e40]: 対象者レベル
+        - definition [ref=e41]: 初級
+      - paragraph [ref=e42]: 選考中
+      - paragraph [ref=e43]:
+        - button "お気に入り" [disabled] [ref=e44]
+    - article [ref=e45]:
+      - paragraph [ref=e46]: スポンサーセッション
+      - heading [level=2] [ref=e47]:
+        - link "社内ツールを公開するまで" [ref=e48] [cursor=pointer]:
+          - /url: /proposal/106
+      - paragraph [ref=e49]:
+        - generic [ref=e50]: 港 システム
+      - heading "扱うテーマ / 技術要素" [level=3] [ref=e51]
+      - paragraph [ref=e52]: OSS、組織
+      - heading "背景 / 課題設定" [level=3] [ref=e53]
+      - paragraph [ref=e54]: 社内だけで使っていたツールを公開することにした。
+      - heading "このセッションで得られること" [level=3] [ref=e55]
+      - list [ref=e56]:
+        - listitem [ref=e57]: 公開前に整えたこと
+      - generic [ref=e58]:
+        - term [ref=e59]: 対象者レベル
+        - definition [ref=e60]: 全レベル
+      - paragraph [ref=e61]:
+        - text: 採択
+        - time [ref=e62]: 2027/01/09 13:00〜
+        - text: ホール B
+      - paragraph [ref=e63]:
+        - button "お気に入り" [disabled] [ref=e64]
+    - navigation "ページ" [ref=e65]:
+      - list [ref=e66]:
+        - listitem [ref=e67]:
+          - link "1" [ref=e68] [cursor=pointer]:
+            - /url: /proposal/all?page=1
+        - listitem [ref=e69]:
+          - generic [ref=e70]: "2"
+  - contentinfo [ref=e71]:
+    - paragraph [ref=e72]: © Kasumi Conference

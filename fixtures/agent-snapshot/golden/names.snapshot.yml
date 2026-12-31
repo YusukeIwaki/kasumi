@@ -1,0 +1,25 @@
+- generic [active] [ref=e1]:
+  - heading [level=3] [ref=e2]:
+    - link "Paste support" [ref=e3] [cursor=pointer]:
+      - /url: /issues/1
+  - heading [level=3] [ref=e4]:
+    - link "Flex wrapper" [ref=e6] [cursor=pointer]:
+      - /url: /issues/2
+  - heading [level=3] [ref=e7]:
+    - link "Nested spans" [ref=e8] [cursor=pointer]:
+      - /url: /issues/3
+  - heading "Issue about drag and drop" [level=3] [ref=e10]:
+    - link "Drag and drop" [ref=e11] [cursor=pointer]:
+      - /url: /issues/4
+  - link "[Bug] a block inside a link" [ref=e12] [cursor=pointer]:
+    - /url: /issues/5
+  - link "needs-triage" [ref=e14] [cursor=pointer]:
+    - /url: /labels
+  - button "Two parts" [ref=e17]
+  - button "Create a new item" [ref=e19]:
+    - generic [ref=e20]: Create
+    - generic [ref=e21]: a new item
+  - link [ref=e22] [cursor=pointer]:
+    - /url: /mixed
+    - text: Text and bold and
+    - button "a button" [ref=e23]

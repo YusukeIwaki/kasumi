@@ -1,0 +1,39 @@
+- generic [active] [ref=e1]:
+  - heading "Inline SVG and MathML" [level=1] [ref=e2]
+  - paragraph [ref=e3]: Before after the icon
+  - img "Labelled graphic" [ref=e7]:
+    - generic [ref=e9]: Text in svg
+  - paragraph [ref=e10]: Self-closing tags do not swallow what follows
+  - img [ref=e11]:
+    - generic [ref=e12]:
+      - paragraph [ref=e13]: Paragraph in foreignObject
+      - button "Button in foreignObject" [ref=e14]
+  - paragraph [ref=e18]: A paragraph breaks out of svg
+  - paragraph [ref=e19]: After breakout
+  - img [ref=e20]: <b>cdata</b>
+  - paragraph [ref=e21]:
+    - math [ref=e22]:
+      - generic [ref=e23]: x
+      - generic [ref=e24]: =
+      - generic [ref=e25]:
+        - generic [ref=e26]: "1"
+        - generic [ref=e27]: "2"
+      - generic [ref=e28]:
+        - text: text
+        - generic [ref=e29]: bold
+  - paragraph [ref=e30]: "What the parser built:"
+  - list [ref=e31]:
+    - listitem [ref=e32]: "svg namespace: http://www.w3.org/2000/svg"
+    - listitem [ref=e33]: "svg tag name: svg"
+    - listitem [ref=e34]: "viewBox keeps its case: 0 0 20 20"
+    - listitem [ref=e35]: "children of the icon: circle path"
+    - listitem [ref=e36]: "children of a self-closing circle: 0"
+    - listitem [ref=e37]: "foreignObject: foreignObject in http://www.w3.org/2000/svg"
+    - listitem [ref=e38]: "paragraph in foreignObject: http://www.w3.org/1999/xhtml"
+    - listitem [ref=e39]: "children of the last svg: style script #text"
+    - listitem [ref=e40]: "style in svg is an element with text: http://www.w3.org/2000/svg 1"
+    - listitem [ref=e41]: "CDATA section: <b>cdata</b>"
+    - listitem [ref=e42]: "math namespace: http://www.w3.org/1998/Math/MathML"
+    - listitem [ref=e43]: "children of math: mi mo mfrac mtext annotation-xml"
+    - listitem [ref=e44]: "children of mtext: #text B in http://www.w3.org/1999/xhtml"
+    - listitem [ref=e45]: "span in annotation-xml: http://www.w3.org/1999/xhtml"

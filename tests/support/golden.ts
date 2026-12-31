@@ -1,6 +1,6 @@
 // Assertions that compare a kasumi browsing context with a Chromium golden.
 // On a mismatch the actual output is written next to the golden as
-// <page>.actual.a11y.txt / <page>.actual.png.
+// <page>.actual.a11y.txt / <page>.actual.png / <page>.actual.snapshot.yml.
 
 import { expect } from "bun:test";
 import { type AXNode, format } from "./a11y";
@@ -24,6 +24,21 @@ export async function expectA11yToMatchGolden(
   const path = goldenPath(fixture, page, "a11y.txt");
   const golden = adjust(await Bun.file(path).text());
   if (actual !== golden) await Bun.write(path.replace(".a11y.txt", ".actual.a11y.txt"), actual);
+  expect(actual).toBe(golden);
+}
+
+/** The snapshot for agents, against what Playwright took of the page in Chromium. */
+export async function expectSnapshotToMatchGolden(
+  bidi: BidiClient,
+  context: string,
+  fixture: string,
+  page: string,
+): Promise<void> {
+  const { snapshot } = await bidi.send("kasumi:agent.snapshot", { context });
+  const actual = `${snapshot}\n`;
+  const path = goldenPath(fixture, page, "snapshot.yml");
+  const golden = await Bun.file(path).text();
+  if (actual !== golden) await Bun.write(path.replace(".snapshot.yml", ".actual.snapshot.yml"), actual);
   expect(actual).toBe(golden);
 }
 

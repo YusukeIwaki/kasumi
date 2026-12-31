@@ -1,0 +1,31 @@
+- generic [active] [ref=e1]:
+  - heading "Event handler attributes" [level=1] [ref=e2]
+  - list [ref=e3]:
+    - listitem [ref=e4]: "property is a function: [\"function\",\"onclick\",1,\"object\"]"
+    - listitem [ref=e5]: "source: function onclick(event) { log('onclick attribute', [this.id, event.type, event === window.event, typeof event.target.click]); return false }"
+    - listitem [ref=e6]: "onclick attribute: [\"b\",\"click\",true,\"function\"]"
+    - listitem [ref=e7]: "return false cancels: [false,true]"
+    - listitem [ref=e8]: "span first: s"
+    - listitem [ref=e9]: "bubbled to div: s"
+    - listitem [ref=e10]: "syntax error in an attribute: object"
+    - listitem [ref=e11]: "set later: late"
+    - listitem [ref=e12]: "replaced: late"
+    - listitem [ref=e13]: "removed: null"
+    - listitem [ref=e14]: "property does not set the attribute: null"
+    - listitem [ref=e15]: "property: runs"
+    - listitem [ref=e16]: "non-function: null"
+    - listitem [ref=e17]: "listener order: attribute keeps its place"
+    - listitem [ref=e18]: "listener order: listener after attribute"
+    - listitem [ref=e19]: "scope: form and element: [\"object\",\"v\",\"i\",\"function\"]"
+    - listitem [ref=e20]: "onsubmit: f"
+    - listitem [ref=e21]: "from innerHTML: i"
+    - listitem [ref=e22]: "on* properties exist: [true,true,true,null]"
+    - listitem [ref=e23]: "mouseover attribute: mouseover"
+    - listitem [ref=e24]: "window.onload ran before the listener: [true,\"load\"]"
+  - button "Button" [ref=e25]
+  - link "Link" [ref=e26] [cursor=pointer]:
+    - /url: "#x"
+  - textbox [ref=e28]: v
+  - generic [ref=e29]: Span
+  - paragraph [ref=e30]: Bad
+  - paragraph [ref=e31]: Late

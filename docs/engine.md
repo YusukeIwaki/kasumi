@@ -75,6 +75,7 @@ Engine (ブラウザ)
 | `dom` | アリーナ上のノード木 |
 | `css` / `style` | パーサ、セレクタ、メディアクエリ / カスケード |
 | `a11y` | a11y ツリー |
+| `snapshot` | エージェント向けスナップショット(ref つき) |
 | `js` | Window(`Page`)と、プレリュードから呼ばれるホスト操作。フォームの送信、履歴の見え方、Web Storage |
 | `layout` / `paint` | レイアウト、ヒットテスト / 描画と PNG |
 
@@ -88,7 +89,7 @@ Engine (ブラウザ)
 - **エンジンスレッドは止まらない。** 1 周は「届いている要求を処理 → タイマー → Window が残した用事(リンクとフォーム、`fetch`、`IntersectionObserver`、`storage` イベント、ヘルパーの答え)→ 眠る → 届いた応答を処理」。眠るのは `kasumi-tls` の `Reactor::wait` で、要求、通信の進展、いちばん早いタイマーの期限のどれかで起きる。通信を待つ処理は、要求を出してループに戻り、応答が届いたときに続きを進める。
 - **Window はイベントループに用事を残す。** ホスト操作の中からはナビゲーションも通信も始めない。行き先や要求を Window に書き残し(`Page::follow`、`requests`、`moves` など)、ループが次に拾う。スクリプトの実行中に Window を借りないための決まりでもある。
 - **時間は実時間で進める。** タイマーを先送りする仮想時計は使わない。ポーリングするページが、待ち時間なしでサーバーを叩き続けることになるため。
-- **スタイルが要る要求は、スタイルシートが届くまで保留する**(a11y ツリー、スクリーンショット。`Runtime::parked`)。エンジンスレッドは止めない。
+- **スタイルが要る要求は、スタイルシートが届くまで保留する**(a11y ツリー、スナップショット、スクリーンショット。`Runtime::parked`)。エンジンスレッドは止めない。
 
 ### 注目していない Window のタイマーは間引く(#69)
 
@@ -356,6 +357,15 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 - 書体が総称の `monospace` だけのとき、既定の文字の大きさは 16px ではなく 13px(Chromium の挙動)。`Style::size_origin` が大きさの出どころを覚えていて、キーワード(`medium` など)は書体に合わせて引き直し、キーワードや相対値に対する相対値(em、%)は書体が monospace に変わるときに 13/16 倍(戻るときは逆)にし、長さ(px、rem)で決まった大きさとその子孫は変えない。このため `font-family` も `font-size` と一緒に先に当てる。
 - `font` の一括指定は、大きさだけを `font-size` と同じ順番で先に決め(em の基準になるため)、太さ・書体・行の高さは他の宣言と同じ順番で当てる(`font_shorthand`)。書体が無いなど正しくない値は全体を無視する。システムフォント(`caption` など)は既定の大きさの sans-serif にする。単位の無い `line-height` は倍率のまま継承し、要素ごとの文字の大きさに掛ける。
 - `::before` / `::after` / `::marker` の `content` は、要素とは別に `Styles::generated` に持つ。カウンタ(`counter-reset` / `counter-increment` / `counter()` / `counters()`、リストの暗黙の `list-item`)と引用符の深さ(`open-quote` など、`quotes`、言語ごとの既定)は、全要素のスタイルが出たあとに木を文書順にたどって解決する(`resolve_generated`)。疑似要素自身の `counter-increment` / `counter-reset` は、その要素の子として扱う。カウンタの書式は定義済みのもの(decimal、decimal-leading-zero、roman、alpha / latin、lower-greek、disc / circle / square、none)だけで、`@counter-style` は持たない。a11y は生成された文字を `StaticText` として出す。レイアウトでは、`::before` / `::after` の箱とその中の文字に、Document のノードの数より先の番号を仮の `NodeId` として振り(`layout.rs` の `Origin`)、要素の子の前後に普通の箱として並べる。`content` が空でも箱はできる。ヒットテストでは元の要素に戻す。
+
+## エージェント向けスナップショット
+
+エージェントに渡すのは Chromium のツリーそのものではなく、ref を振って削いだスナップショット(`Engine::snapshot`、`snapshot/`)。形は Playwright の ARIA スナップショット(AI モード)に合わせる(#175 の決定)。独自の形にすると正解が決められないが、Playwright の出力ならゴールデンにでき、Playwright MCP に慣れたモデルがそのまま読める。
+
+- 規則(ロール、名前、どの generic を畳むか、どの名前を省くか、YAML の引用)は Playwright の `ariaSnapshot` の実装(Apache-2.0)を読んで同じ手順にしてある。Chromium のツリー(`a11y/`)とはロールの名前も削ぎ方も違うので、別の木として DOM から作る。
+- ref(`e1`, `e2`, …)は、箱が見えて `pointer-events` が `none` でない要素に振る。同じ要素は、ロールと名前が変わらないあいだ同じ ref を保つ。Document が替わると 1 から振り直す。対応は Window が持つ(`Page::refs`)。
+- **レイアウトを使う。** 箱が見えるかどうかにレイアウトの結果が要るので、スナップショットを取るとレイアウトが走る(a11y ツリーは走らない)。
+- 未実装: iframe の中身は入らない(#194)。読み込んでいない画像の箱(#191)、SVG と MathML の箱(#192)、表の CSS などの箱(#193)が Chromium と合わない。該当するページは `fixture.json` の `snapshot: failing`。
 
 ## レイアウトと描画
 

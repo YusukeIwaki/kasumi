@@ -1,0 +1,10 @@
+- list [ref=e2]:
+  - listitem [ref=e3]: "NodeList: true"
+  - listitem [ref=e4]: "initial: [\"a\",\"b\"]"
+  - listitem [ref=e5]: "empty: 1"
+  - listitem [ref=e6]: "case: c"
+  - listitem [ref=e7]: "insert: [\"d\",\"a\",\"b\"]"
+  - listitem [ref=e8]: "literal: d"
+  - listitem [ref=e9]: "rename: [\"b\"]"
+  - listitem [ref=e10]: "remove: null"
+  - listitem [ref=e11]: "missing: TypeError"

@@ -1,0 +1,9 @@
+- generic [active] [ref=e1]:
+  - generic [ref=e2]: first line second line with spaces indented third after an empty line
+  - generic [ref=e3]: a long line that has to wrap because it is wider than the box short
+  - generic [ref=e4]: trailing spaces in a span across lines end
+  - generic [ref=e5]: first line second line with spaces indented third
+  - generic [ref=e6]: a long line that has to wrap because it is wider than the box short
+  - generic [ref=e7]: pre keeps spaces
+  - generic [ref=e8]: break spaces here
+  - generic [ref=e9]: one two three

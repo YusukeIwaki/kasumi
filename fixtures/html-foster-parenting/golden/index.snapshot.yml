@@ -1,0 +1,33 @@
+- generic [active] [ref=e1]:
+  - heading "Foster parenting" [level=1] [ref=e2]
+  - text: Text before the rows
+  - paragraph [ref=e3]: A paragraph in the table
+  - text: stray text
+  - link "A link between rows" [ref=e4] [cursor=pointer]:
+    - /url: "#x"
+  - textbox "Fostered input" [ref=e5]
+  - text: Bold between sections
+  - table [ref=e6]:
+    - rowgroup [ref=e7]:
+      - row [ref=e8]:
+        - cell "Cell one" [ref=e9]
+        - cell "Cell two" [ref=e10]
+      - row [ref=e11]:
+        - cell "Cell three" [ref=e12]
+        - cell "Cell four" [ref=e13]
+    - rowgroup [ref=e14]:
+      - row [ref=e15]:
+        - cell "Cell five" [ref=e16]
+  - paragraph [ref=e17]: After the first table
+  - button "A fostered button" [ref=e18]
+  - table [ref=e19]:
+    - caption [ref=e20]: Second table
+    - rowgroup [ref=e21]:
+      - row [ref=e22]:
+        - cell [ref=e23]:
+          - text: Before the nested tablenested stray
+          - table [ref=e24]:
+            - rowgroup [ref=e25]:
+              - row [ref=e26]:
+                - cell "Nested cell" [ref=e27]
+  - paragraph [ref=e28]: After the second table

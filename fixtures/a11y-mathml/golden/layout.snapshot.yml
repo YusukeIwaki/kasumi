@@ -1,0 +1,102 @@
+- generic [active] [ref=e1]:
+  - heading "MathML layout" [level=1] [ref=e2]
+  - paragraph [ref=e3]:
+    - text: "Fraction:"
+    - math [ref=e4]:
+      - generic [ref=e5]:
+        - generic [ref=e6]: "1"
+        - generic [ref=e7]: "2"
+  - paragraph [ref=e8]:
+    - text: "Row:"
+    - math [ref=e9]:
+      - generic [ref=e10]:
+        - generic [ref=e11]: a
+        - generic [ref=e12]: +
+        - generic [ref=e13]: b
+  - paragraph [ref=e14]:
+    - text: "Scripts:"
+    - math [ref=e15]:
+      - generic [ref=e16]:
+        - generic [ref=e17]: x
+        - generic [ref=e18]: "2"
+      - generic [ref=e19]:
+        - generic [ref=e20]: x
+        - generic [ref=e21]: "1"
+      - generic [ref=e22]:
+        - generic [ref=e23]: x
+        - generic [ref=e24]: "1"
+        - generic [ref=e25]: "2"
+  - paragraph [ref=e26]:
+    - text: "Roots:"
+    - math [ref=e27]:
+      - generic [ref=e28]: x
+      - generic [ref=e30]:
+        - generic [ref=e31]: x
+        - generic [ref=e32]: "3"
+  - paragraph [ref=e33]:
+    - text: "Under and over:"
+    - math [ref=e34]:
+      - generic [ref=e35]:
+        - generic [ref=e36]: x
+        - generic [ref=e37]: _
+      - generic [ref=e38]:
+        - generic [ref=e39]: x
+        - generic [ref=e40]: ^
+      - generic [ref=e41]:
+        - generic [ref=e42]: ∑
+        - generic [ref=e43]: "0"
+        - generic [ref=e44]: "n"
+  - paragraph [ref=e45]:
+    - text: "Multiscripts:"
+    - math [ref=e46]:
+      - generic [ref=e47]:
+        - generic [ref=e48]: X
+        - generic [ref=e49]: "1"
+        - generic [ref=e50]: "2"
+        - generic [ref=e51]: "3"
+  - paragraph [ref=e52]:
+    - text: "Table:"
+    - math [ref=e53]:
+      - generic [ref=e54]:
+        - generic [ref=e55]:
+          - generic [ref=e56]: "1"
+          - generic [ref=e58]: "0"
+        - generic [ref=e60]:
+          - generic [ref=e61]: "0"
+          - generic [ref=e63]: "1"
+  - paragraph [ref=e65]:
+    - text: "Grouping:"
+    - math [ref=e66]:
+      - generic [ref=e67]: s
+      - generic [ref=e69]: p
+      - generic [ref=e71]: e
+      - generic [ref=e73]: c
+      - generic [ref=e75]:
+        - generic [ref=e76]: f
+        - generic [ref=e77]: g
+      - generic [ref=e78]: t
+  - paragraph [ref=e80]:
+    - text: "Semantics:"
+    - math [ref=e81]:
+      - generic [ref=e82]: m
+  - paragraph [ref=e85]:
+    - text: "Nested:"
+    - math [ref=e86]:
+      - generic [ref=e87]:
+        - generic [ref=e88]:
+          - generic [ref=e89]: a
+          - generic [ref=e90]: +
+          - generic [ref=e91]:
+            - generic [ref=e92]: b
+            - generic [ref=e93]: "2"
+        - generic [ref=e95]:
+          - generic [ref=e96]: "1"
+          - generic [ref=e97]: c
+  - paragraph [ref=e98]:
+    - text: "Role:"
+    - img "As an image" [ref=e99]:
+      - generic [ref=e100]: r
+    - math [ref=e101]:
+      - button "B" [ref=e102]
+      - group "Group" [ref=e103]:
+        - generic [ref=e104]: g

@@ -1,0 +1,69 @@
+- generic [active] [ref=e1]:
+  - heading "Built by script" [level=1] [ref=e2]
+  - generic [ref=e3]:
+    - text: ab
+    - paragraph [ref=e4]: zero bold
+    - paragraph [ref=e5]: second
+    - text: text after second
+    - paragraph [ref=e6]: first
+  - list [ref=e7]:
+    - listitem [ref=e8]: one
+    - listitem [ref=e9]: inserted
+    - listitem [ref=e10]:
+      - text: two &
+      - emphasis [ref=e11]: three
+  - list [ref=e12]:
+    - listitem [ref=e13]: cloned one
+    - listitem [ref=e14]: inserted
+    - listitem [ref=e15]:
+      - text: two &
+      - emphasis [ref=e16]: three
+  - text: text node changed
+  - list [ref=e17]:
+    - listitem [ref=e18]: "appendChild returns child: true"
+    - listitem [ref=e19]: "children: [\"zero bold\",\"first\",\"second\",\"third\"]"
+    - listitem [ref=e20]: "after moving first to the end: [\"zero bold\",\"second\",\"third\",\"first\"]"
+    - listitem [ref=e21]: "removeChild returns child: true"
+    - listitem [ref=e22]: "removed parentNode: null"
+    - listitem [ref=e23]: "removed isConnected: false"
+    - listitem [ref=e24]: "childNodes: [\"P\",\"P\",\"#text\",\"P\"]"
+    - listitem [ref=e25]: "fragment children before insert: 2"
+    - listitem [ref=e26]: "fragment children after insert: 0"
+    - listitem [ref=e27]: "root child count: 5"
+    - listitem [ref=e28]: "document.title: Title set by script"
+    - listitem [ref=e29]: "innerHTML: <li>one</li><li>two &amp; <em>three</em></li>"
+    - listitem [ref=e30]: "outerHTML: <li>two &amp; <em>three</em></li>"
+    - listitem [ref=e31]: "textContent: oneinsertedtwo & three"
+    - listitem [ref=e32]: "clone is detached: null"
+    - listitem [ref=e33]: "clone children: 3"
+    - listitem [ref=e34]: "original unchanged: one"
+    - listitem [ref=e35]: "shallow clone children: 0"
+    - listitem [ref=e36]: "text nodeType: 3"
+    - listitem [ref=e37]: "comment nodeType: 8"
+    - listitem [ref=e38]: "element nodeType: 1"
+    - listitem [ref=e39]: "document nodeType: 9"
+    - listitem [ref=e40]: "fragment nodeType: 11"
+    - listitem [ref=e41]: "append to itself: HierarchyRequestError"
+    - listitem [ref=e42]: "append ancestor: HierarchyRequestError"
+    - listitem [ref=e43]: "remove non-child: NotFoundError"
+    - listitem [ref=e44]: "insert before non-child: NotFoundError"
+    - listitem [ref=e45]: "invalid element name: InvalidCharacterError"
+    - listitem [ref=e46]: "wrapper identity: true"
+    - listitem [ref=e47]: "body parent: true"
+    - listitem [ref=e48]: "documentElement parent: true"
+    - listitem [ref=e49]: "contains: [true,false,true]"
+    - listitem [ref=e50]: "siblings: [\"text after second\",null]"
+    - listitem [ref=e51]: "isEqualNode of a clone: true"
+    - listitem [ref=e52]: "isEqualNode of a shallow clone: false"
+    - listitem [ref=e53]: "isEqualNode with attributes in another order: true"
+    - listitem [ref=e54]: "isEqualNode with another attribute value: false"
+    - listitem [ref=e55]: "isEqualNode with one attribute more: false"
+    - listitem [ref=e56]: "isEqualNode with other text: false"
+    - listitem [ref=e57]: "isEqualNode with another comment: false"
+    - listitem [ref=e58]: "isEqualNode with another element: false"
+    - listitem [ref=e59]: "isEqualNode of text and comment: false"
+    - listitem [ref=e60]: "isEqualNode of null: false"
+    - listitem [ref=e61]: "isEqualNode of itself: true"
+    - listitem [ref=e62]: "iframe is an HTMLIFrameElement: true"
+    - listitem [ref=e63]: "iframe src and name: [true,\"/build.html?inner\",\"inner\"]"
+    - listitem [ref=e64]: "div is not an HTMLIFrameElement: false"

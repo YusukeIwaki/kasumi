@@ -43,6 +43,7 @@
 | `input.performActions` / `releaseActions` | `pointer` / `keyboard` / `center` / `scroll_into_view` / `release_input` |
 | `storage.*` | `cookies` / `set_cookie` / `delete_cookies` |
 | `kasumi:accessibility.getTree` | `accessibility_tree` |
+| `kasumi:agent.snapshot` | `snapshot` |
 | `browsingContext.*` のイベント | `subscribe` で受ける `Event`(名前は 1 対 1) |
 
 - **通信を待つメソッドは、結果をコールバックで返す**(`navigate`、`reload`、`call_helper_later`)。それ以外は呼び出したスレッドが返事を待つ(エンジンスレッドはすぐ返すので短い)。
@@ -134,6 +135,7 @@
 | コマンド | 状態 | 内容 |
 | --- | --- | --- |
 | `kasumi:accessibility.getTree` | 実装済み | `{ context }` → `{ root: AXNode }` |
+| `kasumi:agent.snapshot` | 実装済み | `{ context }` → `{ snapshot: string }`。エージェント向けスナップショットの YAML。作り方は [engine.md](engine.md)、形式は [golden.md](golden.md) |
 
 `AXNode` は `{ role, name?, value?, properties?, children? }`。`role` は Chromium の内部ロール名(`RootWebArea`, `StaticText`, `heading` …)。無視されるノードは含めない。定義は `tests/support/a11y.ts`。
 
@@ -158,7 +160,7 @@ BiDi は `Engine` の上の 1 つのアダプタにすぎない。別のプロ�
 
 | あるべき形 | 現状 |
 | --- | --- |
-| エージェント向けの機能(スナップショット、ref での操作、落ち着くまで待つ)はエンジンにあり、アダプタは呼ぶだけ | 未実装(#175、#176、#177)。あるのは `kasumi:accessibility.getTree` だけ |
+| エージェント向けの機能(スナップショット、ref での操作、落ち着くまで待つ)はエンジンにあり、アダプタは呼ぶだけ | スナップショットはある(`kasumi:agent.snapshot`)。ref での操作と待つことは未実装(#176、#177) |
 | 要素を探す手順はエンジンにある | `css` と `innerText` のロケータの手順が BiDi 層の `script.js` にある(#200) |
 | 待つのはエンジン。アダプタのスレッドは止まらない | `pause` の `duration` を `Session` のスレッドが待つ(#201) |
 | `network.*` のイベントを仕様どおりに送る | 未実装(#53) |

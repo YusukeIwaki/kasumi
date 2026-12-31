@@ -18,6 +18,7 @@ mod layout;
 mod net;
 mod paint;
 mod runtime;
+mod snapshot;
 mod style;
 
 use std::sync::{Arc, mpsc};
@@ -28,6 +29,7 @@ use kasumi_tls::Waker;
 pub use a11y::{AxNode, AxProperty};
 pub use js::Alignment;
 pub use kasumi_js::{Exception as JsException, Value as JsValue};
+pub use snapshot::Snapshot;
 
 /// Opaque identifier of a top-level browsing context (a "tab").
 pub type ContextId = String;
@@ -355,6 +357,12 @@ impl Engine {
     /// The accessibility tree of the context's current document.
     pub fn accessibility_tree(&self, id: &str) -> Result<AxNode> {
         self.call(|reply| runtime::Request::AccessibilityTree(id.to_owned(), reply))?
+    }
+
+    /// The snapshot of the context's current document for an agent: its
+    /// accessibility tree, pruned, with a ref on what can be acted on.
+    pub fn snapshot(&self, id: &str) -> Result<Snapshot> {
+        self.call(|reply| runtime::Request::Snapshot(id.to_owned(), reply))?
     }
 
     /// Performs mouse input in the context, in order: the element under the

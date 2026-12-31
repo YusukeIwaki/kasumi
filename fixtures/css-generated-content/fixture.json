@@ -1,9 +1,9 @@
 {
   "description": "::before / ::after の content が a11y ツリーに出す文字と、名前への影響。white-space: pre-line と text-transform が文字に与える影響。カウンタ(書式、counters()、疑似要素自身の増分、リストの暗黙のカウンタ)と引用符(入れ子、quotes、言語)。生成された箱のレイアウトと描画。",
   "pages": [
-    { "name": "content", "path": "/content.html", "a11y": "pass", "image": "pass" },
-    { "name": "text", "path": "/text.html", "a11y": "pass", "image": "pass" },
-    { "name": "counters", "path": "/counters.html", "a11y": "pass", "image": "pass" },
-    { "name": "boxes", "path": "/boxes.html", "a11y": "pass", "image": "pass" }
+    { "name": "content", "path": "/content.html", "a11y": "pass", "image": "pass", "snapshot": "failing" },
+    { "name": "text", "path": "/text.html", "a11y": "pass", "image": "pass", "snapshot": "failing" },
+    { "name": "counters", "path": "/counters.html", "a11y": "pass", "image": "pass", "snapshot": "pass" },
+    { "name": "boxes", "path": "/boxes.html", "a11y": "pass", "image": "pass", "snapshot": "pass" }
   ]
 }

@@ -1,0 +1,11 @@
+- generic [active] [ref=e1]:
+  - heading "CSS custom properties" [level=1] [ref=e2]
+  - generic [ref=e3]: Background, border and padding from properties of the root.
+  - generic [ref=e4]: Overridden for this box and what is inside.
+  - generic [ref=e5]: Shown as a block,
+  - text: in capitals through a name with an underscore.
+  - paragraph [ref=e6]: A fallback that is itself a property.
+  - paragraph [ref=e7]: "Shown: a var() without a value makes the declaration unset."
+  - paragraph [ref=e8]: "Set inline: generated content."
+  - list [ref=e9]:
+    - listitem [ref=e10]: No marker

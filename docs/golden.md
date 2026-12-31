@@ -7,6 +7,7 @@ kasumi の正しさは「同じページを Chromium で開いたときと同じ
 | | ファイル | 一致の基準 |
 | --- | --- | --- |
 | アクセシビリティツリー | `golden/<page>.a11y.txt` | 正規化後のテキストが**完全一致** |
+| エージェント向けスナップショット | `golden/<page>.snapshot.yml` | テキストが**完全一致** |
 | 見た目 | `golden/<page>.png` (320x256) | ぼかした上での差が `imageThreshold` 以下 |
 
 ## fixture.json
@@ -15,12 +16,12 @@ kasumi の正しさは「同じページを Chromium で開いたときと同じ
 {
   "description": "何を確かめるフィクスチャか",
   "pages": [
-    { "name": "index", "path": "/", "a11y": "failing", "image": "failing", "imageThreshold": 0.3 }
+    { "name": "index", "path": "/", "a11y": "failing", "image": "failing", "snapshot": "failing", "imageThreshold": 0.3 }
   ]
 }
 ```
 
-- `a11y` / `image`: `pass` は一致が必須。`failing` はまだ一致しないことが分かっている状態で、**一致するとテストが失敗する**(`pass` に書き換える合図)。
+- `a11y` / `image` / `snapshot`: `pass` は一致が必須。`failing` はまだ一致しないことが分かっている状態で、**一致するとテストが失敗する**(`pass` に書き換える合図)。
 - `imageThreshold`: 省略時は `tests/support/image.ts` の `DEFAULT_THRESHOLD`。
 
 ## アクセシビリティツリーの形式
@@ -48,6 +49,19 @@ Chromium のツリーをそのまま要求すると、kasumi が保証しない�
 
 緩めた分だけ Chromium との差を見逃す。厳しくする方向の変更は歓迎だが、全フィクスチャに影響するので人間の判断を仰ぐ。
 
+## エージェント向けスナップショットの形式
+
+`kasumi:agent.snapshot` が返す YAML。正解は Playwright の `page.ariaSnapshot({ mode: "ai" })` を Chromium で取ったもの(#175 の決定)。正規化はしない。
+
+```
+- generic [active] [ref=e1]:
+  - heading "Example" [level=1] [ref=e2]
+  - link "More" [ref=e3] [cursor=pointer]:
+    - /url: /more
+```
+
+Playwright のバージョンで出力が変わるので、`package.json` の `playwright-core` は版を固定してある。上げるときは、ゴールデン更新だけの PR にする。
+
 ## 画像の比較
 
 1. kasumi のスクリーンショット(1280x1024)を 320x256 に平均縮小する。
@@ -61,6 +75,7 @@ Chromium のツリーをそのまま要求すると、kasumi が保証しない�
 ```sh
 bun run golden <fixture>...
 bun run golden --all
+bun run golden --snapshot --all   # スナップショットだけを取り直す(ツリーと画像は触らない)
 ```
 
 Chromium は `KASUMI_CHROME`、無ければ `/usr/bin/google-chrome`。フォントや Chromium のバージョンで画像は少し変わるが、比較が粗いので通常は問題にならない。a11y ツリーが変わった場合は、機能の変更と分けてゴールデン更新だけの PR にする。

@@ -1,0 +1,50 @@
+- generic [active] [ref=e1]:
+  - heading "CSS display" [level=1] [ref=e2]
+  - text: made visible again
+  - paragraph [ref=e3]:
+    - text: "Spans:"
+    - generic [ref=e4]: block span
+    - text: inline span
+    - generic [ref=e5]: another block span
+    - text: tail
+  - text: inline div second inline div
+  - paragraph [ref=e6]:
+    - text: An
+    - generic [ref=e7]: inline-block
+    - text: span
+  - list [ref=e8]:
+    - listitem [ref=e9]: No marker
+    - listitem [ref=e10]: No marker either
+  - list [ref=e11]:
+    - listitem [ref=e12]: Square marker
+  - list [ref=e13]:
+    - listitem [ref=e14]: Roman one
+    - listitem [ref=e15]: Roman two
+  - list [ref=e16]:
+    - listitem [ref=e17]: Item without marker
+    - listitem [ref=e18]: Item with marker
+  - generic [ref=e19]:
+    - generic [ref=e20]: flex item one
+    - generic [ref=e21]: flex item two
+  - paragraph [ref=e22]:
+    - text: Text in
+    - generic [ref=e23]:
+      - text: an inline-flex box
+      - generic [ref=e24]: and
+      - text: its end
+    - text: and in
+    - generic [ref=e25]:
+      - text: an inline-grid box
+      - generic [ref=e26]: too
+    - text: .
+  - paragraph [ref=e27]:
+    - button "Named by flex items" [ref=e28]:
+      - text: Named by
+      - generic [ref=e29]: flex items
+  - generic [ref=e30]:
+    - text: Text in a grid
+    - generic [ref=e31]: item
+    - text: between items
+  - paragraph [ref=e33]: Child of display contents
+  - generic [ref=e34]: span as list item
+  - paragraph [ref=e35]: hidden attribute overridden

@@ -5,19 +5,22 @@
       "name": "forecast",
       "path": "/",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "failing"
     },
     {
       "name": "radar",
       "path": "/radar.html",
       "a11y": "pass",
-      "image": "failing"
+      "image": "failing",
+      "snapshot": "failing"
     },
     {
       "name": "radar-frame-3",
       "path": "/radar.html?frame=3",
       "a11y": "pass",
-      "image": "failing"
+      "image": "failing",
+      "snapshot": "failing"
     }
   ]
 }

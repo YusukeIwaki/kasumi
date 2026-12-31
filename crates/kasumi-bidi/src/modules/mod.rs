@@ -5,6 +5,7 @@ pub mod browser;
 pub mod browsing_context;
 pub mod input;
 pub mod kasumi_accessibility;
+pub mod kasumi_agent;
 pub mod script;
 pub mod session;
 pub mod storage;

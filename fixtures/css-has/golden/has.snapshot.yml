@@ -1,0 +1,17 @@
+- generic [active] [ref=e1]:
+  - heading ":has()" [level=1] [ref=e2]
+  - list [ref=e3]:
+    - listitem [ref=e4]: "b: has no such descendant"
+    - listitem [ref=e5]:
+      - text: "d: has it"
+      - generic [ref=e6]: as a grandchild
+      - text: only
+    - listitem [ref=e7]: "f: next sibling does not match"
+    - listitem [ref=e8]: "j: the left part must be inside too"
+    - listitem [ref=e9]: "l: two :has(), one matches"
+    - listitem [ref=e10]: "later: bold marker"
+    - listitem [ref=e11]: "u: specificity"
+    - listitem [ref=e12]: "v: empty :has() is invalid"
+    - listitem [ref=e13]:
+      - text: "w: nested"
+      - generic [ref=e14]: :has() is invalid

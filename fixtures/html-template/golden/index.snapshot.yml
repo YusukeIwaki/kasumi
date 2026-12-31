@@ -1,0 +1,16 @@
+- generic [active] [ref=e1]:
+  - heading "Template" [level=1] [ref=e2]
+  - paragraph [ref=e3]: Templates are not rendered
+  - table [ref=e4]:
+    - rowgroup [ref=e5]:
+      - row [ref=e6]:
+        - cell "Real row" [ref=e7]
+      - row [ref=e8]:
+        - cell "Cell from a template" [ref=e9]
+        - cell "Second cell" [ref=e10]
+  - article [ref=e12]:
+    - heading "Card title" [level=2] [ref=e13]
+    - paragraph [ref=e14]: Card text
+  - list [ref=e15]:
+    - listitem [ref=e16]: Real item
+  - paragraph [ref=e17]: "children of the template element: 0, children of its content: 2, innerHTML starts with: <article>"

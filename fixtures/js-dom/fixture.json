@@ -5,92 +5,107 @@
       "name": "position",
       "path": "/position.html",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "pass"
     },
     {
       "name": "by-name",
       "path": "/by-name.html",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "pass"
     },
     {
       "name": "rel-list",
       "path": "/rel-list.html",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "pass"
     },
-    { "name": "crypto", "path": "/crypto.html", "a11y": "pass", "image": "pass" },
+    { "name": "crypto", "path": "/crypto.html", "a11y": "pass", "image": "pass", "snapshot": "pass" },
     {
       "name": "build",
       "path": "/build.html",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "pass"
     },
     {
       "name": "order",
       "path": "/order.html",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "pass"
     },
     {
       "name": "events",
       "path": "/events.html",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "pass"
     },
     {
       "name": "query",
       "path": "/query.html",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "pass"
     },
     {
       "name": "collections",
       "path": "/collections.html",
       "a11y": "pass",
-      "image": "failing"
+      "image": "failing",
+      "snapshot": "pass"
     },
     {
       "name": "mutation",
       "path": "/mutation.html",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "pass"
     },
     {
       "name": "handlers",
       "path": "/handlers.html",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "pass"
     },
     {
       "name": "forms",
       "path": "/forms.html",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "pass"
     },
     {
       "name": "write",
       "path": "/write.html",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "pass"
     },
     {
       "name": "geometry",
       "path": "/geometry.html",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "pass"
     },
     {
       "name": "namespaces",
       "path": "/namespaces.html",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "failing"
     },
     {
       "name": "storage",
       "path": "/storage.html",
       "a11y": "pass",
-      "image": "pass"
+      "image": "pass",
+      "snapshot": "pass"
     }
   ]
 }
