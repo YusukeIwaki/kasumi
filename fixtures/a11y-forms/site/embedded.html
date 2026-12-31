@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Controls in names</title>
+</head>
+<body>
+<!-- Text fields inside what is named by its content, and the lines of a textarea. -->
+<fieldset><legend>Text <input value="typed"></legend></fieldset>
+<fieldset><legend>Number <input type="number" value="12"></legend></fieldset>
+<fieldset><legend>Password <input type="password" value="secret"></legend></fieldset>
+<fieldset><legend>Checkbox <input type="checkbox" checked></legend></fieldset>
+<fieldset><legend>Area <textarea>inside</textarea></legend></fieldset>
+<fieldset><legend>Range <input type="range" value="30"></legend></fieldset>
+<fieldset><legend>Empty <input></legend></fieldset>
+<fieldset><legend>Placeholder <input placeholder="hint"></legend></fieldset>
+<fieldset disabled><legend>First <input value="on"></legend><legend>Second <input value="off"></legend><input value="off"></fieldset>
+<fieldset disabled><fieldset><legend>Inner <input value="off"></legend></fieldset></fieldset>
+<fieldset disabled><div><legend>Wrapped <input value="off"></legend></div></fieldset>
+<div role="button">Press <input value="here"> now</div>
+<a href="#x">Link <input value="field"></a>
+<h2>Heading <input value="field"></h2>
+<textarea>one
+
+three
+</textarea>
+<textarea>  indented
+	tab</textarea>
+<textarea rows="2" cols="5">a long line that wraps in the box</textarea>
+<textarea></textarea>
+</body>
+</html>

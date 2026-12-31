@@ -123,6 +123,9 @@ struct Context {
     table: Table,
     /// Inside a disabled fieldset.
     disabled: bool,
+    /// Whether the fieldset around is itself inside a disabled one: what
+    /// holds for the controls in its first legend.
+    disabled_outside: bool,
     /// Inside a label that only repeats the name of its checkbox or radio button.
     suppress_text: bool,
     /// In the fallback content of a canvas: it has no boxes, so white space
@@ -309,7 +312,20 @@ impl Builder<'_> {
         }
 
         let mut context = *context;
-        context.disabled |= element.name == "fieldset" && element.attribute("disabled").is_some();
+        if element.name == "fieldset" {
+            context.disabled_outside = context.disabled;
+            context.disabled |= element.attribute("disabled").is_some();
+        }
+        // HTML §4.10.15.1: a fieldset does not disable what is in its first legend.
+        let fieldset = self.document.node(id).parent;
+        if element.name == "legend"
+            && fieldset.is_some_and(|fieldset| {
+                self.document.is_element(fieldset, "fieldset")
+                    && self.document.child_element(fieldset, "legend") == Some(id)
+            })
+        {
+            context.disabled = context.disabled_outside;
+        }
         context.fallback |= element.name == "canvas";
         if element.name == "table" {
             context.table =

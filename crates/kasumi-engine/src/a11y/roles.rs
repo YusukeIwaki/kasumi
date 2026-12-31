@@ -258,7 +258,12 @@ pub(super) fn native(
         "canvas" => Native::role("Canvas"),
         "textarea" => {
             let text = element.value.clone().unwrap_or_else(|| text_content(document, id));
-            Native::with_value("textbox", &text)
+            // Each line of the text is a text node of its own.
+            let lines = text.split('\n').filter(|line| !line.is_empty());
+            Native {
+                children: Some(lines.map(|line| AxNode::named("StaticText", line)).collect()),
+                ..Native::with_value("textbox", &text)
+            }
         }
         "select" => select(builder, id, element),
         "option" => Native::leaf("option"),

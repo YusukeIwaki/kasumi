@@ -1,0 +1,81 @@
+RootWebArea "Controls in names" focused
+  group "Text typed"
+    Legend
+      StaticText "Text "
+      textbox value="typed"
+        StaticText "typed"
+  group "Number 12"
+    Legend
+      StaticText "Number "
+      spinbutton value="12"
+        StaticText "12"
+  group "Password ••••••"
+    Legend
+      StaticText "Password "
+      textbox value="••••••"
+        StaticText "••••••"
+  group "Checkbox "
+    Legend
+      StaticText "Checkbox "
+      checkbox checked
+  group "Area inside"
+    Legend
+      StaticText "Area "
+      textbox value="inside" multiline
+        StaticText "inside"
+  group "Range 30"
+    Legend
+      StaticText "Range "
+      slider value="30"
+  group "Empty "
+    Legend
+      StaticText "Empty "
+      textbox
+  group "Placeholder hint"
+    Legend
+      StaticText "Placeholder "
+      textbox "hint"
+  group "First on"
+    Legend
+      StaticText "First "
+      textbox value="on"
+        StaticText "on"
+    Legend
+      StaticText "Second "
+      textbox value="off" disabled
+        StaticText "off"
+    textbox value="off" disabled
+      StaticText "off"
+  group
+    group "Inner off"
+      Legend
+        StaticText "Inner "
+        textbox value="off" disabled
+          StaticText "off"
+  group
+    Legend
+      StaticText "Wrapped "
+      textbox value="off" disabled
+        StaticText "off"
+  button "Press here now"
+    StaticText "Press "
+    textbox value="here"
+      StaticText "here"
+    StaticText " now"
+  link "Link field"
+    StaticText "Link "
+    textbox value="field"
+      StaticText "field"
+  heading "Heading field" level=2
+    StaticText "Heading "
+    textbox value="field"
+      StaticText "field"
+  textbox value="one\n\nthree\n" multiline
+    StaticText "one"
+    StaticText "three"
+  textbox value="  indented\n\ttab" multiline
+    StaticText "  indented"
+    StaticText "\ttab"
+  textbox value="a long line that wraps in the box" multiline
+    StaticText "a long line that wraps in the box"
+  textbox multiline

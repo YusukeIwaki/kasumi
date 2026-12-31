@@ -105,7 +105,13 @@ pub(super) fn compute(
             .map(|caption| from_content(builder, caption, None)),
         _ => None,
     };
-    if let Some(name) = native.map(|name| name.trim().to_owned()).and_then(non_empty) {
+    // Chromium keeps the space between the text of a legend and a control
+    // that ends it.
+    let trimmed = |name: String| match element.name.as_str() {
+        "fieldset" => name.trim_start().to_owned(),
+        _ => name.trim().to_owned(),
+    };
+    if let Some(name) = native.map(trimmed).and_then(non_empty) {
         return Some(name);
     }
     if is_labelable(element) {
@@ -162,6 +168,29 @@ fn labels_of(builder: &Builder, id: NodeId, element: &Element) -> Vec<NodeId> {
 /// The text alternative of the content of `id`: rendered text, plus the names
 /// of embedded images. Block-level boundaries read as a space. `skip` is left
 /// out, so that a control does not name itself through its label.
+/// What a control inside content that names something adds to the name
+/// (AccName 2C), as Chromium has it: the text a text field shows, or the
+/// value of a slider. `None` for what is not such a control.
+fn embedded_value(builder: &Builder, id: NodeId, element: &Element) -> Option<String> {
+    if element.name == "textarea" {
+        let text = element.value.clone();
+        return Some(text.unwrap_or_else(|| super::text_content(builder.document, id)));
+    }
+    if element.name != "input" {
+        return None;
+    }
+    let value = element.current_value().unwrap_or("");
+    match super::controls::input_type(element).as_str() {
+        "range" => Some(super::controls::range_value(element).to_string()),
+        "password" => Some("\u{2022}".repeat(value.chars().count())),
+        "text" | "search" | "url" | "tel" | "email" | "number" => Some(match value {
+            "" => element.attribute("placeholder").unwrap_or("").to_owned(),
+            value => value.to_owned(),
+        }),
+        _ => None,
+    }
+}
+
 pub(super) fn from_content(builder: &Builder, id: NodeId, skip: Option<NodeId>) -> String {
     struct Accumulator {
         text: String,
@@ -241,6 +270,9 @@ pub(super) fn from_content(builder: &Builder, id: NodeId, skip: Option<NodeId>) 
                 element.attribute("aria-label").filter(|label| !label.trim().is_empty())
             {
                 output.push(label);
+            } else if let Some(value) = embedded_value(builder, *child, element) {
+                // AccName 2C: an embedded control stands for its value.
+                output.push(&value);
             } else if element.name == "img" {
                 output.push(element.attribute("alt").unwrap_or(""));
             } else if !is_labelable(element) || element.name == "button" {

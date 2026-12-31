@@ -32,6 +32,9 @@
 - `select` は `combobox` > `MenuListPopup` > `option`。`multiple` か `size` が 2 以上なら `listbox` > `option`。`optgroup` は `label` を名前にした `group` として `option` を包み、`select` の中の `hr` は `separator` になる。
 - `details` は `group`、`summary` は `DisclosureTriangle`(開いていれば `expanded`)。`address` も `group`。
 - `dl` / `dt` / `dd` は `DescriptionList` / `term` / `definition`。`figcaption` は `Figcaption`、`abbr` は `Abbr`、`legend` は `Legend`。
+- `textarea` の中の文字は、行ごとに 1 つの `StaticText` になる(空の行は出ない)。`value` は改行を含む全体。
+- 内容から作る名前の中にコントロールがあると、その値が名前に入る: テキスト入力は値(空なら placeholder)、password は文字数ぶんの `•`、`textarea` は中の文字、range は値。チェックボックスは何も足さない。`fieldset` の名前は、`legend` の末尾がコントロールのとき、その前の空白を残す(`group "Empty "`)。
+- 無効な `fieldset` でも、最初の `legend`(直接の子)の中のコントロールは `disabled` にならない。2 つ目以降の `legend` や、`div` に包まれた `legend` の中は無効。
 - `b` `i` `small` `span` `pre` は `generic`。
 - `s` は `deletion`。
 
