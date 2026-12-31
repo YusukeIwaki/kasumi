@@ -1,0 +1,61 @@
+RootWebArea "MessageChannel" focused
+  heading "MessageChannel" level=1
+    StaticText "MessageChannel"
+  list
+    listitem level=1
+      ListMarker "1. "
+      StaticText "typeof: [\"function\",\"function\",\"function\"]"
+    listitem level=1
+      ListMarker "2. "
+      StaticText "a port cannot be constructed: TypeError"
+    listitem level=1
+      ListMarker "3. "
+      StaticText "ports: [true,true,true,true]"
+    listitem level=1
+      ListMarker "4. "
+      StaticText "handler before it is set: null"
+    listitem level=1
+      ListMarker "5. "
+      StaticText "right after posting: nothing yet"
+    listitem level=1
+      ListMarker "6. "
+      StaticText "event: [true,\"message\",true,\"\",null,\"\",0,false,false]"
+    listitem level=1
+      ListMarker "7. "
+      StaticText "data: {\"text\":\"hello\",\"list\":[1,2,{\"deep\":true}],\"when\":\"1970-01-02T00:00:00.000Z\"}"
+    listitem level=1
+      ListMarker "8. "
+      StaticText "data is a copy: [true,true,true,true]"
+    listitem level=1
+      ListMarker "9. "
+      StaticText "a listener hears it too: arrived"
+    listitem level=1
+      ListMarker "10. "
+      StaticText "order: [\"message 1\",\"microtask 1\",\"message 2\",\"microtask 2\",\"message 3\",\"microtask 3\"]"
+    listitem level=1
+      ListMarker "11. "
+      StaticText "answer: there and back"
+    listitem level=1
+      ListMarker "12. "
+      StaticText "a function cannot be sent: DataCloneError"
+    listitem level=1
+      ListMarker "13. "
+      StaticText "without a message: TypeError"
+    listitem level=1
+      ListMarker "14. "
+      StaticText "before start: []"
+    listitem level=1
+      ListMarker "15. "
+      StaticText "right after start: []"
+    listitem level=1
+      ListMarker "16. "
+      StaticText "after start: [\"first\",\"second\"]"
+    listitem level=1
+      ListMarker "17. "
+      StaticText "after close: [\"first\",\"second\"]"
+    listitem level=1
+      ListMarker "18. "
+      StaticText "constructed event: [{\"made\":true},\"https://example.test\",\"7\",null,0]"
+    listitem level=1
+      ListMarker "19. "
+      StaticText "constructed without init: [null,\"\"]"

@@ -1688,6 +1688,10 @@
         return intersections().IntersectionObserverEntry;
       case "ResizeObserver":
         return resizes().ResizeObserver;
+      case "MessageChannel":
+      case "MessagePort":
+      case "MessageEvent":
+        return messaging()[name];
       case "ResizeObserverEntry":
         return resizes().ResizeObserverEntry;
       case "WheelEvent":
@@ -1834,6 +1838,9 @@
     "IntersectionObserverEntry",
     "ResizeObserver",
     "ResizeObserverEntry",
+    "MessageChannel",
+    "MessagePort",
+    "MessageEvent",
     "HashChangeEvent",
     "ProgressEvent",
   ]) {
@@ -2761,6 +2768,90 @@
     return { ResizeObserver, ResizeObserverEntry, check };
   };
 
+  // ---- Channel messaging (HTML §9.4) ----
+  //
+  // Made when a script first names it. A message is copied when it is posted,
+  // with what `history.pushState` copies its state with, which is less than
+  // the structured clone algorithm. Ports cannot be sent along.
+  let messagingApi = null;
+  const messaging = () => (messagingApi ??= makeMessaging());
+  const makeMessaging = () => {
+    const INTERNAL = Symbol("internal");
+    // HTML §9.4.4: for each port, the other end, the messages that wait,
+    // and whether it takes them.
+    const states = new WeakMap();
+    class MessageEvent extends Event {
+      constructor(type, init = {}) {
+        super(type, init);
+        this.data = init.data ?? null;
+        this.origin = String(init.origin ?? "");
+        this.lastEventId = String(init.lastEventId ?? "");
+        this.source = init.source ?? null;
+        this.ports = Object.freeze([...(init.ports ?? [])]);
+      }
+    }
+    // Each message is a task of its own.
+    const deliver = (port) => {
+      const state = states.get(port);
+      if (!state.started || state.closed || state.queue.length === 0) return;
+      port.dispatchEvent(new MessageEvent("message", { data: deserializeState(state.queue.shift()) }));
+    };
+    class MessagePort extends EventTarget {
+      #handler = null;
+      constructor(key) {
+        if (key !== INTERNAL) throw new TypeError("Illegal constructor");
+        super();
+        states.set(this, { other: null, queue: [], started: false, closed: false });
+      }
+      postMessage(message, options) {
+        if (arguments.length === 0) throw new TypeError("Failed to execute 'postMessage' on 'MessagePort': 1 argument required, but only 0 present.");
+        const transfer = Array.isArray(options) ? options : (options?.transfer ?? []);
+        if (transfer.length > 0) throw new DOMException("Failed to execute 'postMessage' on 'MessagePort': Transferring objects is not supported.", "DataCloneError");
+        const text = serializeState(message);
+        const other = states.get(this).other;
+        const receiving = other && states.get(other);
+        if (!receiving || receiving.closed || states.get(this).closed) return;
+        receiving.queue.push(text);
+        if (receiving.started) schedule(() => deliver(other), 0, false, []);
+      }
+      start() {
+        const state = states.get(this);
+        if (state.started || state.closed) return;
+        state.started = true;
+        for (let waiting = state.queue.length; waiting > 0; waiting--) schedule(() => deliver(this), 0, false, []);
+      }
+      close() {
+        const state = states.get(this);
+        state.closed = true;
+        state.queue.length = 0;
+        if (state.other) states.get(state.other).other = null;
+        state.other = null;
+      }
+      get onmessage() {
+        return this.#handler;
+      }
+      // Setting the handler starts the port (HTML §9.4.4).
+      set onmessage(handler) {
+        if (this.#handler) this.removeEventListener("message", this.#handler);
+        this.#handler = typeof handler === "function" ? handler : null;
+        if (this.#handler) this.addEventListener("message", this.#handler);
+        this.start();
+      }
+    }
+    class MessageChannel {
+      constructor() {
+        const [port1, port2] = [new MessagePort(INTERNAL), new MessagePort(INTERNAL)];
+        states.get(port1).other = port2;
+        states.get(port2).other = port1;
+        Object.defineProperties(this, {
+          port1: { enumerable: true, configurable: true, get: () => port1 },
+          port2: { enumerable: true, configurable: true, get: () => port2 },
+        });
+      }
+    }
+    return { MessageChannel, MessagePort, MessageEvent };
+  };
+
   // ---- Web storage (HTML §12.2) ----
   //
   // The items are kept by the engine, for all documents. Made when a script
@@ -2923,6 +3014,8 @@
   // ---- Timers (HTML §8.6), on real time ----
 
   const timers = new Map();
+  // The timers that were due together and have not run yet, by id.
+  let dueTimers = [];
   let nextTimer = 1;
   const schedule = (callback, delay, repeat, args) => {
     const id = nextTimer++;
@@ -4666,26 +4759,37 @@
       internals.readyState = state;
       document.dispatchEvent(new Event("readystatechange"));
     },
-    // Runs the timers that are due and returns the milliseconds until the
-    // next one, or -1 if none is pending.
+    // Runs one of the timers that are due and returns the milliseconds until
+    // the next one, -1 if none is pending, or -2 if more of those that were
+    // due together wait: the engine then calls again at once. A timer is a
+    // task of its own (HTML §8.1.7.3): the microtasks it queues run when
+    // this returns, before the next timer.
     // `frames`: whether animation frames are produced. Without, their
     // callbacks stay pending, as in a tab that is not shown.
     runTimers(frames) {
-      const now = Date.now();
       const runs = (timer) => frames || !timer.frame;
-      const due = [...timers].filter(([, timer]) => timer.time <= now && runs(timer)).sort((a, b) => a[1].time - b[1].time || a[0] - b[0]);
-      for (const [id, timer] of due) {
+      if (dueTimers.length === 0) {
+        const now = Date.now();
+        const due = [...timers].filter(([, timer]) => timer.time <= now && runs(timer)).sort((a, b) => a[1].time - b[1].time || a[0] - b[0]);
+        dueTimers = due.map(([id]) => id);
+      }
+      while (dueTimers.length > 0) {
+        const id = dueTimers.shift();
+        const timer = timers.get(id);
         // An earlier callback may have cleared this one.
-        if (!timers.has(id)) continue;
+        if (!timer) continue;
         if (timer.interval === null) timers.delete(id);
-        else timer.time = now + timer.interval;
+        else timer.time = Date.now() + timer.interval;
         try {
           if (typeof timer.callback === "function") timer.callback(...timer.args);
           else (0, eval)(String(timer.callback));
         } catch (error) {
           console.error(error?.stack ? `${error}\n${error.stack}` : String(error));
         }
+        break;
       }
+      if (dueTimers.some((id) => timers.has(id))) return -2;
+      dueTimers = [];
       let next = Infinity;
       for (const timer of timers.values()) if (runs(timer)) next = Math.min(next, timer.time);
       return next === Infinity ? -1 : Math.max(0, next - Date.now());

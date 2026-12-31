@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<title>MessageChannel</title>
+</head>
+<body>
+<h1>MessageChannel</h1>
+<ol id="log"><li>typeof: ["function","function","function"]</li><li>a port cannot be constructed: TypeError</li><li>ports: [true,true,true,true]</li><li>handler before it is set: null</li><li>right after posting: nothing yet</li><li>event: [true,"message",true,"",null,"",0,false,false]</li><li>data: {"text":"hello","list":[1,2,{"deep":true}],"when":"1970-01-02T00:00:00.000Z"}</li><li>data is a copy: [true,true,true,true]</li><li>a listener hears it too: arrived</li><li>order: ["message 1","microtask 1","message 2","microtask 2","message 3","microtask 3"]</li><li>answer: there and back</li><li>a function cannot be sent: DataCloneError</li><li>without a message: TypeError</li><li>before start: []</li><li>right after start: []</li><li>after start: ["first","second"]</li><li>after close: ["first","second"]</li><li>constructed event: [{"made":true},"https://example.test","7",null,0]</li><li>constructed without init: [null,""]</li></ol>
+
+
+
+</body></html>

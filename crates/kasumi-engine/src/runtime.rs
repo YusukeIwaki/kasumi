@@ -2559,15 +2559,21 @@ impl Runtime {
             let context = &mut self.contexts[index];
             context.page.borrow_mut().timer = None;
             // Animation frames are for documents somebody looks at.
-            match context.js.evaluate(&format!("__kasumi.runTimers({attended})")) {
-                Ok(JsValue::Number(wait)) if wait >= 0.0 => {
-                    context
-                        .page
-                        .borrow_mut()
-                        .wake_at(Instant::now() + Duration::from_millis(wait as u64));
+            // One timer for each call, so that the microtasks of one run
+            // before the next. -2: more of those that were due together.
+            loop {
+                match context.js.evaluate(&format!("__kasumi.runTimers({attended})")) {
+                    Ok(JsValue::Number(-2.0)) => continue,
+                    Ok(JsValue::Number(wait)) if wait >= 0.0 => {
+                        context
+                            .page
+                            .borrow_mut()
+                            .wake_at(Instant::now() + Duration::from_millis(wait as u64));
+                    }
+                    Ok(_) => {}
+                    Err(exception) => js::report(&exception),
                 }
-                Ok(_) => {}
-                Err(exception) => js::report(&exception),
+                break;
             }
         }
     }

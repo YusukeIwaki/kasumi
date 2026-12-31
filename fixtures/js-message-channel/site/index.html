@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>MessageChannel</title>
+</head>
+<body>
+<h1>MessageChannel</h1>
+<ol id="log"></ol>
+<script>
+const log = (label, value) => {
+  const item = document.createElement("li");
+  item.textContent = `${label}: ${typeof value === "string" ? value : JSON.stringify(value)}`;
+  document.getElementById("log").appendChild(item);
+};
+const attempt = (label, action) => {
+  try {
+    log(label, action());
+  } catch (error) {
+    log(label, error.name);
+  }
+};
+const pause = () => new Promise((resolve) => setTimeout(resolve, 100));
+// The next message that arrives at a port.
+const next = (port) => new Promise((resolve) => (port.onmessage = resolve));
+
+globalThis.done = (async () => {
+  log("typeof", [typeof MessageChannel, typeof MessagePort, typeof MessageEvent]);
+  attempt("a port cannot be constructed", () => new MessagePort());
+  const channel = new MessageChannel();
+  const { port1, port2 } = channel;
+  log("ports", [port1 instanceof MessagePort, port2 instanceof MessagePort, port1 !== port2, channel.port1 === port1]);
+  log("handler before it is set", port1.onmessage);
+
+  // A message arrives in a later task, as a copy.
+  const sent = { text: "hello", list: [1, 2, { deep: true }], when: new Date(86400000), none: undefined };
+  let seen = "nothing yet";
+  port1.addEventListener("message", () => (seen = "arrived"));
+  let arrived = next(port1);
+  port2.postMessage(sent);
+  log("right after posting", seen);
+  let event = await arrived;
+  log("event", [event instanceof MessageEvent, event.type, event.target === port1, event.origin, event.source, event.lastEventId, event.ports.length, event.bubbles, event.cancelable]);
+  log("data", event.data);
+  log("data is a copy", [event.data !== sent, event.data.list !== sent.list, event.data.when instanceof Date, "none" in event.data]);
+  log("a listener hears it too", seen);
+
+  // Messages keep their order, each in a task of its own: the microtasks of
+  // one handler run before the next message.
+  const order = [];
+  arrived = new Promise((resolve) => {
+    port1.onmessage = ({ data }) => {
+      order.push(`message ${data}`);
+      queueMicrotask(() => order.push(`microtask ${data}`));
+      if (data === 3) setTimeout(resolve, 0);
+    };
+  });
+  for (const number of [1, 2, 3]) port2.postMessage(number);
+  await arrived;
+  log("order", order);
+
+  // Both ways.
+  port2.onmessage = ({ data }) => port2.postMessage(`${data} and back`);
+  arrived = next(port1);
+  port1.postMessage("there");
+  log("answer", (await arrived).data);
+
+  attempt("a function cannot be sent", () => port2.postMessage(() => {}));
+  attempt("without a message", () => port2.postMessage());
+  port1.onmessage = null;
+
+  // A listener alone does not start a port. What was sent waits for start().
+  const quiet = new MessageChannel();
+  const heard = [];
+  quiet.port1.addEventListener("message", ({ data }) => heard.push(data));
+  quiet.port2.postMessage("first");
+  quiet.port2.postMessage("second");
+  await pause();
+  log("before start", heard);
+  quiet.port1.start();
+  log("right after start", heard);
+  await pause();
+  log("after start", heard);
+
+  // A closed port receives no more, and neither does the other end.
+  quiet.port1.close();
+  quiet.port2.postMessage("third");
+  quiet.port2.onmessage = ({ data }) => heard.push(data);
+  quiet.port1.postMessage("fourth");
+  await pause();
+  log("after close", heard);
+
+  const made = new MessageEvent("message", { data: { made: true }, origin: "https://example.test", lastEventId: "7" });
+  log("constructed event", [made.data, made.origin, made.lastEventId, made.source, made.ports.length]);
+  log("constructed without init", [new MessageEvent("x").data, new MessageEvent("x").origin]);
+  return document.getElementById("log").children.length;
+})();
+</script>
+</body>
+</html>
