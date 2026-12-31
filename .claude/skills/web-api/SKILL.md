@@ -5,7 +5,7 @@ description: スクリプトから見える Web API(DOM のメソッドやプロ
 
 # Web API を追加する
 
-仕組みは `docs/architecture.md` の「スクリプトと DOM」。API の形は `crates/kasumi-engine/src/js/prelude.js`、木の読み書きは `crates/kasumi-engine/src/js/mod.rs`。
+仕組みは `docs/engine.md` の「スクリプトと DOM」。始める前に読む。API の形は `crates/kasumi-engine/src/js/prelude.js`、木の読み書きは `crates/kasumi-engine/src/js/mod.rs`。
 
 ## 手順
 
@@ -20,6 +20,7 @@ description: スクリプトから見える Web API(DOM のメソッドやプロ
 - ページのスクリプトにホスト関数を見せない。プレリュードの外から呼べるのは `__kasumi` の関数だけで、ここには権限の要る操作を置かない。
 - ホスト操作の中からスクリプトを評価しない(再入できない)。
 - 属性を映すだけのプロパティは `reflect` に 1 行足す。属性と別に状態を持つもの(`input.value` など)は `stateful`。
+- 仕組みに関わること(ホスト操作の決まり、最初に使われたときに作るものとその増分、Chromium と違う点)を変えたら、同じコミットで `docs/engine.md` を直す。
 - API を足したら、`docs/features.md` の「DOM と Web API」(または該当する節)の行を更新する。行が無い API、「対象外」の API は足さずに `needs-human`。
 - 未実装の API を、黙って何もしない関数として置かない。置くなら、理由をコメントに書く。
 - プレリュードの中でノードの列が要るときは、配列を返す `childrenOf` / `elementsOf` / `queryAll` を使う。`children` や `querySelectorAll` はスクリプト向けの `HTMLCollection` / `NodeList` で、配列のメソッドを持たない。

@@ -1,4 +1,4 @@
-//! `kasumi:accessibility`, a vendor extension module. See docs/architecture.md.
+//! `kasumi:accessibility`, a vendor extension module. See docs/protocol.md.
 
 use kasumi_engine::{AxNode, AxProperty};
 use serde_json::{Map, Value, json};

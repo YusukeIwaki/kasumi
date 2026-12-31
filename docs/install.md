@@ -68,4 +68,4 @@ Alpine なら、`FROM alpine:3.22`、`RUN apk add --no-cache webkit2gtk-4.1`、�
 | `KASUMI_IDLE_CONNECTION_MS` | 使い終わった接続を閉じるまでの時間(既定 5 分) |
 | `KASUMI_RESOLVE` | テスト用。名前を別の名前やアドレスに接続させる |
 
-意味と経緯は [architecture.md](architecture.md)。
+意味と経緯は [engine.md](engine.md)。

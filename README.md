@@ -112,7 +112,8 @@ RootWebArea "Hacker News"
 - [docs/features.md](docs/features.md) — 機能一覧。何を作る範囲とし、いまどこまで出来ているか
 - [docs/install.md](docs/install.md) — nightly ビルド、Docker、起動のオプション
 - [docs/development.md](docs/development.md) — ビルド、テスト、開発の進め方
-- [docs/architecture.md](docs/architecture.md) — 層と設計、メモリの計測
+- [docs/protocol.md](docs/protocol.md) — プロトコルのアーキテクチャ(エンジンの外: トランスポート、BiDi の翻訳、エンジンとの境界)
+- [docs/engine.md](docs/engine.md) — エンジンのアーキテクチャ(エンジンの中: イベントループ、ナビゲーション、スクリプト、スタイル、レイアウト、メモリの計測)
 - [docs/golden.md](docs/golden.md) — Chromium と比べる方法(ゴールデンの形式)
 - [docs/chromium-a11y.md](docs/chromium-a11y.md) — Chromium の a11y ツリーについて分かった規則
 - [AGENTS.md](AGENTS.md) — エージェント向けのルール

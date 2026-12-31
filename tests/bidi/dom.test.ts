@@ -78,7 +78,7 @@ test("the host function is not reachable from page scripts", async () => {
   expect(await evaluate("typeof __kasumi_host")).toBe("undefined");
 });
 
-// Interfaces are made on first use (docs/architecture.md), which must not show.
+// Interfaces are made on first use (docs/engine.md), which must not show.
 test("an interface is the same whether a script names it or a node needs it first", async () => {
   // Named before any node of the kind exists.
   expect(await evaluate("typeof HTMLTableRowElement")).toBe("function");
