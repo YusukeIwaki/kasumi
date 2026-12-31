@@ -2,7 +2,7 @@
 # Checks dist/kasumi on the distributions it is released for. Runs on the
 # host, from the root of the repository, after `bun install`.
 #
-# 1. On clean images, the packages the README names are enough to start it.
+# 1. On clean images, the packages docs/install.md names are enough to start it.
 # 2. The whole test suite passes against it, inside a container.
 #
 # usage: test-linux.sh <gnu|musl>

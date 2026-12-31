@@ -1,0 +1,76 @@
+# 開発の手引き
+
+kasumi を直す・足す人(とエージェント)のための手順。ルールは [AGENTS.md](../AGENTS.md)、何を作るかは [features.md](features.md)、仕組みは [architecture.md](architecture.md)。
+
+## 準備
+
+- Rust(stable)、[Bun](https://bun.sh/)
+- Linux: `libjavascriptcoregtk-4.1-dev`、`libssl-dev`、`pkg-config`。テストは `openssl` コマンドで証明書を作る
+- macOS: 追加のパッケージは要らない(JavaScriptCore と TLS は OS のもの)
+- ゴールデンの採取にだけ Chromium が要る(`KASUMI_CHROME` でパスを指定。無ければ `/usr/bin/google-chrome`)
+
+```sh
+bun install
+cargo build            # target/debug/kasumi
+cargo build --release  # target/release/kasumi
+```
+
+## コマンド
+
+```sh
+bun run test                        # cargo build してから全テスト
+bun test tests/bidi/script.test.ts  # 1 ファイルだけ(先に cargo build)
+bun run golden <fixture>            # Chromium からゴールデンを採取
+bun run typecheck
+cargo clippy --all-targets -- -D warnings
+cargo fmt --check
+```
+
+push の前に、テスト・clippy・fmt・typecheck をすべて通す。
+
+## 進め方
+
+1. 人間が「◯◯みたいなサイトを見れるようにして」と頼む。
+2. エージェントが要素技術に分解し、ローカルで再現する**フィクスチャ**を作る。
+3. 同じフィクスチャを Chromium で開いて**ゴールデン**(a11y ツリーと縮小画像)を採る。
+4. kasumi の結果がゴールデンに一致するまで、機能を 1 issue ずつ実装する。
+5. issue を閉じるコミットで、[features.md](features.md) の該当する行を更新する。
+
+作業の型は `.claude/skills/` にある(`site-goal`、`fixture`、`implement-capability`、`bidi-command`、`web-api`)。
+
+## テスト
+
+テストはすべて Bun で書く。Bun がフィクスチャを配信し、BiDi クライアント(`tests/support/bidi.ts`)で kasumi を操作する。外部のネットワークには出ない。
+
+| 場所 | 何を確かめるか |
+| --- | --- |
+| `tests/bidi/` | BiDi コマンド・イベント単体の振る舞い |
+| `tests/golden/` | 各フィクスチャを開いた直後の a11y ツリーと画像が Chromium と一致するか |
+| `tests/scenarios/` | エージェントの一連の操作(開く → 探す → クリック → 遷移先を見る)が通るか |
+| `tests/support/*.test.ts` | 比較ロジック自体 |
+
+ゴールデンの形式と比較の方法は [golden.md](golden.md)。
+
+Chromium の実挙動を記録して比べるテスト(`*.cases.ts` と `*.chromium.json`)は、`tools/*-capture.ts` で記録を採り直す。
+
+## 道具
+
+| コマンド | 用途 |
+| --- | --- |
+| `bun tools/many-contexts.ts [n]` | n 個のコンテキストを開いて、メモリと時間を測る |
+| `bun tools/idle-contexts.ts` | ポーリングするページを多数開いて、CPU を測る |
+| `bun tools/image-scores.ts [fixture...]` | 画像のスコアを出し、`*.actual.png` を残す |
+| `bun tools/dom-diff.ts <fixture>` | パースした DOM を Chromium と比べる |
+| `bun tools/style-time.ts` | スタイル計算の時間を測る |
+| `bun tools/psl-update.ts` | Public Suffix List の表を作り直す(外部に取りに行く) |
+
+## 文書
+
+| 文書 | 内容 | いつ直すか |
+| --- | --- | --- |
+| [README.md](../README.md) | 何であるか、他との違い、最初の一歩 | 立ち位置か最初の手順が変わったとき。機能の細部は書かない |
+| [features.md](features.md) | 機能一覧と状態 | issue を閉じるたび・作るたび |
+| [architecture.md](architecture.md) | 層、設計、Chromium や仕様との細かい違い、計測 | 設計に影響する変更のたび |
+| [golden.md](golden.md) | ゴールデンの形式 | 形式を変えたとき(`needs-human`) |
+| [chromium-a11y.md](chromium-a11y.md) | Chromium の a11y ツリーについて分かった規則 | 新しい規則が分かったとき |
+| [install.md](install.md) | 配布物と入れ方 | 配布の形が変わったとき |

@@ -1,0 +1,352 @@
+# 機能一覧
+
+kasumi が**何を持つブラウザか**を決める文書。「何を作れば完成か」の範囲と、いまどこまで出来ているかを 1 か所に書く。
+
+- 範囲(行があるかないか、対象外かどうか)を変えるのは人間の判断。エージェントは範囲を勝手に広げない。足りないと思ったら issue に書いて `needs-human`。
+- 状態(記号と issue 番号)は、**issue を閉じるたび・作るたびに、同じコミットで更新する**(`AGENTS.md` の「進め方」)。
+- ここに書くのは「何が」「どこまで」。仕組みと経緯は [architecture.md](architecture.md)。食い違ったらコードが正で、両方を直す。
+
+最終更新: 2026-12-31(#111 まで反映)
+
+## 立ち位置
+
+kasumi は、AI エージェントが大量のページを同時に読んで操作するためのブラウザ。人間が見る画面は作らない。
+
+| | kasumi | [Lightpanda](https://github.com/lightpanda-io/browser) | [Servo](https://servo.org/) |
+| --- | --- | --- | --- |
+| 誰のためか | AI エージェント | AI エージェント、スクレイピング | 人間(アプリへの組み込み) |
+| 正しさの基準 | **Chromium の実挙動**(ゴールデンとの一致) | Web 標準(WPT) | Web 標準(WPT) |
+| アクセシビリティツリー | **Chromium と同じ木**(ロール名、名前、状態が完全一致することをテストする) | 独自の意味ツリー、Markdown | 実装中(スクリーンリーダー向け) |
+| 見た目 | レイアウトして、ぼんやりした画面を返す(文字は帯) | エージェント向けの簡易レイアウト | ピクセルまで正確に描く(GPU) |
+| 並列 | **1 プロセス・1 セッションで 300 コンテキスト**、ページを開いて 1 つ約 1 MB | 100 ページを順に開いて最大 123 MB と公表 | 公表なし(Speedometer の実行中で平均約 1 GB と公表) |
+| 中身 | Rust で自作。JavaScriptCore と TLS は OS のものを借りる | Zig。V8、libcurl、html5ever を同梱 | Rust。SpiderMonkey、WebRender |
+| バイナリ | 約 1.7 MB(JavaScriptCore と TLS は OS のものを動的リンク) | V8 を同梱 | SpiderMonkey と描画エンジンを同梱 |
+| プロトコル | WebDriver BiDi | CDP、WebDriver BiDi、MCP | WebDriver |
+| ライセンス | MIT | AGPL-3.0 | MPL-2.0 |
+
+他のものの欄は、2026-12 時点の各プロジェクトの公開情報による。
+
+差別化の要点は 3 つで、機能の取捨はすべてここから決める。
+
+1. **Chromium 互換のアクセシビリティツリー。** Chromium(Playwright や Puppeteer の a11y スナップショット)向けに書かれたエージェントのプロンプトやロケータが、そのまま動く。独自のツリーや Markdown ではなく、同じロール名・同じ名前・同じ状態を返す。
+2. **300 コンテキストを 1 プロセスで。** コンテキストあたりのメモリを機能と同じ重みで扱う。使われない機能は、使われるまでメモリを取らない。
+3. **小さく、組み込める。** バイナリは MB 単位。CLI にも Android(JNI)にも入る。そのために JS エンジンと TLS は OS のものを借り、残りは自作する。
+
+## 範囲を決める原則
+
+機能を足すか迷ったときは、上から順に当てはめる。
+
+1. **アクセシビリティツリーに現れるものは、Chromium と完全に一致させる。** ロール、名前、値、状態と、それを変える操作。ここは妥協しない。
+2. **エージェントの操作は、人間の操作と同じ道を通す。** クリックやキー入力は、Chromium と同じ順序のイベントと既定の動作を起こす。スクリプトから値を書き換える近道を、操作の代わりにしない。
+3. **見た目は「どこに、何が、どのくらいの濃さであるか」まで。** 1280x1024 を 320x256 に縮めてぼかした絵で比べて合えばよい。文字の形、フォント、グラデーション、影の細部、変形は追わない。
+4. **時間で変わる見た目は、行き着いた先だけを見せる。** アニメーションとトランジションは途中を描かない。ただし、ページがその完了を待っているもの(`transitionend` など)は、待ちが終わるようにする。
+5. **普通のサイトが起動時に必ず触る API は持つ。機能を確かめてから使う API は、持たないなら正直に「無い」と見せる。** 中身の無い見せかけの実装を置いて、ページを誤った道に進ませない。
+6. **プロトコルは標準の WebDriver BiDi。** 既存のクライアントがそのまま使えること。標準に無いものだけ `kasumi:` の拡張にする。
+7. **コンテキストあたりのメモリと、他のコンテキストを止めないことを、機能と引き換えにしない。** 60fps のための仕組み(差分レイアウト、レイヤー合成)は作らない。
+
+## 記号
+
+| 記号 | 意味 |
+| --- | --- |
+| ✅ | 対応。Chromium との一致をテストしている |
+| 🟡 | 一部対応。足りない点を「メモ」に書く |
+| ⬜ | 未対応。範囲には入っている(issue 番号、無ければ「未起票」) |
+| ❓ | 範囲に入れるか、どう扱うかが未決定(`needs-human`) |
+| ➖ | 対象外。作らない |
+
+## 1. 読み込みとネットワーク
+
+| 機能 | 状態 | メモ |
+| --- | --- | --- |
+| `http:` / `https:` の取得(HTTP/1.1、keep-alive、chunked) | ✅ | TLS は Linux(OpenSSL)と macOS / iOS(Network.framework)。Android は #33 |
+| 証明書の検証、`acceptInsecureCerts` | ✅ | |
+| リダイレクト(301 / 302 / 303 / 307 / 308) | ✅ | 20 回まで |
+| 圧縮の展開(gzip、deflate) | 🟡 | 重ねた符号化は #56。Brotli と zstd は名乗らない(困るサイトが出たら Brotli を足す) |
+| 文字コードの判定 | 🟡 | 判定はするが、読むのは UTF-8 だけ。Shift_JIS、EUC-JP などの変換表は「未起票」 |
+| cookie(`Set-Cookie`、`SameSite`、Public Suffix List) | ✅ | partitioned cookie は対象外 |
+| `Sec-Fetch-*`、`Origin`、`Referer` | ✅ | |
+| ノンブロッキング I/O、1 ホスト 6 接続、アイドル接続の切断 | ✅ | |
+| URL(WHATWG URL) | 🟡 | IDNA、IPv6、`file:`、認証情報つきの URL は「未起票」 |
+| 画像の取得とデコード(PNG、JPEG) | ⬜ | #15。今は大きさだけ確保して灰色。WebP と AVIF は対象外 |
+| HTTP キャッシュ | ⬜ | 未起票。300 コンテキストが同じスクリプトを取り直さないためのもの |
+| HTTP 認証(Basic)、プロキシ | ⬜ | 未起票 |
+| クライアント証明書 | ⬜ | #31 |
+| WebSocket(ページから使うもの) | ⬜ | #50 |
+| Server-Sent Events(`EventSource`) | ⬜ | #96 |
+| HTTP/2、HTTP/3 | ➖ | HTTP/1.1 で足りる。HTTP/2 を強制するサイトが問題になったら見直す |
+| Service Worker、プッシュ通知、バックグラウンド同期 | ➖ | |
+| ダウンロード、`file:` のページ | ➖ | |
+
+## 2. HTML
+
+| 機能 | 状態 | メモ |
+| --- | --- | --- |
+| トークナイザ、文字参照、省略されたタグ、入れ子の誤りの回復 | ✅ | Chromium の DOM との一致で確かめる(`bun tools/dom-diff.ts`) |
+| フォスターペアレンティング、`select`、`template` | ✅ | |
+| インラインの SVG / MathML(名前空間) | ✅ | |
+| `innerHTML` / `outerHTML` / `insertAdjacentHTML`(フラグメントのパースと直列化) | ✅ | |
+| `document.write` | 🟡 | パース中だけ。呼び出しの最中にはパースされない(#102 ❓) |
+| `frameset` | ⬜ | #64 |
+| `DOMParser`、`XMLSerializer` | ⬜ | 未起票 |
+| 宣言的 Shadow DOM(`<template shadowrootmode>`) | ⬜ | 未起票。「8. DOM」の Shadow DOM と一緒に |
+| XML / XHTML の文書 | ➖ | |
+
+## 3. CSS
+
+算出するのは、a11y とレイアウトが使うプロパティだけ。
+
+| 機能 | 状態 | メモ |
+| --- | --- | --- |
+| カスケード(オリジン、重要度、`@layer`、詳細度、順序)、継承、UA スタイルシート | ✅ | |
+| セレクタ(結合子、属性、構造の疑似クラス、`:is()` / `:where()` / `:not()` / `:has()`) | ✅ | |
+| 状態の疑似クラス(`:checked` / `:disabled` / `:focus` / `:focus-visible` / `:focus-within` / `:target`) | ✅ | |
+| `:hover` / `:active` | ⬜ | #60。今は常に一致しない |
+| カスタムプロパティ(`var()`) | 🟡 | `@property`、`getPropertyValue("--x")` は「未起票」 |
+| `@media` | ✅ | 環境は固定: 1280x1024、1 dppx、ライト、ホバーなし、動きの抑制なし |
+| `@supports` | 🟡 | 他のエンジンのプレフィックスだけを非対応とみなす近似 |
+| `@container` | 🟡 | 幅と高さの条件だけ。`style()`、`cqw` などは無い。#97 は速度 |
+| `@import`、入れ子 | ✅ | |
+| 生成内容(`::before` / `::after` / `::marker`、カウンタ、引用符) | 🟡 | `@counter-style` は無い。#114 |
+| 値: 長さの単位、`calc()` | 🟡 | px / em / rem / % / vw / vh / pt など。`calc()`、`min()` / `max()` / `clamp()` は「未起票」 |
+| フォント(大きさ、太さ、`font` の一括指定、`line-height`) | ✅ | 書体は総称(serif / sans-serif / monospace)の違いだけを見る |
+| `@font-face`、Web フォント | ➖ | 文字をグリフとして描かないので読まない。`document.fonts` は「8. DOM」 |
+| トランジションとアニメーション(`transition`、`animation`、`@keyframes`) | ❓ | 未起票。原則 4 のとおり、途中を描かずに行き着いた先を見せ、`transitionend` / `animationend` だけを起こす案 |
+| `transform` | ❓ | 未起票。平行移動(`translate`)だけを位置に反映する案。回転・拡大・3D は対象外 |
+| `filter`、`backdrop-filter`、`mask`、`clip-path`、ブレンド | ➖ | |
+| 印刷用(`@page`、`@media print`) | ➖ | |
+| スクリプトからのスタイルシート(`document.styleSheets`、`CSSStyleSheet`、`adoptedStyleSheets`) | ⬜ | 未起票。CSS-in-JS のライブラリが使う |
+
+## 4. レイアウト
+
+目的は 2 つ: ぼんやりした画面と、クリックの当たり判定。ピクセルの一致は追わない。
+
+| 機能 | 状態 | メモ |
+| --- | --- | --- |
+| ブロックとインライン(余白の相殺、折り返し、`white-space`、`vertical-align`) | 🟡 | 負の `margin-top`(#122) |
+| float、`clear` | 🟡 | 簡易版 |
+| 位置指定(`relative` / `absolute` / `fixed`)、`z-index` と重なりの順序 | ✅ | |
+| `position: sticky` | 🟡 | `relative` として扱う。スクロール(#120)のあとも張り付かない |
+| flex | 🟡 | 縦方向の `flex-shrink` / `flex-basis`(#108) |
+| grid | 🟡 | `subgrid`、`auto` の列の縮小は無い。`masonry` は対象外 |
+| 表(自動レイアウト、`border-collapse`、`colspan` / `rowspan`) | ✅ | `table-layout: fixed` は「未起票」 |
+| フォーム部品の既定の寸法 | ✅ | |
+| 文字の幅 | ✅ | 文字種ごとの平均字幅(Chromium の実測)。フォントファイルは読まない |
+| 行の折り返しの規則 | 🟡 | 空白で折る、日本語は文字間で折る。禁則や UAX #14 は対象外 |
+| `overflow` による切り抜き | ⬜ | #67 |
+| スクロール(ビューポートの移動) | ⬜ | #120。ビューポートの外もクリックできることは変えない |
+| 要素の中のスクロール(`overflow: auto` の箱) | ⬜ | #67 のあと。未起票 |
+| 多段組(`columns`)、縦書き(`writing-mode`)、右から左(`direction`) | ➖ | 困るサイトが出たら見直す |
+| 差分レイアウト、レイヤー合成 | ➖ | 必要なときに全体を計算する |
+
+## 5. 描画とスクリーンショット
+
+| 機能 | 状態 | メモ |
+| --- | --- | --- |
+| 背景色、枠線、`border-radius`、`opacity`、`box-shadow`、下線 | ✅ | 近似 |
+| 文字 | ✅ | グリフではなく、x ハイトの帯として塗る |
+| PNG の出力、範囲の指定(ビューポート / 文書 / 矩形 / 要素) | ✅ | |
+| 画像(`img`、`background-image`) | ⬜ | #15 |
+| グラデーション | ⬜ | 未起票。代表色 1 色で塗る案 |
+| インラインの SVG | ❓ | #65 |
+| iframe の中身 | ⬜ | 未起票。今は空白 |
+| Canvas 2D | ➖ | 要素の大きさと a11y のロールだけ。`getContext` は `null` |
+| WebGL / WebGPU | ➖ | #46 は「オプションの外付け」の検討で、本体には入れない |
+| 動画と音声の再生 | ➖ | 要素の大きさと a11y のロールだけ |
+| GPU、60fps、PDF の出力 | ➖ | |
+
+## 6. アクセシビリティツリー
+
+Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.md](golden.md))に通したものと完全に一致させる。規則は [chromium-a11y.md](chromium-a11y.md)。
+
+| 機能 | 状態 | メモ |
+| --- | --- | --- |
+| セマンティック要素のロール(ランドマーク、見出し、リスト、表、画像、リンク) | ✅ | `display: table` の箱(#115) |
+| フォーム部品のロール・名前・値・状態(`input` の各 type、`select`、`textarea`、検証) | ✅ | |
+| ARIA のロールと属性(`role`、`aria-*` の状態と関係、`aria-owns`) | ✅ | |
+| アクセシブルネームの計算(AccName) | 🟡 | #116、#117 |
+| `display` / `visibility` / `hidden` / `aria-hidden` の反映 | ✅ | |
+| 生成内容、テキストの行と空白の扱い | ✅ | |
+| フォーカスの状態 | ✅ | |
+| `details` / `dialog`、MathML、SVG、`canvas`、iframe | ✅ | iframe の中身は子コンテキストのツリー |
+| メディア要素のコントロール、SVG の `use` | ⬜ | #86 |
+| `haspopup` / `current` / 説明(`description`)/ `activedescendant` | ❓ | #85。ゴールデンの形式の変更 |
+| `inert`、`popover`、`contenteditable` | ⬜ | 未起票 |
+| Shadow DOM をまたぐツリー、スロット | ⬜ | 未起票。「8. DOM」の Shadow DOM と一緒に |
+| `aria-live` の通知(変化のイベント) | ➖ | ツリーを取り直せば分かる |
+| OS のアクセシビリティ API、スクリーンリーダーとの接続 | ➖ | |
+
+## 7. スクリプトの実行
+
+| 機能 | 状態 | メモ |
+| --- | --- | --- |
+| クラシックスクリプト(インライン、外部、`defer`、`async`、スクリプトが挿入したもの) | ✅ | |
+| ES modules(`type="module"`、`import`、動的 `import()`、`modulepreload`) | ⬜ | #20。Vite の SPA(#22)と Next.js の App Router(#28)の前提 |
+| イベントループ(タスク、マイクロタスク、Promise) | ✅ | |
+| タイマー(`setTimeout` / `setInterval` / `requestAnimationFrame`) | ✅ | 実時間。注目していない文書は 1 秒に 1 回に間引く(#69) |
+| `requestIdleCallback`、`MessageChannel`、`queueMicrotask`、`structuredClone`、`reportError` | 🟡 | `queueMicrotask` だけある。残りは #106 |
+| 例外の報告(`error` イベント、`unhandledrejection`、スタックトレース) | 🟡 | #107 |
+| `console` | 🟡 | 標準エラーに出す。BiDi の `log.entryAdded` は「13. BiDi」 |
+| Web Workers(`Worker`、`SharedWorker`) | ❓ | 未起票。同じスレッドの別レルムで動かす案。対象外にする案もある |
+| WebAssembly | ❓ | 未起票。JavaScriptCore が持っていればそのまま使える。OS ごとの差を確かめる |
+| `eval`、`new Function`、`Intl`、最新の ECMAScript | ✅ | JavaScriptCore に従う(OS のバージョンで差が出うる。#3 ❓) |
+
+## 8. DOM と Web API
+
+| 機能 | 状態 | メモ |
+| --- | --- | --- |
+| ノードの木の操作(`Node` / `Element` / `Document` / `DocumentFragment` / `Text` / `Comment`) | 🟡 | `compareDocumentPosition`、`getElementsByName`、`relList`(#106)。名前空間つきの属性(#113) |
+| 検索(`querySelector(All)`、`getElementBy*`、`closest`、`matches`) | ✅ | |
+| ライブなコレクション(`NodeList` / `HTMLCollection`) | ✅ | |
+| `classList`、`dataset`、`style`、反映属性、要素ごとのインターフェース | ✅ | 使われたときに作る |
+| イベント(`addEventListener`、伝播、`CustomEvent`、`on*` 属性) | ✅ | |
+| `MutationObserver` | 🟡 | パーサが足したノードは見えない(#103) |
+| `IntersectionObserver`、`ResizeObserver` | ⬜ | #118、#119(#120 のスクロールと関係) |
+| レイアウトの参照(`getBoundingClientRect`、`offset*`、`getComputedStyle`) | 🟡 | 算出しているプロパティだけ。`innerText` は `textContent` と同じ(#59) |
+| フォームの API(`value`、`checked`、`select` の状態、`FormData`、`requestSubmit`) | 🟡 | 検証(`checkValidity`、`required` による送信の中止)は「未起票」 |
+| `fetch`(CORS、ストリーミング)、`Headers` / `Request` / `Response`、`AbortController` | ✅ | |
+| `XMLHttpRequest` | 🟡 | 同期と `responseXML` は無い |
+| Streams | 🟡 | 読む側だけ。書く側と変換は #96 |
+| `URL` / `URLSearchParams`、`TextEncoder` / `TextDecoder`、`Blob` / `File` | ✅ | `TextDecoder` は UTF-8 だけ |
+| `btoa` / `atob`、`performance.mark` など | ⬜ | #106。`performance.now()` はある |
+| `location`、`history` | ✅ | 「10. ナビゲーションと履歴」 |
+| `navigator`、`screen`、`matchMedia`、`innerWidth` など | 🟡 | 固定値。`matchMedia` の変化の通知は無い(環境が変わらないため) |
+| `document.cookie` | ✅ | |
+| `localStorage` / `sessionStorage` | ⬜ | #112 |
+| Shadow DOM(`attachShadow`、スロット)、カスタム要素(`customElements`) | ⬜ | 未起票。Web Components で作られたサイトの前提 |
+| `Range`、`Selection`、`TreeWalker` / `NodeIterator` | ⬜ | 未起票。エディタ系のライブラリが使う |
+| `window` の名前付きアクセス | ⬜ | #62 |
+| `dialog` の `showModal()`、`popover`、`details` の開閉 | ⬜ | 未起票。a11y のロールはあるが、開閉の API と既定の動作が無い |
+| `alert` / `confirm` / `prompt` | ⬜ | 未起票。BiDi の `browsingContext.userPromptOpened` / `handleUserPrompt` と一緒に |
+| `crypto.getRandomValues` / `randomUUID` | ⬜ | 未起票 |
+| `crypto.subtle`、IndexedDB、Cache API | ❓ | 未起票。ログインや状態管理で使うサイトがある。自作すると大きい |
+| `document.fonts`、`navigator.connection`、View Transitions、Web Animations(`animate()`) | ➖ | 機能を確かめてから使われる API。持たない(原則 5)。必須にするサイトが出たら見直す |
+| ノードとラッパーの解放 | ❓ | #101。長く開いたページのメモリ |
+| 位置情報、通知、クリップボード、カメラとマイク、Bluetooth / USB、決済、全画面 | ➖ | 権限を尋ねられたら拒否として答える(未起票) |
+| WebRTC、Web Audio、WebXR、ゲームパッド | ➖ | |
+
+## 9. 入力と操作
+
+| 機能 | 状態 | メモ |
+| --- | --- | --- |
+| クリック(`pointerdown` → `click` の列、当たり判定、既定の動作) | ✅ | ビューポートの外もクリックできる |
+| チェックボックス、ラジオボタン、`label`、リンク、ボタン | ✅ | |
+| キー入力(イベントの列、文字の入力、カレット、Backspace / Delete / 矢印) | ✅ | 記号キーの `keyCode` は 0 |
+| フォーカスと Tab の移動 | ✅ | |
+| Enter / スペースの既定の動作、暗黙のフォーム送信 | 🟡 | 一部の暗黙の送信が無い |
+| `select` の操作(クリックで開く、キーで選ぶ) | ⬜ | 未起票。今はスクリプトで選ぶしかない |
+| ポインタの移動、ホバー、右クリック、ダブルクリック | ⬜ | #60。ホバーで開くメニューの前提 |
+| ホイール | ⬜ | #121 |
+| ファイルの選択(`input.setFiles`) | ⬜ | 未起票 |
+| 範囲選択、コピーと貼り付け | ⬜ | 未起票 |
+| `contenteditable` への入力 | ❓ | 未起票。リッチテキストのエディタ。どこまで追うか |
+| ドラッグ&ドロップ | ❓ | 未起票 |
+| IME の変換、タッチ、ペン | ➖ | 文字は確定した形で入れる。タッチは Android の組み込みで必要になったら見直す |
+
+## 10. ナビゲーションと履歴
+
+| 機能 | 状態 | メモ |
+| --- | --- | --- |
+| リンク、`location` への代入、`location.replace` | ✅ | |
+| フォームの送信(GET / POST、3 つの符号化、`formaction` など) | 🟡 | ファイル、送信前の検証、`target` は無い |
+| セッション履歴(`pushState` / `replaceState`、`popstate`、`hashchange`、戻る・進む・再読み込み) | ✅ | 戻る・進むは取り直す(bfcache は持たない) |
+| フラグメントへの移動、`:target` | ✅ | スクロール位置は #120 |
+| `target="_blank"`、`window.open` | ⬜ | 未起票。新しいコンテキストを作って `contextCreated` を送る |
+| `<meta http-equiv="refresh">` | ⬜ | 未起票 |
+| `pageshow` / `pagehide` / `beforeunload` | ⬜ | 未起票 |
+| Navigation API(`window.navigation`) | ➖ | 機能を確かめてから使われる(原則 5) |
+| bfcache、プリレンダリング、Speculation Rules | ➖ | |
+
+## 11. ストレージと状態
+
+| 機能 | 状態 | メモ |
+| --- | --- | --- |
+| cookie の入れ物(エンジンに 1 つ、動いている間だけ) | ✅ | |
+| Web Storage | ⬜ | #112 |
+| ユーザーコンテキスト(cookie とストレージを分けた入れ物) | ⬜ | 未起票。300 コンテキストを別々のログインで使うための前提 |
+| 状態の保存と復元(cookie とストレージを書き出す・読み込む) | ⬜ | 未起票。BiDi の `storage` で足りるかを確かめる |
+| ディスクへの永続化 | ➖ | 状態はクライアントが持つ |
+
+## 12. フレーム
+
+| 機能 | 状態 | メモ |
+| --- | --- | --- |
+| iframe を子コンテキストにする(中身は必要になるまで読み込まない) | ✅ | |
+| `srcdoc` | ✅ | |
+| 親と子のスクリプトのやり取り(`contentWindow`、`postMessage`、`parent` / `top`) | ⬜ | 未起票。埋め込みのログインや決済の部品が使う |
+| 親の座標でのクリックを iframe の中に届ける、iframe の大きさでのレイアウト | ⬜ | 未起票 |
+| iframe 要素の `load` イベント | ⬜ | 未起票 |
+| `sandbox`、Permissions Policy、CSP | ❓ | 未起票。守る相手(人間の利用者)がいないので、持たない案 |
+
+## 13. WebDriver BiDi
+
+細かい挙動(エラーコード、Chromium との違い)は [architecture.md](architecture.md) の各節。
+
+| モジュール | コマンド・イベント | 状態 | メモ |
+| --- | --- | --- | --- |
+| `session` | `status` / `new` / `end` / `subscribe` / `unsubscribe` | ✅ | capability は `acceptInsecureCerts` だけを解釈する |
+| `browser` | `close` | ✅ | |
+| `browser` | `createUserContext` / `getUserContexts` / `removeUserContext` | ⬜ | 未起票。「11. ストレージと状態」 |
+| `browsingContext` | `create` / `close` / `getTree` | ✅ | |
+| `browsingContext` | `navigate` / `reload` / `traverseHistory` | ✅ | `http:` / `https:` / `about:blank`。`wait` は仕様どおり |
+| `browsingContext` | `captureScreenshot` | ✅ | 常に PNG |
+| `browsingContext` | `locateNodes` | 🟡 | `css` / `accessibility` / `innerText`。`xpath` と `context` は `unsupported operation` |
+| `browsingContext` | `setViewport` | ⬜ | 未起票。1280x1024 固定。モバイル向けの表示を見るための前提 |
+| `browsingContext` | `handleUserPrompt`、`userPromptOpened` / `userPromptClosed` | ⬜ | 未起票 |
+| `browsingContext` | `activate`、`print` | ➖ | |
+| `browsingContext` | イベント: `contextCreated` / `contextDestroyed` / `navigationStarted` / `navigationCommitted` / `fragmentNavigated` / `historyUpdated` / `navigationFailed` / `navigationAborted` / `domContentLoaded` / `load` | ✅ | |
+| `script` | `evaluate` / `callFunction` / `disown` / `getRealms` | ✅ | `awaitPromise`、RemoteValue / LocalValue。サンドボックスは無い |
+| `script` | `addPreloadScript` / `removePreloadScript` | ⬜ | 未起票。Playwright や Puppeteer が起動時に使う |
+| `script` | イベント: `realmCreated` / `realmDestroyed` / `message` | ⬜ | 未起票 |
+| `input` | `performActions` / `releaseActions` | 🟡 | マウスとキーボード、`scrollIntoView`。ホイール(#121)、移動のイベント(#60) |
+| `input` | `setFiles` | ⬜ | 未起票 |
+| `storage` | `getCookies` / `setCookie` / `deleteCookies` | ✅ | |
+| `network` | イベント: `beforeRequestSent` / `responseStarted` / `responseCompleted` / `fetchError` | ⬜ | #53。クライアントの「通信が落ち着くまで待つ」の前提 |
+| `network` | 横取り(`addIntercept`、`continueRequest`、`provideResponse`)、`setExtraHeaders` | ⬜ | 未起票 |
+| `network` | 認証(`authRequired`、`continueWithAuth`) | ⬜ | 未起票 |
+| `log` | `entryAdded`(`console` と例外) | ⬜ | 未起票 |
+| `emulation` | 位置情報、ロケール、タイムゾーン、画面の向き | ➖ | 必要になったら見直す |
+| `webExtension` | | ➖ | |
+| `kasumi:accessibility` | `getTree` | ✅ | `{ context }` → `{ root: AXNode }` |
+| WebAuthn(仮想認証器) | | ⬜ | #32 |
+
+Playwright や Puppeteer など既存のクライアントからそのまま繋げることは、まだ確かめていない(未起票)。#34 は逆向きで、同じテストを Chromium に対して走らせる。
+
+## 14. 並列・軽さ・組み込み
+
+| 機能 | 状態 | メモ |
+| --- | --- | --- |
+| 1 セッションで 300 コンテキスト | ✅ | `bun tools/many-contexts.ts`。数字は [architecture.md](architecture.md) の「計測」 |
+| コンテキスト間で JavaScriptCore の VM を共有、使われない API の遅延生成 | ✅ | 空のコンテキストで約 0.4 MB |
+| 遅いサーバーを待つコンテキストが他を止めない | ✅ | |
+| 重いスクリプトを動かすコンテキストが他を止めない(エンジンスレッドの複数化) | ⬜ | #52 |
+| 注目していない文書のタイマーの間引き | 🟡 | #69 |
+| バイナリサイズ・メモリ・起動時間を CI で記録する、予算を決める | ⬜ | #35 |
+| nightly ビルド(Linux gnu / musl、macOS) | ✅ | [install.md](install.md) |
+| インプロセス API、C ABI、JNI(Android) | ⬜ | #33。JavaScriptCore の入手は #3 ❓ |
+| Windows | ❓ | 未起票。JavaScriptCore の入手が要る |
+
+## サイト単位のゴール
+
+要素技術を束ねて、実際の使い方が通ることを確かめる。フィクスチャとシナリオテスト(`tests/scenarios/`)で持つ。
+
+| ゴール | 状態 | issue |
+| --- | --- | --- |
+| 静的なページを読む | ✅ | `fixtures/hello-static` ほか |
+| ポータルのトップからニュースの記事へ進んで画面を取る | 🟡 | #40 |
+| 天気予報のページで雨雲の動きを追う | 🟡 | #41 |
+| カンファレンスのプロポーザル一覧を読む | 🟡 | #54 |
+| Next.js(Pages Router)の記事サイトで検索して、記事を 2 つ読む | 🟡 | #109 |
+| React(Vite)の SPA を操作する | ⬜ | #22(#20 が前提) |
+| Next.js(App Router)のサイトを操作する | ⬜ | #28 |
+| ログインが要るサイトに入り、状態を保ったまま操作する | ⬜ | 未起票 |
+| 検索フォームに入力して、結果の一覧から選んで進む(サーバー側で描画するサイト) | ⬜ | 未起票 |
+| モーダル、ドロップダウン、タブなど、開閉する部品を操作する | ⬜ | 未起票 |
+| 無限スクロールや「もっと見る」で続きを読む | ⬜ | 未起票(#118、#120 が前提) |
+
+## 更新のしかた
+
+- **issue を閉じるとき**: その issue が指す行の記号を変え、メモから issue 番号を外す(残った不足があれば、新しい issue の番号に書き換える)。冒頭の「最終更新」を直す。
+- **issue を作るとき**: 該当する行のメモに番号を書く。「未起票」と書いてある行なら置き換える。行が無ければ、範囲を広げることになるので `needs-human`。
+- **❓ の行**: 人間が決めたら、✅ / ⬜ / ➖ のどれかに変え、決めた内容を [architecture.md](architecture.md) に書く。
+- **➖ を外したくなったら**: `needs-human`。困っているサイトと、バイナリとコンテキストあたりのメモリの増分を添える。
+- 行は「利用者から見た機能」の粒度で書く。実装の細部や経緯は [architecture.md](architecture.md) に書き、ここには書かない。

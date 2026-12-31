@@ -2,108 +2,117 @@
 
 An ultra-lightweight browser engine for AI agents: Rust from scratch, JavaScriptCore, WebDriver BiDi.
 
-AI エージェントが使うための超軽量ブラウザエンジン。
+AI エージェントが、大量のページを同時に読んで操作するためのブラウザ。
 
-人間が見るための画面は作らない。エージェントに必要なのは、**Chromium と同じアクセシビリティツリー**と、**ぼんやりした画面イメージ**(1280x1024 を 320x256 に縮めた程度)だけ、という割り切りで、CLI や Android (JNI) に組み込める小さなコアを目指す。
+人間が見るための画面は作らない。エージェントに返すのは、**Chromium と同じアクセシビリティツリー**と、**ぼんやりした画面イメージ**だけ。その割り切りで、1 プロセスに 300 ページを開いても数百 MB で収まる軽さにしている。
 
-- Rust でフルスクラッチ。JS エンジンは JavaScriptCore
-- 操作は WebDriver BiDi(サブセット)。プロトコル層は差し替え可能
-- 60fps、GPU、ピクセル精度のレイアウト、地図やゲームは対象外
-- 普通の React / Next.js のサイトを普通に操作できることがゴール
-- 1 つの BiDi セッションで 300 の BrowsingContext を並列に動かせることを目標にする
+## 何が違うか
 
-## 状態
+- **Chromium と同じアクセシビリティツリー。** 独自の要約や Markdown ではなく、Chromium が返すのと同じロール・名前・状態の木を返す。Chromium(Playwright や Puppeteer)向けに書いたエージェントのプロンプトやロケータが、そのまま使える。正しさは仕様ではなく Chromium の実挙動で測り、一致をテストしている。
+- **300 コンテキストを 1 プロセスで。** ページを開いた状態で 1 コンテキストあたり約 1 MB。遅いサーバーを待つページが、他のページを止めない。
+- **操作は本物。** クリックやキー入力は、Chromium と同じ順序のイベントと既定の動作を起こす。React / Next.js のサイトを、利用者と同じ道で操作する。
+- **見た目は「どこに何があるか」まで。** レイアウトはするが、文字は帯として描く。1280x1024 を 320x256 に縮めてぼかした程度の絵が得られる。フォント、アニメーション、GPU、Canvas / WebGL は持たない。
+- **小さい。** バイナリは 2 MB 未満。Rust でフルスクラッチし、JavaScriptCore と TLS は OS のものを借りる。CLI にも Android(JNI)にも組み込める大きさを保つ。
+- **標準のプロトコル。** WebDriver BiDi で操作する。
 
-開発の初期。サーバーが HTML を返し、クラシックスクリプト(ES modules ではないもの)で動くページなら、開いて a11y ツリーと画面イメージを取り、クリックやキー入力で操作できる。
+| | kasumi | [Lightpanda](https://github.com/lightpanda-io/browser) | [Servo](https://servo.org/) | ヘッドレス Chromium |
+| --- | --- | --- | --- | --- |
+| 誰のためか | AI エージェント | AI エージェント、スクレイピング | 人間 | 人間 |
+| アクセシビリティツリー | Chromium と同じ木 | 独自の意味ツリー、Markdown | 実装中 | 基準そのもの |
+| 見た目 | ぼんやりした画面 | 簡易レイアウト | 正確に描く | 正確に描く |
+| 多数のページを同時に | 1 プロセスに 300 | 軽いプロセス | 重い | 重い |
 
-できること:
+Lightpanda は「描画を捨てて速く軽く」、Servo は「人間のための Web を正しく安全に」。kasumi は「エージェントが Chromium で見るはずだったものを、桁違いに少ないメモリで」。どこまで作るかの線引きは [docs/features.md](docs/features.md) にある。
 
-- **読み込み**: `http:` / `https:`(TLS は Linux と macOS)、リダイレクト、gzip / deflate、cookie。iframe は子コンテキストになり、中身は必要になるまで読み込まない
-- **HTML と CSS**: HTML のパース(`document.write` を含む)、カスケード、カスタムプロパティ(`var()`)、`@media` / `@supports` / `@layer` / `@container`、入れ子、`:has()`、`::before` / `::after` の生成内容
-- **レイアウトと描画**: ブロック、インライン、float、flex、grid、表、位置指定と `z-index`。文字はグリフではなく帯として描く
-- **スクリプト**: インライン、外部、`defer`、`async`、スクリプトが挿入したスクリプトとスタイルシート。タイマー、Promise、`fetch`(CORS、ストリーミング)、XMLHttpRequest、履歴(`pushState`)
-- **DOM**: ノードの操作、イベント(`onclick="..."` を含む)、フォームと `select` の状態、`MutationObserver`、`getBoundingClientRect` / `getComputedStyle`
-- **BiDi**: `kasumi:accessibility.getTree`、`browsingContext.captureScreenshot`(範囲指定つき)、`script.evaluate` / `script.callFunction`、`browsingContext.locateNodes`、`input.performActions`(クリックとキー入力)、`navigate` / `reload` / `traverseHistory`、`storage`
+開発の初期で、まだ動かないサイトが多い(ES modules で読み込まれる SPA など)。いま何が出来て何が出来ないかも [docs/features.md](docs/features.md)。
 
-まだできないこと:
+## Getting Started
 
-- ES modules(`<script type="module">`、`import`)、WebSocket
-- 画像のデコード(大きさだけ確保して灰色の箱になる)、Canvas / WebGL
-- UTF-8 以外の文字コード
-- `IntersectionObserver` / `ResizeObserver`
-- スクロール(当面持たない方針。文書は動かず、ビューポートの外もそのままクリックできる)
+ページを開いて、その内容についての質問に AI が答える、という最小の例。
 
-Vite でビルドした React の SPA は、ES modules で読み込まれるのでまだ動かない(#22)。Next.js は、Pages Router でビルドした記事サイトの検索・クライアント遷移・操作が通る(`fixtures/next-pages-router`、#109)。App Router(#28)は、まだ通しで確かめていない。対応している BiDi のコマンドと細かい制限は [docs/architecture.md](docs/architecture.md) の「現在の実装範囲」。
-
-## nightly ビルド
-
-1 日 1 回(日本時間の早朝)、main が変わっていれば release ビルドを作り、[`nightly` プレリリース](https://github.com/YusukeIwaki/kasumi/releases/tag/nightly)を置き換えている(`.github/workflows/nightly.yml`)。その環境で全テストを通したものだけを置く。例外は `kasumi-macos-arm64` で、Intel のランナーでクロスコンパイルしており、実行しての確認はしていない(同じソースの `amd64` 版でテストしている)。macOS でテストが落ちた日は、Linux のものだけになる。すぐに欲しいときは、ワークフローを手で実行する。
-
-| ファイル | 動く環境 | 実行時に必要なパッケージ |
-| --- | --- | --- |
-| `kasumi-linux-{amd64,arm64}-gnu.tar.gz` | Debian 12 以降、Ubuntu 24.04 以降 | `libjavascriptcoregtk-4.1-0`、`ca-certificates` |
-| `kasumi-linux-{amd64,arm64}-musl.tar.gz` | Alpine 3.22 以降 | `webkit2gtk-4.1` |
-| `kasumi-macos-{arm64,amd64}.tar.gz` | macOS(Apple シリコン、Intel) | なし |
-
-中身は `kasumi` というバイナリ 1 つ。どのコミットのビルドかは `kasumi --version` で分かる。JavaScriptCore と TLS は OS のものを使うので、Linux ではパッケージが要る。`arm64` は、Apple シリコンの Mac の Docker で Rosetta を使わずに動く。
-
-```dockerfile
-FROM debian:bookworm-slim
-ARG TARGETARCH
-RUN apt-get update \
- && apt-get install -y --no-install-recommends libjavascriptcoregtk-4.1-0 ca-certificates \
- && rm -rf /var/lib/apt/lists/*
-ADD https://github.com/YusukeIwaki/kasumi/releases/download/nightly/kasumi-linux-${TARGETARCH}-gnu.tar.gz /tmp/kasumi.tar.gz
-RUN tar -xzf /tmp/kasumi.tar.gz -C /usr/local/bin && rm /tmp/kasumi.tar.gz
-EXPOSE 9222
-CMD ["kasumi", "--host", "0.0.0.0", "--port", "9222"]
-```
-
-Alpine なら、`FROM alpine:3.22`、`RUN apk add --no-cache webkit2gtk-4.1`、ファイル名の `gnu` を `musl` に替える。macOS では次のとおり。
+**1. kasumi を起動する**(macOS の例。Linux と Docker は [docs/install.md](docs/install.md))
 
 ```sh
 curl -fsSL https://github.com/YusukeIwaki/kasumi/releases/download/nightly/kasumi-macos-arm64.tar.gz | tar -xz
-./kasumi --port 9222   # BiDi listening on ws://127.0.0.1:9222/session
+./kasumi --port 9222
 ```
 
-## 300 コンテキスト並列
+**2. スクリプトを書く**(`read.ts`)
 
-1 プロセスの中で 300 のページを同時に開いて操作できる軽さを、製品としての価値に据えている。現状の実測(Linux x86_64、release ビルド、`bun tools/many-contexts.ts 300`、2026-12-31):
+```ts
+import Anthropic from "@anthropic-ai/sdk";
 
-| | メモリ (RSS) |
-| --- | --- |
-| 起動直後 | 約 13 MB |
-| 空のコンテキスト 300 個 | 約 142 MB |
-| 300 個すべてでポータル風のページを開いた状態 | 約 255〜285 MB |
-| その 300 個の a11y ツリーを取ったあと | 約 311 MB |
+const [url, question] = process.argv.slice(2);
 
-1 コンテキストあたり、空で約 0.43 MB、ページを開いて約 0.9 MB。機能を足すたびに少しずつ増えている(2026-12-30 の時点では、空の 300 個で約 117 MB だった)。
+// 1. Connect to kasumi over WebDriver BiDi.
+const socket = new WebSocket("ws://127.0.0.1:9222/session");
+await new Promise((resolve) => socket.addEventListener("open", resolve));
+let id = 0;
+const replies = new Map<number, (message: any) => void>();
+socket.addEventListener("message", (event) => {
+  const message = JSON.parse(String(event.data));
+  replies.get(message.id)?.(message);
+});
+const send = (method: string, params = {}) =>
+  new Promise<any>((resolve, reject) => {
+    replies.set(++id, (m) => (m.type === "success" ? resolve(m.result) : reject(new Error(m.message))));
+    socket.send(JSON.stringify({ id, method, params }));
+  });
 
-同じコンテキストでナビゲーションを繰り返しても、2 巡目以降は増えない。通信はノンブロッキングなので、応答の遅いサーバーを待っているコンテキストが他を止めることはない。まだ足りないのは、エンジンスレッドの複数化(今は全コンテキストのスクリプトとレイアウトが 1 スレッドで順に動く)。設計は [docs/architecture.md](docs/architecture.md) の「並列と I/O」。
+// 2. Open the page and take its accessibility tree: the same tree Chromium gives.
+await send("session.new", { capabilities: {} });
+const { context } = await send("browsingContext.create", { type: "tab" });
+await send("browsingContext.navigate", { context, url, wait: "complete" });
+const { root } = await send("kasumi:accessibility.getTree", { context });
+socket.close();
 
-## 開発の進め方
+// 3. Write the tree as indented text and let the model read it.
+const outline = (node: any, depth = 0): string =>
+  `${"  ".repeat(depth)}${node.role}${node.name ? ` "${node.name}"` : ""}\n` +
+  (node.children ?? []).map((child: any) => outline(child, depth + 1)).join("");
 
-1. 人間が「◯◯みたいなサイトを見れるようにして」と頼む。
-2. エージェントが要素技術に分解し、ローカルで再現する**フィクスチャ**を作る。
-3. 同じフィクスチャを Chromium で開いて**ゴールデン**(a11y ツリーと縮小画像)を採る。
-4. kasumi の結果がゴールデンに一致するまで、機能を 1 issue ずつ実装する。
+const reply = await new Anthropic().messages.create({
+  model: "claude-opus-5-6",
+  max_tokens: 16000,
+  messages: [{ role: "user", content: `${question}\n\n<page url="${url}">\n${outline(root)}</page>` }],
+});
+for (const block of reply.content) if (block.type === "text") console.log(block.text);
+```
 
-テストはすべて Bun で書く。Bun がフィクスチャを配信し、BiDi クライアントで kasumi を操作する。
+**3. 動かす**
 
 ```sh
-bun install
-bun run test
+bun add @anthropic-ai/sdk
+ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
+bun read.ts https://news.ycombinator.com/ "いま一番上にある話題を 3 つ教えて"
 ```
 
-Linux では `libjavascriptcoregtk-4.1-dev`、`libssl-dev`、`pkg-config` が必要。テストは `openssl` コマンドで証明書を作る。ゴールデンの採取(`bun run golden <fixture>`)にだけ Chromium が要る(`KASUMI_CHROME` でパスを指定)。
+モデルが読んでいるのは、次のようなテキスト。
+
+```
+RootWebArea "Hacker News"
+  ...
+    link "Hacker News"
+      StaticText "Hacker News"
+    link "new"
+      StaticText "new"
+    StaticText " | "
+    link "past"
+      StaticText "past"
+  ...
+```
+
+ここから先(リンクをクリックする、フォームに入力する、スクリーンショットを撮る、300 ページを同時に開く)も、同じ `send` で WebDriver BiDi のコマンドを送るだけでよい。使えるコマンドは [docs/features.md](docs/features.md) の「WebDriver BiDi」。
 
 ## ドキュメント
 
+- [docs/features.md](docs/features.md) — 機能一覧。何を作る範囲とし、いまどこまで出来ているか
+- [docs/install.md](docs/install.md) — nightly ビルド、Docker、起動のオプション
+- [docs/development.md](docs/development.md) — ビルド、テスト、開発の進め方
+- [docs/architecture.md](docs/architecture.md) — 層と設計、メモリの計測
+- [docs/golden.md](docs/golden.md) — Chromium と比べる方法(ゴールデンの形式)
+- [docs/chromium-a11y.md](docs/chromium-a11y.md) — Chromium の a11y ツリーについて分かった規則
 - [AGENTS.md](AGENTS.md) — エージェント向けのルール
-- [docs/architecture.md](docs/architecture.md) — 層と設計
-- [docs/golden.md](docs/golden.md) — ゴールデンの形式
-- [docs/chromium-a11y.md](docs/chromium-a11y.md) — Chromium の a11y ツリーについて、ゴールデンから分かった規則
-- `.claude/skills/` — 作業の型
 
 ## ライセンス
 

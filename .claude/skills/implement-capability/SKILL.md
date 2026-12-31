@@ -7,7 +7,7 @@ description: kind:capability の issue(HTML パース、CSS、レイアウト、
 
 ## 着手前
 
-1. issue の完了条件と依存を読む。依存が閉じていなければ着手しない。
+1. issue の完了条件と依存を読む。依存が閉じていなければ着手しない。`docs/features.md` でその機能の行を確かめる。行が無い、または「対象外」(➖)なら、実装せずに `needs-human`。
 2. 完了条件が指すフィクスチャのゴールデンを読む。**これが仕様**。足りなければ `fixture` スキルで先に足す。
 3. `docs/architecture.md` で、その機能がどの層・どのモジュールに入るかを確認する。置き場所が無い、または層をまたぐ必要があるなら、実装の前に `needs-human` で設計を相談する。
 
@@ -29,5 +29,6 @@ description: kind:capability の issue(HTML パース、CSS、レイアウト、
 
 1. 完了条件のページを `fixture.json` で `pass` にする。たまたま通った他のページ(テストが「失敗するはずが通った」と言う)も `pass` にする。
 2. `bun run test`、`cargo clippy --all-targets -- -D warnings`、`cargo fmt --check`、`bun run typecheck` が通る。
-3. 設計に影響したら `docs/architecture.md` を同じ PR で更新する。
-4. PR 本文に、通したフィクスチャと、見つけたが対応しなかったこと(issue 番号)を書く。
+3. `docs/features.md` の該当する行を更新する(記号、メモの issue 番号、冒頭の「最終更新」)。残した不足は issue にして、その番号をメモに書く。
+4. 設計に影響したら `docs/architecture.md` を同じ PR で更新する。
+5. PR 本文に、通したフィクスチャと、見つけたが対応しなかったこと(issue 番号)を書く。
