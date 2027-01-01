@@ -387,6 +387,7 @@ pub(crate) fn layout(
     width: f32,
     height: f32,
 ) -> (Vec<Rect>, Color) {
+    let started = crate::style::trace().then(std::time::Instant::now);
     let layout = Layout {
         document,
         styles,
@@ -430,6 +431,9 @@ pub(crate) fn layout(
         .map(|style| style.background)
         .find(|color| color.a > 0)
         .unwrap_or(Color::WHITE);
+    if let Some(start) = started {
+        eprintln!("style layout us={}", start.elapsed().as_micros());
+    }
     (rects, background)
 }
 

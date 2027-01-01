@@ -518,6 +518,7 @@ pub(crate) struct AuthorStyles {
     pub layers: Layers,
     /// Made when the styles are first computed: the rules are all in by then.
     index: OnceCell<Index>,
+    dependencies: OnceCell<css::Dependencies>,
 }
 
 /// The computed style of every element, indexed by [`NodeId::index`], and
@@ -762,6 +763,24 @@ enum Quotes {
 }
 
 impl AuthorStyles {
+    /// Only the cache key is reduced. Matching and accessibility still see
+    /// the actual state of the window.
+    pub fn state_key(&self, document: &Document, state: State) -> State {
+        if trace_mode() == "full-state" {
+            return State { keyboard: state.keyboard && state.focused.is_some(), ..state };
+        }
+        let dependencies = self.dependencies.get_or_init(|| {
+            let mut dependencies = css::Dependencies::default();
+            for rule in user_agent_rules().0.iter().chain(&self.rules) {
+                for selector in &rule.selectors {
+                    dependencies.include(selector);
+                }
+            }
+            dependencies
+        });
+        dependencies.key(document, state)
+    }
+
     /// Whether any rule is in an `@container` rule.
     pub fn queries_containers(&self) -> bool {
         self.rules.iter().any(|rule| !rule.container.is_empty())
@@ -777,10 +796,7 @@ pub(crate) fn compute(
     sizes: Option<&ContainerSizes>,
 ) -> Styles {
     let started = trace().then(std::time::Instant::now);
-    let mut counts = Counts {
-        unfiltered: trace() && std::env::var("KASUMI_STYLE_TRACE").as_deref() == Ok("unfiltered"),
-        ..Counts::default()
-    };
+    let mut counts = Counts { unfiltered: trace_mode() == "unfiltered", ..Counts::default() };
     let (mut elements, mut tested, mut matched_count) = (0usize, 0usize, 0usize);
     let mut matching = std::time::Duration::ZERO;
     let (user_agent_rules, user_agent) = user_agent_rules();
@@ -2793,10 +2809,17 @@ fn color(value: &str, current: Color) -> Option<Color> {
 }
 
 /// Diagnostics for the local BiDi benchmarks, compiled out of normal releases.
+pub(crate) fn trace_mode() -> &'static str {
+    static MODE: OnceLock<String> = OnceLock::new();
+    if cfg!(any(debug_assertions, feature = "style-trace")) {
+        MODE.get_or_init(|| std::env::var("KASUMI_STYLE_TRACE").unwrap_or_default())
+    } else {
+        ""
+    }
+}
+
 pub(crate) fn trace() -> bool {
-    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    cfg!(any(debug_assertions, feature = "style-trace"))
-        && *ENABLED.get_or_init(|| std::env::var_os("KASUMI_STYLE_TRACE").is_some())
+    !trace_mode().is_empty()
 }
 
 #[cfg(any(debug_assertions, feature = "style-trace"))]

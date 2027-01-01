@@ -22,6 +22,8 @@ test("ancestor pruning preserves matches across mutations and sibling combinator
         const { snapshot } = await bidi.send("kasumi:agent.snapshot", { context });
         snapshots.push(snapshot);
       }
+      await bidi.send("browsingContext.close", { context });
+      await app.waitForStderr(/^style drop /);
       const stats = app.stderrLines().filter(line => line.startsWith("style compute ")).map(line =>
         Object.fromEntries(line.split(" ").slice(2).map(pair => {
           const [key, value] = pair.split("=");

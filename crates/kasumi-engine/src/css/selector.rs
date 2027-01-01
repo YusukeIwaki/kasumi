@@ -30,6 +30,7 @@ pub(crate) struct State {
     pub active: Option<NodeId>,
     /// The element that has the focus.
     pub focused: Option<NodeId>,
+    pub keyboard: bool,
     /// The element the fragment of the document's URL points to (HTML §7.4.6.3).
     pub target: Option<NodeId>,
 }
@@ -92,6 +93,73 @@ enum Simple {
     Active,
     /// Valid but never exposed: `:visited`.
     Never,
+}
+
+/// State that can affect a sheet. A direct focus pseudo-class can only
+/// match the focused element, so a type in its compound constrains it.
+/// :focus-within can match an ancestor of any type.
+#[derive(Default)]
+pub(crate) struct Dependencies {
+    focus: Focus,
+    focus_visible: bool,
+    hover: bool,
+    active: bool,
+}
+
+#[derive(Default)]
+enum Focus {
+    #[default]
+    None,
+    Type(String),
+    Any,
+}
+
+impl Dependencies {
+    pub fn include(&mut self, selector: &Selector) {
+        for (_, compound) in &selector.compounds {
+            for simple in compound {
+                match simple {
+                    Simple::Hover => self.hover = true,
+                    Simple::Active => self.active = true,
+                    Simple::FocusWithin => self.focus = Focus::Any,
+                    Simple::Focus | Simple::FocusVisible => {
+                        self.focus_visible |= matches!(simple, Simple::FocusVisible);
+                        let name = compound.iter().find_map(|part| match part {
+                            Simple::Type(name) => Some(name),
+                            _ => None,
+                        });
+                        match (&self.focus, name) {
+                            (Focus::None, Some(name)) => self.focus = Focus::Type(name.clone()),
+                            (Focus::Type(previous), Some(name)) if previous == name => {}
+                            _ => self.focus = Focus::Any,
+                        }
+                    }
+                    Simple::Any(nested, _) | Simple::Has(nested) => {
+                        for selector in nested {
+                            self.include(selector);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    pub fn key(&self, document: &Document, mut state: State) -> State {
+        if !self.hover {
+            state.hovered = None;
+        }
+        if !self.active {
+            state.active = None;
+        }
+        state.focused = state.focused.filter(|node| match &self.focus {
+            Focus::None => false,
+            Focus::Type(name) => document.element(*node).is_some_and(|e| e.name == *name),
+            Focus::Any => true,
+        });
+        state.keyboard &= self.focus_visible && state.focused.is_some();
+        state
+    }
 }
 
 impl Selector {
@@ -337,11 +405,11 @@ impl Simple {
             Simple::Scope => matching.scope == Some(node),
             Simple::Focus => matching.state.focused == Some(node),
             // Chromium shows the focus of what takes keyboard input, however it
-            // was focused; elsewhere only after the keyboard was used, which
-            // kasumi does not track.
+            // was focused; elsewhere only after the keyboard was used.
             Simple::FocusVisible => {
                 matching.state.focused == Some(node)
-                    && (element.name == "textarea"
+                    && (matching.state.keyboard
+                        || element.name == "textarea"
                         || (element.name == "input"
                             && !matches!(
                                 element

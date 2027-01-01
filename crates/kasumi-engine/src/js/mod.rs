@@ -60,6 +60,7 @@ pub(crate) struct Window {
     pub timer: Option<Instant>,
     /// The element that has the focus, if one has.
     pub focused: Option<NodeId>,
+    pub keyboard_focus: bool,
     pub hovered: Option<NodeId>,
     pub active: Option<NodeId>,
     /// Where a link that was followed or a form that was submitted leads.
@@ -267,9 +268,24 @@ impl Window {
 
     /// What the styles and the layout of the document depend on.
     pub fn styles_key(&self) -> StylesKey {
-        let state = self.state();
+        let raw = self.state();
+        let state = self
+            .authored
+            .borrow()
+            .as_ref()
+            .map_or(raw, |(_, author, _)| author.state_key(&self.document, raw));
         let arrived =
             self.stylesheets.values().filter(|s| !matches!(s, Stylesheet::Loading)).count();
+        if matches!(style::trace_mode(), "keys" | "full-state") {
+            eprintln!(
+                "style key revision={} arrived={arrived} focus={:?} hover={:?} active={:?} keyboard={}",
+                self.document.revision(),
+                state.focused,
+                state.hovered,
+                state.active,
+                state.keyboard
+            );
+        }
         (self.document.revision(), arrived, state)
     }
 
@@ -404,7 +420,13 @@ impl Window {
     /// The state of the document that selectors can see.
     pub fn state(&self) -> css::State {
         let target = self.fragment_target();
-        css::State { focused: self.focus(), target, hovered: self.hovered, active: self.active }
+        css::State {
+            keyboard: self.keyboard_focus,
+            focused: self.focus(),
+            target,
+            hovered: self.hovered,
+            active: self.active,
+        }
     }
 
     pub fn href(&self) -> String {
@@ -1390,6 +1412,10 @@ pub(crate) fn call(window: &mut Window, arguments: &[JsValue]) -> HostResult {
             } else {
                 JsValue::String(clipboard.0.to_string())
             }
+        }
+        "keyboardFocus" => {
+            window.keyboard_focus = flag(0);
+            JsValue::Undefined
         }
         "focused" => optional_node(window.focus()),
         "focus" => {

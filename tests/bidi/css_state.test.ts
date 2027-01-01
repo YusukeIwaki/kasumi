@@ -3,7 +3,7 @@
 // lists are what Chromium shows after the same clicks.
 
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
-import { click } from "../support/actions";
+import { click, type } from "../support/actions";
 import type { Json } from "../support/bidi";
 import { type Kasumi, launchWithSession } from "../support/kasumi";
 import { type FixtureServer, serveFixture } from "../support/server";
@@ -100,4 +100,29 @@ test("querySelector sees the focus too", async () => {
   expect(await evaluate("document.querySelector(':focus').id")).toBe("field");
   expect(await evaluate("document.querySelector('form:focus-within') !== null")).toBe(true);
   expect(await evaluate("document.querySelectorAll('span:has(+ :focus)').length")).toBe(0);
+});
+
+test("Tab focus and pointer focus update inherited visibility through nested selectors", async () => {
+  await evaluate(`document.body.innerHTML = '<style>div:has(> :is(button:focus-visible)) span {visibility:hidden}</style><div><button>A</button><span><b>x</b></span></div><button>B</button>'`);
+  expect(await shown()).toBe("x");
+  await type(kasumi.bidi, context, "\uE004");
+  expect(await shown()).toBe("");
+  await type(kasumi.bidi, context, "\uE004");
+  expect(await shown()).toBe("x");
+  await clickOn("div button");
+  expect(await shown()).toBe("x");
+  await type(kasumi.bidi, context, "a");
+  expect(await shown()).toBe("");
+});
+
+test("editing a sheet replaces the state dependencies of the previous rules", async () => {
+  await evaluate(`document.body.innerHTML = '<style id="rules">input:focus + span {display:none}</style><button>A</button><span>x</span>'`);
+  await clickOn("button");
+  expect(await shown()).toBe("x");
+  await evaluate(`document.querySelector('#rules').textContent = 'button:focus + span {display:none}'`);
+  expect(await shown()).toBe("");
+  await evaluate("document.activeElement.blur()");
+  expect(await shown()).toBe("x");
+  await clickOn("button");
+  expect(await shown()).toBe("");
 });

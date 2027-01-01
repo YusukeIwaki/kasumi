@@ -406,3 +406,14 @@ test("right and middle buttons, active state and double clicks", async () => {
     "pointerdown:0:1:0 mousedown:0:1:2 pointerup:0:0:0 mouseup:0:0:2 click:0:0:2 dblclick:0:0:2",
   ].join(" "));
 });
+
+for (const cause of ["focus", "mousedown"]) {
+  test(`release hits the exposed sibling after ${cause} changes the pressed button`, async () => {
+    await evaluate(`document.body.innerHTML = '<style>button{position:absolute;left:20px;top:20px;width:100px;height:40px}${cause === "focus" ? "#front:focus{display:none}" : ""}</style><div id="parent"><button id="back">Back</button><button id="front">Front</button></div>'`);
+    if (cause === "mousedown") {
+      await evaluate(`document.querySelector('#front').addEventListener('mousedown', e => e.target.style.left = '300px')`);
+    }
+    await clickOn("#front");
+    expect(await log()).toEndWith("pointerup:back mouseup:back click:parent");
+  });
+}

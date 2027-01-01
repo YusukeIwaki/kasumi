@@ -7,7 +7,7 @@ mod selector;
 mod supports;
 
 pub(crate) use container::ContainerQuery;
-pub(crate) use selector::{Key, PseudoElement, Selector, State};
+pub(crate) use selector::{Dependencies, Key, PseudoElement, Selector, State};
 
 pub(crate) struct Declaration {
     /// Lowercase property name.

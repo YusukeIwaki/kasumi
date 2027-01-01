@@ -69,3 +69,28 @@ test("late link, layer order and edits to inline and adopted sheets invalidate s
     await server.stop();
   }
 });
+
+test("imported rules precede local rules and declared layers keep their order", async () => {
+  const server = await serveFixture("css-large-sheet");
+  const app = await launchWithSession();
+  const { bidi } = app;
+  try {
+    const { context } = await bidi.send("browsingContext.create", { type: "tab" });
+    await bidi.send("browsingContext.navigate", { context, url: server.origin + "/cascade", wait: "complete" });
+    for (const text of ["Local", "Changed"]) {
+      const { snapshot } = await bidi.send("kasumi:agent.snapshot", { context });
+      expect(snapshot).toContain(text);
+      expect(snapshot).not.toContain("Imported");
+      expect(snapshot).not.toContain("Layer");
+      if (text === "Local") {
+        await bidi.send("script.evaluate", {
+          target: { context }, expression: "document.querySelector('.local').textContent = 'Changed'",
+          awaitPromise: false,
+        });
+      }
+    }
+  } finally {
+    await app.close();
+    await server.stop();
+  }
+});

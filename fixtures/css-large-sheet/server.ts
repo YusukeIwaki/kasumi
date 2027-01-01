@@ -3,6 +3,29 @@ const requests = new WeakMap<Bun.Server<undefined>, number>();
 
 export default async function handle(request: Request, server: Bun.Server<undefined>) {
   const { pathname, search } = new URL(request.url);
+  if (pathname === "/cascade") {
+    return new Response(`<!doctype html><style>
+      @import url('/import.css');
+      @layer base, top;
+      @layer top { .layer { display:none } }
+      @layer base { .layer { display:block } }
+      .local { display:block }
+      </style><p class="local">Local</p><p class="import">Imported</p><p class="layer">Layer</p>`, {
+      headers: { "Content-Type": "text/html" },
+    });
+  }
+  if (pathname === "/import.css") {
+    return new Response(".local, .import { display:none }", { headers: { "Content-Type": "text/css" } });
+  }
+  if (pathname === "/focus") {
+    const rule = search === "?dependent" ? "button:focus + span {display:none}"
+      : search === "?unrelated" ? "input:focus { display:none }" : "";
+    const rows = "<p>Row</p>".repeat(700);
+    return new Response(`<!doctype html><style>button { width:100px } ${rule}</style>
+      <button>First</button><span>Marker</span><button>Second</button>${rows}`, {
+      headers: { "Content-Type": "text/html" },
+    });
+  }
   if (pathname === "/selectors") {
     const count = search === "?small" ? 2 : 256;
     const rules = Array.from({ length: count }, (_, i) =>

@@ -8360,6 +8360,7 @@
       // A mouse button went down over the element with this id (HTML §6.6.4
       // Focus, UI Events §3.5 Mouse events, Pointer Events §4.2).
       pointerDown(id, x, y, button) {
+        call("keyboardFocus", false);
         const target = wrap(id);
         pressed = target;
         detail = button === 0 && lastClick?.target === target && Date.now() - lastClick.time < 500
@@ -8392,6 +8393,7 @@
         // The keys of a tab go to the document that has the focus.
         const inner = innerWindow(target);
         if (inner) return inner.__kasumi.keyDown(key, code, modifiers);
+        if (!modifiers.ctrlKey && !modifiers.metaKey && !modifiers.altKey) call("keyboardFocus", true);
         spaced = null;
         if (!fire(target, keyEvent("keydown", key, code))) return;
         if (key === "Tab") return moveFocusByTab(modifiers.shiftKey);
