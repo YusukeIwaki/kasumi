@@ -2920,7 +2920,7 @@ impl Runtime {
                         return Err(EngineError::OutOfBounds);
                     }
                     context.pointer = (x, y);
-                    continue;
+                    ("pointerMove", 0)
                 }
                 PointerAction::Down { button } => {
                     if context.buttons.contains(&button) {
@@ -2950,6 +2950,15 @@ impl Runtime {
                     window.scroll,
                 )
             };
+            if function == "pointerMove" {
+                // What the pointer is over is what `:hover` matches. Over
+                // nothing that is laid out, the page is still told what the
+                // pointer has left.
+                context.window.borrow_mut().hovered = target;
+                let target = target.map_or(-1, |node| node.index() as i64);
+                context.fire(function, &format!("{target}, {x}, {y}"));
+                continue;
+            }
             // Nothing is laid out where the pointer is: nothing to tell.
             if let Some(target) = target {
                 context.window.borrow_mut().user_active = true;

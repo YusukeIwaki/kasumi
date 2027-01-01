@@ -7578,6 +7578,8 @@
     // mirrored by mouse events.
     let pressed = null;
     let mirrored = true;
+    // The element the pointer is over.
+    let over = null;
     const mouseInit = (x, y, button, down) => ({
       ...modifiers,
       bubbles: true,
@@ -7988,6 +7990,41 @@
         tabStart = target;
         // The caret goes where the click was; without text geometry, to the end.
         if (receiver instanceof Element && isTextControl(receiver)) selections.delete(receiver);
+      },
+      // The pointer has moved, to over this element or (`id` < 0) to where
+      // nothing is laid out, which is the root element's (UI Events §5.3,
+      // Pointer Events §4.1.3). In Chromium's
+      // order: the pointer events of leaving and entering, the mouse events
+      // that mirror them, then the move itself.
+      pointerMove(id, x, y) {
+        const target = id < 0 ? document.documentElement : wrap(id);
+        const old = over?.isConnected ? over : null;
+        over = target;
+        const init = { ...mouseInit(x, y, 0, false), button: -1, detail: 0 };
+        if (old !== target) {
+          const chain = (node) => {
+            const nodes = [];
+            for (; node instanceof Element; node = node.parentNode) nodes.push(node);
+            return nodes;
+          };
+          const [left, entered] = [chain(old), chain(target)];
+          const boundary = (Type, prefix, extra) => {
+            const one = (type, at, related, bubbles) => at.dispatchEvent(Object.assign(new Type(prefix + type, { ...init, ...extra, bubbles, cancelable: bubbles, composed: bubbles, relatedTarget: related }), { isTrusted: true }));
+            if (old) {
+              one("out", old, target, true);
+              for (const node of left) if (!entered.includes(node)) one("leave", node, target, false);
+            }
+            if (target) {
+              one("over", target, old, true);
+              for (const node of entered.toReversed()) if (!left.includes(node)) one("enter", node, old, false);
+            }
+          };
+          boundary(PointerEvent, "pointer", POINTER);
+          boundary(MouseEvent, "mouse", {});
+        }
+        if (!target) return;
+        fire(target, new PointerEvent("pointermove", { ...init, ...POINTER }));
+        fire(target, new MouseEvent("mousemove", { ...init, button: 0 }));
       },
       // A key went down (UI Events §3.7 Keyboard events, Input Events).
       // `held`: for the document of an iframe, the modifiers that are down
@@ -8521,6 +8558,7 @@
     pointerDown: (...args) => user().pointerDown(...args),
     pointerUp: (...args) => user().pointerUp(...args),
     wheel: (...args) => user().wheel(...args),
+    pointerMove: (...args) => user().pointerMove(...args),
     keyDown: (...args) => user().keyDown(...args),
     keyUp: (...args) => user().keyUp(...args),
     // A request that a script made with `fetch` has ended.

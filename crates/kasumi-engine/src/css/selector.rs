@@ -28,6 +28,8 @@ pub(crate) enum PseudoElement {
 pub(crate) struct State {
     /// The element that has the focus.
     pub focused: Option<NodeId>,
+    /// The element the pointer is over.
+    pub hovered: Option<NodeId>,
     /// The element the fragment of the document's URL points to (HTML §7.4.6.3).
     pub target: Option<NodeId>,
 }
@@ -69,6 +71,8 @@ enum Simple {
     Focus,
     FocusVisible,
     FocusWithin,
+    /// `:hover`: the element the pointer is over, and what that is in.
+    Hover,
     Target,
     /// `:nth-child(an+b)` and its relatives.
     Nth {
@@ -86,7 +90,7 @@ enum Simple {
     Valid(bool),
     Disabled,
     Enabled,
-    /// Valid selectors that match nothing here: `:hover`, `:active`, `:visited`.
+    /// Valid selectors that match nothing here: `:active`, `:visited`.
     Never,
 }
 
@@ -332,6 +336,10 @@ impl Simple {
             }
             Simple::Scope => matching.scope == Some(node),
             Simple::Focus => matching.state.focused == Some(node),
+            Simple::Hover => matching
+                .state
+                .hovered
+                .is_some_and(|hovered| matching.document.is_inclusive_ancestor(node, hovered)),
             // Chromium shows the focus of what takes keyboard input, however it
             // was focused; elsewhere only after the keyboard was used, which
             // kasumi does not track.
@@ -620,7 +628,8 @@ impl Parser {
             "focus-visible" => Some(Simple::FocusVisible),
             "focus-within" => Some(Simple::FocusWithin),
             "target" => Some(Simple::Target),
-            "hover" | "active" | "visited" => Some(Simple::Never),
+            "hover" => Some(Simple::Hover),
+            "active" | "visited" => Some(Simple::Never),
             _ => None,
         }
     }
