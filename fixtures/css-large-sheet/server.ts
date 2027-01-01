@@ -3,6 +3,22 @@ const requests = new WeakMap<Bun.Server<undefined>, number>();
 
 export default async function handle(request: Request, server: Bun.Server<undefined>) {
   const { pathname, search } = new URL(request.url);
+  if (pathname === "/selectors") {
+    const count = search === "?small" ? 2 : 256;
+    const rules = Array.from({ length: count }, (_, i) =>
+      `.absent${i} a, .other${i} a { color: red }`).join("\n");
+    const classes = Array.from({ length: count }, (_, i) => "other" + i).join(" ");
+    const links = Array.from({ length: 300 }, (_, i) => `<a href="#${i}">Item ${i}</a> `).join("");
+    return new Response(`<!doctype html><style>${rules}
+      .present a { color: green }
+      .present :is(b, i) + a, #original a:not(.keep):first-child,
+      aside section:has(b) > a.keep, .missing > a:last-child { display: none }
+      </style><div class="${classes}"></div>
+      <section class="present" id="original"><a href="#">ID</a><b></b><a href="#">Sibling</a>
+      <a class="keep" href="#">Side</a>${links}</section><aside></aside>`, {
+      headers: { "Content-Type": "text/html" },
+    });
+  }
   if (pathname === "/requests") return new Response(String(requests.get(server) ?? 0));
   if (pathname === "/shared.css") {
     requests.set(server, (requests.get(server) ?? 0) + 1);

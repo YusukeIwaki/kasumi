@@ -663,6 +663,13 @@ pub(crate) struct Index {
     buckets: HashMap<u64, Vec<Entry>>,
 }
 
+#[derive(Default)]
+struct Counts {
+    candidates: usize,
+    excluded: usize,
+    unfiltered: bool,
+}
+
 impl Index {
     fn new(rules: &[Rule]) -> Self {
         let mut buckets: HashMap<u64, Vec<Entry>> = HashMap::new();
@@ -687,6 +694,7 @@ impl Index {
         rules: &'a [Rule],
         element: &Element,
         above: &Features,
+        stats: &mut Counts,
         mut found: impl FnMut(u32, &'a Rule, &'a css::Selector),
     ) {
         let id = element.attribute("id").map(Key::Id);
@@ -697,7 +705,10 @@ impl Index {
             .chain([Key::Type(element.name.as_str()), Key::Any]);
         for key in keys {
             for entry in self.buckets.get(&hash_of(key)).map_or(&[][..], Vec::as_slice) {
-                if above.has_all(&entry.ancestors) {
+                stats.candidates += 1;
+                if !stats.unfiltered && !above.has_all(&entry.ancestors) {
+                    stats.excluded += 1;
+                } else {
                     let rule = &rules[entry.rule as usize];
                     found(entry.rule, rule, &rule.selectors[entry.selector as usize]);
                 }
@@ -765,8 +776,18 @@ pub(crate) fn compute(
     state: State,
     sizes: Option<&ContainerSizes>,
 ) -> Styles {
+    let started = trace().then(std::time::Instant::now);
+    let mut counts = Counts {
+        unfiltered: trace() && std::env::var("KASUMI_STYLE_TRACE").as_deref() == Ok("unfiltered"),
+        ..Counts::default()
+    };
+    let (mut elements, mut tested, mut matched_count) = (0usize, 0usize, 0usize);
+    let mut matching = std::time::Duration::ZERO;
     let (user_agent_rules, user_agent) = user_agent_rules();
+    let indexing =
+        started.filter(|_| author.index.get().is_none()).map(|_| std::time::Instant::now());
     let author_index = author.index.get_or_init(|| Index::new(&author.rules));
+    let index_us = indexing.map_or(0, |start| start.elapsed().as_micros());
     // What the ancestors of each element are, by `NodeId::index`.
     let mut above: Vec<Features> = vec![Features::default(); document.len()];
     let ranks = author.layers.ranks();
@@ -802,13 +823,15 @@ pub(crate) fn compute(
             (user_agent, &user_agent_rules[..], Level::UserAgent, Level::UserAgentImportant),
             (author_index, &author.rules[..], Level::Author, Level::AuthorImportant),
         ];
+        elements += 1;
+        let before = started.map(|_| std::time::Instant::now());
         for (index, rules, normal, important) in sheets {
             // The UA style sheet is for HTML elements only (HTML §15.3 opens
             // with `@namespace "http://www.w3.org/1999/xhtml"`).
             if normal == Level::UserAgent && element.namespace != Namespace::Html {
                 continue;
             }
-            index.candidates(rules, element, &ancestors, |order, rule, selector| {
+            index.candidates(rules, element, &ancestors, &mut counts, |order, rule, selector| {
                 let target = match selector.pseudo_element {
                     None => &mut matched,
                     Some(PseudoElement::Before) => &mut generated[0],
@@ -816,9 +839,11 @@ pub(crate) fn compute(
                     Some(PseudoElement::Marker) => &mut generated[2],
                     Some(PseudoElement::Other) => return,
                 };
+                tested += 1;
                 if !selector.matches(document, state, node) {
                     return;
                 }
+                matched_count += 1;
                 // CSS Containment 3 §3.1: each query is answered by the
                 // nearest ancestor that is a container it can ask.
                 let holds = |query: &css::ContainerQuery| {
@@ -850,6 +875,9 @@ pub(crate) fn compute(
                     target.push((key, declaration));
                 }
             });
+        }
+        if let Some(before) = before {
+            matching += before.elapsed();
         }
         let hints = presentational_hints(element);
         matched.extend(hints.iter().map(|declaration| ((Level::Hint, 0, 0, 0), declaration)));
@@ -1016,6 +1044,15 @@ pub(crate) fn compute(
     }
 
     styles.generated = resolve_generated(document, &styles, &counters, &quotes, contents);
+    if let Some(start) = started {
+        eprintln!(
+            "style compute elements={elements} candidates={} excluded={} tested={tested} matched={matched_count} index_us={index_us} match_us={} total_us={}",
+            counts.candidates,
+            counts.excluded,
+            matching.as_micros(),
+            start.elapsed().as_micros()
+        );
+    }
     styles
 }
 
