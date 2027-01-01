@@ -213,7 +213,7 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | `display` / `visibility` / `hidden` / `aria-hidden` の反映 | ✅ | |
 | 生成内容、テキストの行と空白の扱い | ✅ | |
 | フォーカスの状態 | ✅ | `label` が包む見えない入力は #196 |
-| `details` / `dialog`、MathML、SVG、`canvas`、iframe | ✅ | iframe の中身は子コンテキストのツリー |
+| `details` / `dialog`、MathML、SVG、`canvas`、iframe | 🟡 | iframe の中身は子コンテキストのツリー。並んだ iframe や canvas の間の空白が `StaticText " "` として出る(#210) |
 | メディア要素のコントロール、SVG の `use` | ⬜ | #86 |
 | `haspopup` / `current` / 説明(`description`)/ `activedescendant` | ❓ | #85。ゴールデンの形式の変更 |
 | `inert`、`popover`、`contenteditable` | 🟡 | `contenteditable` はある(編集できる要素は中身が値になり、テキストボックスは複数行)。`inert` と `popover` は #139 |
@@ -320,7 +320,7 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | --- | --- | --- |
 | iframe を子コンテキストにする(中身は必要になるまで読み込まない) | ✅ | |
 | `srcdoc` | ✅ | |
-| 親と子のスクリプトのやり取り(`contentWindow`、`postMessage`、`parent` / `top`) | ⬜ | #159。埋め込みのログインや決済の部品が使う |
+| 親と子のスクリプトのやり取り(`contentWindow`、`postMessage`、`parent` / `top`) | 🟡 | 同じオリジンの iframe は `contentWindow` / `contentDocument`、子からの `parent` / `top` / `frameElement` で互いのオブジェクトに触れる。残り(#159): 別オリジンの窓(`postMessage` だけが見える形)、Window 間の `postMessage`、`frames[i]`、ナビゲーションをまたいで同じ `contentWindow` を保つこと |
 | 親の座標でのクリックを iframe の中に届ける、iframe の大きさでのレイアウト | ⬜ | #138。タブに送ったキー入力を、iframe の中でフォーカスを持つ要素に届けるのは #186 |
 | iframe 要素の `load` イベント | ⬜ | #160 |
 | `sandbox`、Permissions Policy、CSP | ❓ | #161。守る相手(人間の利用者)がいないので、持たない案 |

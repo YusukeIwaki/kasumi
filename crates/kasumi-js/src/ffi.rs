@@ -61,6 +61,7 @@ unsafe extern "C" {
         globalObjectClass: JSClassRef,
     ) -> JSGlobalContextRef;
     pub fn JSGlobalContextRelease(ctx: JSGlobalContextRef);
+    pub fn JSGlobalContextRetain(ctx: JSGlobalContextRef) -> JSGlobalContextRef;
 
     pub fn JSStringCreateWithCharacters(chars: *const u16, numChars: usize) -> JSStringRef;
     pub fn JSStringRelease(string: JSStringRef);

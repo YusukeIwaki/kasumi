@@ -1,0 +1,6 @@
+{
+  "description": "親のスクリプトが同じオリジンの iframe に触る: contentWindow / contentDocument、子から見た parent / top / frameElement。src の無い iframe の文書を親が組み立て、そのイベントを親の関数で聞く。src のある iframe は、読み込まれた子が親の関数を呼んで知らせる。/ は結果を書き足していくページで、/after.html は書き終えた状態(Chromium で / を開いて書き出したもの)。スナップショットが failing なのは、iframe の中身を親のスナップショットに入れていないため(#194)。ゴールデンは後者だけで、tests/bidi/frame_script.test.ts が / の終わった状態を after のゴールデンと比べる。",
+  "pages": [
+    { "name": "after", "path": "/after.html", "a11y": "pass", "image": "pass", "snapshot": "failing" }
+  ]
+}

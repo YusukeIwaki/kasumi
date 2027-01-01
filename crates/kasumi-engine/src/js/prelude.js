@@ -2398,10 +2398,17 @@
         return htmlElement(name, [["href", "url"], ["target"], ["rel"], ["download"]]);
       case "HTMLImageElement":
         return htmlElement(name, [["src", "url"], ["alt"], ["width", "number"], ["height", "number"]]);
-      case "HTMLIFrameElement":
-        // The document inside is a context of its own (docs/architecture.md,
-        // "iframe"): there is no contentWindow or contentDocument yet.
-        return htmlElement(name, [["src", "url"], ["srcdoc"], ["name"], ["width"], ["height"], ["allow"], ["loading"]]);
+      case "HTMLIFrameElement": {
+        // The document inside is a context of its own (docs/engine.md, "iframe").
+        const type = htmlElement(name, [["src", "url"], ["srcdoc"], ["name"], ["width"], ["height"], ["allow"], ["loading"]]);
+        // HTML §4.8.5: null unless the iframe is in the document and shows a
+        // document of this origin (docs/engine.md, "iframe").
+        Object.defineProperties(type.prototype, {
+          contentWindow: { configurable: true, enumerable: true, get() { return call("frameWindow", this[ID]); } },
+          contentDocument: { configurable: true, enumerable: true, get() { return call("frameWindow", this[ID])?.document ?? null; } },
+        });
+        return type;
+      }
       case "HTMLCanvasElement": {
         // HTML §4.12.5. Nothing is drawn (docs/features.md, "Canvas 2D"):
         // the 2D context takes what it is told and paints nothing, and
@@ -2853,8 +2860,9 @@
     get documentURI() {
       return this.URL;
     }
+    // DOM §4.5: quirks mode, which a document without a doctype is in.
     get compatMode() {
-      return "CSS1Compat";
+      return this.doctype === null ? "BackCompat" : "CSS1Compat";
     }
     // Pages are never told that nobody is looking: their behaviour, and with
     // it the accessibility tree, stays what it would be in the foreground.
@@ -4939,11 +4947,19 @@
   for (const [axis, names] of [["scrollX", "pageXOffset"], ["scrollY", "pageYOffset"]].entries()) {
     for (const name of names) Object.defineProperty(globalThis, name, { configurable: true, enumerable: true, get: () => scrollPosition()[axis] });
   }
+  // The window of the document this one is shown in an iframe of, when that
+  // is of the same origin (HTML §7.3.1).
+  const embedder = call("parentWindow");
+  Object.defineProperty(globalThis, "frameElement", {
+    configurable: true,
+    enumerable: true,
+    get: () => (embedder ? embedder.__kasumi.frameElement(globalThis) : null),
+  });
   Object.assign(globalThis, {
     window: globalThis,
     self: globalThis,
-    top: globalThis,
-    parent: globalThis,
+    top: embedder ? embedder.top : globalThis,
+    parent: embedder ?? globalThis,
     frames: globalThis,
     document,
     history: new History(),
@@ -6949,6 +6965,11 @@
     // What a script element's code threw, or the script of a worker.
     uncaught(error) {
       reportError(error);
+    },
+    // The iframe of this document that shows the document of `window`.
+    frameElement(window) {
+      for (const iframe of document.getElementsByTagName("iframe")) if (call("frameWindow", iframe[ID]) === window) return iframe;
+      return null;
     },
     becomeWorker,
     // In a worker: a message from its owner.

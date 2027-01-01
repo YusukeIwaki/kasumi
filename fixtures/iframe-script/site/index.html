@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Scripting an iframe</title>
+</head>
+<body>
+<h1>Scripting an iframe</h1>
+<ul id="log"></ul>
+<div><iframe id="blank" title="Blank"></iframe></div>
+<div><iframe id="child" title="Child" src="child.html"></iframe></div>
+<script>
+function log(label, value) {
+  const item = document.createElement("li");
+  item.textContent = `${label}: ${typeof value === "string" ? value : JSON.stringify(value)}`;
+  document.getElementById("log").appendChild(item);
+  return (log.count = (log.count ?? 0) + 1);
+}
+function attempt(label, action) {
+  try {
+    log(label, action());
+  } catch (error) {
+    log(label, error.name);
+  }
+}
+const blank = document.getElementById("blank");
+const inner = blank.contentWindow;
+const doc = blank.contentDocument;
+log("typeof", [typeof inner, typeof doc, inner === blank.contentWindow, inner.document === doc, doc === blank.contentDocument]);
+log("a window of its own", [inner !== window, inner.window === inner, inner.self === inner, doc !== document, inner.Array !== Array]);
+log("up", [inner.parent === window, inner.top === window, inner.frameElement === blank, window.parent === window, window.frameElement]);
+log("blank document", [inner.location.href, doc.URL, doc.readyState, doc.documentElement.outerHTML, doc.title, doc.compatMode]);
+
+// The parent builds the document of the iframe.
+const paragraph = doc.createElement("p");
+paragraph.textContent = "Written by the parent";
+paragraph.id = "written";
+doc.body.appendChild(paragraph);
+log("built", [doc.body.innerHTML, doc.getElementById("written") === paragraph, doc.querySelectorAll("p").length, document.getElementById("written")]);
+log("classes", [paragraph instanceof HTMLElement, paragraph instanceof inner.HTMLElement, paragraph instanceof inner.Node,
+  paragraph.ownerDocument === doc, Object.getPrototypeOf(paragraph) === inner.HTMLParagraphElement.prototype]);
+
+// Its events are those of the iframe's window, heard by the parent's functions.
+const heard = [];
+doc.addEventListener("click", (event) => {
+  heard.push([event instanceof inner.Event, event instanceof Event, event.target === paragraph, event.currentTarget === doc, event.type]);
+});
+paragraph.click();
+log("events", heard);
+
+// Scripts of either side see the globals of the other.
+inner.shared = { count: 1 };
+log("globals", [inner.eval("shared.count + 1"), inner.eval("parent.document.title"), inner.eval("typeof parent.log"),
+  inner.eval("[] instanceof Array"), inner.eval("[]") instanceof Array]);
+const timers = [];
+inner.setTimeout(() => timers.push("timer of the iframe"), 0);
+
+// An iframe that is in no document has no window.
+const made = document.createElement("iframe");
+made.title = "Made";
+const before = made.contentWindow;
+document.body.appendChild(made);
+const during = made.contentWindow;
+log("made by script", [before, typeof during, during.parent === window, made.contentDocument.body.childNodes.length, during !== inner]);
+made.remove();
+log("removed", [made.contentWindow, made.contentDocument]);
+
+// The other iframe shows a document of the same site, which tells the parent
+// when it is there.
+const child = document.getElementById("child");
+globalThis.done = new Promise((resolve) => {
+  globalThis.childReady = (report) => {
+    log("the child says", report);
+    const inside = child.contentDocument;
+    log("the child's document", [inside.title, inside.querySelector("h2").textContent, child.contentWindow.location.pathname,
+      inside.querySelector("h2") instanceof child.contentWindow.HTMLHeadingElement, inside !== doc]);
+    child.contentWindow.answer("from the parent");
+    log("after the parent called in", inside.getElementById("answer").textContent);
+    setTimeout(() => resolve(log("timers", timers)), 0);
+  };
+});
+log("before it has loaded", [typeof child.contentWindow, child.contentWindow.location.href]);
+</script>
+</body>
+</html>

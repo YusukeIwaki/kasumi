@@ -103,7 +103,7 @@ Engine (ブラウザ)
 
 ## realm とメモリ
 
-- **スレッド内では JavaScriptCore の VM を共有する。** realm ごとに VM を作ると 1 つあたり約 1.7 MB かかる。同じスレッドの realm が 1 つの VM(ヒープ、コンパイル済みコード、GC。JSC の context group)を共有し、グローバルオブジェクトだけを別にすると、約 0.4 MB になる。realm 同士は互いのオブジェクトを見られない。
+- **スレッド内では JavaScriptCore の VM を共有する。** realm ごとに VM を作ると 1 つあたり約 1.7 MB かかる。同じスレッドの realm が 1 つの VM(ヒープ、コンパイル済みコード、GC。JSC の context group)を共有し、グローバルオブジェクトだけを別にすると、約 0.4 MB になる。realm 同士は、エンジンが渡さない限り互いのオブジェクトを見られない(渡すのは、同じオリジンの親と iframe の間だけ。「iframe」)。
   - 内訳(#72 と #76 で計測、2026-12-31): 空の realm は約 360 KB。JavaScriptCore の空のグローバルオブジェクトが約 130 KB、残りがプレリュードを評価して出来るもの。
   - メモリを使うのは定義より**実行**。関数を 1 つ定義するのは 150 バイトほどだが、realm で初めて実行する関数(JavaScriptCore が JS で書いている組み込み関数を含む)は、その realm 用のコードブロックを持つ。`location` の `URL` を 1 つ作るだけで約 40 KB かかっていた(正規表現、分割代入、`replace` などを初めて動かすため)。プレリュードの起動時に動かすコードは少なく保つ。
 - **多くの Document が使わない部分は、最初に使われたときに作る**(#76)。呼ばれない関数の中で定義したものは、呼ばれるまで存在しない。対象と、作ったときに増える量(初回の実行にかかる分を含む):
@@ -195,7 +195,12 @@ iframe の中身は、**必要になるまで読み込まない**(#68 の決定)
 - 親の `load` は iframe を待たない。iframe 要素の `load` イベントは発火しない。スクリーンショットでは、iframe の部分は大きさだけ確保して空白(`fixtures/iframe-basics` の `outer` の画像が `failing` のままなのはこのため)。
 - iframe 要素が Document から消えるか、親が別の Document にナビゲーションすると、子の BrowsingContext は破棄される(`ContextDestroyed`)。スクリプトが後から足した iframe は、次に `contexts` が呼ばれたときに見つかる。
 - 子の BrowsingContext の URL は、読み込む前から「読み込んだらそうなる URL」を返す(`about:srcdoc` を含む)。
-- 未対応: 親と子のスクリプトのやり取り(`contentWindow`、`postMessage`、子から見た `parent` / `top`)。親のスクリプトが iframe に触れたのをきっかけに読み込むこと(#68 の段階 3)。親の座標でのクリックが iframe の中の要素に届くこと(子の BrowsingContext を対象に、子の Document の座標でクリックすることはできる)。子の Document は、iframe の大きさではなくビューポートの大きさでレイアウトされる。
+- **同じオリジンの親と子は、互いのオブジェクトに直接触れる。** 同じスレッドの realm は 1 つの VM(ヒープ)を共有するので、グローバルオブジェクトをそのまま渡せる(`kasumi-js` の `Global`。ホスト関数の答えとしてだけ渡せる)。
+  - `iframe.contentWindow` は子の realm のグローバルオブジェクト、`contentDocument` はその `document`。子の `parent` / `top` / `frameElement` は親のもの。親の持つ表(`Page::frame_windows`、別オリジンの子は `Page::opaque_frames`)と、子の持つ親の窓(`Page::embedder`)は、子の Document が替わるたび(`commit`)に `Runtime` が書き直す。別オリジンなら `contentWindow` は `null`、子の `parent` は自分自身(Chromium は `postMessage` だけが見える窓を返す。#159)。
+  - 子の Document のノードは子の realm のクラスのインスタンス(`paragraph instanceof HTMLElement` は親では false)。ブラウザと同じ。
+  - **親のスクリプトが `contentWindow` に触れたとき、その iframe がまだ読み込まれていなければ、その場で空の Document(`about:blank`、親と同じオリジン)と realm を作って渡す**(ホスト関数の中で作り、`Page::made_frames` に置く。イベントループの `adopt_frames` がそれを子の BrowsingContext にする)。`src` / `srcdoc` があれば、そこで読み込みも始める(#68 の段階 3)。読み込まれると Window は新しくなるので、読み込む前に取った `contentWindow` は古い Window を指したままになる(ブラウザは同じ `WindowProxy` を保つ。#159)。
+  - Document に入っていない iframe の `contentWindow` は `null`。
+- 未対応: Window 間の `postMessage`(#159)。親の座標でのクリックが iframe の中の要素に届くこと(子の BrowsingContext を対象に、子の Document の座標でクリックすることはできる)。子の Document は、iframe の大きさではなくビューポートの大きさでレイアウトされる。
 
 計測(release、Linux aarch64、2026-12-31): iframe を 4 つ持つ Document を 300 の BrowsingContext で開いた状態で 257 MB。子の BrowsingContext 1200 個を数えても 261 MB(1 つあたり数 KB)。1200 個すべてを読み込むと 900〜1300 MB(1 つあたり 0.6〜0.8 MB)になる。
 

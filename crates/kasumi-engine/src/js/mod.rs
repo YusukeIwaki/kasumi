@@ -24,7 +24,7 @@ use crate::net::fetch::{Credentials, Mode, Redirect};
 use crate::net::site;
 use crate::net::url::{self, Url};
 use crate::style::{self, AuthorStyles, Styles};
-use crate::{JsException, JsValue, a11y, html, layout, user_agent};
+use crate::{JsContext, JsException, JsGlobal, JsValue, a11y, html, layout, user_agent};
 pub(crate) use form::{Post, Submission};
 pub(crate) use history::{HistoryView, Move};
 
@@ -100,6 +100,18 @@ pub(crate) struct Page {
     /// The inserted `link` elements whose style sheet is on its way, with
     /// the address it was requested at.
     pub awaited_sheets: Vec<(NodeId, String)>,
+    /// The windows of the document's iframes that its scripts may reach
+    /// (`contentWindow`: those of its origin), by the iframe element.
+    pub frame_windows: HashMap<NodeId, JsGlobal>,
+    /// The iframes that show a document of another origin.
+    pub opaque_frames: HashSet<NodeId>,
+    /// The iframes a script asked the window of before the event loop gave
+    /// them a context: the realm and the page made for them meanwhile
+    /// (`Runtime::adopt_frames`).
+    pub made_frames: Vec<(NodeId, JsContext, Rc<RefCell<Page>>)>,
+    /// When the document is shown in an iframe of a document of its origin:
+    /// the window of that document, and the iframe element there.
+    pub embedder: Option<(JsGlobal, NodeId)>,
     /// What the scripts have done with workers since the event loop last
     /// looked (`Runtime::run_workers`).
     pub workers: Workers,

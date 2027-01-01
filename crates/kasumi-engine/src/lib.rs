@@ -31,6 +31,7 @@ use kasumi_tls::Waker;
 
 pub use a11y::{AxNode, AxProperty};
 pub use js::Alignment;
+pub(crate) use kasumi_js::{Context as JsContext, Global as JsGlobal, Returned as JsReturned};
 pub use kasumi_js::{Exception as JsException, Value as JsValue};
 pub use snapshot::Snapshot;
 

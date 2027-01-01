@@ -1,0 +1,23 @@
+- generic [active] [ref=e1]:
+  - heading "Scripting an iframe" [level=1] [ref=e2]
+  - list [ref=e3]:
+    - listitem [ref=e4]: "typeof: [\"object\",\"object\",true,true,true]"
+    - listitem [ref=e5]: "a window of its own: [true,true,true,true,true]"
+    - listitem [ref=e6]: "up: [true,true,true,true,null]"
+    - listitem [ref=e7]: "blank document: [\"about:blank\",\"about:blank\",\"complete\",\"<html><head></head><body></body></html>\",\"\",\"BackCompat\"]"
+    - listitem [ref=e8]: "built: [\"<p id=\\\"written\\\">Written by the parent</p>\",true,1,null]"
+    - listitem [ref=e9]: "classes: [false,true,true,true,true]"
+    - listitem [ref=e10]: "events: [[true,false,true,true,\"click\"]]"
+    - listitem [ref=e11]: "globals: [2,\"Scripting an iframe\",\"function\",true,false]"
+    - listitem [ref=e12]: "made by script: [null,\"object\",true,0,true]"
+    - listitem [ref=e13]: "removed: [null,null]"
+    - listitem [ref=e14]: "before it has loaded: [\"object\",\"about:blank\"]"
+    - listitem [ref=e15]: "the child says: [true,true,true,\"Child\",\"Scripting an iframe\",\"/child.html\",\"function\"]"
+    - listitem [ref=e16]: "the child's document: [\"Child document\",\"Inside the child\",\"/child.html\",true,true]"
+    - listitem [ref=e17]: "after the parent called in: Called from the parent"
+    - listitem [ref=e18]: "timers: [\"timer of the iframe\"]"
+  - iframe [ref=e20]
+  - iframe [ref=e22]:
+    - generic [ref=f2e1]:
+      - heading "Inside the child" [level=2] [ref=f2e2]
+      - paragraph [ref=f2e3]: Nothing yet

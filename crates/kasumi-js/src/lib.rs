@@ -12,7 +12,7 @@ use std::ptr;
 
 /// A function the embedder exposes to scripts: receives the arguments of a
 /// call, returns its result or the message of an exception to throw.
-pub type HostFunction = Box<dyn FnMut(&[Value]) -> Result<Value, String>>;
+pub type HostFunction = Box<dyn FnMut(&[Value]) -> Result<Returned, String>>;
 
 thread_local! {
     /// The scripts of `evaluate_shared`, by the address of their text.
@@ -47,6 +47,53 @@ pub enum Value {
     Other(String),
 }
 
+/// What a host function answers with.
+pub enum Returned {
+    Value(Value),
+    /// The global object of a context of this thread.
+    Global(Global),
+}
+
+impl From<Value> for Returned {
+    fn from(value: Value) -> Self {
+        Returned::Value(value)
+    }
+}
+
+/// The global object of a context, which a host function of another context
+/// of the thread may hand to its scripts: the contexts of a thread share a
+/// heap, so objects can cross between them. The handle keeps the context
+/// alive, so what it names stays valid however long it is kept.
+pub struct Global {
+    raw: ffi::JSGlobalContextRef,
+}
+
+impl Clone for Global {
+    fn clone(&self) -> Self {
+        // SAFETY: `raw` is a live context: this handle retains it.
+        Global { raw: unsafe { ffi::JSGlobalContextRetain(self.raw) } }
+    }
+}
+
+impl Drop for Global {
+    fn drop(&mut self) {
+        // SAFETY: balances the retain that made this handle.
+        unsafe { ffi::JSGlobalContextRelease(self.raw) }
+    }
+}
+
+impl PartialEq for Global {
+    fn eq(&self, other: &Self) -> bool {
+        self.raw == other.raw
+    }
+}
+
+impl std::fmt::Debug for Global {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Global({:p})", self.raw)
+    }
+}
+
 /// An exception thrown by a script.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Exception {
@@ -58,7 +105,7 @@ pub struct Exception {
 ///
 /// Not `Send`: a context lives on the thread that created it, and shares that
 /// thread's VM with the other contexts created there. Contexts do not see each
-/// other's objects.
+/// other's objects, unless a host function hands one the [`Global`] of another.
 pub struct Context {
     raw: ffi::JSGlobalContextRef,
     /// The functions `call_helper` has compiled, by the address of their
@@ -75,6 +122,13 @@ impl Context {
         assert!(!raw.is_null(), "JSGlobalContextCreateInGroup failed");
         COUNTS.with(|counts| counts.set((counts.get().0 + 1, counts.get().1)));
         Context { raw, helpers: HashMap::new() }
+    }
+
+    /// A handle to the global object, for a host function of another context
+    /// to answer with.
+    pub fn global(&self) -> Global {
+        // SAFETY: `raw` is a live context.
+        Global { raw: unsafe { ffi::JSGlobalContextRetain(self.raw) } }
     }
 
     /// Installs `function` as the global function `name`. A context has at most
@@ -382,7 +436,11 @@ unsafe extern "C" fn call_host_function(
             None => Err("host function is not available".to_owned()),
         };
         match result {
-            Ok(value) => copy_in(ctx, &value),
+            Ok(Returned::Value(value)) => copy_in(ctx, &value),
+            // An object of the shared heap: valid in any context of the group.
+            Ok(Returned::Global(global)) => {
+                ffi::JSContextGetGlobalObject(global.raw) as ffi::JSValueRef
+            }
             Err(message) => {
                 *exception = copy_in(ctx, &Value::String(message));
                 ffi::JSValueMakeUndefined(ctx)

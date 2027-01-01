@@ -1,0 +1,51 @@
+RootWebArea "Scripting an iframe" focused
+  heading "Scripting an iframe" level=1
+    StaticText "Scripting an iframe"
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "typeof: [\"object\",\"object\",true,true,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "a window of its own: [true,true,true,true,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "up: [true,true,true,true,null]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "blank document: [\"about:blank\",\"about:blank\",\"complete\",\"<html><head></head><body></body></html>\",\"\",\"BackCompat\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "built: [\"<p id=\\\"written\\\">Written by the parent</p>\",true,1,null]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "classes: [false,true,true,true,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "events: [[true,false,true,true,\"click\"]]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "globals: [2,\"Scripting an iframe\",\"function\",true,false]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "made by script: [null,\"object\",true,0,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "removed: [null,null]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "before it has loaded: [\"object\",\"about:blank\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "the child says: [true,true,true,\"Child\",\"Scripting an iframe\",\"/child.html\",\"function\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "the child's document: [\"Child document\",\"Inside the child\",\"/child.html\",true,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "after the parent called in: Called from the parent"
+    listitem level=1
+      ListMarker "• "
+      StaticText "timers: [\"timer of the iframe\"]"
+  Iframe "Blank"
+  Iframe "Child"

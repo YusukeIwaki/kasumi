@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Child document</title>
+</head>
+<body>
+<h2>Inside the child</h2>
+<p id="answer">Nothing yet</p>
+<script>
+function answer(text) {
+  document.getElementById("answer").textContent = `Called ${text}`;
+}
+parent.childReady([parent !== window, top === parent, frameElement === parent.document.getElementById("child"),
+  frameElement.title, parent.document.title, location.pathname, typeof parent.log]);
+</script>
+</body>
+</html>

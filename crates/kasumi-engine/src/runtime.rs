@@ -5,13 +5,14 @@
 //! slow server never holds up another context.
 
 use std::cell::RefCell;
+
+use crate::{JsContext, JsGlobal, JsReturned};
 use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 use std::sync::mpsc::{self, Sender, TryRecvError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
-use kasumi_js::Context as JsContext;
 use kasumi_tls::{Reactor, Waker};
 
 use crate::dom::{Document, NodeData, NodeId};
@@ -531,6 +532,93 @@ impl BrowsingContext {
     }
 }
 
+/// The operations of the host function that answer with the window of
+/// another document (`None`: another operation). `own`: the window of `page`.
+fn frame_operation(
+    page: &Rc<RefCell<Page>>,
+    own: &JsGlobal,
+    arguments: &[JsValue],
+) -> Option<std::result::Result<JsReturned, String>> {
+    let Some(JsValue::String(operation)) = arguments.first() else { return None };
+    let null = || Some(Ok(JsReturned::Value(JsValue::Null)));
+    match operation.as_str() {
+        // HTML §7.3.1 `window.parent`, when scripts may reach it.
+        "parentWindow" => match &page.try_borrow().ok()?.embedder {
+            Some((window, _)) => Some(Ok(JsReturned::Global(window.clone()))),
+            None => null(),
+        },
+        // HTML §4.8.5 `iframe.contentWindow`.
+        "frameWindow" => {
+            let Some(JsValue::Number(index)) = arguments.get(1) else { return null() };
+            let element = NodeId::from_index(*index as usize);
+            let child = {
+                let mut parent = page.try_borrow_mut().ok()?;
+                let document = &parent.document;
+                // An iframe that is not in the document has no window.
+                if !document.contains(element)
+                    || !document.is_element(element, "iframe")
+                    || !document.is_inclusive_ancestor(Document::ROOT, element)
+                {
+                    parent.frame_windows.remove(&element);
+                    return null();
+                }
+                if let Some(window) = parent.frame_windows.get(&element) {
+                    return Some(Ok(JsReturned::Global(window.clone())));
+                }
+                if parent.opaque_frames.contains(&element) {
+                    return null();
+                }
+                Rc::new(RefCell::new(blank_child(&parent, own.clone(), element)))
+            };
+            // The iframe has no context yet (docs/engine.md, "iframe"): its
+            // blank document is made here, and the event loop takes it over.
+            let js = blank_realm(&child);
+            let window = js.global();
+            let mut parent = page.try_borrow_mut().ok()?;
+            parent.frame_windows.insert(element, window.clone());
+            parent.made_frames.push((element, js, child));
+            parent.wake_at(Instant::now());
+            Some(Ok(JsReturned::Global(window)))
+        }
+        _ => None,
+    }
+}
+
+/// The page of the blank document an iframe shows first (HTML §7.3.1.1): it
+/// is of the origin of the document the iframe is in.
+fn blank_child(parent: &Page, window: JsGlobal, element: NodeId) -> Page {
+    Page {
+        document: parse_without_scripts(""),
+        jar: parent.jar.clone(),
+        storage: parent.storage.clone(),
+        tab: parent.tab.clone(),
+        top_site: Some(parent.top_site()),
+        embedder: Some((window, element)),
+        ..Page::default()
+    }
+}
+
+/// The realm of an iframe's blank document, which is there in full at once.
+fn blank_realm(page: &Rc<RefCell<Page>>) -> JsContext {
+    let mut js = realm(page);
+    if let Err(exception) = js.evaluate("__kasumi.setReadyState(\"complete\")") {
+        js::report(&exception);
+    }
+    js
+}
+
+/// Whether the scripts of a document at `parent` may reach the document an
+/// iframe shows at `child` (HTML §7.1.3 same origin). A blank document and a
+/// `srcdoc` one are of the origin of the document that made them.
+fn reachable(child: Option<&Url>, parent: Option<&Url>) -> bool {
+    match (child, parent) {
+        (None, _) => true,
+        (Some(child), _) if child.href.starts_with("about:") => true,
+        (Some(child), Some(parent)) => child.origin() == parent.origin(),
+        (Some(_), None) => false,
+    }
+}
+
 /// HTML §8.1.4.6: what a script throws is reported to its global object.
 const REPORTER: &str = "(error) => __kasumi.uncaught(error)";
 
@@ -538,11 +626,17 @@ const REPORTER: &str = "(error) => __kasumi.uncaught(error)";
 fn realm(page: &Rc<RefCell<Page>>) -> JsContext {
     let mut js = JsContext::new();
     let shared = Rc::clone(page);
+    let own = js.global();
     js.set_host_function(
         js::HOST_FUNCTION,
-        Box::new(move |arguments| match shared.try_borrow_mut() {
-            Ok(mut page) => js::call(&mut page, arguments),
-            Err(_) => Err("host: the page is busy".into()),
+        Box::new(move |arguments| {
+            if let Some(answer) = frame_operation(&shared, &own, arguments) {
+                return answer;
+            }
+            match shared.try_borrow_mut() {
+                Ok(mut page) => js::call(&mut page, arguments).map(JsReturned::Value),
+                Err(_) => Err("host: the page is busy".into()),
+            }
         }),
     );
     if let Err(exception) = js.evaluate_shared(js::PRELUDE) {
@@ -718,6 +812,7 @@ pub(crate) fn spawn() -> (Sender<Request>, Waker) {
                 }
                 runtime.run_timers();
                 runtime.follow_links();
+                runtime.adopt_frames();
                 runtime.run_workers();
                 runtime.start_requests();
                 runtime.check_observers();
@@ -738,6 +833,7 @@ pub(crate) fn spawn() -> (Sender<Request>, Waker) {
                     runtime.receive(request, response);
                 }
                 runtime.follow_links();
+                runtime.adopt_frames();
                 runtime.run_workers();
                 runtime.start_requests();
                 runtime.check_observers();
@@ -1363,6 +1459,7 @@ impl Runtime {
     /// iframes below it, parents before children, in tree order.
     fn context_tree(&mut self) -> Vec<ContextInfo> {
         // The documents may have gained or lost iframes since they were last looked at.
+        self.adopt_frames();
         let loaded: Vec<ContextId> = self.contexts.iter().map(|c| c.info.id.clone()).collect();
         for id in &loaded {
             self.find_frames(id);
@@ -1468,20 +1565,7 @@ impl Runtime {
             if known.contains(element) {
                 continue;
             }
-            self.next_context += 1;
-            let frame = Frame {
-                id: format!("context-{}", self.next_context),
-                parent: id.to_owned(),
-                element: *element,
-            };
-            // Like Chromium, a new context is announced before it has a document.
-            self.emit(Event::ContextCreated(ContextInfo {
-                id: frame.id.clone(),
-                url: "about:blank".into(),
-                realm: None,
-                parent: Some(id.to_owned()),
-            }));
-            self.frames.push(frame);
+            self.new_frame(id, *element);
         }
         let gone: Vec<ContextId> = self
             .frames
@@ -1526,10 +1610,79 @@ impl Runtime {
         if closed.info.parent.is_none() {
             self.storage.borrow_mut().close_tab(id);
         }
+        // The document the iframe is in cannot reach the window any more.
+        if let (Some(parent), Some(element)) = (&closed.info.parent, closed.element)
+            && let Some(parent) = self.contexts.iter().find(|c| c.info.id == *parent)
+        {
+            let mut page = parent.page.borrow_mut();
+            let gone = closed.js.global();
+            if page.frame_windows.get(&element) == Some(&gone) {
+                page.frame_windows.remove(&element);
+            }
+            page.opaque_frames.remove(&element);
+        }
         if let Some((_, reply)) = closed.navigation.and_then(|navigation| navigation.waiting) {
             reply(Err(EngineError::NavigationAborted));
         }
         self.emit(Event::ContextDestroyed(closed.info));
+    }
+
+    /// Gives a context to each iframe whose window a script has asked for
+    /// (`iframe.contentWindow`) before it had one, and loads what it refers to.
+    fn adopt_frames(&mut self) {
+        loop {
+            let mut made = Vec::new();
+            for context in &self.contexts {
+                let mut page = context.page.borrow_mut();
+                for (element, js, child) in std::mem::take(&mut page.made_frames) {
+                    made.push((context.info.id.clone(), element, js, child));
+                }
+            }
+            if made.is_empty() {
+                return;
+            }
+            for (parent, element, js, page) in made {
+                // The iframe was taken out of the document and put back: the
+                // window it had is gone.
+                let old = self.contexts.iter().find(|child| {
+                    child.info.parent.as_deref() == Some(&parent) && child.element == Some(element)
+                });
+                if let Some(old) = old.map(|old| old.info.id.clone()) {
+                    self.destroy(&old, None);
+                    let window = js.global();
+                    if let Ok(parent) = self.context(&parent) {
+                        parent.page.borrow_mut().frame_windows.insert(element, window);
+                    }
+                }
+                let known = self.frames.iter().find(|f| f.parent == parent && f.element == element);
+                let id = match known {
+                    Some(frame) => frame.id.clone(),
+                    None => self.new_frame(&parent, element),
+                };
+                self.wake_with(&id, true, Some((js, page)));
+            }
+        }
+    }
+
+    /// Notes that the iframe `element` of the document of `parent` has a
+    /// context, which is not loaded, and announces it.
+    fn new_frame(&mut self, parent: &str, element: NodeId) -> ContextId {
+        self.next_context += 1;
+        let frame = Frame {
+            id: format!("context-{}", self.next_context),
+            parent: parent.to_owned(),
+            element,
+        };
+        // Like Chromium, a new context is announced before it has a document.
+        self.emit(Event::ContextCreated(ContextInfo {
+            id: frame.id.clone(),
+            url: "about:blank".into(),
+            realm: None,
+            parent: Some(parent.to_owned()),
+        }));
+        let id = frame.id.clone();
+        self.frames.push(frame);
+        id
     }
 
     /// Starts the workers scripts have made, ends the ones they have
@@ -1773,6 +1926,12 @@ impl Runtime {
     /// a document: with `load`, the one the iframe refers to, which the
     /// requests for the context then wait for.
     fn wake(&mut self, id: &str, load: bool) {
+        self.wake_with(id, load, None);
+    }
+
+    /// `made`: the realm and the page of the iframe's blank document, when a
+    /// script has asked for its window already.
+    fn wake_with(&mut self, id: &str, load: bool, made: Option<(JsContext, Rc<RefCell<Page>>)>) {
         let Some(index) = self.frames.iter().position(|frame| frame.id == id) else { return };
         let frame = self.frames.remove(index);
         let Some(parent) = self.contexts.iter().find(|c| c.info.id == frame.parent) else { return };
@@ -1780,16 +1939,20 @@ impl Runtime {
             let page = parent.page.borrow();
             (FrameSource::of(&page, frame.element), page.url.clone())
         };
+        let (js, page) = made.unwrap_or_else(|| {
+            let page = blank_child(&parent.page.borrow(), parent.js.global(), frame.element);
+            let page = Rc::new(RefCell::new(page));
+            (blank_realm(&page), page)
+        });
+        parent.page.borrow_mut().frame_windows.insert(frame.element, js.global());
         self.next_realm += 1;
+        page.borrow_mut().realm = self.next_realm;
         let info = ContextInfo {
             id: frame.id,
             url: "about:blank".into(),
             realm: Some(self.next_realm),
             parent: Some(frame.parent),
         };
-        let page =
-            Rc::new(RefCell::new(Page { document: parse_without_scripts(""), ..Page::default() }));
-        let js = realm(&page);
         self.contexts.push(BrowsingContext {
             info,
             js,
@@ -2433,6 +2596,13 @@ impl Runtime {
         let realm_id = self.next_realm;
         let (jar, top_site) = (self.jar.clone(), self.top_site(id));
         let (storage, tab) = (self.storage.clone(), self.top_context(id));
+        // The document the context's iframe is in, if it is an iframe's.
+        let embedder = self.contexts.iter().find(|c| c.info.id == id).and_then(|child| {
+            let parent = child.info.parent.as_deref()?;
+            let parent = self.contexts.iter().find(|c| c.info.id == parent)?;
+            let url = parent.page.borrow().url.clone();
+            Some((parent.info.id.clone(), child.element?, parent.js.global(), url))
+        });
         let Ok(context) = self.context(id) else { return };
         let Some(navigation) = &mut context.navigation else { return };
         let Stage::Requested(target) = &mut navigation.stage else { return };
@@ -2444,6 +2614,12 @@ impl Runtime {
         let top_site = context.info.parent.is_some().then_some(top_site);
         let realm = realm_id;
         let mut page = Page { url: target, jar, storage, tab, realm, top_site, ..Page::default() };
+        let reached =
+            embedder.as_ref().is_some_and(|(.., url)| reachable(page.url.as_ref(), url.as_ref()));
+        if reached {
+            page.embedder =
+                embedder.as_ref().map(|(_, element, window, _)| (window.clone(), *element));
+        }
         std::mem::swap(parser.document_mut(), &mut page.document);
         // The history takes the document in.
         let history = &mut context.history;
@@ -2472,6 +2648,19 @@ impl Runtime {
         context.info.url = navigation.url.clone();
         let info = navigation.info(id);
         context.show(page, realm_id);
+        let window = context.js.global();
+        if let Some((parent, element, ..)) = embedder
+            && let Some(parent) = self.contexts.iter().find(|c| c.info.id == parent)
+        {
+            let mut page = parent.page.borrow_mut();
+            if reached {
+                page.opaque_frames.remove(&element);
+                page.frame_windows.insert(element, window);
+            } else {
+                page.frame_windows.remove(&element);
+                page.opaque_frames.insert(element);
+            }
+        }
         self.emit(Event::NavigationCommitted(info));
         self.retry_parked();
         self.advance(id);
