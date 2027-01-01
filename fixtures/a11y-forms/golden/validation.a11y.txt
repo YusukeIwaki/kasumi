@@ -1,0 +1,40 @@
+RootWebArea "Constraint validation" focused
+  form
+    LabelText
+      StaticText "Email "
+      textbox "Email" value="me@example.org" required
+        StaticText "me@example.org"
+    LabelText
+      StaticText "Code "
+      textbox "Code" value="OK"
+        StaticText "OK"
+    LabelText
+      StaticText "Amount "
+      spinbutton "Amount" value="6"
+        StaticText "6"
+    checkbox "Accept" checked
+    LabelText
+      StaticText "Skipped "
+      textbox "Skipped" disabled required
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "required true true true false"
+    listitem level=1
+      ListMarker "• "
+      StaticText "checks true true true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "form false true mail,code,amount,accept"
+    listitem level=1
+      ListMarker "• "
+      StaticText "email true true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "fixed true true true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "custom Taken true false"
+    listitem level=1
+      ListMarker "• "
+      StaticText "clear true true"

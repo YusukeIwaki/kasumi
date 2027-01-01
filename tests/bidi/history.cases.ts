@@ -133,4 +133,21 @@ export const CASES: Record<string, Step[]> = {
     { reload: {} },
     { reload: { ignoreCache: true, wait: "interactive" } },
   ],
+  "leaving and showing a document": [
+    { go: "/lifecycle.html" }, { go: "/lifecycle.html?next" }, { reload: { wait: "complete" } },
+  ],
+  "fragment positions and scroll events": [
+    { go: "/scroll.html#target" }, run('location.hash = "top"'), click("jump"),
+    run("log.push(String(scrollY))"),
+  ],
+  "scroll positions belong to history entries": [
+    { go: "/scroll.html" }, run('scrollTo(0, 180); history.pushState(null, "", "?two"); scrollTo(0, 460)'),
+    { traverse: -1 }, run("log.push(String(scrollY))"), { traverse: 1 }, run("log.push(String(scrollY))"),
+    run('history.scrollRestoration = "manual"; history.back()'),
+    run('log.push(scrollY + " " + history.scrollRestoration)'), { traverse: 1 },
+    run('log.push(scrollY + " " + history.scrollRestoration)'),
+  ],
+  "returning to a different document restores its position": [
+    { go: "/scroll.html" }, run("scrollTo(0, 325)"), start, { traverse: -1 }, run("log.push(String(scrollY))"),
+  ],
 };

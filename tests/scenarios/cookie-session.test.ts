@@ -98,6 +98,29 @@ test("another context of the same browser is signed in too", async () => {
   await kasumi.bidi.send("browsingContext.close", { context: other });
 });
 
+test("a fresh browser can restore the login and origin storage", async () => {
+  const { cookies } = await kasumi.bidi.send("storage.getCookies", {});
+  await evaluate('localStorage.setItem("view", "orders")');
+  const items = await evaluate("JSON.stringify(Object.entries(localStorage))");
+  const fresh = await launchWithSession();
+  try {
+    const { bidi } = fresh;
+    const { context } = await bidi.send("browsingContext.create", { type: "tab" });
+    expect((await bidi.send("storage.getCookies", {})).cookies).toEqual([]);
+    for (const cookie of cookies) await bidi.send("storage.setCookie", { cookie });
+    await bidi.send("browsingContext.navigate", { context, url: server.origin + "/account", wait: "complete" });
+    const run = async (expression: string) =>
+      (await bidi.send("script.evaluate", { expression, target: { context }, awaitPromise: false })).result.value;
+    expect(await run("document.querySelector('strong').textContent")).toBe("mika");
+    expect(await run("document.cookie")).toBe("");
+    await run(`for (const [key, value] of ${items}) localStorage.setItem(key, value)`);
+    await bidi.send("browsingContext.reload", { context, wait: "complete" });
+    expect(await run("localStorage.view")).toBe("orders");
+  } finally {
+    await fresh.close();
+  }
+});
+
 test("signing out ends the session", async () => {
   await navigate("/account");
   const [button] = await locateByRole(kasumi.bidi, context, "button", { name: "Sign out" });

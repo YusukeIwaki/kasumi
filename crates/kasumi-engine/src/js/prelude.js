@@ -355,7 +355,7 @@
   // these are the types pages use, not all that HTML defines.
   const HANDLER_TYPES = [
     "click", "dblclick", "mousedown", "mouseup", "mousemove", "mouseover", "mouseout", "contextmenu",
-    "keydown", "keyup", "keypress", "input", "change", "submit", "reset", "focus", "blur", "load", "error", "scroll",
+    "keydown", "keyup", "keypress", "input", "change", "invalid", "visibilitychange", "submit", "reset", "focus", "blur", "load", "error", "scroll",
   ];
   for (const type of HANDLER_TYPES) {
     Object.defineProperty(EventTarget.prototype, `on${type}`, {
@@ -561,7 +561,12 @@
   // read their nodes anew when the document has changed since they last did.
   const childrenOf = (node) => ids(call("children", node[ID])).map(wrap);
   const elementsOf = (node) => childrenOf(node).filter((child) => child instanceof Element);
-  const queryAll = (node, selector) => ids(call("query", node[ID], String(selector), true)).map(wrap);
+  const selectorText = selector => {
+    const text = String(selector);
+    if (/:(?:in)?valid\b/i.test(text)) engine.syncPatterns();
+    return text;
+  };
+  const queryAll = (node, selector) => ids(call("query", node[ID], selectorText(selector), true)).map(wrap);
 
   const NODES = Symbol("nodes");
   const SET_LENGTH = Symbol("set length");
@@ -684,6 +689,9 @@
   const makeObservers = () => {
     // Registrations: { observer, node, options, transient }.
     const registrations = [];
+    const observeParser = () => {
+      if (internals.readyState === "loading") call("observeParser", registrations.some(r => r.options.childList));
+    };
     let delivering = false;
     // DOM §4.3.2 queue a mutation record: for the observers of the target, and
     // of its ancestors when they asked for the subtree.
@@ -768,10 +776,12 @@
         const existing = registrations.find((r) => r.observer === this && r.node === target && !r.transient);
         if (existing) existing.options = given;
         else registrations.push({ observer: this, node: target, options: given, transient: false });
+        observeParser();
       }
       disconnect() {
         for (let i = registrations.length - 1; i >= 0; i--) if (registrations[i].observer === this) registrations.splice(i, 1);
         this[RECORDS].length = 0;
+        observeParser();
       }
       takeRecords() {
         return this[RECORDS].splice(0);
@@ -783,11 +793,46 @@
     return { registrations, queueRecord, keepObserving, MutationObserver };
   };
 
+  // HTML §7.2.2.3. Global declarations shadow these inherited names.
+  // JSC disallows proxies in the global prototype chain. Keep only the
+  // keys here and resolve the current elements in tree order on each read.
+  const windowPrototype = Object.getPrototypeOf(globalThis);
+  let windowNames;
+  const syncWindowNames = () => {
+    const names = call("windowNames");
+    if (!names && !windowNames) return;
+    const next = new Set(names.split("\0"));
+    next.delete("");
+    if (windowNames) {
+      for (const key of windowNames) if (!next.has(key)) delete windowPrototype[key];
+    }
+    for (const key of next) {
+      if (windowNames?.has(key)) continue;
+      if (key in windowPrototype) {
+        next.delete(key);
+        continue;
+      }
+      Object.defineProperty(windowPrototype, key, {
+        configurable: true,
+        get() {
+          const read = () => ids(call("namedItems", key)).map(wrap);
+          const items = read();
+          return items.length > 1 ? liveElements(read) : items[0];
+        },
+        set(value) {
+          Object.defineProperty(this, key, { value, configurable: true, enumerable: true, writable: true });
+        },
+      });
+    }
+    windowNames = next;
+  };
   // Custom elements, once a script has asked for `customElements`.
   let customs = null;
   const attributeChanged = (element, name, oldValue) => {
     customs?.attribute(element, name, oldValue);
     if (element[ATTR_NODES]) attributeNodes.changed(element, oldValue);
+    if (/^(id|name)$/i.test(name) && element.isConnected) syncWindowNames();
+    if (name === "pattern" || (name === "value" && element.hasAttribute("pattern"))) engine.syncPatterns();
     if (name.startsWith("on")) handlerAttributeChanged(element, name.slice(2));
     // A script in the document that gets its address is prepared then.
     if (name === "src" && oldValue === null && element.localName === "script") runInserted([element]);
@@ -810,10 +855,13 @@
   const detachNow = (node) => {
     rangeApi?.removing(node);
     beforeRemoval?.(node);
-    if (!observing()) return void call("remove", node[ID]);
+    if (!observing()) {
+      if (call("remove", node[ID])) syncWindowNames();
+      return;
+    }
     const parent = node.parentNode;
     const [previousSibling, nextSibling] = [node.previousSibling, node.nextSibling];
-    call("remove", node[ID]);
+    if (call("remove", node[ID])) syncWindowNames();
     if (!parent) return;
     queueRecord(parent, { type: "childList", removedNodes: [node], previousSibling, nextSibling });
     keepObserving(parent, node);
@@ -836,7 +884,7 @@
     if (!observing()) {
       // A node that moves is first removed from where it is.
       if (rangeApi && node !== reference && !(node instanceof DocumentFragment)) rangeApi.removing(node);
-      call("insertBefore", parentId, nodeId, referenceId);
+      if (call("insertBefore", parentId, nodeId, referenceId)) syncWindowNames();
       rangeApi?.inserted(parent, added);
       return runInserted(added);
     }
@@ -846,7 +894,7 @@
     } else if (node.parentNode && node !== reference) {
       detachNow(node);
     }
-    call("insertBefore", parentId, nodeId, referenceId);
+    if (call("insertBefore", parentId, nodeId, referenceId)) syncWindowNames();
     if (added.length === 0) return;
     rangeApi?.inserted(parent, added);
     queueRecord(parent, { type: "childList", addedNodes: added, previousSibling: added[0].previousSibling, nextSibling: added.at(-1).nextSibling });
@@ -863,14 +911,16 @@
   };
   const replaceAllNow = (parent, node) => {
     const removed = childrenOf(parent);
+    let namesChanged = false;
     for (const child of removed) {
       rangeApi?.removing(child);
       beforeRemoval?.(child);
-      call("remove", child[ID]);
+      if (call("remove", child[ID])) namesChanged = true;
     }
     const added = node === null ? [] : node instanceof DocumentFragment ? childrenOf(node) : [node];
     if (beforeRemoval) for (const child of added) beforeRemoval(child);
-    if (node !== null) call("insertBefore", parent[ID], idOf(node), null);
+    if (node !== null && call("insertBefore", parent[ID], idOf(node), null)) namesChanged = true;
+    if (namesChanged) syncWindowNames();
     if (observing() && (removed.length || added.length)) {
       queueRecord(parent, { type: "childList", addedNodes: added, removedNodes: removed });
       for (const child of removed) keepObserving(parent, child);
@@ -1040,7 +1090,7 @@
     },
     querySelector: {
       value(selector) {
-        return wrap(ids(call("query", this[ID], String(selector), false))[0]);
+        return wrap(ids(call("query", this[ID], selectorText(selector), false))[0]);
       },
     },
     querySelectorAll: {
@@ -1196,6 +1246,7 @@
         customs.left(left);
         for (const child of childrenOf(this)) customs.upgradeTree(child);
       }
+      if (this.isConnected) syncWindowNames();
       if (observing() && (removed.length || this.hasChildNodes())) {
         queueRecord(this, { type: "childList", addedNodes: childrenOf(this), removedNodes: removed });
         for (const node of removed) keepObserving(this, node);
@@ -1239,7 +1290,7 @@
       this.insertAdjacentElement(position, document.createTextNode(String(text)));
     }
     matches(selector) {
-      return call("matches", this[ID], String(selector));
+      return call("matches", this[ID], selectorText(selector));
     }
     closest(selector) {
       for (let node = this; node instanceof Element; node = node.parentNode) {
@@ -1441,8 +1492,8 @@
     return boxes === "" ? [] : boxes.split(";").map((box) => box.split(",").map(Number));
   };
   // CSSOM View §6: the bounding box is the union of the boxes.
-  const boxOf = (element) => {
-    const boxes = boxesOf(element);
+  const boxOf = (element) => unionOf(boxesOf(element));
+  const unionOf = (boxes) => {
     if (boxes.length === 0) return null;
     const left = Math.min(...boxes.map((box) => box[0]));
     const top = Math.min(...boxes.map((box) => box[1]));
@@ -1535,7 +1586,7 @@
       super(key, id);
     }
     get innerText() {
-      return this.textContent;
+      return call("innerText", this[ID]) ?? this.textContent;
     }
     set innerText(value) {
       this.textContent = value;
@@ -1694,6 +1745,34 @@
   };
 
   // Form controls (HTML §4.10).
+  // HTML §4.10.21: invalid is cancelable, but canceling the event only
+  // suppresses reporting. It does not make the control valid.
+  const validate = (target, report) => {
+    const controls = target.localName === "form" ? [...target.elements] : [target];
+    engine.syncPatterns();
+    let valid = true;
+    let first = null;
+    for (const control of controls) {
+      if (!["button", "input", "textarea", "select"].includes(control.localName)) continue;
+      const flags = call("validity", control[ID]).split(" ");
+      if (!flags.includes("willValidate") || flags.includes("valid")) continue;
+      valid = false;
+      if (control.dispatchEvent(new Event("invalid", { cancelable: true }))) first ??= control;
+    }
+    if (report && first?.isConnected) first.focus();
+    return valid;
+  };
+  const validationMethods = (type) => {
+    Object.defineProperties(type.prototype, {
+      checkValidity: { configurable: true, writable: true, value() { return validate(this, false); } },
+      reportValidity: { configurable: true, writable: true, value() { return validate(this, true); } },
+    });
+    return type;
+  };
+  const flagsOf = control => {
+    if (control.hasAttribute("pattern")) engine.syncPatterns();
+    return call("validity", control[ID]).split(" ");
+  };
   const makeControl = (name) => {
     const control = [["name"], ["disabled", "boolean"], ["required", "boolean"]];
     // HTML §4.10.5.4: once written, a control's value and checkedness live apart
@@ -1706,6 +1785,7 @@
         },
         set(value) {
           call(write, this[ID], convert(value));
+          if (write === "setValue" && this.hasAttribute("pattern")) engine.syncPatterns();
         },
       });
     };
@@ -1731,10 +1811,35 @@
         return this.parentNode?.closest?.("form") ?? null;
       },
     };
-    const owned = (type) => (Object.defineProperty(type.prototype, "form", formOwner), type);
+    const owned = (type) => {
+      Object.defineProperties(type.prototype, {
+        form: formOwner,
+        willValidate: { configurable: true, get() { return flagsOf(this).includes("willValidate"); } },
+        validity: { configurable: true, get() {
+          return kept(this, "validity", () => new (interfaceOf("ValidityState"))(KEY, this));
+        } },
+        setCustomValidity: { configurable: true, writable: true, value(message) { call("customValidity", this[ID], String(message)); } },
+        validationMessage: { configurable: true, get() {
+          if (!this.willValidate || this.validity.valid) return "";
+          const custom = call("customValidity", this[ID]);
+          if (custom) return custom;
+          if (this.validity.valueMissing) {
+            if (this.localName === "select") return "Please select an item in the list.";
+            if (this.type === "checkbox") return "Please check this box if you want to proceed.";
+            if (this.type === "radio") return "Please select one of these options.";
+            return "Please fill out this field.";
+          }
+          if (this.validity.patternMismatch) return "Please match the requested format.";
+          if (this.validity.rangeUnderflow) return `Value must be greater than or equal to ${this.min}.`;
+          if (this.validity.rangeOverflow) return `Value must be less than or equal to ${this.max}.`;
+          return "Please enter a valid value.";
+        } },
+      });
+      return validationMethods(type);
+    };
     switch (name) {
       case "HTMLInputElement": {
-        const type = htmlElement(name, [...control, ["value"], ["type"], ["defaultValue", "string", "value"], ["defaultChecked", "boolean", "checked"], ["placeholder"], ["readOnly", "boolean"], ["min"], ["max"], ["step"]]);
+        const type = htmlElement(name, [...control, ["value"], ["type"], ["formNoValidate", "boolean"], ["multiple", "boolean"], ["pattern"], ["defaultValue", "string", "value"], ["defaultChecked", "boolean", "checked"], ["placeholder"], ["readOnly", "boolean"], ["min"], ["max"], ["step"]]);
         stateful(type, "value", "value", "setValue", (value) => String(value ?? ""));
         stateful(type, "checked", "checked", "setChecked", Boolean);
         selectable(type);
@@ -1749,7 +1854,7 @@
         return owned(type);
       }
       case "HTMLButtonElement":
-        return owned(htmlElement(name, [...control, ["value"], ["type"]]));
+        return owned(htmlElement(name, [...control, ["value"], ["type"], ["formNoValidate", "boolean"]]));
       case "HTMLFieldSetElement":
         return owned(htmlElement(name, [["name"], ["disabled", "boolean"]]));
       case "HTMLSelectElement": {
@@ -2279,17 +2384,20 @@
         sync(this);
       }
       get cssRules() {
+        if (opaque(this)) throw new DOMException("Failed to read the 'cssRules' property from 'CSSStyleSheet': Cannot access rules", "SecurityError");
         return (this[STATE].list ??= ruleList(() => rulesOf(this)));
       }
       get rules() {
         return this.cssRules;
       }
       insertRule(text, index = 0) {
+        if (opaque(this)) throw new DOMException("Failed to execute 'insertRule' on 'CSSStyleSheet': Cannot access StyleSheet to insertRule", "SecurityError");
         index = insert(this, rulesOf(this), text, index, "CSSStyleSheet");
         sync(this);
         return index;
       }
       deleteRule(index) {
+        if (opaque(this)) throw new DOMException("Failed to execute 'deleteRule' on 'CSSStyleSheet': Cannot access StyleSheet to deleteRule", "SecurityError");
         remove(rulesOf(this), index, "CSSStyleSheet");
         sync(this);
       }
@@ -2317,6 +2425,12 @@
         return "CSSStyleSheet";
       }
     }
+    // CSSOM §6.1 "origin-clean flag": scripts cannot see the rules of a sheet
+    // of another origin.
+    const opaque = (sheet) => {
+      const { href } = sheet[STATE];
+      return href !== null && new URL(href).origin !== new URL(document.URL).origin;
+    };
     const rulesOf = (sheet) => (sheet[STATE].rules ??= split(sheet[STATE].text).map((part) => make(sheet, part)).filter(Boolean));
     const textOf = (sheet) => (sheet[STATE].disabled ? "" : rulesOf(sheet).map((rule) => rule.cssText).join("\n"));
     // The sheets the document has adopted (CSSOM §6.2 adoptedStyleSheets).
@@ -3018,7 +3132,7 @@
       case "HTMLMetaElement":
         return htmlElement(name, [["name"], ["content"], ["httpEquiv", "string", "http-equiv"], ["media"], ["scheme"]]);
       case "HTMLLinkElement": {
-        const type = htmlElement(name, [["href", "url"], ["rel"], ["media"], ["type"]]);
+        const type = htmlElement(name, [["href", "url"], ["rel"], ["as"], ["media"], ["type"]]);
         Object.defineProperty(type.prototype, "sheet", { configurable: true, enumerable: true, get() { return (cssom ??= makeCssom()).sheetOf(this); } });
         return type;
       }
@@ -3061,7 +3175,7 @@
           submit: { configurable: true, writable: true, value() { if (this.isConnected) call("submit", this[ID], null); } },
           requestSubmit: { configurable: true, writable: true, value(submitter = null) { user().submit(this, submitter); } },
         });
-        return type;
+        return validationMethods(type);
       }
       case "HTMLLabelElement":
         return htmlElement(name, [["htmlFor", "string", "for"]]);
@@ -3237,6 +3351,29 @@
           },
           { DOM_DELTA_PIXEL: 0, DOM_DELTA_LINE: 1, DOM_DELTA_PAGE: 2 },
         );
+      case "ValidityState": {
+        const controls = new WeakMap();
+        class ValidityState {
+          constructor(key, control) {
+            if (key !== KEY) throw new TypeError("Illegal constructor");
+            controls.set(this, control);
+          }
+        }
+        for (const flag of ["valueMissing", "typeMismatch", "patternMismatch", "rangeUnderflow",
+          "rangeOverflow", "stepMismatch", "customError", "badInput", "tooLong", "tooShort", "valid"]) {
+          Object.defineProperty(ValidityState.prototype, flag, {
+            configurable: true, enumerable: true, get() { return flagsOf(controls.get(this)).includes(flag); },
+          });
+        }
+        return ValidityState;
+      }
+      case "PageTransitionEvent":
+        return class PageTransitionEvent extends Event {
+          constructor(type, init = {}) {
+            super(type, init);
+            this.persisted = Boolean(init.persisted);
+          }
+        };
       case "PopStateEvent":
         return class PopStateEvent extends Event {
           constructor(type, init = {}) {
@@ -3348,6 +3485,11 @@
     return type;
   };
   for (const name of [
+    "CSSStyleSheet",
+    "CSSRuleList",
+    "StyleSheetList",
+    "Range",
+    "Selection",
     "TreeWalker",
     "NodeIterator",
     "NodeFilter",
@@ -3404,6 +3546,8 @@
     "SVGElement",
     "MathMLElement",
     "SubmitEvent",
+    "ValidityState",
+    "PageTransitionEvent",
     "PopStateEvent",
     "WheelEvent",
     "StorageEvent",
@@ -3565,10 +3709,10 @@
     // Pages are never told that nobody is looking: their behaviour, and with
     // it the accessibility tree, stays what it would be in the foreground.
     get visibilityState() {
-      return "visible";
+      return this.hidden ? "hidden" : "visible";
     }
     get hidden() {
-      return false;
+      return internals.hidden ?? false;
     }
     get activeElement() {
       return (shown(this) ? focused() : null) ?? this.body;
@@ -4277,9 +4421,6 @@
     call("setState", serializeState(state), url === undefined || url === null || String(url) === "" ? null : String(url), replace);
     forget();
   };
-  // Documents do not scroll (there is nothing to restore), so this is only
-  // remembered.
-  let scrollRestoration = "auto";
   class History {
     get length() {
       return call("historyLength");
@@ -4288,10 +4429,10 @@
       return (historyState ??= { value: deserializeState(call("historyState")) }).value;
     }
     get scrollRestoration() {
-      return scrollRestoration;
+      return call("manualScroll") ? "manual" : "auto";
     }
     set scrollRestoration(value) {
-      if (value === "auto" || value === "manual") scrollRestoration = value;
+      if (value === "auto" || value === "manual") call("manualScroll", value === "manual");
     }
     pushState(state, unused, url) {
       setState(state, url, false);
@@ -7397,6 +7538,7 @@
     // (js/form.rs). The controls are not validated first.
     const submit = (form, submitter) => {
       if (!form || !form.isConnected) return;
+      if (!form.noValidate && !submitter?.formNoValidate && !validate(form, true)) return;
       const event = new (interfaceOf("SubmitEvent"))("submit", { bubbles: true, cancelable: true, submitter });
       if (fire(form, event)) call("submit", form[ID], submitter?.[ID] ?? null);
     };
@@ -7480,7 +7622,32 @@
       const { start, end } = selections.get(control) ?? { start: length, end: length };
       return { start: Math.min(start, length), end: Math.min(end, length) };
     };
-    const select = (control, start, end) => selections.set(control, { start: Math.min(start, end), end });
+    const select = (control, start, end, anchor = start) => selections.set(control, { start: Math.min(start, end), end, anchor });
+    // Clipboard API §8. Only a keyboard action has a private clipboard.
+    const shortcut = (control, key) => {
+      const value = call("value", control[ID]);
+      const { start, end } = selectionOf(control);
+      if (key === "a") return select(control, 0, value.length);
+      const paste = key === "v";
+      if (!paste && control.type === "password") return;
+      let text = paste ? call("clipboard") : "";
+      if (text === null) return;
+      const event = new Event(paste ? "paste" : key === "x" ? "cut" : "copy", {
+        bubbles: true, cancelable: true, composed: true,
+      });
+      const plain = type => /^(text|text\/plain)$/i.test(type);
+      event.clipboardData = {
+        getData(type) { return plain(type) ? text : ""; },
+        setData(type, data) { if (!paste && plain(type)) text = String(data); },
+        clearData() { if (!paste) text = ""; },
+        get types() { return text ? ["text/plain"] : []; },
+      };
+      const allowed = fire(control, event);
+      if (!paste && (!allowed || start !== end)) call("clipboard", allowed ? value.slice(start, end) : text);
+      if (!allowed || control.hasAttribute("readonly")) return;
+      if (paste && text) edit(control, text, true, "insertFromPaste");
+      if (key === "x" && start !== end) edit(control, "Delete", false, "deleteByCut");
+    };
     // The text controls the user has edited since they last reported a change.
     const edited = new WeakSet();
     const commit = (control) => {
@@ -7490,7 +7657,7 @@
 
     // What a key does in a text control (Input Events §5.1): beforeinput, the
     // change to the value, input.
-    const edit = (control, key, typed) => {
+    const edit = (control, key, typed, action) => {
       const multiline = control.localName === "textarea";
       const value = call("value", control[ID]);
       const { start, end } = selectionOf(control);
@@ -7498,7 +7665,7 @@
       let next = null;
       let caret = start;
       if (typed) {
-        inputType = "insertText";
+        inputType = action ?? "insertText";
         next = value.slice(0, start) + key + value.slice(end);
         caret = start + key.length;
       } else if (key === "Enter") {
@@ -7508,12 +7675,21 @@
           caret = start + 1;
         }
       } else if (key === "Backspace" || key === "Delete") {
-        inputType = key === "Backspace" ? "deleteContentBackward" : "deleteContentForward";
+        inputType = action ?? (key === "Backspace" ? "deleteContentBackward" : "deleteContentForward");
         const from = start !== end || key === "Delete" ? start : Math.max(0, start - 1);
         const to = start !== end || key === "Backspace" ? end : Math.min(value.length, end + 1);
         next = value.slice(0, from) + value.slice(to);
         caret = from;
       } else {
+        // Keep the anchor fixed while Shift moves the focus in either direction.
+        if (modifiers.shiftKey && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(key)) {
+          const anchor = Math.min(selections.get(control)?.anchor ?? start, value.length);
+          const focus = anchor === start ? end : start;
+          const next = { ArrowLeft: focus - 1, ArrowRight: focus + 1, Home: 0, End: value.length }[key];
+          const pos = Math.max(0, Math.min(value.length, next));
+          select(control, Math.min(anchor, pos), Math.max(anchor, pos), anchor);
+          return;
+        }
         // Keys that only move the caret.
         const moved = { ArrowLeft: start !== end ? start : start - 1, ArrowRight: start !== end ? end : end + 1, Home: 0, End: value.length }[key];
         if (moved !== undefined) select(control, Math.max(0, Math.min(value.length, moved)), Math.max(0, Math.min(value.length, moved)));
@@ -7524,6 +7700,7 @@
       const writable = !control.hasAttribute("readonly");
       if (allowed && writable && next !== null && next !== value) {
         call("setValue", control[ID], next);
+        if (control.hasAttribute("pattern")) engine.syncPatterns();
         select(control, caret, caret);
         edited.add(control);
         fire(control, new InputEvent("input", { bubbles: true, composed: true, inputType, data }));
@@ -7816,7 +7993,10 @@
         const link = target.localName === "a" && target.hasAttribute("href");
         // keypress is only for keys that produce characters; Chromium leaves it out for Enter on a link.
         if ((typed || (key === "Enter" && !link)) && !fire(target, keyEvent("keypress", key, code))) return;
-        if (isTextControl(target)) return edit(target, key, typed);
+        if (isTextControl(target)) {
+          if ((modifiers.ctrlKey || modifiers.metaKey) && !modifiers.altKey && /^[acxv]$/i.test(key)) return shortcut(target, key.toLowerCase());
+          return edit(target, key, typed);
+        }
         if (target.isContentEditable) return editContent(target, key, typed);
         if (key === " ") spaced = target;
         else if (key === "Enter" && (link || isButton(target))) fire(target, new PointerEvent("click", { bubbles: true, cancelable: true, composed: true, view: globalThis, ...modifiers, ...POINTER }));
@@ -7857,10 +8037,6 @@
   const runInserted = (nodes) => {
     for (const node of nodes) {
       if (!(node instanceof Element)) continue;
-      // The engine fetches the style sheet a link names, and tells the
-      // element (sheetLoaded). Links further down in what was inserted get
-      // their sheet too, but no event.
-      if (node.localName === "link" && node.isConnected) call("loadSheet", node[ID]);
       for (const script of ids(call("scripts", node[ID])).map(wrap)) {
         const type = (script.getAttribute("type") ?? "").trim().toLowerCase();
         const classic = ["", "text/javascript", "application/javascript", "module"].includes(type) && type !== "module";
@@ -8112,6 +8288,12 @@
     get: () => customElementsApi().registry,
   });
 
+  // Most pages have no transition handlers. Check body attributes as well
+  // as listeners before creating the event's interface for this realm.
+  const watchesWindow = type => {
+    materialize(windowTarget, type);
+    return listeners.get(windowTarget)?.has(type) || ("on" + type) in globalThis;
+  };
   const engine = {
     // An external script has run (`ok`), or could not be fetched.
     scriptLoaded(id, ok) {
@@ -8119,6 +8301,8 @@
     },
     // The style sheet of an inserted link is in (`ok`), or could not be fetched.
     sheetLoaded(id, ok) {
+      if (!wrappers.has(id) && call("getAttribute", id, ok ? "onload" : "onerror") === null &&
+          !listeners.has(document) && !listeners.has(windowTarget)) return;
       wrap(id).dispatchEvent(new Event(ok ? "load" : "error"));
     },
     // The parser has put a custom element into the tree and waits: its
@@ -8126,11 +8310,52 @@
     customParsed(id) {
       customs?.parsed(wrap(id));
     },
+    parserAdded() {
+      const records = ids(call("parserAdditions"));
+      if (!records.length) return;
+      syncWindowNames();
+      for (let i = 0; i < records.length; i += 4) {
+        queueRecord(wrap(records[i]), {
+          type: "childList", addedNodes: [wrap(records[i + 1])],
+          previousSibling: records[i + 2] ? wrap(records[i + 2]) : null,
+          nextSibling: records[i + 3] ? wrap(records[i + 3]) : null,
+        });
+      }
+    },
     setCurrentScript(id) {
+      if (id !== null) syncWindowNames();
       internals.currentScript = id === null ? null : wrap(id);
       if (id !== null) internals.currentScript[STARTED] = true;
     },
+    // HTML §4.2.5.3: schedule the first valid declarative refresh after load.
+    refresh() {
+      for (const meta of queryAll(document, 'meta[http-equiv="refresh" i][content]')) {
+        const match = /^\s*(\d+)(?:\.\d*)?(?:(?:\s*[,;]\s*|\s+)(?:url\s*=\s*)?(.*))?$/i.exec(meta.getAttribute("content"));
+        if (!match) continue;
+        const delay = Number(match[1]) * 1000;
+        if (!Number.isSafeInteger(delay)) continue;
+        let url = match[2]?.trim();
+        if (url && /^['"]/.test(url)) url = url.slice(1).split(url[0])[0];
+        if (url) {
+          try { url = new URL(url, locationObject.href); } catch { continue; }
+          if (!["http:", "https:"].includes(url.protocol)) continue;
+        }
+        schedule(() => url ? go(url.href, true) : locationObject.reload(), delay, false, []);
+        break;
+      }
+    },
+    // HTML §6.6.7: flush autofocus candidates once stylesheets are ready.
+    autofocus() {
+      const elements = queryAll(document, "[autofocus]");
+      if (!elements.length || focused() || document.querySelector(":target")) return;
+      const candidates = elements.filter(element =>
+        !element.closest("[inert], dialog:not([open]), [popover]") && user().isFocusable(element));
+      if (!candidates.length) return;
+      const [first] = ids(call("rendered", candidates.map(element => element[ID]).join(",")));
+      if (first !== undefined) user().moveFocus(wrap(first));
+    },
     setReadyState(state) {
+      if (state === "interactive") syncWindowNames();
       internals.readyState = state;
       document.dispatchEvent(new Event("readystatechange"));
     },
@@ -8238,6 +8463,24 @@
       resizeApi?.check();
       intersectionApi?.check();
     },
+    // HTML §7.4: a replaced document is discarded, never cached.
+    beforeUnload() {
+      if (watchesWindow("beforeunload")) windowTarget.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    },
+    pageHide() {
+      if (watchesWindow("pagehide")) {
+        windowTarget.dispatchEvent(new (interfaceOf("PageTransitionEvent"))("pagehide", { bubbles: true, cancelable: true }));
+      }
+      internals.hidden = true;
+      if (listeners.get(document)?.has("visibilitychange") || watchesWindow("visibilitychange")) {
+        document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+      }
+    },
+    pageShow() {
+      if (watchesWindow("pageshow")) {
+        windowTarget.dispatchEvent(new (interfaceOf("PageTransitionEvent"))("pageshow", { bubbles: true, cancelable: true }));
+      }
+    },
     // Another document has changed a storage area that this one shares.
     storageChanged(session, key, oldValue, newValue, url) {
       const storageArea = session ? globalThis.sessionStorage : globalThis.localStorage;
@@ -8265,6 +8508,8 @@
     nodeId(value) {
       return value instanceof Node ? value[ID] : undefined;
     },
+    // Text locators skip elements with no rendering, including hidden roots.
+    renderedText: node => node instanceof HTMLElement ? call("innerText", node[ID]) : null,
     // The elements among `starts` and their descendants that the accessibility
     // tree shows with this role and name (null: any), in tree order.
     accessible(starts, role, name) {

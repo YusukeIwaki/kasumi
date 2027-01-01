@@ -1,0 +1,25 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Dynamic stylesheets</title>
+<style id="theme">#message { text-transform: uppercase; }</style>
+<p id="message">welcome</p><p id="removed">Removed</p>
+<ul id="log"></ul><script src="/log.js"></script>
+<script>
+const sheet = theme.sheet;
+log("sheets", [document.styleSheets.length, document.styleSheets.item(0) === sheet, sheet.ownerNode === theme]);
+const rules = sheet.cssRules;
+log("initial", [rules.length, rules[0].selectorText, rules[0].cssText]);
+log("index", sheet.insertRule("#message { display: none }", 1));
+log("insert", [rules.length, getComputedStyle(message).display]);
+sheet.deleteRule(1);
+log("delete", [rules.length, getComputedStyle(message).display]);
+attempt("index error", () => sheet.deleteRule(4));
+const extra = new CSSStyleSheet();
+extra.replaceSync("#removed { display: none; }");
+document.adoptedStyleSheets = [extra];
+log("adopt", [document.adoptedStyleSheets[0] === extra, getComputedStyle(removed).display]);
+extra.replaceSync("#removed { display: block; }");
+log("replace", getComputedStyle(removed).display);
+extra.insertRule("#removed { display: none; }", 1);
+log("end", [extra.cssRules.length, getComputedStyle(removed).display, document.styleSheets.length]);
+</script>

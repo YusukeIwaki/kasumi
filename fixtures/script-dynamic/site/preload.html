@@ -1,0 +1,14 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Preload</title>
+<script>
+const events = [];
+let finish;
+const done = new Promise(resolve => finish = resolve);
+function ready(link) {
+  events.push(link.rel);
+  if (link.rel === "preload") link.rel = "stylesheet";
+  else finish(events.join());
+}
+</script>
+<link rel="preload" as="style" href="/sheet.css?name=pre" onload="ready(this)">

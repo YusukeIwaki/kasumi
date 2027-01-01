@@ -41,6 +41,7 @@ type Notify = Arc<dyn Fn(Notice) -> bool + Send + Sync>;
 /// The BiDi state of one client connection.
 pub struct Session {
     engine: Engine,
+    clipboard: kasumi_engine::Clipboard,
     notify: Notify,
     active: bool,
     subscriptions: Vec<Subscription>,
@@ -66,6 +67,7 @@ impl Session {
             engine,
             notify,
             active: false,
+            clipboard: Default::default(),
             subscriptions: Vec::new(),
             next_subscription: 0,
             close_browser: false,

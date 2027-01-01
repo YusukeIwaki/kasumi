@@ -25,4 +25,11 @@ export const CASES: Record<string, string> = {
   "form.submit()": `document.getElementById("scripted").submit()`,
   "form.requestSubmit(button)": `document.getElementById("post").requestSubmit(document.getElementById("post-other"))`,
   "form.submit() is not stopped by a submit listener": `document.getElementById("cancelled").submit()`,
+  "required stops submission and fires invalid": `const field = document.querySelector("#get [name=empty]");
+    field.required = true; field.oninvalid = () => document.title = "Invalid"; document.getElementById("get-submit").click()`,
+  "custom validity stops requestSubmit": `document.querySelector("#get input").setCustomValidity("taken"); document.getElementById("get").requestSubmit()`,
+  "novalidate bypasses validation": `const form = document.getElementById("get");
+    form.querySelector("[name=empty]").required = true; form.noValidate = true; form.requestSubmit()`,
+  "formnovalidate bypasses validation": `document.querySelector("#get [name=empty]").required = true;
+    const button = document.getElementById("get-submit"); button.formNoValidate = true; button.click()`,
 };

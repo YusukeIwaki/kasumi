@@ -1,0 +1,32 @@
+RootWebArea "Rendered text" focused
+  StaticText "hello"
+  StaticText "next"
+  StaticText "line"
+  StaticText "last"
+  StaticText "start"
+  paragraph
+    StaticText "one"
+  paragraph
+    StaticText "two"
+  StaticText "end"
+  StaticText "MIXED"
+  StaticText "a   b\nc"
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "source: \"hello world\\nnext\\nline\\nlast\""
+    listitem level=1
+      ListMarker "• "
+      StaticText "paragraphs: \"start\\n\\none\\n\\ntwo\\n\\nend\\n\\n\""
+    listitem level=1
+      ListMarker "• "
+      StaticText "styles: \"MIXED\\na b\\nc\""
+    listitem level=1
+      ListMarker "• "
+      StaticText "hidden directly: secret"
+    listitem level=1
+      ListMarker "• "
+      StaticText "detached: \" detached \""
+    listitem level=1
+      ListMarker "• "
+      StaticText "changed: \"hello\\nnext\\nline\\nlast\""

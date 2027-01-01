@@ -200,3 +200,54 @@ test("MessageChannel queues cloned messages until start and supports replies", a
   });
   expect(result.result.value).toBe("start,1,true,true,true,microtask,2,true,true,true,reply");
 });
+
+test("named properties follow the connected tree and stay in their own realm", async () => {
+  const other = await kasumi.bidi.send("browsingContext.create", { type: "tab" });
+  await evaluate('document.body.innerHTML = \'<div><form name="payment"></form></div>\'');
+  expect((await evaluate("payment.tagName")).result.value).toBe("FORM");
+  expect((await evaluate("'payment' in window", other.context)).result.value).toBe(false);
+  await evaluate("window.container = payment.parentNode; container.remove()");
+  expect((await evaluate("'payment' in window")).result.value).toBe(false);
+  await evaluate("document.body.append(container)");
+  expect((await evaluate("payment.tagName")).result.value).toBe("FORM");
+  expect((await evaluate("({}).payment")).result.type).toBe("undefined");
+});
+
+test("autofocus skips hidden and disabled controls and respects prior focus", async () => {
+  const server = await serveFixture("agent-snapshot");
+  try {
+    for (const [path, expected] of [["/autofocus.html", "ready"], ["/autofocus.html?focus", "prior"]]) {
+      await kasumi.bidi.send("browsingContext.navigate", {
+        context, url: server.origin + path, wait: "complete",
+      });
+      expect((await evaluate("document.activeElement.id")).result.value).toBe(expected);
+    }
+  } finally {
+    await server.stop();
+  }
+});
+
+// Recorded in Chromium. The parser pauses for the second script, then resumes.
+test("MutationObserver sees parser additions before the next script and at EOF", async () => {
+  const server = await serveFixture("js-dom");
+  try {
+    await kasumi.bidi.send("browsingContext.navigate", {
+      context, url: server.origin + "/parser-observer.html", wait: "complete",
+    });
+    expect((await evaluate("before")).result.value).toBe(8);
+    expect(JSON.parse((await evaluate("JSON.stringify(seen)")).result.value)).toEqual([
+      ["HTML", "BODY", "HEAD", null],
+      ["BODY", "MAIN", null, null],
+      ["MAIN", "B", null, null],
+      ["B", "#text", null, null],
+      ["MAIN", "I", "B", null],
+      ["I", "#text", null, null],
+      ["BODY", "SCRIPT", "MAIN", null],
+      ["SCRIPT", "#text", null, null],
+      ["BODY", "FOOTER", "SCRIPT", null],
+      ["FOOTER", "#text", null, null],
+    ]);
+  } finally {
+    await server.stop();
+  }
+});

@@ -261,8 +261,9 @@
         found.push(...withText([...node.children], locator, depth));
         continue;
       }
-      if (typeof node.innerText !== "string") continue;
-      const text = fold(node.innerText);
+      const rendered = kasumi.renderedText(node);
+      if (rendered === null) continue;
+      const text = fold(rendered);
       if (!text.includes(fold(locator.value))) continue;
       const children = [...node.children];
       const below =

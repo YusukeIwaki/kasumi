@@ -8,6 +8,6 @@
     { "name": "names", "path": "/names.html", "a11y": "pass", "image": "failing", "snapshot": "pass" },
     { "name": "images", "path": "/images.html", "a11y": "pass", "image": "failing", "snapshot": "pass" },
     { "name": "hidden", "path": "/hidden.html", "a11y": "pass", "image": "pass", "snapshot": "pass" },
-    { "name": "states", "path": "/states.html", "a11y": "failing", "image": "pass", "snapshot": "failing" }
+    { "name": "states", "path": "/states.html", "a11y": "pass", "image": "pass", "snapshot": "pass" }
   ]
 }

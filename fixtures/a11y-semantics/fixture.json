@@ -34,6 +34,13 @@
       "path": "/editable.html",
       "a11y": "pass",
       "image": "pass"
+    },
+    {
+      "name": "interaction",
+      "path": "/interaction.html",
+      "a11y": "pass",
+      "image": "pass",
+      "snapshot": "pass"
     }
   ]
 }

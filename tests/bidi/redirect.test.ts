@@ -70,3 +70,21 @@ test("a redirect to something that is not http fails the navigation", async () =
 
   expect(events()).toEqual(["navigationStarted /elsewhere", "navigationFailed /elsewhere"]);
 });
+
+const lifecycle = (path: string) =>
+  ["navigationStarted", "navigationCommitted", "domContentLoaded", "load"].map(name => name + " " + path);
+
+test("meta refresh navigates after load to a quoted relative URL", async () => {
+  await navigate("/refresh.html");
+  for (let i = 0; i < 100 && events().at(-1) !== "load /landing.html"; i++) await Bun.sleep(10);
+  expect(events()).toEqual([...lifecycle("/refresh.html"), ...lifecycle("/landing.html")]);
+});
+
+test("meta refresh without a URL reloads after the delay", async () => {
+  await navigate("/reload.html");
+  const count = () => events().filter(s => s === "load /reload.html").length;
+  await Bun.sleep(250);
+  expect(count()).toBe(1);
+  for (let i = 0; i < 150 && count() < 2; i++) await Bun.sleep(10);
+  expect(events()).toEqual([...lifecycle("/reload.html"), ...lifecycle("/reload.html")]);
+});

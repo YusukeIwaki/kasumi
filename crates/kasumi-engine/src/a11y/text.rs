@@ -18,7 +18,7 @@ const ATOMIC_INLINE: &[&str] = &[
 
 /// The rendered, visible text of each text node, indexed by [`NodeId::index`],
 /// and of each piece of generated content.
-pub(super) struct RenderedText {
+pub(crate) struct RenderedText {
     nodes: Vec<Option<Rendered>>,
     generated: HashMap<(usize, PseudoElement, usize), Rendered>,
 }
@@ -37,6 +37,77 @@ struct Rendered {
 }
 
 impl RenderedText {
+    /// Render once per revision, keeping whitespace at inline boundaries in
+    /// the context of the whole document even when a single span is read.
+    pub(crate) fn for_document(document: &Document, styles: &Styles) -> Self {
+        let root = document.child_element(Document::ROOT, "html").unwrap_or(Document::ROOT);
+        render(document, styles, root)
+    }
+
+    /// HTML §3.2.7: rendered text collection steps. Adjacent required
+    /// breaks combine by maximum; literal breaks from br and pre do not.
+    /// None tells the DOM getter to fall back to textContent.
+    pub(crate) fn inner_text(
+        &self,
+        document: &Document,
+        styles: &Styles,
+        id: NodeId,
+    ) -> Option<String> {
+        let mut ancestor = Some(id);
+        while let Some(node) = ancestor {
+            if styles.get(node)?.display == Display::None {
+                return None;
+            }
+            ancestor = document.parent_element(node);
+        }
+        let mut output = String::new();
+        let mut pending = 0;
+        self.collect(document, styles, id, &mut output, &mut pending);
+        Some(output)
+    }
+
+    fn collect(
+        &self,
+        document: &Document,
+        styles: &Styles,
+        parent: NodeId,
+        output: &mut String,
+        pending: &mut usize,
+    ) {
+        for &child in &document.node(parent).children {
+            let mut append = |text: &str| {
+                if !output.is_empty() {
+                    output.extend(std::iter::repeat_n('\n', *pending));
+                }
+                *pending = 0;
+                output.push_str(text);
+            };
+            if let Some(text) = self.get(child) {
+                append(text);
+                continue;
+            }
+            let Some(element) = document.element(child) else { continue };
+            let Some(style) = styles.get(child) else { continue };
+            if style.display == Display::None {
+                continue;
+            }
+            if element.is_html("br") && style.visible {
+                append("\n");
+                continue;
+            }
+            let breaks = if !style.visible || style.display == Display::Contents {
+                0
+            } else if element.is_html("p") {
+                2
+            } else {
+                usize::from(!style.display.is_inline_level())
+            };
+            *pending = (*pending).max(breaks);
+            self.collect(document, styles, child, output, pending);
+            *pending = (*pending).max(breaks);
+        }
+    }
+
     /// The text as laid out.
     pub fn get(&self, node: NodeId) -> Option<&str> {
         self.nodes.get(node.index())?.as_ref().map(|rendered| rendered.text.as_str())

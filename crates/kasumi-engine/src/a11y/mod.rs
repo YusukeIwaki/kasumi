@@ -4,14 +4,15 @@
 //! Core-AAM where they agree with Chromium, and Chromium where they differ.
 
 mod controls;
-pub(crate) use controls::{range_value, sanitized};
+pub(crate) use controls::{input_type, is_date_like, range_value, sanitized};
 mod mathml;
 mod name;
 mod roles;
 mod svg;
 mod text;
+pub(crate) use text::RenderedText;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use crate::css::PseudoElement;
 use crate::dom::{Document, Element, Namespace, NodeData, NodeId};
@@ -67,15 +68,7 @@ impl AxNode {
 }
 
 /// `focused`: the element that has the focus, if one has.
-/// `mismatched`: the inputs whose value does not match their `pattern`, by
-/// [`NodeId::index`]. Regular expressions are the script engine's business,
-/// so the caller has them evaluated there.
-pub(crate) fn build(
-    document: &Document,
-    styles: &Styles,
-    focused: Option<NodeId>,
-    mismatched: &HashSet<usize>,
-) -> AxNode {
+pub(crate) fn build(document: &Document, styles: &Styles, focused: Option<NodeId>) -> AxNode {
     let html = document.child_element(Document::ROOT, "html");
     let title = html
         .and_then(|html| document.child_element(html, "head"))
@@ -97,7 +90,7 @@ pub(crate) fn build(
     if let Some(body) = html.and_then(|html| document.child_element(html, "body")) {
         let text = text::render(document, styles, body);
         let (owner, owned) = ownership(document);
-        let builder = Builder { document, styles, text, focused, owner, owned, mismatched };
+        let builder = Builder { document, styles, text, focused, owner, owned };
         root.children = builder.node(body, &Context::default());
     }
     root
@@ -129,6 +122,8 @@ struct Context {
     /// The number of enclosing lists.
     list_depth: i64,
     table: Table,
+    /// HTML §6.8: the inherited contenteditable mode, as exposed by CDP.
+    editable: Option<&'static str>,
     /// Inside a disabled fieldset.
     disabled: bool,
     /// Whether the fieldset around is itself inside a disabled one: what
@@ -152,7 +147,6 @@ struct Builder<'a> {
     owner: HashMap<usize, NodeId>,
     /// `aria-owns`: what an element owns, in the order it lists them.
     owned: HashMap<usize, Vec<NodeId>>,
-    mismatched: &'a HashSet<usize>,
 }
 
 /// The valid `aria-owns` relations of the document (ARIA §6.6.24): an owned
@@ -256,7 +250,8 @@ impl Builder<'_> {
             let mut ancestor = self.document.parent_element(*owned);
             let mut displayed = true;
             while let Some(node) = ancestor {
-                displayed &= self.display(node) != Display::None;
+                displayed &= self.display(node) != Display::None
+                    && !self.document.element(node).is_some_and(|e| e.attribute("inert").is_some());
                 ancestor = self.document.parent_element(node);
             }
             if displayed {
@@ -297,7 +292,12 @@ impl Builder<'_> {
             }
             NodeData::Text(_) => {
                 let text = if context.fallback { self.text.get(id) } else { self.text.exposed(id) };
-                return text.map(|text| AxNode::named("StaticText", text)).into_iter().collect();
+                let Some(text) = text else { return Vec::new() };
+                let mut node = AxNode::named("StaticText", text);
+                if let Some(mode) = context.editable {
+                    node.properties.push(("editable", AxProperty::Text(mode)));
+                }
+                return vec![node];
             }
             NodeData::Element(element) => element,
             _ => return Vec::new(),
@@ -305,7 +305,10 @@ impl Builder<'_> {
         let Some(style) = self.styles.get(id) else {
             return Vec::new();
         };
-        if style.display == Display::None || element.attribute("aria-hidden") == Some("true") {
+        if style.display == Display::None
+            || element.attribute("inert").is_some()
+            || element.attribute("aria-hidden") == Some("true")
+        {
             return Vec::new();
         }
         if !style.visible {
@@ -320,6 +323,15 @@ impl Builder<'_> {
         }
 
         let mut context = *context;
+        if let Some(value) = element.attribute("contenteditable") {
+            if value.is_empty() || value.eq_ignore_ascii_case("true") {
+                context.editable = Some("richtext");
+            } else if value.eq_ignore_ascii_case("plaintext-only") {
+                context.editable = Some("plaintext");
+            } else if value.eq_ignore_ascii_case("false") {
+                context.editable = None;
+            }
+        }
         if element.name == "fieldset" {
             context.disabled_outside = context.disabled;
             context.disabled |= element.attribute("disabled").is_some();

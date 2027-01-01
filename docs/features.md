@@ -67,10 +67,10 @@ kasumi は、AI エージェントが大量のページを同時に読んで操�
 
 | 段 | ねらい | issue |
 | --- | --- | --- |
-| 1. 開ける | 普通のサイトが、壊れずに最後まで読み込まれる。ここが無いと何も始まらない | #20(ES modules)、#22、#28、#129(Shadow DOM)、#103、#105、#190、#206、#148、#124、#50、#96、#62、#101 ❓、#102 ❓、#123 ❓、#140 ❓、#141 ❓、#147 ❓ |
-| 2. 読める | エージェントが、少ないトークンで正しくページを読める | #191・#192・#193・#194(スナップショットの残り)、#196、#177(落ち着くまで待つ)、#53、#180 ❓(本文の取り出し)、#85 ❓、#86、#139、#59、#54、#109 |
-| 3. 操作できる | エージェントが、利用者と同じことを ref でできる | #176(ref で操作)、#195(`autofocus`)、#149(`select`)、#60(ホバー)、#144(`dialog` など)、#132 ❓(トランジションの完了)、#145、#142、#150、#154、#155、#156、#159、#160、#151、#174、#67、#136、#212(`contenteditable` の残り)、#153 ❓、#170、#171、#172、#189、#40、#41 |
-| 4. 多数を、状態を持って | 300 コンテキストを別々のログインで、止まらずに動かす | #157(ユーザーコンテキスト)、#158、#169、#125(HTTP キャッシュ)、#52、#69、#35、#126、#31、#32 |
+| 1. 開ける | 普通のサイトが、壊れずに最後まで読み込まれる。ここが無いと何も始まらない | #20(ES modules)、#22、#28、#129(Shadow DOM)、#190、#206、#148、#124、#50、#96、#101 ❓、#102 ❓、#123 ❓、#140 ❓、#141 ❓、#147 ❓ |
+| 2. 読める | エージェントが、少ないトークンで正しくページを読める | #191・#192・#193・#194(スナップショットの残り)、#196、#177(落ち着くまで待つ)、#53、#180 ❓(本文の取り出し)、#85 ❓、#86、#54、#109 |
+| 3. 操作できる | エージェントが、利用者と同じことを ref でできる | #176(ref で操作)、#149(`select`)、#60(ホバー)、#144(`dialog` など)、#132 ❓(トランジションの完了)、#145、#150、#154、#159、#160、#67、#136、#212(`contenteditable` の残り)、#153 ❓、#170、#171、#172、#189、#40、#41 |
+| 4. 多数を、状態を持って | 300 コンテキストを別々のログインで、止まらずに動かす | #157(ユーザーコンテキスト)、#169、#125(HTTP キャッシュ)、#52、#69、#35、#126、#31、#32 |
 | 5. つなぐ | BiDi 以外の入口と、組み込み | #178(MCP)、#181 ❓(WebMCP)、#33、#3 ❓、#168 ❓ |
 | 6. 見た目 | スクリーンショットを撮られたときの絵を Chromium に近づける。スナップショットには現れないので後回し | #179 ❓(見られるまで読み込まない)、#15(画像)、#137、#138、#133 ❓、#131、#130、#135、#108、#173、#182、#65 ❓、#97、#64、#161 ❓ |
 | 7. 既存のクライアント | Playwright や Puppeteer が BiDi でそのまま繋がる。エージェントとは別の入口を作るので急がない | #167、#163、#164、#165、#166、#162、#34、#39、#46 |
@@ -90,7 +90,7 @@ kasumi が本当に作りたい部分。どの行もエンジンの機能とし�
 | --- | --- | --- |
 | Chromium と同じアクセシビリティツリー(土台) | ✅ | 「6. アクセシビリティツリー」。`kasumi:accessibility.getTree` |
 | ツリーのロールと名前で要素を探す | ✅ | `browsingContext.locateNodes` の `accessibility` |
-| ref を振って削いだスナップショット | 🟡 | `kasumi:agent.snapshot`。Playwright の ARIA スナップショット(AI モード)と同じ形で、143 ページ中 125 ページが Playwright と一致。残り: 読み込んでいない画像の箱 #191、SVG と MathML の箱 #192、表の CSS などの箱 #193、iframe の中身 #194 |
+| ref を振って削いだスナップショット | 🟡 | `kasumi:agent.snapshot`。Playwright の ARIA スナップショット(AI モード)と同じ形で、150 ページ中 133 ページが Playwright と一致。残り: 読み込んでいない画像の箱 #191、SVG と MathML の箱 #192、表の CSS などの箱 #193、iframe の中身 #194 |
 | ref で操作する(クリック、入力、選択、ホバー) | ⬜ | #176 |
 | 操作のあと、落ち着くまで待って、変わったところを返す | ⬜ | #177。今は BiDi の `load` まで。`network.*` のイベントは #53 |
 | 本文をテキスト / Markdown で取り出す | ❓ | #180 |
@@ -216,7 +216,7 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | `details` / `dialog`、MathML、SVG、`canvas`、iframe | 🟡 | iframe の中身は子コンテキストのツリー。並んだ iframe や canvas の間の空白が `StaticText " "` として出る(#210) |
 | メディア要素のコントロール、SVG の `use` | ⬜ | #86 |
 | `haspopup` / `current` / 説明(`description`)/ `activedescendant` | ❓ | #85。ゴールデンの形式の変更 |
-| `inert`、`popover`、`contenteditable` | 🟡 | `contenteditable` はある(編集できる要素は中身が値になり、テキストボックスは複数行)。`inert` と `popover` は #139 |
+| `inert`、`popover`、`contenteditable` | ✅ | 不活性な部分木と閉じたポップオーバーを除外し、編集可能な要素の状態を返す(編集できる要素は中身が値になり、テキストボックスは複数行) |
 | Shadow DOM をまたぐツリー、スロット | ⬜ | #129 |
 | `aria-live` の通知(変化のイベント) | ➖ | ツリーを取り直せば分かる。canvas に描くアプリ(表計算、文書エディタ)の中身は、選んでいるセルや行が普通の部品(名前ボックス、数式バー)と `aria-live` の文として DOM に出るので、ツリーを取り直して読む。エンジンは canvas の中身を読む仕組みを足さない(仮決定) |
 | OS のアクセシビリティ API、スクリーンリーダーとの接続 | ➖ | |
@@ -251,11 +251,11 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | 検索(`querySelector(All)`、`getElementBy*`、`closest`、`matches`) | ✅ | |
 | ライブなコレクション(`NodeList` / `HTMLCollection`) | ✅ | |
 | `classList`、`dataset`、`style`、反映属性、要素ごとのインターフェース | ✅ | 使われたときに作る。`new Image()` あり(画像は取得しない)。`document.implementation` が作る文書は、表示されない文書(スクリプトは走らず、何も読み込まない)。`adoptNode` / `importNode` あり |
-| イベント(`addEventListener`、伝播、`CustomEvent`、`on*` 属性) | 🟡 | キーボード・マウス・ポインタの `getModifierState` に対応。`passive` オプションあり(`window`・`document`・ルート要素・`body` の `wheel` / `touchstart` / `touchmove` は既定で passive)。パーサが置いた `link` の `load` / `error`(#105) |
-| `MutationObserver` | 🟡 | パーサが足したノードは見えない(#103) |
+| イベント(`addEventListener`、伝播、`CustomEvent`、`on*` 属性) | ✅ | キーボード・マウス・ポインタの `getModifierState` に対応。`passive` オプションあり(`window`・`document`・ルート要素・`body` の `wheel` / `touchstart` / `touchmove` は既定で passive)。スタイルシートの `link` は HTML、動的挿入、`href` / `rel` の変更で `load` / `error` を送る |
+| `MutationObserver` | ✅ | 読み込み中にパーサが追加したノードも通知する |
 | `IntersectionObserver`、`ResizeObserver` | ✅ | 監視している対象がある文書だけ、変わったときにレイアウトして調べる |
-| レイアウトの参照(`getBoundingClientRect`、`offset*`、`getComputedStyle`) | 🟡 | 算出しているプロパティだけ。`innerText` は `textContent` と同じ(#59) |
-| フォームの API(`value`、`checked`、`select` の状態、`FormData`、`requestSubmit`) | 🟡 | 検証(`checkValidity`、`required` による送信の中止。#142) |
+| レイアウトの参照(`getBoundingClientRect`、`offset*`、`getComputedStyle`) | ✅ | `getComputedStyle` は算出しているプロパティだけ。`innerText` は表示に応じた空白と改行を返す |
+| フォームの API(`value`、`checked`、`select` の状態、`FormData`、`requestSubmit`) | ✅ | `validity`、`checkValidity` / `reportValidity`、`setCustomValidity`、送信前の検証と `invalid` イベント。`:valid` / `:invalid` / `:required` / `:optional` にも対応 |
 | `fetch`(CORS、ストリーミング)、`Headers` / `Request` / `Response`、`AbortController` | ✅ | |
 | `XMLHttpRequest` | 🟡 | 同期と `responseXML` は無い |
 | Streams | 🟡 | 読む側だけ。書く側と変換は #96 |
@@ -266,8 +266,8 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | `document.cookie` | ✅ | |
 | `localStorage` / `sessionStorage` | ✅ | 「11. ストレージと状態」 |
 | Shadow DOM(`attachShadow`、スロット)、カスタム要素(`customElements`) | 🟡 | カスタム要素はある(`define` / `get` / `getName` / `whenDefined` / `upgrade`、`connectedCallback` / `disconnectedCallback` / `attributeChangedCallback`、パーサ・`createElement`・`new`・マークアップの挿入での昇格)。Shadow DOM、`extends`、`ElementInternals`、`adoptedCallback`、`:defined` は #129 |
-| `Range`、`Selection`、`TreeWalker` / `NodeIterator` | ✅ | 選択は文書に 1 つで、スクリプトから作る・読む。キーやマウスで選ぶのは #151。一部だけ範囲に入ったテキストの箱は、字幅が同じとみなして行の箱を按分する |
-| `window` の名前付きアクセス | ⬜ | #62 |
+| `Range`、`Selection`、`TreeWalker` / `NodeIterator` | ✅ | 選択は文書に 1 つで、スクリプトから作る・読む。テキスト入力欄の中をキーで選ぶこともできる。一部だけ範囲に入ったテキストの箱は、字幅が同じとみなして行の箱を按分する |
+| `window` の名前付きアクセス | ✅ | `id` と一部の要素の `name` で引ける。重複はライブな `HTMLCollection`。子フレームの Window は #159 |
 | `dialog` の `showModal()`、`popover`、`details` の開閉 | ⬜ | #144。a11y のロールはあるが、開閉の API と既定の動作が無い |
 | `alert` / `confirm` / `prompt` | ⬜ | #145。BiDi の `browsingContext.userPromptOpened` / `handleUserPrompt` と一緒に |
 | `crypto.getRandomValues` / `randomUUID` | ✅ | OS の乱数を使う。`randomUUID` は HTTPS とローカルの信頼できる URL で利用できる |
@@ -284,13 +284,13 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | クリック(`pointerdown` → `click` の列、当たり判定、既定の動作) | ✅ | ビューポートの外もクリックできる |
 | チェックボックス、ラジオボタン、`label`、リンク、ボタン | ✅ | |
 | キー入力(イベントの列、文字の入力、カレット、Backspace / Delete / 矢印) | ✅ | 記号キーの `keyCode` は 0 |
-| フォーカスと Tab の移動 | 🟡 | `autofocus` は #195 |
+| フォーカスと Tab の移動 | ✅ | 読み込み時の `autofocus` に対応 |
 | Enter / スペースの既定の動作、暗黙のフォーム送信 | 🟡 | 一部の暗黙の送信が無い |
 | `select` の操作(クリックで開く、キーで選ぶ) | ⬜ | #149。今はスクリプトで選ぶしかない |
 | ポインタの移動、ホバー、右クリック、ダブルクリック | ⬜ | #60。ホバーで開くメニューの前提 |
 | ホイール | ✅ | `wheel` イベントを送り、キャンセルされなければ文書をスクロールする。ビューポートの外の点でも受け付ける(クリックと同じ) |
 | ファイルの選択(`input.setFiles`) | ⬜ | #150 |
-| 範囲選択、コピーと貼り付け | ⬜ | #151 |
+| 範囲選択、コピーと貼り付け | ✅ | テキスト入力欄の Shift + 左右、Ctrl / Cmd + A・C・X・V。プレーンテキストをセッション内で共有 |
 | `contenteditable` への入力 | 🟡 | `beforeinput` → 文字の挿入・削除、Enter での段落分け → `input`(仮決定: 書式と `execCommand` は持たない)。`contentEditable` / `isContentEditable`。ブロックの結合、上下の矢印、単語単位の操作は #212 |
 | ドラッグ&ドロップ | ❓ | #153 |
 | IME の変換、タッチ、ペン | ➖ | 文字は確定した形で入れる。タッチは Android の組み込みで必要になったら見直す |
@@ -302,10 +302,10 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | リンク、`location` への代入、`location.replace` | ✅ | |
 | フォームの送信(GET / POST、3 つの符号化、`formaction` など) | 🟡 | ファイル、送信前の検証、`target` は無い |
 | セッション履歴(`pushState` / `replaceState`、`popstate`、`hashchange`、戻る・進む・再読み込み) | ✅ | 戻る・進むは取り直す(bfcache は持たない) |
-| フラグメントへの移動、`:target` | 🟡 | その位置へのスクロールと、履歴の移動でのスクロール位置の復元(#174) |
+| フラグメントへの移動、`:target` | ✅ | 初回の表示・リンク・`location.hash` で対象へスクロール。戻る・進むときは履歴ごとの `history.scrollRestoration` に従う |
 | `target="_blank"`、`window.open` | ⬜ | #154。新しいコンテキストを作って `contextCreated` を送る |
-| `<meta http-equiv="refresh">` | ⬜ | #155 |
-| `pageshow` / `pagehide` / `beforeunload` | ⬜ | #156 |
+| `<meta http-equiv="refresh">` | ✅ | 読み込み後、指定秒数で再読み込みまたは別 URL へ遷移 |
+| `pageshow` / `pagehide` / `beforeunload` / `visibilitychange` | ✅ | 文書を入れ替えるときに通知。`persisted` は常に false |
 | Navigation API(`window.navigation`) | ➖ | 機能を確かめてから使われる(原則 6) |
 | bfcache、プリレンダリング、Speculation Rules | ➖ | |
 
@@ -316,7 +316,7 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | cookie の入れ物(エンジンに 1 つ、動いている間だけ) | ✅ | |
 | Web Storage | ✅ | メモリ上だけ。エンジンが動いている間のもの |
 | ユーザーコンテキスト(cookie とストレージを分けた入れ物) | ⬜ | #157。300 コンテキストを別々のログインで使うための前提 |
-| 状態の保存と復元(cookie とストレージを書き出す・読み込む) | ⬜ | #158。BiDi の `storage` で足りるかを確かめる |
+| 状態の保存と復元(cookie とストレージを書き出す・読み込む) | ✅ | `storage.getCookies` / `setCookie` と `script.evaluate` で別プロセスにログイン状態と `localStorage` を復元 |
 | ディスクへの永続化 | ➖ | 状態はクライアントが持つ |
 
 ## 12. フレーム

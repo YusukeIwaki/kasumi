@@ -1,0 +1,26 @@
+RootWebArea "Named access" focused
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "id: [\"P\",true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "names: [\"FORM\",\"IMG\",\"undefined\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "precedence: [true,42,\"function\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "duplicates: [true,\"SPAN\",\"B\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "live: [1,\"B\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "rename: [\"undefined\",\"P\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "assignment: override"
+    listitem level=1
+      ListMarker "• "
+      StaticText "delete: P"

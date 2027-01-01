@@ -1,5 +1,5 @@
 {
-  "chromium": "Chrome/159.0.8154.112/@320e043c27115e490236803d38a3bac84239eff5",
+  "chromium": "Chrome/156.0.8078.79/@a21ce95c24ce3964416f09ae1862f53f319eb4d0",
   "cases": [
     {
       "name": "pushState adds an entry, back and forward move between them",
@@ -1680,6 +1680,344 @@
             "domContentLoaded /index.html?reload#here n4",
             "load /index.html?reload#here n4"
           ]
+        }
+      ]
+    },
+    {
+      "name": "leaving and showing a document",
+      "steps": [
+        {
+          "answer": {
+            "navigation": "n1",
+            "url": "/lifecycle.html"
+          },
+          "url": "/lifecycle.html",
+          "title": "Lifecycle",
+          "length": 2,
+          "state": null,
+          "log": [
+            "load::visible:false",
+            "pageshow:false:visible:false"
+          ],
+          "events": [
+            "navigationStarted /lifecycle.html n1",
+            "navigationCommitted /lifecycle.html n1",
+            "domContentLoaded /lifecycle.html n1",
+            "load /lifecycle.html n1"
+          ]
+        },
+        {
+          "answer": {
+            "navigation": "n2",
+            "url": "/lifecycle.html?next"
+          },
+          "url": "/lifecycle.html?next",
+          "title": "Lifecycle",
+          "length": 3,
+          "state": null,
+          "log": [
+            "beforeunload::visible:false",
+            "pagehide:false:visible:false",
+            "visibilitychange::hidden:true",
+            "load::visible:false",
+            "pageshow:false:visible:false"
+          ],
+          "events": [
+            "navigationStarted /lifecycle.html?next n2",
+            "navigationCommitted /lifecycle.html?next n2",
+            "domContentLoaded /lifecycle.html?next n2",
+            "load /lifecycle.html?next n2"
+          ]
+        },
+        {
+          "answer": {
+            "navigation": "n3",
+            "url": "/lifecycle.html?next"
+          },
+          "url": "/lifecycle.html?next",
+          "title": "Lifecycle",
+          "length": 3,
+          "state": null,
+          "log": [
+            "beforeunload::visible:false",
+            "pagehide:false:visible:false",
+            "visibilitychange::hidden:true",
+            "load::visible:false",
+            "pageshow:false:visible:false"
+          ],
+          "events": [
+            "navigationStarted /lifecycle.html?next n3",
+            "navigationCommitted /lifecycle.html?next n3",
+            "domContentLoaded /lifecycle.html?next n3",
+            "load /lifecycle.html?next n3"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "fragment positions and scroll events",
+      "steps": [
+        {
+          "answer": {
+            "navigation": "n1",
+            "url": "/scroll.html#target"
+          },
+          "url": "/scroll.html#target",
+          "title": "Scroll",
+          "length": 2,
+          "state": null,
+          "log": [
+            "scroll 1400"
+          ],
+          "events": [
+            "navigationStarted /scroll.html#target n1",
+            "navigationCommitted /scroll.html#target n1",
+            "domContentLoaded /scroll.html#target n1",
+            "load /scroll.html#target n1"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/scroll.html#top",
+          "title": "Scroll",
+          "length": 3,
+          "state": null,
+          "log": [
+            "scroll 0"
+          ],
+          "events": [
+            "fragmentNavigated /scroll.html#top n2"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/scroll.html#target",
+          "title": "Scroll",
+          "length": 4,
+          "state": null,
+          "log": [
+            "scroll 1400"
+          ],
+          "events": [
+            "fragmentNavigated /scroll.html#target n3"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/scroll.html#target",
+          "title": "Scroll",
+          "length": 4,
+          "state": null,
+          "log": [
+            "1400"
+          ],
+          "events": []
+        }
+      ]
+    },
+    {
+      "name": "scroll positions belong to history entries",
+      "steps": [
+        {
+          "answer": {
+            "navigation": "n1",
+            "url": "/scroll.html"
+          },
+          "url": "/scroll.html",
+          "title": "Scroll",
+          "length": 2,
+          "state": null,
+          "log": [],
+          "events": [
+            "navigationStarted /scroll.html n1",
+            "navigationCommitted /scroll.html n1",
+            "domContentLoaded /scroll.html n1",
+            "load /scroll.html n1"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/scroll.html?two",
+          "title": "Scroll",
+          "length": 3,
+          "state": null,
+          "log": [
+            "scroll 460"
+          ],
+          "events": [
+            "historyUpdated /scroll.html?two null"
+          ]
+        },
+        {
+          "answer": {},
+          "url": "/scroll.html",
+          "title": "Scroll",
+          "length": 3,
+          "state": null,
+          "log": [
+            "scroll 180"
+          ],
+          "events": [
+            "fragmentNavigated /scroll.html n2"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/scroll.html",
+          "title": "Scroll",
+          "length": 3,
+          "state": null,
+          "log": [
+            "180"
+          ],
+          "events": []
+        },
+        {
+          "answer": {},
+          "url": "/scroll.html?two",
+          "title": "Scroll",
+          "length": 3,
+          "state": null,
+          "log": [
+            "scroll 460"
+          ],
+          "events": [
+            "fragmentNavigated /scroll.html?two n3"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/scroll.html?two",
+          "title": "Scroll",
+          "length": 3,
+          "state": null,
+          "log": [
+            "460"
+          ],
+          "events": []
+        },
+        {
+          "answer": "ok",
+          "url": "/scroll.html",
+          "title": "Scroll",
+          "length": 3,
+          "state": null,
+          "log": [
+            "scroll 180"
+          ],
+          "events": [
+            "fragmentNavigated /scroll.html n4"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/scroll.html",
+          "title": "Scroll",
+          "length": 3,
+          "state": null,
+          "log": [
+            "180 auto"
+          ],
+          "events": []
+        },
+        {
+          "answer": {},
+          "url": "/scroll.html?two",
+          "title": "Scroll",
+          "length": 3,
+          "state": null,
+          "log": [],
+          "events": [
+            "fragmentNavigated /scroll.html?two n5"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/scroll.html?two",
+          "title": "Scroll",
+          "length": 3,
+          "state": null,
+          "log": [
+            "180 manual"
+          ],
+          "events": []
+        }
+      ]
+    },
+    {
+      "name": "returning to a different document restores its position",
+      "steps": [
+        {
+          "answer": {
+            "navigation": "n1",
+            "url": "/scroll.html"
+          },
+          "url": "/scroll.html",
+          "title": "Scroll",
+          "length": 2,
+          "state": null,
+          "log": [],
+          "events": [
+            "navigationStarted /scroll.html n1",
+            "navigationCommitted /scroll.html n1",
+            "domContentLoaded /scroll.html n1",
+            "load /scroll.html n1"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/scroll.html",
+          "title": "Scroll",
+          "length": 2,
+          "state": null,
+          "log": [
+            "scroll 325"
+          ],
+          "events": []
+        },
+        {
+          "answer": {
+            "navigation": "n2",
+            "url": "/index.html"
+          },
+          "url": "/index.html",
+          "title": "History",
+          "length": 3,
+          "state": null,
+          "log": [],
+          "events": [
+            "navigationStarted /index.html n2",
+            "navigationCommitted /index.html n2",
+            "domContentLoaded /index.html n2",
+            "load /index.html n2"
+          ]
+        },
+        {
+          "answer": {},
+          "url": "/scroll.html",
+          "title": "Scroll",
+          "length": 3,
+          "state": null,
+          "log": [
+            "scroll 325"
+          ],
+          "events": [
+            "navigationStarted /scroll.html n3",
+            "navigationCommitted /scroll.html n3",
+            "domContentLoaded /scroll.html n3",
+            "load /scroll.html n3"
+          ]
+        },
+        {
+          "answer": "ok",
+          "url": "/scroll.html",
+          "title": "Scroll",
+          "length": 3,
+          "state": null,
+          "log": [
+            "325"
+          ],
+          "events": []
         }
       ]
     }

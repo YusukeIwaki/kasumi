@@ -323,12 +323,6 @@ fn header_role(document: &Document, id: NodeId, element: &Element) -> &'static s
     if in_thead || only_headers { "columnheader" } else { "rowheader" }
 }
 
-/// The option a drop-down shows: the last one marked selected, else the
-/// first one (HTML §4.10.7).
-pub(super) fn shown_option(document: &Document, select: NodeId) -> Option<NodeId> {
-    document.selected_options(select).first().copied()
-}
-
 fn input(builder: &Builder, element: &Element, context: &Context) -> Native {
     let value = element.current_value().unwrap_or("");
     let kind = controls::input_type(element);
@@ -562,11 +556,16 @@ pub(super) fn properties(
     if tag == "video" {
         node.set("disabled");
     }
-    // A text box that is an editing host has lines unless it says otherwise.
-    let editable_box = role == "textbox"
-        && is_editing_host(element)
-        && !attribute_is(element, "aria-multiline", "false");
-    if tag == "textarea" || aria_true("aria-multiline") || editable_box {
+    if let Some(mode) = context.editable {
+        node.properties.push(("editable", AxProperty::Text(mode)));
+    }
+    if tag == "textarea"
+        || aria_true("aria-multiline")
+        || (role == "textbox"
+            && context.editable.is_some()
+            && tag != "input"
+            && !attribute_is(element, "aria-multiline", "false"))
+    {
         node.set("multiline");
     }
     if (tag == "select" && element.attribute("multiple").is_some())

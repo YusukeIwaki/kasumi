@@ -28,6 +28,13 @@
       "a11y": "pass",
       "image": "pass",
       "snapshot": "failing"
+    },
+    {
+      "name": "validation",
+      "path": "/validation.html",
+      "a11y": "pass",
+      "image": "pass",
+      "snapshot": "pass"
     }
   ]
 }

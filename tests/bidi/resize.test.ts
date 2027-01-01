@@ -66,3 +66,34 @@ test("sizes are told before intersections, and both kinds of observer can watch 
   });
   expect(result.result).toEqual({ type: "string", value: "resize,intersection,resize" });
 });
+
+test("an observer looks at the box it was asked for and stops after unobserve", async () => {
+  const { context } = await kasumi.bidi.send("browsingContext.create", { type: "tab" });
+  await kasumi.bidi.send("browsingContext.navigate", {
+    context,
+    url: `${server.origin}/after.html`,
+    wait: "complete",
+  });
+  const result = await kasumi.bidi.send("script.evaluate", {
+    expression: `(async () => {
+      const seen = [];
+      const box = document.getElementById("padded");
+      const content = new ResizeObserver(() => seen.push("content"));
+      const border = new ResizeObserver(() => seen.push("border"));
+      const wait = () => new Promise((resolve) => setTimeout(resolve, 50));
+      content.observe(box);
+      border.observe(box, { box: "border-box" });
+      await wait();
+      box.style.padding = "12px";
+      await wait();
+      content.disconnect();
+      border.unobserve(box);
+      box.style.width = "20px";
+      await wait();
+      return seen.join();
+    })()`,
+    target: { context },
+    awaitPromise: true,
+  });
+  expect(result.result).toEqual({ type: "string", value: "content,border,border" });
+});

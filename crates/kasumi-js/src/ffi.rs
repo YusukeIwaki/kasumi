@@ -30,6 +30,10 @@ pub type JSObjectCallAsFunctionCallback = unsafe extern "C" fn(
 ) -> JSValueRef;
 
 unsafe extern "C" {
+    // Only the address of the library's empty definition is used.
+    pub static kJSClassDefinitionEmpty: c_void;
+    pub fn JSClassCreate(definition: *const c_void) -> JSClassRef;
+    pub fn JSClassRelease(class: JSClassRef);
     pub fn JSContextGetGlobalObject(ctx: JSContextRef) -> JSObjectRef;
     pub fn JSContextGetGlobalContext(ctx: JSContextRef) -> JSGlobalContextRef;
     pub fn JSObjectMakeFunctionWithCallback(

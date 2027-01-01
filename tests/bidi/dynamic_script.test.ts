@@ -121,3 +121,87 @@ test("inserted style sheets apply when they arrive, with a load or error event e
     "load fast again [slow,fast]",
   ]);
 });
+
+test("parser links fire before window load and a preload can become a stylesheet", async () => {
+  await navigate("/links.html");
+  expect(await evaluate("events.join()")).toBe("parser,error,window");
+  await navigate("/preload.html");
+  expect(await evaluate("done")).toBe("preload,stylesheet");
+});
+
+test("links in subtrees, fragments and innerHTML, and changes to href and rel", async () => {
+  await navigate("/");
+  const result = await evaluate(`(async () => {
+    const seen = [];
+    const watch = (node, action) => new Promise(resolve => {
+      node.onload = node.onerror = event => { seen.push(event.type); resolve(); };
+      action();
+    });
+    const holder = document.createElement("div");
+    holder.innerHTML = '<link rel="stylesheet" href="/sheet.css?name=a">';
+    const link = holder.firstChild;
+    await watch(link, () => document.body.append(holder));
+    await watch(link, () => link.href = "/broken.css");
+    const fragment = document.createDocumentFragment();
+    const next = document.createElement("link");
+    next.rel = "stylesheet";
+    next.href = "/sheet.css?name=b";
+    fragment.append(next);
+    await watch(next, () => document.head.append(fragment));
+    await new Promise(resolve => {
+      window.mark = () => { seen.push("html"); resolve(); };
+      holder.innerHTML = '<link href="/sheet.css?name=c" onload="mark()">';
+      holder.firstChild.rel = "stylesheet";
+    });
+    await new Promise(resolve => {
+      window.mark = () => { seen.push("direct"); resolve(); };
+      holder.innerHTML = '<link rel="stylesheet" href="/sheet.css?name=a" onload="mark()">';
+    });
+    return seen.join();
+  })()`);
+  expect(result).toBe("load,error,load,html,direct");
+});
+
+test("cross-origin sheets are listed but their rules cannot be read or edited", async () => {
+  const other = await serveFixture("script-dynamic");
+  try {
+    await navigate("/");
+    const result = await evaluate(`(async () => {
+      const link = document.createElement("link");
+      link.rel = "stylesheet";
+      link.href = "${other.origin}/sheet.css?name=other";
+      await new Promise((resolve, reject) => {
+        link.onload = resolve;
+        link.onerror = reject;
+        document.head.append(link);
+      });
+      const sheet = link.sheet;
+      const results = [Array.from(document.styleSheets).includes(sheet)];
+      for (const attempt of [() => sheet.cssRules, () => sheet.insertRule("p {}"), () => sheet.deleteRule(0)]) {
+        try { attempt(); } catch (e) { results.push(e.name); }
+      }
+      return results.join();
+    })()`);
+    expect(result).toBe("true,SecurityError,SecurityError,SecurityError");
+  } finally {
+    await other.stop();
+  }
+});
+
+test("editing a same-origin link sheet updates the cascade and its live rule list", async () => {
+  await navigate("/links.html");
+  const result = await evaluate(`(() => {
+    const link = document.querySelector("link");
+    const sheet = link.sheet;
+    const rules = sheet.cssRules;
+    const root = document.documentElement;
+    const display = () => getComputedStyle(root).display;
+    const values = [document.styleSheets[0] === sheet, rules.length, display()];
+    sheet.insertRule("html { display: none; }", rules.length);
+    values.push(rules.length, display());
+    sheet.deleteRule(rules.length - 1);
+    values.push(rules.length, display());
+    return values.join();
+  })()`);
+  expect(result).toBe("true,2,block,3,none,2,block");
+});

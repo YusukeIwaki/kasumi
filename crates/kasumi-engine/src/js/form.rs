@@ -1,8 +1,220 @@
-//! Form submission (HTML §4.10.21): what a form sends, and where to.
+//! Constraint validation and form submission (HTML §4.10.21).
 
 use super::{Page, text_content};
 use crate::dom::{Document, Element, NodeId};
 use crate::net::url::{self, Url};
+
+/// HTML §4.10.5.1.5 valid email address.
+fn is_email(text: &str) -> bool {
+    let Some((local, domain)) = text.split_once('@') else {
+        return false;
+    };
+    let atext = |c: char| c.is_ascii_alphanumeric() || ".!#$%&'*+/=?^_`{|}~-".contains(c);
+    let label = |label: &str| {
+        (1..=63).contains(&label.len())
+            && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+    };
+    !local.is_empty() && local.chars().all(atext) && domain.split('.').all(label)
+}
+
+// HTML §4.10.21: a single constraint check for selectors, script and accessibility.
+#[derive(Default)]
+pub(crate) struct Validity {
+    pub candidate: bool,
+    pub missing: bool,
+    pub mismatch: bool,
+    pub pattern: bool,
+    pub under: bool,
+    pub over: bool,
+    pub step: bool,
+    pub custom: bool,
+}
+
+impl Validity {
+    pub fn valid(&self) -> bool {
+        !(self.missing
+            || self.mismatch
+            || self.pattern
+            || self.under
+            || self.over
+            || self.step
+            || self.custom)
+    }
+
+    pub fn flags(&self) -> String {
+        [
+            (self.candidate, "willValidate"),
+            (self.valid(), "valid"),
+            (self.missing, "valueMissing"),
+            (self.mismatch, "typeMismatch"),
+            (self.pattern, "patternMismatch"),
+            (self.under, "rangeUnderflow"),
+            (self.over, "rangeOverflow"),
+            (self.step, "stepMismatch"),
+            (self.custom, "customError"),
+        ]
+        .into_iter()
+        .filter_map(|(set, name)| set.then_some(name))
+        .collect::<Vec<_>>()
+        .join(" ")
+    }
+}
+
+fn owner(document: &Document, id: NodeId) -> Option<NodeId> {
+    if let Some(name) = document.element(id)?.attribute("form") {
+        return document.element_by_id(name).filter(|&id| document.is_element(id, "form"));
+    }
+    let mut node = id;
+    while let Some(parent) = document.parent_element(node) {
+        if document.is_element(parent, "form") {
+            return Some(parent);
+        }
+        node = parent;
+    }
+    None
+}
+
+pub(crate) fn required(element: &Element) -> Option<bool> {
+    if !matches!(element.name.as_str(), "input" | "select" | "textarea") {
+        return None;
+    }
+    if element.is_html("input")
+        && matches!(
+            crate::a11y::input_type(element).as_str(),
+            "hidden" | "range" | "color" | "button" | "submit" | "reset" | "image"
+        )
+    {
+        return None;
+    }
+    Some(element.attribute("required").is_some())
+}
+
+pub(crate) fn matches_validity(document: &Document, id: NodeId, valid: bool) -> bool {
+    if document.is_element(id, "form") || document.is_element(id, "fieldset") {
+        let controls = if document.is_element(id, "form") {
+            document
+                .elements()
+                .into_iter()
+                .filter(|&child| {
+                    document.element(child).is_some_and(|e| {
+                        matches!(e.name.as_str(), "input" | "button" | "textarea" | "select")
+                    }) && owner(document, child) == Some(id)
+                })
+                .collect()
+        } else {
+            document.descendants(id)
+        };
+        return valid
+            == controls.into_iter().all(|child| {
+                let check = validity(document, child);
+                !check.candidate || check.valid()
+            });
+    }
+    let check = validity(document, id);
+    check.candidate && check.valid() == valid
+}
+
+pub(crate) fn validity(document: &Document, id: NodeId) -> Validity {
+    let mut result = Validity::default();
+    let Some(element) = document.element(id) else { return result };
+    let tag = element.name.as_str();
+    if !matches!(tag, "input" | "textarea" | "select" | "button" | "fieldset") {
+        return result;
+    }
+    let kind = match tag {
+        "input" => crate::a11y::input_type(element),
+        "button" => element.attribute("type").unwrap_or("submit").to_ascii_lowercase(),
+        _ => tag.to_owned(),
+    };
+    let kind = kind.as_str();
+    result.custom = document.custom_errors.contains_key(&id);
+    result.candidate = !matches!(kind, "hidden" | "reset" | "button" | "fieldset")
+        && !is_disabled(document, id)
+        && !has_ancestor(document, id, "datalist")
+        && !(matches!(tag, "textarea" | "input") && element.attribute("readonly").is_some());
+    if !result.candidate {
+        return result;
+    }
+    let value = element.current_value().unwrap_or("");
+    let required = required(element) == Some(true);
+    result.missing = required && value.is_empty();
+    match kind {
+        "checkbox" => result.missing = required && !element.is_checked(),
+        "radio" => {
+            result.missing = required && !element.is_checked();
+            if let Some(name) = element.attribute("name").filter(|s| !s.is_empty()) {
+                let form = owner(document, id);
+                let mut needed = required;
+                let mut checked = element.is_checked();
+                for other in document.elements() {
+                    let Some(radio) = document.element(other) else { continue };
+                    if radio.is_html("input")
+                        && radio.attribute("name") == Some(name)
+                        && crate::a11y::input_type(radio) == "radio"
+                        && owner(document, other) == form
+                    {
+                        needed |= radio.attribute("required").is_some();
+                        checked |= radio.is_checked();
+                    }
+                }
+                result.missing = needed && !checked;
+            }
+        }
+        "textarea" if required => {
+            result.missing = element
+                .value
+                .as_ref()
+                .map_or_else(|| text_content(document, id).is_empty(), String::is_empty)
+        }
+        "select" if required => {
+            let selected = document.selected_options(id);
+            let dropdown = element.attribute("multiple").is_none()
+                && element.attribute("size").and_then(|s| s.parse::<usize>().ok()).unwrap_or(1)
+                    <= 1;
+            result.missing = selected.is_empty()
+                || (dropdown
+                    && selected.first().copied() == document.child_element(id, "option")
+                    && option_value(document, selected[0]).is_empty());
+        }
+        "email" if !value.is_empty() => {
+            result.mismatch = if element.attribute("multiple").is_some() {
+                !value.split(',').all(|address| is_email(address.trim()))
+            } else {
+                !is_email(value)
+            }
+        }
+        "url" if !value.is_empty() => result.mismatch = url::parse(value, None).is_err(),
+        "number" => {
+            let bound = |name: &str| element.attribute(name).and_then(|v| v.parse::<f64>().ok());
+            if let Ok(number) = value.parse::<f64>() {
+                result.under = bound("min").is_some_and(|min| number < min);
+                result.over = bound("max").is_some_and(|max| number > max);
+                if element.attribute("step") != Some("any") {
+                    let base = bound("min").or_else(|| bound("value")).unwrap_or(0.0);
+                    let step = bound("step").filter(|s| *s > 0.0).unwrap_or(1.0);
+                    let steps = (number - base) / step;
+                    result.step = (steps - steps.round()).abs() > 1e-8;
+                }
+            } else {
+                result.missing = required;
+            }
+        }
+        kind if crate::a11y::is_date_like(kind) => {
+            if let Some(value) = crate::a11y::sanitized(kind, element) {
+                result.under = element.attribute("min").is_some_and(|min| value < min);
+                result.over = element.attribute("max").is_some_and(|max| value > max);
+            } else {
+                result.missing = required;
+            }
+        }
+        _ => {}
+    }
+    result.pattern = matches!(kind, "text" | "search" | "url" | "tel" | "email" | "password")
+        && document.pattern_mismatch.binary_search(&id.index()).is_ok();
+    result
+}
 
 /// The body of a POST request and the type it is in.
 #[derive(Clone)]

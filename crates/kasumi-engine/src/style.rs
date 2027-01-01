@@ -19,7 +19,7 @@ const UA_STYLE_SHEET: &str = r#"
 [hidden], area, base, basefont, datalist, head, link, meta, noembed, noframes, noscript,
 param, rp, script, style, template, title { display: none; }
 input[type=hidden i] { display: none !important; }
-dialog:not([open]) { display: none; }
+[popover], dialog:not([open]) { display: none; }
 audio:not([controls]) { display: none; }
 details:not([open]) > *:not(summary) { display: none; }
 

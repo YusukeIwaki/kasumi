@@ -54,7 +54,7 @@ pub(crate) enum Request {
     Snapshot(ContextId, Sender<Result<Snapshot>>),
     Screenshot(ContextId, bool, Option<crate::Clip>, Sender<Result<Vec<u8>>>),
     Pointer(ContextId, Vec<PointerAction>, Sender<Result<()>>),
-    Keyboard(ContextId, Vec<KeyAction>, Sender<Result<()>>),
+    Keyboard(ContextId, Vec<KeyAction>, crate::Clipboard, Sender<Result<crate::Clipboard>>),
     ReleaseInput(ContextId, Sender<Result<()>>),
     Center(ContextId, u64, Sender<Result<(f64, f64)>>),
     ScrollIntoView(ContextId, u64, crate::ScrollIntoView, Sender<Result<()>>),
@@ -440,6 +440,7 @@ struct History {
 }
 
 struct Entry {
+    position: js::Position,
     /// `None`: about:blank.
     url: Option<Url>,
     /// What `history.pushState` stored, as the prelude serialized it.
@@ -471,6 +472,7 @@ impl History {
         HistoryView {
             index: self.index,
             length: self.entries.len(),
+            manual: self.current().position.manual,
             state: self.current().state.clone(),
         }
     }
@@ -524,6 +526,22 @@ impl BrowsingContext {
             js::report(&exception);
         }
         self.fire("setCurrentScript", "null");
+    }
+
+    /// Regular expressions are evaluated in the realm only for documents with patterns.
+    fn sync_patterns(&mut self) {
+        let patterns = {
+            let page = self.page.borrow();
+            let document = &page.document;
+            document.elements().into_iter().any(|node| {
+                document
+                    .element(node)
+                    .is_some_and(|e| e.is_html("input") && e.attribute("pattern").is_some())
+            })
+        };
+        if patterns {
+            self.fire("syncPatterns", "");
+        }
     }
 
     /// Calls a function of the prelude's engine interface.
@@ -678,7 +696,7 @@ enum Stage {
     Requested(Option<Url>),
     /// The context shows the new document, which is being parsed.
     Parsing {
-        parser: html::Parser,
+        parser: Box<html::Parser>,
         /// The parser is waiting for an external script to arrive.
         blocked: bool,
     },
@@ -904,24 +922,12 @@ impl Runtime {
                     // Whether a value matches its pattern is for the script
                     // engine to say: it is asked first, if there are patterns.
                     if let Some(context) = self.contexts.iter_mut().find(|c| c.info.id == id) {
-                        let patterns = {
-                            let page = context.page.borrow();
-                            let document = &page.document;
-                            document.elements().into_iter().any(|node| {
-                                document.element(node).is_some_and(|element| {
-                                    element.is_html("input")
-                                        && element.attribute("pattern").is_some()
-                                })
-                            })
-                        };
-                        if patterns {
-                            context.fire("syncPatterns", "");
-                        }
+                        context.sync_patterns();
                     }
                     let _ = reply.send(self.context(&id).map(|context| {
                         let page = context.page.borrow();
                         let styles = page.styles(&author);
-                        a11y::build(&page.document, &styles, page.focus(), &page.pattern_mismatch)
+                        a11y::build(&page.document, &styles, page.focus())
                     }));
                 }
                 Ok(None) => self.parked.push(Request::AccessibilityTree(id, reply)),
@@ -1014,8 +1020,9 @@ impl Runtime {
                     let _ = reply.send(Err(error));
                 }
             },
-            Request::Keyboard(id, actions, reply) => {
+            Request::Keyboard(id, actions, clipboard, reply) => {
                 let _ = reply.send(self.context(&id).map(|context| {
+                    context.page.borrow_mut().clipboard = Some(clipboard);
                     for action in actions {
                         let (function, key, code) = match action {
                             KeyAction::Down { key, code } => {
@@ -1032,6 +1039,7 @@ impl Runtime {
                             .fire(function, &format!("{}, {}", js_string(&key), js_string(&code)));
                         context.page.borrow_mut().user_active = false;
                     }
+                    context.page.borrow_mut().clipboard.take().unwrap_or_default()
                 }));
             }
             Request::ReleaseInput(id, reply) => {
@@ -1154,13 +1162,36 @@ impl Runtime {
         }
     }
 
-    /// Requests the style sheets of the `link` elements scripts have inserted
-    /// since the last look. Each element gets a load or error event once its
-    /// sheet is in or has failed (HTML §4.6.7.2), which is at once for a
-    /// sheet the page already has.
+    /// HTML §4.6.7.2: check connected links regardless of whether the parser,
+    /// a fragment or a script inserted them. A preload becoming a stylesheet
+    /// reuses its response but has a new load event.
     fn start_sheets(&mut self) {
         for context in &mut self.contexts {
-            let links = std::mem::take(&mut context.page.borrow_mut().inserted_sheets);
+            let links = {
+                let page = &mut *context.page.borrow_mut();
+                if page.links_revision == page.document.revision() {
+                    continue;
+                }
+                page.links_revision = page.document.revision();
+                let mut current = HashMap::new();
+                let mut changed = Vec::new();
+                for id in page.document.elements() {
+                    if !page.document.is_element(id, "link") {
+                        continue;
+                    }
+                    let Some(target) = js::sheet_of(page, id) else { continue };
+                    let key = (target.href, page.document.element(id).is_some_and(js::is_preload));
+                    if page.sheet_links.get(&id) != Some(&key) {
+                        changed.push(id);
+                    }
+                    current.insert(id, key);
+                }
+                page.awaited_sheets.retain(|(id, _)| {
+                    current.contains_key(id) && page.sheet_links.get(id) == current.get(id)
+                });
+                page.sheet_links = current;
+                changed
+            };
             if links.is_empty() {
                 continue;
             }
@@ -1176,7 +1207,6 @@ impl Runtime {
                         }
                         Some(Stylesheet::Loaded(_)) => true,
                         Some(Stylesheet::Failed) => false,
-                        // Not in the document any more.
                         None => continue,
                     }
                 };
@@ -1440,7 +1470,12 @@ impl Runtime {
             page,
             navigation: None,
             history: History {
-                entries: vec![Entry { url: None, state: None, document: self.next_realm }],
+                entries: vec![Entry {
+                    position: js::Position::default(),
+                    url: None,
+                    state: None,
+                    document: self.next_realm,
+                }],
                 index: 0,
             },
             pointer: (0.0, 0.0),
@@ -1829,7 +1864,12 @@ impl Runtime {
             page,
             navigation: None,
             history: History {
-                entries: vec![Entry { url: None, state: None, document: self.next_realm }],
+                entries: vec![Entry {
+                    position: js::Position::default(),
+                    url: None,
+                    state: None,
+                    document: self.next_realm,
+                }],
                 index: 0,
             },
             pointer: (0.0, 0.0),
@@ -1959,7 +1999,12 @@ impl Runtime {
             page,
             navigation: None,
             history: History {
-                entries: vec![Entry { url: None, state: None, document: self.next_realm }],
+                entries: vec![Entry {
+                    position: js::Position::default(),
+                    url: None,
+                    state: None,
+                    document: self.next_realm,
+                }],
                 index: 0,
             },
             pointer: (0.0, 0.0),
@@ -2055,8 +2100,8 @@ impl Runtime {
                 page.go_to_fragment(target.clone(), false);
                 let moved = page.moves.pop();
                 drop(page);
-                if let Some(Move::Fragment { replace, from, to }) = moved {
-                    reply(Ok(self.fragment_navigated(id, replace, &from, to)));
+                if let Some(Move::Fragment { replace, from, to, saved }) = moved {
+                    reply(Ok(self.fragment_navigated(id, replace, &from, to, saved)));
                 }
                 return;
             }
@@ -2198,6 +2243,8 @@ impl Runtime {
             self.revisit(id, index, NavigationWait::Started, Box::new(|_| {}));
             return Ok(());
         }
+        history.entries[history.index].position = context.page.borrow().position();
+        let position = history.entries[index].position;
         // Another entry of the same document: it stays, and is told.
         history.index = index;
         let entry = history.current();
@@ -2215,6 +2262,7 @@ impl Runtime {
         let info = self.next_navigation_info(id, &to);
         self.emit(Event::FragmentNavigated(info));
         self.traversed(id, state.as_deref(), &from, &to);
+        self.context(id)?.page.borrow_mut().restore_position(position);
         Ok(())
     }
 
@@ -2245,11 +2293,14 @@ impl Runtime {
         replace: bool,
         from: &str,
         to: Url,
+        saved: js::Position,
     ) -> NavigationInfo {
         let href = to.href.clone();
         if let Ok(context) = self.context(id) {
             let document = context.history.current().document;
-            let entry = Entry { url: Some(to), state: None, document };
+            context.history.entries[context.history.index].position = saved;
+            let position = js::Position { scroll: None, manual: saved.manual };
+            let entry = Entry { position, url: Some(to), state: None, document };
             match replace {
                 true => context.history.entries[context.history.index] = entry,
                 false => context.history.push(entry),
@@ -2270,6 +2321,9 @@ impl Runtime {
         wait: NavigationWait,
         reply: NavigationReply,
     ) {
+        if let Ok(context) = self.context(id) {
+            context.fire("beforeUnload", "");
+        }
         let previous = self.context(id).ok().and_then(|context| context.navigation.take());
 
         self.next_navigation += 1;
@@ -2572,8 +2626,15 @@ impl Runtime {
                     let (arrived, waiting) =
                         page.awaited_sheets.drain(..).partition(|(_, awaited)| *awaited == href);
                     page.awaited_sheets = waiting;
-                    page.stylesheets.insert(href, sheet);
-                    arrived.into_iter().map(|(link, _)| link).collect()
+                    page.stylesheets.insert(href.clone(), sheet);
+                    arrived
+                        .into_iter()
+                        .map(|(link, _)| link)
+                        .filter(|link| {
+                            page.document.is_inclusive_ancestor(Document::ROOT, *link)
+                                && js::sheet_of(page, *link).is_some_and(|url| url.href == href)
+                        })
+                        .collect()
                 };
                 for link in links {
                     context.fire("sheetLoaded", &format!("{}, {loaded}", link.index()));
@@ -2587,6 +2648,9 @@ impl Runtime {
     /// The document of the context's navigation has arrived: the context
     /// shows it from now on, in a new realm.
     fn commit(&mut self, id: &str, source: &str) {
+        if let Ok(context) = self.context(id) {
+            context.fire("pageHide", "");
+        }
         // What the previous document was still loading is of no use any more,
         // and neither are the contexts of its iframes.
         self.cancel_fetches(id);
@@ -2623,7 +2687,13 @@ impl Runtime {
         std::mem::swap(parser.document_mut(), &mut page.document);
         // The history takes the document in.
         let history = &mut context.history;
-        let entry = Entry { url: page.url.clone(), state: None, document: realm_id };
+        history.entries[history.index].position = context.page.borrow().position();
+        let entry = Entry {
+            position: js::Position::default(),
+            url: page.url.clone(),
+            state: None,
+            document: realm_id,
+        };
         match navigation.handling {
             Handling::Push => history.push(entry),
             Handling::Replace => history.entries[history.index] = entry,
@@ -2644,7 +2714,7 @@ impl Runtime {
             }
         }
         page.history = history.view();
-        navigation.stage = Stage::Parsing { parser, blocked: false };
+        navigation.stage = Stage::Parsing { parser: Box::new(parser), blocked: false };
         context.info.url = navigation.url.clone();
         let info = navigation.info(id);
         context.show(page, realm_id);
@@ -2674,7 +2744,7 @@ impl Runtime {
         let Some(mut navigation) = context.navigation.take() else { return };
 
         while let Stage::Parsing { parser, blocked: false } = &mut navigation.stage {
-            let script = {
+            let (script, recorded) = {
                 let page = &mut *context.page.borrow_mut();
                 // What the last script wrote comes before the rest of the input.
                 let written = std::mem::take(&mut page.written);
@@ -2683,10 +2753,17 @@ impl Runtime {
                 }
                 parser.define(&page.custom_names);
                 std::mem::swap(parser.document_mut(), &mut page.document);
+                if page.observe_parser {
+                    parser.document_mut().insertions = Some(Vec::new());
+                }
                 let script = parser.run();
                 std::mem::swap(parser.document_mut(), &mut page.document);
-                script
+                (script, page.observe_parser)
             };
+            // Deliver at the microtask checkpoint before running the script.
+            if recorded {
+                context.fire("parserAdded", "");
+            }
             let (script, line) = match script {
                 Some(html::Paused::Script(script, line)) => (script, line),
                 // Its constructor and callbacks run before what is in it is parsed.
@@ -2696,6 +2773,7 @@ impl Runtime {
                 }
                 None => {
                     navigation.stage = Stage::Parsed;
+                    context.sync_patterns();
                     context.fire("setReadyState", "\"interactive\"");
                     break;
                 }
@@ -2770,6 +2848,11 @@ impl Runtime {
         {
             context.fire("setReadyState", "\"complete\"");
             context.fire("fire", "\"window\", \"load\", false");
+            context.fire("pageShow", "");
+            let position = context.history.current().position;
+            context.page.borrow_mut().restore_position(position);
+            context.fire("autofocus", "");
+            context.fire("refresh", "");
             // The contexts of the document's iframes are announced before its load.
             self.find_frames(id);
             let info = navigation.info(id);
@@ -2921,10 +3004,11 @@ impl Runtime {
     /// document did.
     fn record(&mut self, id: &str, step: Move) {
         match step {
-            Move::State { replace, url, state } => {
+            Move::State { saved, replace, url, state } => {
                 let Ok(context) = self.context(id) else { return };
                 let document = context.history.current().document;
-                let entry = Entry { url, state, document };
+                context.history.entries[context.history.index].position = saved;
+                let entry = Entry { position: saved, url, state, document };
                 let href = entry.href();
                 match replace {
                     true => context.history.entries[context.history.index] = entry,
@@ -2934,8 +3018,8 @@ impl Runtime {
                 let info = HistoryInfo { context: id.to_owned(), url: href, at: SystemTime::now() };
                 self.emit(Event::HistoryUpdated(info));
             }
-            Move::Fragment { replace, from, to } => {
-                self.fragment_navigated(id, replace, &from, to);
+            Move::Fragment { replace, from, to, saved } => {
+                self.fragment_navigated(id, replace, &from, to, saved);
             }
             Move::Go(0) => {
                 let Ok(context) = self.context(id) else { return };

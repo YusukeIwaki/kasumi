@@ -1,0 +1,25 @@
+- generic [active] [ref=e1]:
+  - generic [ref=e2]:
+    - generic [ref=e3]:
+      - text: Email
+      - textbox "Email" [ref=e4]: me@example.org
+    - generic [ref=e5]:
+      - text: Code
+      - textbox "Code" [ref=e6]: OK
+    - generic [ref=e7]:
+      - text: Amount
+      - spinbutton "Amount" [ref=e8]: "6"
+    - generic [ref=e9]:
+      - text: Accept
+      - checkbox "Accept" [checked] [ref=e10]
+    - generic [ref=e11]:
+      - text: Skipped
+      - textbox "Skipped" [disabled] [ref=e12]
+  - list [ref=e13]:
+    - listitem [ref=e14]: required true true true false
+    - listitem [ref=e15]: checks true true true
+    - listitem [ref=e16]: form false true mail,code,amount,accept
+    - listitem [ref=e17]: email true true
+    - listitem [ref=e18]: fixed true true true
+    - listitem [ref=e19]: custom Taken true false
+    - listitem [ref=e20]: clear true true

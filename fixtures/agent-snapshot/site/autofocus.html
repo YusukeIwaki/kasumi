@@ -1,0 +1,11 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Autofocus candidates</title>
+<input id="prior">
+<button autofocus disabled>Disabled</button>
+<div hidden><button autofocus>Hidden</button></div>
+<button autofocus id="ready">Ready</button>
+<button autofocus>Later</button>
+<script>
+if (location.search) document.getElementById("prior").focus();
+</script>

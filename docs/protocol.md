@@ -41,7 +41,7 @@
 | `browsingContext.navigate` / `reload` / `traverseHistory` | `navigate` / `reload` / `traverse_history` |
 | `browsingContext.captureScreenshot` | `screenshot` |
 | `script.*`、`browsingContext.locateNodes` | `call_helper` / `call_helper_later`、`context_of_realm` |
-| `input.performActions` / `releaseActions` | `pointer` / `keyboard` / `center` / `scroll_into_view` / `release_input` |
+| `input.performActions` / `releaseActions` | `pointer` / `keyboard_with_clipboard` / `center` / `scroll_into_view` / `release_input` |
 | `storage.*` | `cookies` / `set_cookie` / `delete_cookies` |
 | `kasumi:accessibility.getTree` | `accessibility_tree` |
 | `kasumi:agent.snapshot` | `snapshot` |
@@ -102,9 +102,15 @@
 - `history.pushState` / `replaceState`: `historyUpdated`。
 - 中止は `navigationAborted`、失敗は `navigationFailed`。iframe の子の BrowsingContext が破棄されると `contextDestroyed`。`contextCreated` の時点の URL は、Chromium と同じく `about:blank`。
 
+### ログイン状態の復元
+
+`storage.getCookies` が返す各 cookie を新しいセッションの `storage.setCookie` に渡してから対象サイトを開く。`HttpOnly` の cookie も復元できる。`localStorage` は対象のオリジンで `script.evaluate` を使い、`Object.entries(localStorage)` で取り出した各組を `setItem` で戻す。初期表示で値を使う場合は再読み込みする。`tests/scenarios/cookie-session.test.ts` はこの手順を別プロセスで確かめる。ブラウザは状態をディスクに保存しない。
+
 ### 入力の翻訳
 
-`input.rs` は `performActions` を `Engine::pointer` / `keyboard` の列に直すだけで、何が起きるか(どの要素に、どのイベントが、どの順で)はエンジンが決める([engine.md](engine.md) の「入力」)。
+プレーンテキストのクリップボードは BiDi セッション内のタブで共有し、セッション終了時に破棄する。OS のクリップボードにはアクセスしない。
+
+`input.rs` は `performActions` を `Engine::pointer` / `keyboard_with_clipboard` の列に直すだけで、何が起きるか(どの要素に、どのイベントが、どの順で)はエンジンが決める([engine.md](engine.md) の「入力」)。
 
 - 要素を基準にした移動(`origin` が要素)は `Engine::center` で座標にしてから渡す。
 - キーは、WebDriver の文字(文字を出さないキーは私用領域の文字)を DOM の `key` と `code` に直す(`key_of`)。`code` は US 配列での位置。
@@ -127,7 +133,7 @@
 
 `browsingContext.locateNodes` も同じ関数の中で探す。
 
-- `css` は `querySelectorAll`、`innerText` は仕様の手順どおり(文字を含むいちばん深い要素)。`innerText` の `matchType` の既定が `full` であることは Chromium に合わせてある。エンジンの `innerText` がまだ `textContent` と同じ(#59)なので、このロケータもそれに従う。
+- `css` は `querySelectorAll`、`innerText` は仕様の手順どおり(文字を含むいちばん深い要素)。`innerText` の `matchType` の既定が `full` であることは Chromium に合わせてある。ロケータは `innerText` と同じ描画用テキストを検索する。表示されていない要素を直接指定したときも、DOM のゲッターが代わりに返す `textContent` は検索しない。
 - `accessibility` はエンジンに聞く(`__kasumi.accessible`): a11y ツリーを作り、ロールと名前が一致するノードの元の要素を返す。ロールと名前は `kasumi:accessibility.getTree` に出るものと比べるので、エージェントがツリーで見たロールと名前を、そのまま指定できる(#24)。ツリーに出ない要素は見つからず、ロールは `image` のように Chromium の内部名になる(ARIA の `img` ではない)。Chromium の BiDi も同じ(実機で確認済み)。
 - 未実装: 要素を探すことはブラウザの振る舞いなので、探す手順はエンジンに置き、BiDi 層はロケータの形を直して結果を直列化するだけにする。今は `css` と `innerText` の手順が `script.js` にある(#200)。
 

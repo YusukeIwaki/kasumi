@@ -1,0 +1,6 @@
+<!doctype html>
+<title>Reload</title>
+<script>
+if (!sessionStorage.count) document.write('<meta http-equiv="refresh" content="1">');
+sessionStorage.count = Number(sessionStorage.count || 0) + 1;
+</script>

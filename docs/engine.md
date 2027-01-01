@@ -86,7 +86,7 @@ Engine (ブラウザ)
 目標は、1 つのセッションで 300 の BrowsingContext を並列に動かすこと。そのために決めてあること(#4):
 
 - **エンジンスレッドは複数にできる形にする。** BrowsingContext はどれか 1 本のエンジンスレッドに属し、そのスレッドがイベントループ、DOM、スクリプトを持つ。スレッドをまたぐ共有状態は持たない。`Engine` はそのスレッドへのチャネルを包んだハンドル(`Clone + Send`)。未実装: 今は 1 本だけ(#52)。
-- **エンジンスレッドは止まらない。** 1 周は「届いている要求を処理 → タイマー → Window が残した用事(リンクとフォーム、`fetch`、`IntersectionObserver`、`storage` イベント、ヘルパーの答え)→ 眠る → 届いた応答を処理」。眠るのは `kasumi-tls` の `Reactor::wait` で、要求、通信の進展、いちばん早いタイマーの期限のどれかで起きる。通信を待つ処理は、要求を出してループに戻り、応答が届いたときに続きを進める。
+- **エンジンスレッドは止まらない。** 1 周は「届いている要求を処理 → タイマー → Window が残した用事(リンクとフォーム、`fetch`、`IntersectionObserver` と `ResizeObserver`、`storage` イベント、ヘルパーの答え)→ 眠る → 届いた応答を処理」。眠るのは `kasumi-tls` の `Reactor::wait` で、要求、通信の進展、いちばん早いタイマーの期限のどれかで起きる。通信を待つ処理は、要求を出してループに戻り、応答が届いたときに続きを進める。
 - **Window はイベントループに用事を残す。** ホスト操作の中からはナビゲーションも通信も始めない。行き先や要求を Window に書き残し(`Page::follow`、`requests`、`moves` など)、ループが次に拾う。スクリプトの実行中に Window を借りないための決まりでもある。
 - **時間は実時間で進める。** タイマーを先送りする仮想時計は使わない。ポーリングするページが、待ち時間なしでサーバーを叩き続けることになるため。
 - **スタイルが要る要求は、スタイルシートが届くまで保留する**(a11y ツリー、スナップショット、スクリーンショット。`Runtime::parked`)。エンジンスレッドは止めない。
@@ -98,7 +98,7 @@ Engine (ブラウザ)
 - **注目**: その BrowsingContext を対象にした要求が来てから 10 秒間(`KASUMI_ATTENTION_MS` で変えられる)。読み込み中と、`load` から 10 秒間も注目中として扱う(読み込み直後の初期化を遅らせないため)。親と iframe のあいだでは、最後に要求の対象になったものだけが注目中になる。
 - **注目していない Window**: タイマーは、期限の次の「全 Window 共通の 1 秒の刻み」まで待たされる(`timer_due`)。刻みを揃えるので、Window がいくつあってもエンジンスレッドが起きるのは 1 秒に 1 回で済む。`requestAnimationFrame` のコールバックは保留のまま、注目が戻ると再開する。
 - **間引かないもの**: 通信の応答とイベント。止めるのではなく間引くので、セッションの維持などは遅れるだけで止まらない。
-- ページには伝えない: `document.visibilityState` は `visible` のまま。ページの振る舞い(と a11y ツリー)を変えないため。
+- タイマーの間引きはページに伝えず、文書を離れるまでは `document.visibilityState` を `visible` に保つ。ページの振る舞い(と a11y ツリー)を変えないため。
 - 効果(`bun tools/idle-contexts.ts`、300 の BrowsingContext がそれぞれ 10 ms ごとにポーリング、release、Linux aarch64、2026-12-31): 注目中はプロセスの CPU が約 100%(エンジンスレッド 1 本を使い切る)、注目が外れると約 1%。
 
 ## realm とメモリ
@@ -151,7 +151,8 @@ Engine (ブラウザ)
 4. **`DOMContentLoaded` 済み。** スタイルシート(`<link>` と `@import`)と、届いた順に実行するスクリプトが全部届いたら `load`。
 
 - スタイルシートは、パーサが止まるたび・終わったときと、スタイルを使う要求が来たときに、Document から探して未取得のものを要求する。画像は読み込まない。
-- **スクリプトが挿入した `link` 要素**は、スクリプトの実行が終わったところで見に行く(`Page::inserted_sheets` → `Runtime::start_sheets`)。スタイルシートを指していれば要求し、届いたらその要素に `load`、取得できなければ `error` を送る(`Page::awaited_sheets`)。Window がすでに持っているシートなら、要求せずにイベントだけを(挿入とは別の機会に)送る。バンドラのランタイムは、CSS のチャンクをこの `load` で待ってから画面を切り替える(Turbopack)。対象は、スクリプトが直接挿入した `link` だけ: パーサが置いた `link` と、挿入された部分木の奥にある `link` は、シートは読むがイベントは送らない(#105)。
+- **スタイルシートの `link`** は、文書の更新後に `Runtime::start_sheets` が接続済みの要素を調べる。パーサ、`innerHTML`、フラグメントのいずれでも、前回と URL または用途が変わったものを読み込む。`preload as="style"` から `stylesheet` に変えたときは応答を再利用し、改めて `load` を送る。失敗時は `error`。待っている間に外れた要素や古い URL への通知は捨てる。
+- **`meta` の自動更新** は Window の `load` のあと、最初の有効な `refresh` をタイマーに登録する。URL が無ければ再読み込みする。
 - **`async` のスクリプトと、スクリプトが挿入した外部スクリプト**は、パーサを止めずに取得し、届いた順に実行する(`Page::inserted_scripts` → `Runtime::start_scripts`)。実行のあとその要素に `load`、取得できなければ `error` を送る。アドレスは準備した時点(挿入したとき、または挿入済みの要素に `src` を付けたとき)のものを使う。`DOMContentLoaded` はこれらを待たず、`load` は待つ。Window が入れ替わったあとに届いたものは捨てる(realm の番号で見分ける)。`type="module"` は未対応(#20)。
 - 進行中のナビゲーションがある BrowsingContext で新しいナビゲーションを始めると、前のものは中止になる(`NavigationAborted`)。
 - 取得が 30 秒進まなければ失敗にする。
@@ -176,16 +177,22 @@ HTTP のリダイレクト(301 / 302 / 303 / 307 / 308 で `Location` がある�
 
 - 仕様と違って Chromium に合わせた点: フラグメントだけのナビゲーションでも `popstate` が(`hashchange` より先に)起きる。`pushState` の URL が空文字列なら URL を変えない。`hashchange` は、フラグメント以外が同じ URL の間を動いたときだけ起きる。
 - Chromium と違う点: POST で届いた Document に戻るときも GET で取り直す(Chromium は再送信を確かめる)。`load` より前のナビゲーションは、ユーザーのクリックによるものでもエントリーを置き換える(Chromium はスクリプトが始めたものだけ)。
-- 未対応: `pageshow` / `pagehide` / `beforeunload` / `unload`、Navigation API(`window.navigation`)、`history.scrollRestoration` の効果(履歴を移動してもスクロール位置は戻さず、覚えるだけ。#174)、iframe の中のナビゲーションを親の履歴に入れること(iframe は自分の履歴を持つ)。
+- 別の Document を開くときは要求の前に `beforeunload` を送る。入れ替えが決まったときに古い Window に `pagehide` を送り、Document を `hidden` にして `visibilitychange` を送る。新しい Window では `load` のあとに `pageshow` を送る。Document を取り直すので `PageTransitionEvent.persisted` は常に false。同じ Document の履歴移動ではこれらのイベントを送らない。
+- `history.scrollRestoration` の設定とスクロール位置をエントリーごとに持つ。同じスクリプト内で `pushState` の直後にスクロールしても元の位置を失わないよう、移動時点の位置を `Move` に含める。戻る・進むとき、行き先の設定が `auto` ならその位置を復元する。別の Document に戻った場合も読み込んだあとに復元する。
+- 未対応: `beforeunload` の確認ダイアログ、`unload`、Navigation API(`window.navigation`)、iframe の中のナビゲーションを親の履歴に入れること(iframe は自分の履歴を持つ)。
 
 ### form の送信
+
+フォームの検証は `js/form.rs` の `validity` を Web API、CSS の擬似クラス、a11y ツリーで共有する。空の必須テキスト欄は、検証では不正でも入力前の a11y ツリーでは不正と表示しない。`setCustomValidity` のメッセージは Document 内で要素ごとに保持し、空文字列で解除する。
+
+クリックや `requestSubmit` での送信は、`novalidate` / `formnovalidate` が無い限り、送信前に対象の部品を文書順に検証する。不正な部品ごとにバブルしない `invalid` を送り、1 つでも不正なら送信しない。`invalid` をキャンセルするとその部品へのフォーカス移動を抑える。`checkValidity` はフォーカスを動かさない。`form.submit()` は検証も `submit` イベントも通らない。
 
 `submit` イベントがキャンセルされなければ、エンジンがフォームを送ってナビゲーションする(`js/form.rs`)。何を送るか(コントロールの選別、`select` や `textarea` の値、改行の CRLF 化)と、3 つの符号化(urlencoded / multipart / text/plain)、ボタンの `formaction` / `formmethod` / `formenctype` による上書きを行う。要求には、送信元の Document の `Origin`(POST のとき)と `Referer` が付く。リンクをたどるときも `Referer` が付く。POST のあとのリダイレクトは、307 / 308 だけがフォームを送り直し、それ以外は GET になる。
 
 正しさは Chromium との一致で確かめる: `fixtures/nav-form` のフォームを両方で送信し、サーバーに届いた要求と行き着いた URL を比べる(`tests/bidi/form.cases.ts`、記録は `bun tools/form-capture.ts`)。
 
 - 仕様と違って Chromium に合わせた点: ボタンの `formenctype` は `Content-Type` を決めるが、本文が text/plain の形になるのは form 自身の `enctype` も text/plain のときだけで、それ以外は urlencoded になる(multipart は別で、ボタンの指定どおり)。
-- 未対応: 送信前の入力の検証(`required` など)、`target`(常に同じ BrowsingContext で開く。#154)、ファイル、画像ボタンのクリック位置(0 を送る)、Enter キーなどによる暗黙の送信の一部。
+- 未対応: 検証結果の吹き出し、`target`(常に同じ BrowsingContext で開く。#154)、ファイル、画像ボタンのクリック位置(0 を送る)、Enter キーなどによる暗黙の送信の一部。
 
 ## iframe
 
@@ -322,6 +329,7 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 - エンジンからスクリプトへの通知(`DOMContentLoaded`、`load`、`readyState`、入力、`fetch` の応答)は、プレリュードが公開する `__kasumi` を評価して行う。ホスト操作の中からスクリプトは評価できない。
 - プレリュードは全 realm が起動時に評価するので、そこで作るものと動かすものが realm あたりのメモリになる(「realm とメモリ」)。使わない Document が多いものは、最初に使われたときに作る関数(`interfaceOf`、`user`)の中に置く。
 - 期限が来たタイマーは、1 つずつ別々の呼び出しで実行する(`__kasumi.runTimers` が 1 つ実行して戻り、同時に期限が来ていたものが残っていればエンジンがすぐ呼び直す)。JavaScriptCore はいちばん外側の呼び出しが戻るときにマイクロタスクを流すので、タイマーとタイマーの間でマイクロタスクが走る。
+- **Window の名前付きアクセス**では、JavaScriptCore で空のクラスを使い、realm ごとにグローバルオブジェクト専用のプロトタイプを作る。そこにアクセサを置くので、同名のグローバル変数や Window 自身のプロパティが優先される。スクリプト実行前とパース終了時、名前に関わる DOM の変更時に、文書内の `id` と `embed` / `form` / `iframe` / `img` / `object` の `name` を同期する。参照時に文書順で検索し、複数あればライブな `HTMLCollection` を返す。`iframe` は子の Window を公開するまでは要素を返す(#159)。
 - `MessageChannel` は同じ realm の 2 つの `MessagePort` をつなぐ。`postMessage` は呼び出し時にデータを複製する。受信側が `start()` を呼ぶか `onmessage` を設定するまでメッセージを保留する。配信にはタイマーと同じ起床の仕組みを使い、マイクロタスクが間に入れるようにイベントループの 1 周で 1 件ずつ送る。転送できるのは ArrayBuffer で、ポート自体の転送には対応しない。
 - `requestIdleCallback` は最初の予約で Window ごとの待ち行列を作る。`runTimers` が期限の来たタイマーを処理した後、1 回に 1 件を呼び出す。空き時間の目安は次のタイマーまで、最長 50 ms。予約の期限を過ぎたものを優先し、その場合は `didTimeout` が真で残り時間は 0 になる。Chromium の描画スケジュールは再現しない。
 - `reportError` は Window に `ErrorEvent` を同期的に送り、キャンセルされなければ標準エラーに出す。`window.onerror` にはメッセージ、URL、行、桁、元の値を渡す。このハンドラは真を返すと通知をキャンセルする。位置は JavaScriptCore のスタックから取るため、取得できない場合は空の URL と 0 を返す。
@@ -344,12 +352,12 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 - `compareDocumentPosition` は両ノードから親をたどり、共通の祖先の子の順序を比べる。別々の木にあるノードの順序はそれぞれの根の id で決める。仕様上、この順序は実装に任されている。
 - `classList` と `relList` は同じ `DOMTokenList` の実装を使う。最初の参照時に作り、読み出すたびに属性の値から重複を除いたトークンを得る。変更は `setAttribute` を通す。`relList.supports()` は Chromium で確認したリンク種別を要素ごとに判定する。`prefetch` などに対して真を返しても、リソースの先読みは行わない。
 - 属性は修飾名(`xlink:href`)と値の組で持つ。名前空間を持つ属性(SVG の中にパーサが置いた `xlink:*` / `xml:*` / `xmlns`、スクリプトが `setAttributeNS` で置いたもの)だけ、`Element::attribute_namespaces` に修飾名ごとの名前空間を別に持つ。
-- DOM の変更は、プレリュードの `insert` / `detach` / `replaceAll` / `setData` と `setAttribute` / `removeAttribute` を必ず通す。`MutationObserver` への記録、スクリプトが挿入した `script` 要素の実行、`on*` 属性の反映がここに掛かっている。**パーサが読み込み中に足すノードはここを通らないので、`MutationObserver` には見えない。**
+- スクリプトによる DOM の変更は、プレリュードの `insert` / `detach` / `replaceAll` / `setData` と `setAttribute` / `removeAttribute` を必ず通す。`MutationObserver` への記録、スクリプトが挿入した `script` 要素の実行、`on*` 属性の反映がここに掛かっている。読み込み中に `childList` の監視が始まると、パーサの実行中だけ `Document` が追加時点の親、子、前後のきょうだいを記録する。次のスクリプトの実行前とパース終了時に `parserAdded` が記録を取り出し、スクリプトによる変更と同じ通知処理に渡す。
 - Rust 側で DOM を変える経路は `Document` の `&mut self` メソッドだけにする(改訂番号がスタイルのキャッシュの鍵になる)。
 - イベントハンドラ: `onclick="..."` などの属性は、最初に必要になったとき(そのイベントが届いたとき、プロパティが読まれたとき)にコンパイルする。スコープは要素 → フォーム → Document。`window.onload = fn` は、グローバルオブジェクトに定義しておかず、スクリプトが作った普通のプロパティをイベントの配送時に読む(グローバルオブジェクトのプロパティは realm ごとのメモリが大きいため)。そのため `"onload" in window` は、設定するまで false(Chromium は true)。要素の `on*` プロパティは、よく使われる 20 種類だけを持つ。
 - `select` の選択状態は、`option` ごとに `Element::checked` に持つ(チェックボックスと同じ欄)。どれが選ばれているかは `Document::selected_options` が決め、a11y・フォームの送信・`:checked`・スクリプトが同じものを見る。
 - `crypto`: 乱数は `kasumi-tls` 経由で OS から取得する。`getRandomValues` は整数型の配列に 1 回 65,536 バイトまで書き込み、`randomUUID` はバージョン 4 の UUID を返す。
-- 入力欄の `pattern` に値が合うかどうかだけは、a11y ツリーを作る前にスクリプトエンジンに評価させる(`__kasumi.syncPatterns` → `Page::pattern_mismatch`)。正規表現エンジンを Rust 側に持たないため(#84 の決定)。`pattern` を持つ入力欄が無ければ何もしない。
+- 入力欄の `pattern` は、解析後や入力値の変更時、検証時、a11y ツリーを作る前にスクリプトエンジンに評価させる(`__kasumi.syncPatterns` → `Document::pattern_mismatch`)。正規表現エンジンを Rust 側に持たないため(#84 の決定)。`pattern` を持つ入力欄が無ければ何もしない。
 
 ### レイアウトを聞く API
 
@@ -379,6 +387,8 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 
 `Engine::accessibility_tree` は、スタイルを計算し(`style::compute`)、DOM と算出値から `AxNode` の木を作る(`a11y::build`)。**レイアウトは使わない。** ロールは Chromium の内部ロール名。Chromium の a11y ツリーについて実験で分かった規則は [chromium-a11y.md](chromium-a11y.md)。
 
+- `inert` の部分木は表示したまま a11y ツリーから除く。閉じた `popover` は UA スタイルシートで非表示にする。`contenteditable` の編集モードは子孫に引き継ぎ、`false` で解除する。`editable` は `richtext` または `plaintext`。編集可能な `textbox` は `aria-multiline="false"` がなければ `multiline` になる。
+- `innerText` は a11y ツリーと同じ空白処理と文字変換を使い、ブロックの境界で 1 行、段落で 2 行の改行を要求する。隣り合う要求は大きい方を採り、`br` は 1 個ずつ改行にする。文書から外れた要素や `display: none` の部分木を直接読むときは `textContent` を返す。描画用テキストは最初の参照時に作り、スタイルのキャッシュと同じ鍵で再利用する。
 - テキストの行は `display` から近似している(`a11y/text.rs`)。ブロックレベルの箱の開始と終了を行の区切りとみなし、空白の畳み込みと行頭・行末の空白の除去を行う。
 - 算出しているのは、a11y とレイアウトが使うプロパティだけ。
 - **算出結果は Window がキャッシュする**(`Page::computed`)。鍵は、Document の改訂番号、届いたスタイルシートの数、フォーカスと `:target`。
@@ -404,7 +414,7 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 
 ## レイアウトと描画
 
-レイアウトは、見られる瞬間にだけ走る: スクリーンショット、入力のヒットテスト、レイアウトを聞く API、`IntersectionObserver`、`@container`。`Engine::screenshot` は、スタイル計算 → レイアウト → 描画 → PNG 化を行う。`document` なら Document 全体(幅はビューポート、高さは中身まで)を、`clip` は矩形か要素の箱で切り出した部分を返す。ビューポートの絵は Document がスクロールされた位置のもので、`clip` の矩形はその絵の中の座標。Document 全体の絵では、固定された箱は今見えている位置(スクロール位置を足したところ)に描く。縮小とぼかしは比較する側が行う。
+レイアウトは、見られる瞬間にだけ走る: スクリーンショット、入力のヒットテスト、レイアウトを聞く API、`IntersectionObserver`、`ResizeObserver`、`@container`。`Engine::screenshot` は、スタイル計算 → レイアウト → 描画 → PNG 化を行う。`document` なら Document 全体(幅はビューポート、高さは中身まで)を、`clip` は矩形か要素の箱で切り出した部分を返す。ビューポートの絵は Document がスクロールされた位置のもので、`clip` の矩形はその絵の中の座標。Document 全体の絵では、固定された箱は今見えている位置(スクロール位置を足したところ)に描く。縮小とぼかしは比較する側が行う。
 
 - `layout.rs`: 出力は塗りつぶす矩形の列。各ボックスは自分の枠の左上を原点に矩形を作り、親が配置する。塗る矩形と一緒に「この要素はここにある」という見えない矩形(`Rect::area`)を出す: 要素の箱ごとに 1 つ、インライン要素は単語ごとに 1 つ。ヒットテスト(`layout::hit`)はこれを引く。
   - ブロックとインラインのフロー(幅の決定、余白の相殺(負のマージンを含む。`Margin` が正の最大と負の最大を別々に持つ。フロート・`overflow` で切る箱・inline-block・絶対配置の箱は、子の余白を外に通さない)、自動マージン、行の折り返し、`min-` / `max-` の寸法)
@@ -431,6 +441,7 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 
 - 動かすのは `scrollTo` / `scrollBy` / `scrollTop` / `scrollIntoView()`、`Engine::scroll_into_view`、ホイールだけで、位置は Document の大きさ(`layout::extent`。固定された箱を除いた矩形の右端・下端と、ビューポートの大きい方)に収める。
 - 動いたら、イベントループが次に回るとき `document` に `scroll` イベントを 1 回送る(何回動いても 1 回。`window` までバブルする)。
+- URL にフラグメントがあれば、同じ名前の `id` または `a[name]` を探す。見つからなければパーセント符号化を解いて探す。対象を上端に合わせ、空のフラグメントや対象のない `#top` は先頭へ移動する。位置が変わったときの `scroll` は通常のスクロールと同じ経路で送る。
 - `position: fixed` の箱とその中身は矩形に `fixed` の印が付いていて、スクロールで動かない。
 - `scrollTop` / `scrollHeight` などでスクロールするのはルート要素(`document.scrollingElement`)だけで、ほかの要素の `scrollTop` は常に 0、`scrollHeight` は `clientHeight` と同じ。
 - `Engine::scroll_into_view` は `Element.scrollIntoView()` と同じ計算(`Page::scroll_into_view`)。`block`(既定 `start`)と `inline`(既定 `nearest`)は箱を置く位置で、`only_if_necessary` のときは、箱の全体がすでにビューポートに入っていれば何もせず、入っていなければ指定どおりに動かす。固定された箱は動かさない。
@@ -452,6 +463,7 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 - **既定の動作**は `dispatchEvent` の中にある(DOM の activation behavior)。ユーザーのクリックでも、スクリプトの `element.click()` でも同じに働く: チェックボックスとラジオボタンの切り替え(`input` と `change` の発火、`preventDefault` での巻き戻し)、`label` から部品へのクリックの転送、リンクのナビゲーション、フォームの送信。
 - **リンク**は、ホスト操作 `navigate` が Window に行き先を書き残し、イベントループが次の周回でナビゲーションを始める。`target` が別の BrowsingContext を指すリンクは、まだ何もしない(#154)。
 - **フォーカス**は `Page::focused` にあり、`focus()` / `blur()`、`document.activeElement`、a11y ツリーの `focused` がこれを見る。Chromium と同じく、要素にフォーカスがあるときも `RootWebArea` は `focused` のまま。
+- 読み込み時の `autofocus` は `load` のハンドラが終わったところで一度処理する。すでにフォーカスがあるときや URL のフラグメントが要素を指すときは移さない。文書順に、表示されていてフォーカスできる最初の候補へ、通常のフォーカス移動と同じ手順で移す。
 - **ホイール**(`PointerAction::Wheel`、#121)は、ビューポートの点にある要素に `wheel` イベント(`WheelEvent`、`deltaMode` はピクセル)を送り、キャンセルされなければ Document を `deltaX` / `deltaY` だけスクロールする。ポインタの位置は変わらない。`window`・`document`・ルート要素・`body` の `wheel` / `touchstart` / `touchmove` のリスナーは既定で passive(`preventDefault()` が効かない)で、`{ passive: false }` を付けたものと、ほかの要素のリスナーだけがスクロールを止められる。動きは 1 回で済ませる。
 - ポインタが動いただけでは何も発火しない(`pointermove` / `mousemove` / `mouseover` などは未実装。#60)。
 
@@ -461,7 +473,7 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 
 - イベントはプレリュードの `__kasumi.keyDown` / `keyUp` が、フォーカスのある要素(無ければ `body`)に発火する。順序と中身は Chromium で記録したもの(`tests/bidi/keyboard.test.ts`): 文字を打つキーは `keydown` → `keypress` → `beforeinput` → `input` → `keyup`。`keydown` か `keypress` を取り消すと文字は入らず、`beforeinput` を取り消すと `input` が起きない。
 - **文字の入力**は、`input`(テキスト系の type)と `textarea` が対象。値はホスト操作で直接書き換える(要素の `value` プロパティを通さない)ので、React のように `value` プロパティを差し替えて変化を見張るフレームワークでも、入力が変化として見える。
-- **選択範囲**は部品ごとに値の中の位置で持つ(`selectionStart` / `selectionEnd` / `setSelectionRange` / `select`)。クリックでフォーカスしたときはカレットが末尾、Tab で入ったときは全選択。Backspace、Delete、左右の矢印、Home、End が効く。Shift を押しながらの範囲選択、コピーと貼り付け、IME の変換はまだ無い。
+- **選択範囲**は部品ごとに値の中の位置で持つ(`selectionStart` / `selectionEnd` / `setSelectionRange` / `select`)。クリックでフォーカスしたときはカレットが末尾、Tab で入ったときは全選択。Backspace、Delete、左右の矢印、Home、End が効く。Shift と左右の矢印・Home・End で始点を固定して選択範囲を伸縮する。Ctrl / Cmd と A・C・X・V で全選択・コピー・切り取り・貼り付けを行う。クリップボードは入力時に渡されたプレーンテキストだけを扱う。IME の変換はまだ無い。
 - **`change`** は、打ち込んだ後にフォーカスが外れるとき(`blur` の前)と、Enter のときに発火する。
 - **Tab** は、`tabindex` が正のものを先に、残りを文書順に回る。無効な部品、`tabindex` が負のもの、表示されていないもの(`display: none` など。ホスト操作 `rendered`)は飛ばす。最後の次は Document の外(`body`)に出て、その次で先頭に戻る。起点は、最後にフォーカスかクリックされた要素。
 - **Enter**: 1 行の欄では、フォームの送信ボタンがあればそれをクリックし、無くて欄が 1 つだけならフォームを送信する。`textarea` では改行。ボタンとリンクではクリック。

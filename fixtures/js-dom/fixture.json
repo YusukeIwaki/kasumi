@@ -213,6 +213,27 @@
       "snapshot": "pass"
     },
     {
+      "name": "named-access",
+      "path": "/named-access.html",
+      "a11y": "pass",
+      "image": "pass",
+      "snapshot": "pass"
+    },
+    {
+      "name": "inner-text",
+      "path": "/inner-text.html",
+      "a11y": "pass",
+      "image": "pass",
+      "snapshot": "pass"
+    },
+    {
+      "name": "cssom",
+      "path": "/cssom.html",
+      "a11y": "pass",
+      "image": "pass",
+      "snapshot": "pass"
+    },
+    {
       "name": "ranges",
       "path": "/ranges.html",
       "a11y": "pass",

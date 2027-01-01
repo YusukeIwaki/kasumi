@@ -1,0 +1,20 @@
+- generic [active] [ref=e1]:
+  - generic [ref=e2]:
+    - text: hello
+    - generic [ref=e3]: nextline
+    - generic [ref=e4]: last
+  - generic [ref=e5]:
+    - text: start
+    - paragraph [ref=e6]: one
+    - paragraph [ref=e7]: two
+    - text: end
+  - generic [ref=e8]:
+    - text: Mixed
+    - generic [ref=e9]: a b c
+  - list [ref=e10]:
+    - listitem [ref=e11]: "source: \"hello world\\nnext\\nline\\nlast\""
+    - listitem [ref=e12]: "paragraphs: \"start\\n\\none\\n\\ntwo\\n\\nend\\n\\n\""
+    - listitem [ref=e13]: "styles: \"MIXED\\na b\\nc\""
+    - listitem [ref=e14]: "hidden directly: secret"
+    - listitem [ref=e15]: "detached: \" detached \""
+    - listitem [ref=e16]: "changed: \"hello\\nnext\\nline\\nlast\""

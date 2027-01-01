@@ -269,7 +269,7 @@ fn encode(out: &mut String, c: char, set: fn(char) -> bool) {
     }
 }
 
-fn percent_decode(input: &str) -> Vec<u8> {
+pub(crate) fn percent_decode(input: &str) -> Vec<u8> {
     let bytes = input.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
