@@ -209,7 +209,7 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | CSS の表(`display: table` など)のロール(`LayoutTable` / `LayoutTableRow` / `LayoutTableCell`) | ✅ | |
 | フォーム部品のロール・名前・値・状態(`input` の各 type、`select`、`textarea`、検証) | ✅ | |
 | ARIA のロールと属性(`role`、`aria-*` の状態と関係、`aria-owns`) | ✅ | |
-| アクセシブルネームの計算(AccName) | ✅ | |
+| アクセシブルネームの計算(AccName) | 🟡 | `title` だけを持つ paragraph などに名前を付けてしまう(#209) |
 | `display` / `visibility` / `hidden` / `aria-hidden` の反映 | ✅ | |
 | 生成内容、テキストの行と空白の扱い | ✅ | |
 | フォーカスの状態 | ✅ | `label` が包む見えない入力は #196 |
@@ -242,6 +242,7 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | --- | --- | --- |
 | ノードの木の操作(`Node` / `Element` / `Document` / `DocumentFragment` / `Text` / `Comment`) | ✅ | `compareDocumentPosition`、`getElementsByName`、`relList` に対応 |
 | 属性の名前空間(`setAttributeNS` / `getAttributeNS` / `hasAttributeNS` / `removeAttributeNS`、`attributes` の `namespaceURI`) | ✅ | |
+| 属性ノード(`Attr`、`getAttributeNode`、`setAttributeNode`、`removeAttributeNode`、`createAttribute`、`attributes` の `NamedNodeMap`) | ✅ | Google のエディタが `getAttributeNode("tabindex").specified` を読む |
 | 検索(`querySelector(All)`、`getElementBy*`、`closest`、`matches`) | ✅ | |
 | ライブなコレクション(`NodeList` / `HTMLCollection`) | ✅ | |
 | `classList`、`dataset`、`style`、反映属性、要素ごとのインターフェース | ✅ | 使われたときに作る。`new Image()` あり(画像は取得しない)。`document.implementation` が作る文書は、表示されない文書(スクリプトは走らず、何も読み込まない)。`adoptNode` / `importNode` あり |

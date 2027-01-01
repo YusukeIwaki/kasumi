@@ -770,6 +770,7 @@
   };
 
   const attributeChanged = (element, name, oldValue) => {
+    if (element[ATTR_NODES]) attributeNodes.changed(element, oldValue);
     if (name.startsWith("on")) handlerAttributeChanged(element, name.slice(2));
     // A script in the document that gets its address is prepared then.
     if (name === "src" && oldValue === null && element.localName === "script") runInserted([element]);
@@ -1072,14 +1073,24 @@
       return names === "" ? [] : names.split(" ");
     }
     get attributes() {
-      const names = this.getAttributeNames();
-      const namespaces = names.length === 0 ? [] : call("attributeNamespaces", this[ID]).split(" ");
-      return names.map((name, index) => {
-        const namespaceURI = namespaces[index] === "-" ? null : namespaces[index];
-        const colon = namespaceURI === null ? -1 : name.indexOf(":");
-        const prefix = colon < 0 ? null : name.slice(0, colon);
-        return { namespaceURI, prefix, localName: name.slice(colon + 1), name, value: call("attributeValue", this[ID], name) };
-      });
+      return kept(this, "attributes", () => (attributeNodes ??= makeAttributeNodes()).mapOf(this));
+    }
+    // DOM §4.9.2: attributes as nodes.
+    getAttributeNode(name) {
+      return (attributeNodes ??= makeAttributeNodes()).named(this, String(name));
+    }
+    getAttributeNodeNS(namespace, localName) {
+      const name = call("attributeNS", this[ID], String(namespace ?? ""), String(localName));
+      return name === null ? null : (attributeNodes ??= makeAttributeNodes()).nodeOf(this, name);
+    }
+    setAttributeNode(attr) {
+      return (attributeNodes ??= makeAttributeNodes()).attach(this, attr);
+    }
+    setAttributeNodeNS(attr) {
+      return this.setAttributeNode(attr);
+    }
+    removeAttributeNode(attr) {
+      return (attributeNodes ??= makeAttributeNodes()).detach(this, attr);
     }
     // DOM §4.9: the attributes with a namespace, by namespace and local name.
     getAttributeNS(namespace, localName) {
@@ -1818,6 +1829,151 @@
     };
   };
 
+  // DOM §4.9.2 Attr and NamedNodeMap: views of the attributes the engine
+  // keeps as names and values. An Attr is made when a script asks for one,
+  // and is the same object for as long as the attribute is on its element.
+  const ATTR_NODES = Symbol("attribute nodes");
+  let attributeNodes;
+  const makeAttributeNodes = () => {
+    const STATE = Symbol("state");
+    class Attr {
+      constructor(key, state) {
+        if (key !== KEY) throw new TypeError("Illegal constructor");
+        // owner: the element, or null when it is on none. name: the qualified name.
+        this[STATE] = state;
+      }
+      get name() { return this[STATE].name; }
+      get nodeName() { return this[STATE].name; }
+      get namespaceURI() { return this[STATE].namespace; }
+      get prefix() {
+        const { name, namespace } = this[STATE];
+        return namespace === null || !name.includes(":") ? null : name.slice(0, name.indexOf(":"));
+      }
+      get localName() {
+        const { name, namespace } = this[STATE];
+        return namespace === null ? name : name.slice(name.indexOf(":") + 1);
+      }
+      get value() {
+        const { owner, name, value } = this[STATE];
+        return owner ? (call("attributeValue", owner[ID], name) ?? "") : value;
+      }
+      set value(value) {
+        const { owner, name, namespace } = this[STATE];
+        if (!owner) this[STATE].value = String(value);
+        else if (namespace === null) owner.setAttribute(name, value);
+        else owner.setAttributeNS(namespace, name, value);
+      }
+      get nodeValue() { return this.value; }
+      set nodeValue(value) { this.value = value ?? ""; }
+      get textContent() { return this.value; }
+      set textContent(value) { this.value = value ?? ""; }
+      get ownerElement() { return this[STATE].owner; }
+      get ownerDocument() { return document; }
+      get specified() { return true; }
+      get nodeType() { return 2; }
+      get parentNode() { return null; }
+      get parentElement() { return null; }
+      get isConnected() { return false; }
+      get [Symbol.toStringTag]() { return "Attr"; }
+    }
+    // An Attr is a Node that is in no tree.
+    Object.setPrototypeOf(Attr, Node);
+    Object.setPrototypeOf(Attr.prototype, Node.prototype);
+    const namespaceOf = (element, name) => {
+      const names = element.getAttributeNames();
+      const namespace = names.length ? call("attributeNamespaces", element[ID]).split(" ")[names.indexOf(name)] : "-";
+      return namespace === "-" || namespace === undefined ? null : namespace;
+    };
+    // The node of the attribute of `element` with this exact name, which it has.
+    const nodeOf = (element, name) => {
+      const nodes = (element[ATTR_NODES] ??= new Map());
+      let node = nodes.get(name);
+      if (!node) nodes.set(name, (node = new Attr(KEY, { owner: element, name, namespace: namespaceOf(element, name), value: "" })));
+      return node;
+    };
+    // DOM §4.9 "get an attribute by name": of an HTML element, in lowercase.
+    const named = (element, name) => {
+      const names = element.getAttributeNames();
+      const exact = names.includes(name) ? name : names.find((known) => known === name.toLowerCase() && element.getAttribute(name) !== null);
+      return exact === undefined ? null : nodeOf(element, exact);
+    };
+    // An attribute of `element` has changed: the nodes of those that are gone
+    // keep their last value and belong to no element.
+    const changed = (element, oldValue) => {
+      const names = element.getAttributeNames();
+      for (const [name, node] of element[ATTR_NODES]) {
+        if (names.includes(name)) continue;
+        element[ATTR_NODES].delete(name);
+        Object.assign(node[STATE], { owner: null, value: oldValue ?? "" });
+      }
+    };
+    const attach = (element, attr) => {
+      if (!(attr instanceof Attr)) throw new TypeError("Failed to execute 'setAttributeNode' on 'Element': parameter 1 is not of type 'Attr'.");
+      const state = attr[STATE];
+      if (state.owner === element) return attr;
+      if (state.owner) throw new DOMException("Failed to execute 'setAttributeNode' on 'Element': The node provided is an attribute node that is already an attribute of another Element; attribute nodes must be explicitly cloned.", "InUseAttributeError");
+      const previous = state.namespace === null ? named(element, state.name) : element.getAttributeNodeNS(state.namespace, attr.localName);
+      if (previous) {
+        const old = previous.value;
+        element[ATTR_NODES].delete(previous.name);
+        Object.assign(previous[STATE], { owner: null, value: old });
+      }
+      const { value } = state;
+      if (state.namespace === null) element.setAttribute(state.name, value);
+      else element.setAttributeNS(state.namespace, state.name, value);
+      state.owner = element;
+      (element[ATTR_NODES] ??= new Map()).set(state.name, attr);
+      return previous;
+    };
+    const detach = (element, attr) => {
+      if (!(attr instanceof Attr)) throw new TypeError("Failed to execute 'removeAttributeNode' on 'Element': parameter 1 is not of type 'Attr'.");
+      if (attr[STATE].owner !== element) throw new DOMException("Failed to execute 'removeAttributeNode' on 'Element': The node provided is owned by another element.", "NotFoundError");
+      const { name, namespace } = attr[STATE];
+      // What `changed` does when the attribute goes, with the value it had.
+      (element[ATTR_NODES] ??= new Map()).set(name, attr);
+      if (namespace === null) element.removeAttribute(name);
+      else element.removeAttributeNS(namespace, attr.localName);
+      return attr;
+    };
+    class NamedNodeMap {
+      #element;
+      constructor(key, element) {
+        if (key !== KEY) throw new TypeError("Illegal constructor");
+        this.#element = element;
+      }
+      get length() { return this.#element.getAttributeNames().length; }
+      item(index) {
+        const name = this.#element.getAttributeNames()[index >>> 0];
+        return name === undefined ? null : nodeOf(this.#element, name);
+      }
+      getNamedItem(name) { return named(this.#element, String(name)); }
+      getNamedItemNS(namespace, localName) { return this.#element.getAttributeNodeNS(namespace, localName); }
+      setNamedItem(attr) { return attach(this.#element, attr); }
+      setNamedItemNS(attr) { return attach(this.#element, attr); }
+      removeNamedItem(name) {
+        const attr = named(this.#element, String(name));
+        if (!attr) throw new DOMException(`Failed to execute 'removeNamedItem' on 'NamedNodeMap': No item with name '${name}' was found.`, "NotFoundError");
+        return detach(this.#element, attr);
+      }
+      *[Symbol.iterator]() {
+        for (const name of this.#element.getAttributeNames()) yield nodeOf(this.#element, name);
+      }
+      get [Symbol.toStringTag]() { return "NamedNodeMap"; }
+    }
+    // `attributes[0]` and `attributes.title`: looked up when they are read.
+    const mapOf = (element) =>
+      new Proxy(new NamedNodeMap(KEY, element), {
+        get(map, key) {
+          if (typeof key === "string" && !(key in map)) return /^\d+$/.test(key) ? (map.item(Number(key)) ?? undefined) : (map.getNamedItem(key) ?? undefined);
+          const value = Reflect.get(map, key, map);
+          return typeof value === "function" ? value.bind(map) : value;
+        },
+        has: (map, key) => key in map || (typeof key === "string" && (/^\d+$/.test(key) ? Number(key) < map.length : map.getNamedItem(key) !== null)),
+      });
+    const create = (name) => new Attr(KEY, { owner: null, name, namespace: null, value: "" });
+    return { Attr, NamedNodeMap, nodeOf, named, changed, attach, detach, mapOf, create };
+  };
+
   // HTML §10.2 Workers. A worker is another realm on the engine's thread
   // (docs/engine.md, "Worker"), known here by a number. Messages cross as
   // text, so a port or another transferable cannot be sent along.
@@ -2232,6 +2388,9 @@
         return (messaging ??= makeMessaging())[name];
       case "Worker":
         return (workers ??= makeWorkers()).Worker;
+      case "Attr":
+      case "NamedNodeMap":
+        return (attributeNodes ??= makeAttributeNodes())[name];
       case "DOMTokenList":
         return makeTokenList();
       case "HTMLAreaElement":
@@ -2515,6 +2674,8 @@
     "MessagePort",
     "MessageEvent",
     "Worker",
+    "Attr",
+    "NamedNodeMap",
     "DOMTokenList",
     "HTMLAreaElement",
     "HTMLAnchorElement",
@@ -2736,6 +2897,12 @@
     }
     createTextNode(data) {
       return made(this, wrap(call("createText", String(data))));
+    }
+    // DOM §4.5: in an HTML document the name is lowercased.
+    createAttribute(name) {
+      name = String(name);
+      if (name === "" || /[\s/>=]/.test(name)) throw new DOMException("Failed to execute 'createAttribute' on 'Document': The localName provided contains an invalid character.", "InvalidCharacterError");
+      return (attributeNodes ??= makeAttributeNodes()).create(name.toLowerCase());
     }
     createComment(data) {
       return made(this, wrap(call("createComment", String(data))));

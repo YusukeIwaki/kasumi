@@ -44,6 +44,13 @@
       "snapshot": "pass"
     },
     {
+      "name": "attr-node",
+      "path": "/attr-node.html",
+      "a11y": "pass",
+      "image": "pass",
+      "snapshot": "pass"
+    },
+    {
       "name": "idle",
       "path": "/idle.html",
       "a11y": "pass",

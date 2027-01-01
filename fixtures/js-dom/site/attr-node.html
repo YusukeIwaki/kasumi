@@ -1,0 +1,42 @@
+<!doctype html>
+<title>Attribute nodes</title>
+<ul id="log"></ul>
+<p id="target" tabindex="3" data-kind="plain" lang="en">Target</p>
+<svg id="drawing" width="10" height="10"><use id="use" xlink:href="#shape"></use></svg>
+<script src="/log.js"></script>
+<script>
+const target = document.getElementById("target");
+const node = target.getAttributeNode("tabindex");
+log("typeof", [typeof Attr, typeof target.getAttributeNode, typeof target.getAttributeNodeNS]);
+log("node", [node instanceof Attr, node instanceof Node, node.nodeType, node.nodeName, node.name, node.localName,
+  node.value, node.nodeValue, node.textContent, node.specified, node.prefix, node.namespaceURI]);
+log("owner", [node.ownerElement === target, node.ownerDocument === document, node.parentNode, node.isConnected]);
+log("missing", [target.getAttributeNode("nothing"), document.createElement("p").getAttributeNode("tabindex")]);
+log("case", target.getAttributeNode("TABINDEX") === node);
+log("the same node", [target.getAttributeNode("tabindex") === node, target.attributes[1] === node,
+  target.attributes.getNamedItem("tabindex") === node, target.attributes.item(1) === node]);
+log("attributes", [target.attributes.length, Array.from(target.attributes, (attr) => `${attr.name}=${attr.value}`),
+  target.attributes.tabindex === node, String(target.attributes), target.attributes.item(9), target.attributes.getNamedItem("none")]);
+node.value = "5";
+log("set value", [target.getAttribute("tabindex"), target.tabIndex]);
+target.setAttribute("tabindex", "7");
+log("live", node.value);
+target.removeAttribute("tabindex");
+log("removed", [node.ownerElement, node.value, target.getAttributeNode("tabindex"), target.hasAttribute("tabindex")]);
+target.removeAttribute("lang");
+const made = document.createAttribute("Lang");
+log("created", [made instanceof Attr, made.name, made.value, made.ownerElement, made.specified]);
+made.value = "fr";
+log("setAttributeNode", [target.setAttributeNode(made), target.getAttribute("lang"), made.ownerElement === target, target.lang]);
+const replacement = document.createAttribute("lang");
+replacement.value = "de";
+log("replace", [target.setAttributeNode(replacement) === made, target.lang, made.ownerElement, target.getAttributeNode("lang") === replacement]);
+attempt("in use", () => document.createElement("p").setAttributeNode(replacement));
+log("removeAttributeNode", [target.removeAttributeNode(replacement) === replacement, target.hasAttribute("lang"), replacement.value]);
+attempt("remove again", () => target.removeAttributeNode(replacement));
+const use = document.getElementById("use");
+const href = use.getAttributeNodeNS("http://www.w3.org/1999/xlink", "href");
+log("namespace", [href.name, href.localName, href.prefix, href.namespaceURI, href.value,
+  use.getAttributeNode("xlink:href") === href, use.getAttributeNodeNS(null, "href")]);
+log("string", String(node));
+</script>

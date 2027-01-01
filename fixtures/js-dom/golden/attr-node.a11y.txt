@@ -1,0 +1,59 @@
+RootWebArea "Attribute nodes" focused
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "typeof: [\"function\",\"function\",\"function\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "node: [true,true,2,\"tabindex\",\"tabindex\",\"tabindex\",\"3\",\"3\",\"3\",true,null,null]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "owner: [true,true,null,false]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "missing: [null,null]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "case: true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "the same node: [true,true,true,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "attributes: [4,[\"id=target\",\"tabindex=3\",\"data-kind=plain\",\"lang=en\"],true,\"[object NamedNodeMap]\",null,null]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "set value: [\"5\",5]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "live: 7"
+    listitem level=1
+      ListMarker "• "
+      StaticText "removed: [null,\"7\",null,false]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "created: [true,\"lang\",\"\",null,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "setAttributeNode: [null,\"fr\",true,\"fr\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "replace: [true,\"de\",null,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "in use: InUseAttributeError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "removeAttributeNode: [true,false,\"de\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "remove again: NotFoundError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "namespace: [\"xlink:href\",\"href\",\"xlink\",\"http://www.w3.org/1999/xlink\",\"#shape\",true,null]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "string: [object Attr]"
+  paragraph
+    StaticText "Target"
+  image

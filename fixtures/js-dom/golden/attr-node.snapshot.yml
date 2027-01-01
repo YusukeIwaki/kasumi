@@ -1,0 +1,21 @@
+- generic [active] [ref=e1]:
+  - list [ref=e2]:
+    - listitem [ref=e3]: "typeof: [\"function\",\"function\",\"function\"]"
+    - listitem [ref=e4]: "node: [true,true,2,\"tabindex\",\"tabindex\",\"tabindex\",\"3\",\"3\",\"3\",true,null,null]"
+    - listitem [ref=e5]: "owner: [true,true,null,false]"
+    - listitem [ref=e6]: "missing: [null,null]"
+    - listitem [ref=e7]: "case: true"
+    - listitem [ref=e8]: "the same node: [true,true,true,true]"
+    - listitem [ref=e9]: "attributes: [4,[\"id=target\",\"tabindex=3\",\"data-kind=plain\",\"lang=en\"],true,\"[object NamedNodeMap]\",null,null]"
+    - listitem [ref=e10]: "set value: [\"5\",5]"
+    - listitem [ref=e11]: "live: 7"
+    - listitem [ref=e12]: "removed: [null,\"7\",null,false]"
+    - listitem [ref=e13]: "created: [true,\"lang\",\"\",null,true]"
+    - listitem [ref=e14]: "setAttributeNode: [null,\"fr\",true,\"fr\"]"
+    - listitem [ref=e15]: "replace: [true,\"de\",null,true]"
+    - listitem [ref=e16]: "in use: InUseAttributeError"
+    - listitem [ref=e17]: "removeAttributeNode: [true,false,\"de\"]"
+    - listitem [ref=e18]: "remove again: NotFoundError"
+    - listitem [ref=e19]: "namespace: [\"xlink:href\",\"href\",\"xlink\",\"http://www.w3.org/1999/xlink\",\"#shape\",true,null]"
+    - listitem [ref=e20]: "string: [object Attr]"
+  - paragraph [ref=e21]: Target
