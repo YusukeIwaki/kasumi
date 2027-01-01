@@ -1,0 +1,7 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Stylesheet events</title>
+<script>const events = [];</script>
+<link rel="stylesheet" href="/sheet.css?name=first" onload="events.push('parser')">
+<link rel="stylesheet" href="/broken.css?delay=70" onerror="events.push('error')">
+<script>window.addEventListener("load", () => events.push("window"));</script>

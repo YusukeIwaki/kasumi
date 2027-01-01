@@ -1,0 +1,28 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Range and selection</title>
+<p id="line">hello <b>brave</b> world</p>
+<ul id="log"></ul><script src="/log.js"></script>
+<script>
+const r = document.createRange();
+log("empty", [r instanceof Range, r.collapsed, r.startContainer === document]);
+r.setStart(line.firstChild, 2);
+r.setEnd(line.lastChild, 3);
+log("cross", [r.toString(), r.commonAncestorContainer === line, r.intersectsNode(line.children[0])]);
+const copy = r.cloneRange();
+copy.collapse(false);
+log("clone", [copy.collapsed, copy.startOffset, r.collapsed]);
+const s = window.getSelection();
+log("selection", [s === document.getSelection(), s instanceof Selection, s.rangeCount]);
+s.addRange(r);
+log("selected", [s.type, String(s), s.anchorOffset, s.focusOffset, s.getRangeAt(0) === r]);
+r.selectNodeContents(line.children[0]);
+log("contents", [String(s), r.getBoundingClientRect().width > 0, r.getClientRects().length > 0]);
+s.collapse(line.firstChild, 3);
+log("caret", [s.type, s.isCollapsed, s.anchorOffset]);
+s.extend(line.firstChild, 1);
+log("backward", [s.anchorOffset, s.focusOffset, String(s)]);
+s.removeAllRanges();
+log("clear", [s.type, s.rangeCount, s.anchorNode]);
+attempt("bad offset", () => r.setEnd(line, 99));
+</script>

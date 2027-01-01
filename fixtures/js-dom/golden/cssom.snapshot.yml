@@ -1,0 +1,12 @@
+- generic [active] [ref=e1]:
+  - paragraph [ref=e2]: welcome
+  - list [ref=e3]:
+    - listitem [ref=e4]: "sheets: [1,true,true]"
+    - listitem [ref=e5]: "initial: [1,\"#message\",\"#message { text-transform: uppercase; }\"]"
+    - listitem [ref=e6]: "index: 1"
+    - listitem [ref=e7]: "insert: [2,\"none\"]"
+    - listitem [ref=e8]: "delete: [1,\"block\"]"
+    - listitem [ref=e9]: "index error: IndexSizeError"
+    - listitem [ref=e10]: "adopt: [true,\"none\"]"
+    - listitem [ref=e11]: "replace: block"
+    - listitem [ref=e12]: "end: [2,\"none\",1]"

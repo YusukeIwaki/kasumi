@@ -53,7 +53,7 @@ pub(crate) enum Request {
     Snapshot(ContextId, Sender<Result<Snapshot>>),
     Screenshot(ContextId, bool, Option<crate::Clip>, Sender<Result<Vec<u8>>>),
     Pointer(ContextId, Vec<PointerAction>, Sender<Result<()>>),
-    Keyboard(ContextId, Vec<KeyAction>, Sender<Result<()>>),
+    Keyboard(ContextId, Vec<KeyAction>, crate::Clipboard, Sender<Result<crate::Clipboard>>),
     ReleaseInput(ContextId, Sender<Result<()>>),
     Center(ContextId, u64, Sender<Result<(f64, f64)>>),
     ScrollIntoView(ContextId, u64, crate::ScrollIntoView, Sender<Result<()>>),
@@ -890,8 +890,9 @@ impl Runtime {
                     let _ = reply.send(Err(error));
                 }
             },
-            Request::Keyboard(id, actions, reply) => {
+            Request::Keyboard(id, actions, clipboard, reply) => {
                 let _ = reply.send(self.context(&id).map(|context| {
+                    context.page.borrow_mut().clipboard = Some(clipboard);
                     for action in actions {
                         let (function, key, code) = match action {
                             KeyAction::Down { key, code } => {
@@ -908,6 +909,7 @@ impl Runtime {
                             .fire(function, &format!("{}, {}", js_string(&key), js_string(&code)));
                         context.page.borrow_mut().user_active = false;
                     }
+                    context.page.borrow_mut().clipboard.take().unwrap_or_default()
                 }));
             }
             Request::ReleaseInput(id, reply) => {
@@ -1030,13 +1032,36 @@ impl Runtime {
         }
     }
 
-    /// Requests the style sheets of the `link` elements scripts have inserted
-    /// since the last look. Each element gets a load or error event once its
-    /// sheet is in or has failed (HTML §4.6.7.2), which is at once for a
-    /// sheet the page already has.
+    /// HTML §4.6.7.2: check connected links regardless of whether the parser,
+    /// a fragment or a script inserted them. A preload becoming a stylesheet
+    /// reuses its response but has a new load event.
     fn start_sheets(&mut self) {
         for context in &mut self.contexts {
-            let links = std::mem::take(&mut context.page.borrow_mut().inserted_sheets);
+            let links = {
+                let page = &mut *context.page.borrow_mut();
+                if page.links_revision == page.document.revision() {
+                    continue;
+                }
+                page.links_revision = page.document.revision();
+                let mut current = HashMap::new();
+                let mut changed = Vec::new();
+                for id in page.document.elements() {
+                    if !page.document.is_element(id, "link") {
+                        continue;
+                    }
+                    let Some(target) = js::sheet_of(page, id) else { continue };
+                    let key = (target.href, page.document.element(id).is_some_and(js::is_preload));
+                    if page.sheet_links.get(&id) != Some(&key) {
+                        changed.push(id);
+                    }
+                    current.insert(id, key);
+                }
+                page.awaited_sheets.retain(|(id, _)| {
+                    current.contains_key(id) && page.sheet_links.get(id) == current.get(id)
+                });
+                page.sheet_links = current;
+                changed
+            };
             if links.is_empty() {
                 continue;
             }
@@ -1052,7 +1077,6 @@ impl Runtime {
                         }
                         Some(Stylesheet::Loaded(_)) => true,
                         Some(Stylesheet::Failed) => false,
-                        // Not in the document any more.
                         None => continue,
                     }
                 };
@@ -2149,8 +2173,15 @@ impl Runtime {
                     let (arrived, waiting) =
                         page.awaited_sheets.drain(..).partition(|(_, awaited)| *awaited == href);
                     page.awaited_sheets = waiting;
-                    page.stylesheets.insert(href, sheet);
-                    arrived.into_iter().map(|(link, _)| link).collect()
+                    page.stylesheets.insert(href.clone(), sheet);
+                    arrived
+                        .into_iter()
+                        .map(|(link, _)| link)
+                        .filter(|link| {
+                            page.document.is_inclusive_ancestor(Document::ROOT, *link)
+                                && js::sheet_of(page, *link).is_some_and(|url| url.href == href)
+                        })
+                        .collect()
                 };
                 for link in links {
                     context.fire("sheetLoaded", &format!("{}, {loaded}", link.index()));
@@ -2320,6 +2351,7 @@ impl Runtime {
             context.fire("setReadyState", "\"complete\"");
             context.fire("fire", "\"window\", \"load\", false");
             context.fire("autofocus", "");
+            context.fire("refresh", "");
             // The contexts of the document's iframes are announced before its load.
             self.find_frames(id);
             let info = navigation.info(id);

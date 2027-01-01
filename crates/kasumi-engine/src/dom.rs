@@ -202,6 +202,11 @@ impl Document {
         self.revision
     }
 
+    /// CSSOM mutations change the cascade without editing DOM text.
+    pub fn invalidate_styles(&mut self) {
+        self.revision = next_revision();
+    }
+
     pub fn node(&self, id: NodeId) -> &Node {
         &self.nodes[id.0]
     }

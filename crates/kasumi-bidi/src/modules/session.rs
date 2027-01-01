@@ -13,6 +13,7 @@ pub fn dispatch(session: &mut Session, command: &str, params: &Value) -> Command
         "new" => new(session, params),
         "end" => {
             session.active = false;
+            session.clipboard = Default::default();
             session.engine.accept_insecure_certificates(false);
             session.engine.set_proxy(ProxyConfig::default());
             session.subscriptions.clear();

@@ -1,0 +1,13 @@
+- generic [active] [ref=e1]:
+  - paragraph [ref=e2]: hello brave world
+  - list [ref=e3]:
+    - listitem [ref=e4]: "empty: [true,true,true]"
+    - listitem [ref=e5]: "cross: [\"llo brave wo\",true,true]"
+    - listitem [ref=e6]: "clone: [true,3,false]"
+    - listitem [ref=e7]: "selection: [true,true,0]"
+    - listitem [ref=e8]: "selected: [\"Range\",\"llo brave wo\",2,3,true]"
+    - listitem [ref=e9]: "contents: [\"brave\",true,true]"
+    - listitem [ref=e10]: "caret: [\"Caret\",true,3]"
+    - listitem [ref=e11]: "backward: [3,1,\"el\"]"
+    - listitem [ref=e12]: "clear: [\"None\",0,null]"
+    - listitem [ref=e13]: "bad offset: IndexSizeError"

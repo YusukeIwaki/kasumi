@@ -97,7 +97,11 @@ fn perform_actions(session: &mut Session, params: &Value) -> CommandResult {
                 }
                 Step::Pointer(action) => *action,
                 Step::Key(action) => {
-                    session.engine.keyboard(&context.id, std::slice::from_ref(action))?;
+                    session.engine.keyboard_with_clipboard(
+                        &context.id,
+                        std::slice::from_ref(action),
+                        &mut session.clipboard,
+                    )?;
                     continue;
                 }
                 Step::ScrollIntoView { shared_id, how } => {

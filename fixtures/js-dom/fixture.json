@@ -183,6 +183,20 @@
       "a11y": "pass",
       "image": "pass",
       "snapshot": "pass"
+    },
+    {
+      "name": "cssom",
+      "path": "/cssom.html",
+      "a11y": "pass",
+      "image": "pass",
+      "snapshot": "pass"
+    },
+    {
+      "name": "ranges",
+      "path": "/ranges.html",
+      "a11y": "pass",
+      "image": "pass",
+      "snapshot": "pass"
     }
   ]
 }

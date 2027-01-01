@@ -336,6 +336,24 @@ fn scan(text: &str, stop: impl Fn(char, usize) -> bool) -> Option<usize> {
     None
 }
 
+/// CSS Syntax §5.4.1. Keep the original rule boundaries for CSSOM indices,
+/// including groups whose nested rules the cascade flattens.
+pub(crate) fn rule_texts(source: &str) -> Vec<String> {
+    let source = strip_comments(source);
+    let mut rest = source.trim();
+    let mut rules = Vec::new();
+    while let Some(end) =
+        scan(rest, |c, depth| (depth == 1 && c == '}') || (depth == 0 && c == ';'))
+    {
+        let rule = &rest[..=end];
+        if rule.starts_with('@') || (rule.ends_with('}') && rule.find('{').is_some_and(|i| i > 0)) {
+            rules.push(rule.to_owned());
+        }
+        rest = rest[end + 1..].trim_start();
+    }
+    rules
+}
+
 /// Splits at `separator` outside of strings and brackets.
 pub(crate) fn split_top_level(text: &str, separator: char) -> Vec<&str> {
     let mut parts = Vec::new();

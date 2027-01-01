@@ -74,6 +74,7 @@ pub(crate) struct Page {
     /// What is happening is the user's doing: an event of the mouse or the
     /// keyboard is being handled.
     pub user_active: bool,
+    pub clipboard: Option<crate::Clipboard>,
     /// The session history as the document sees it.
     pub history: HistoryView,
     /// What scripts have done to the history since the event loop last looked.
@@ -99,9 +100,12 @@ pub(crate) struct Page {
     pub inserted_scripts: Vec<(NodeId, String)>,
     /// How many of those are on their way. The load event waits for them.
     pub loading_scripts: usize,
-    /// The `link` elements scripts have inserted since the event loop last
-    /// looked. Those that name a style sheet get a load or error event.
-    pub inserted_sheets: Vec<NodeId>,
+    /// Last link destinations, including whether each is only a preload.
+    pub sheet_links: HashMap<NodeId, (String, bool)>,
+    pub links_revision: u64,
+    /// CSSOM edits keep the original source so replacing it resets the sheet.
+    pub edited_sheets: HashMap<NodeId, (String, String)>,
+    pub adopted_css: String,
     /// The inserted `link` elements whose style sheet is on its way, with
     /// the address it was requested at.
     pub awaited_sheets: Vec<(NodeId, String)>,
@@ -409,22 +413,57 @@ pub(crate) fn author_styles(page: &Page, missing: &mut Vec<Url>) -> AuthorStyles
                         _ => None,
                     })
                     .collect();
-                add_stylesheet(&mut styles, page, missing, &text, base.as_deref(), 0);
+                let text = page
+                    .edited_sheets
+                    .get(&node)
+                    .filter(|(source, _)| source == &text)
+                    .map_or(&text, |(_, rules)| rules);
+                add_stylesheet(&mut styles, page, missing, text, base.as_deref(), 0);
             }
             "link" => {
+                if is_preload(element) {
+                    if let Some(target) = sheet_of(page, node)
+                        && !page.stylesheets.contains_key(&target.href)
+                    {
+                        missing.push(target);
+                    }
+                    continue;
+                }
                 let rel = element.attribute("rel").unwrap_or("").to_ascii_lowercase();
                 let is_stylesheet = rel.split_ascii_whitespace().any(|token| token == "stylesheet")
                     && !rel.split_ascii_whitespace().any(|token| token == "alternate");
                 if let (true, Some(href), Some(base)) =
                     (is_stylesheet, element.attribute("href"), base.as_deref())
                 {
-                    external_stylesheet(&mut styles, page, missing, base, href, 0);
+                    if let Some((source, rules)) = page.edited_sheets.get(&node)
+                        && source == href
+                    {
+                        add_stylesheet(&mut styles, page, missing, rules, Some(base), 0);
+                    } else {
+                        external_stylesheet(&mut styles, page, missing, base, href, 0);
+                    }
                 }
             }
             _ => {}
         }
     }
+    if !page.adopted_css.is_empty() {
+        add_stylesheet(&mut styles, page, missing, &page.adopted_css, base.as_deref(), 0);
+    }
     styles
+}
+
+pub(crate) fn is_preload(element: &Element) -> bool {
+    let has = |token: &str| {
+        element
+            .attribute("rel")
+            .unwrap_or("")
+            .split_ascii_whitespace()
+            .any(|t| t.eq_ignore_ascii_case(token))
+    };
+    has("preload")
+        && !has("stylesheet")
+        && element.attribute("as").is_some_and(|v| v.eq_ignore_ascii_case("style"))
 }
 
 /// The address of the style sheet a `link` element names, if it names one
@@ -434,7 +473,7 @@ pub(crate) fn sheet_of(page: &Page, link: NodeId) -> Option<Url> {
     let rel = element.attribute("rel").unwrap_or("").to_ascii_lowercase();
     let mut tokens = rel.split_ascii_whitespace();
     if element.name != "link"
-        || !tokens.clone().any(|token| token == "stylesheet")
+        || (!tokens.clone().any(|token| token == "stylesheet") && !is_preload(element))
         || tokens.any(|token| token == "alternate")
         || !css::media_matches(element.attribute("media").unwrap_or(""))
     {
@@ -862,6 +901,24 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
                 true => (0.0, 0.0),
                 false => page.scroll,
             };
+            if matches!(page.document.node(id).data, NodeData::Text(_)) {
+                let words: Vec<_> = rects
+                    .iter()
+                    .filter(|r| r.word.0 == id)
+                    .map(|r| {
+                        format!(
+                            "{},{},{},{},{},{}",
+                            r.x - left,
+                            r.y - top,
+                            r.width,
+                            r.height,
+                            r.word.1,
+                            r.word.2
+                        )
+                    })
+                    .collect();
+                return Ok(JsValue::String(words.join(";")));
+            }
             let texts: Vec<String> = boxes
                 .iter()
                 .map(|(x, y, w, h)| format!("{},{},{w},{h}", x - left, y - top))
@@ -887,9 +944,29 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
             page.inserted_scripts.push((script, source));
             JsValue::Undefined
         }
-        // HTML §4.6.7.2: a `link` element that a script has inserted.
-        "loadSheet" => {
-            page.inserted_sheets.push(node(0)?);
+        "rules" => JsValue::String(css::rule_texts(&string(0)?.replace('\0', "�")).join("\0")),
+        "sheetText" => {
+            let Some(url) = sheet_of(page, node(0)?) else { return Ok(JsValue::Null) };
+            match page.stylesheets.get(&url.href) {
+                Some(Stylesheet::Loaded(text))
+                    if page.url.as_ref().is_some_and(|base| base.origin() == url.origin()) =>
+                {
+                    JsValue::String(text.clone())
+                }
+                // The sheet itself is visible but its rules are opaque.
+                Some(Stylesheet::Loaded(_)) => JsValue::Undefined,
+                _ => JsValue::Null,
+            }
+        }
+        "editSheet" => {
+            let id = node(0)?;
+            page.edited_sheets.insert(id, (string(1)?.to_owned(), string(2)?.to_owned()));
+            page.document.invalidate_styles();
+            JsValue::Undefined
+        }
+        "adoptSheets" => {
+            page.adopted_css = string(0)?.to_owned();
+            page.document.invalidate_styles();
             JsValue::Undefined
         }
         // What the prelude found when it tested the patterns of the inputs.
@@ -1115,6 +1192,15 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
                 .map(NodeId::from_index)
                 .filter(|id| page.document.contains(*id));
             node_list(candidates.filter(shown))
+        }
+        "clipboard" => {
+            let Some(clipboard) = &mut page.clipboard else { return Ok(JsValue::Null) };
+            if let Some(JsValue::String(text)) = arguments.first() {
+                clipboard.0 = text.as_str().into();
+                JsValue::Undefined
+            } else {
+                JsValue::String(clipboard.0.to_string())
+            }
         }
         "focused" => optional_node(page.focus()),
         "focus" => {

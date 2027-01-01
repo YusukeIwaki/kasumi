@@ -253,6 +253,10 @@ impl Drop for Link {
     }
 }
 
+/// Plain text shared by the input actions of one client, independent of the OS.
+#[derive(Clone, Default)]
+pub struct Clipboard(Arc<str>);
+
 impl Engine {
     /// Starts the engine thread.
     pub fn start() -> Engine {
@@ -383,7 +387,20 @@ impl Engine {
     /// receives the events of each key, and keys do what they do (type into
     /// text fields, move the focus, click buttons, submit forms).
     pub fn keyboard(&self, id: &str, actions: &[KeyAction]) -> Result<()> {
-        self.call(|reply| runtime::Request::Keyboard(id.to_owned(), actions.to_vec(), reply))?
+        self.keyboard_with_clipboard(id, actions, &mut Clipboard::default())
+    }
+
+    /// Delivers keys with the client's private clipboard.
+    pub fn keyboard_with_clipboard(
+        &self,
+        id: &str,
+        actions: &[KeyAction],
+        clipboard: &mut Clipboard,
+    ) -> Result<()> {
+        *clipboard = self.call(|reply| {
+            runtime::Request::Keyboard(id.to_owned(), actions.to_vec(), clipboard.clone(), reply)
+        })??;
+        Ok(())
     }
 
     /// Releases the keys and mouse buttons that are down in the context.

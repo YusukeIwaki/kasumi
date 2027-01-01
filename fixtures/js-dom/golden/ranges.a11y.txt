@@ -1,0 +1,36 @@
+RootWebArea "Range and selection" focused
+  paragraph
+    StaticText "hello "
+    StaticText "brave"
+    StaticText " world"
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "empty: [true,true,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "cross: [\"llo brave wo\",true,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "clone: [true,3,false]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "selection: [true,true,0]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "selected: [\"Range\",\"llo brave wo\",2,3,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "contents: [\"brave\",true,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "caret: [\"Caret\",true,3]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "backward: [3,1,\"el\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "clear: [\"None\",0,null]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "bad offset: IndexSizeError"

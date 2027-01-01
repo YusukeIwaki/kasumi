@@ -1,0 +1,31 @@
+RootWebArea "Dynamic stylesheets" focused
+  paragraph
+    StaticText "WELCOME"
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "sheets: [1,true,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "initial: [1,\"#message\",\"#message { text-transform: uppercase; }\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "index: 1"
+    listitem level=1
+      ListMarker "• "
+      StaticText "insert: [2,\"none\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "delete: [1,\"block\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "index error: IndexSizeError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "adopt: [true,\"none\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "replace: block"
+    listitem level=1
+      ListMarker "• "
+      StaticText "end: [2,\"none\",1]"

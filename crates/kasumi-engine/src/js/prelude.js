@@ -1295,8 +1295,8 @@
     return boxes === "" ? [] : boxes.split(";").map((box) => box.split(",").map(Number));
   };
   // CSSOM View §6: the bounding box is the union of the boxes.
-  const boxOf = (element) => {
-    const boxes = boxesOf(element);
+  const boxOf = (element) => unionOf(boxesOf(element));
+  const unionOf = (boxes) => {
     if (boxes.length === 0) return null;
     const left = Math.min(...boxes.map((box) => box[0]));
     const top = Math.min(...boxes.map((box) => box[1]));
@@ -1480,6 +1480,9 @@
   const htmlElement = (name, properties = []) => {
     const type = { [name]: class extends HTMLElement {} }[name];
     reflect(type, properties);
+    if (name === "HTMLLinkElement" || name === "HTMLStyleElement") {
+      Object.defineProperty(type.prototype, "sheet", { configurable: true, get() { return sheets().sheetFor(this); } });
+    }
     if (properties.some(([property]) => property === "rel")) {
       Object.defineProperty(type.prototype, "relList", {
         configurable: true, enumerable: true,
@@ -2024,8 +2027,288 @@
     return { NodeFilter, TreeWalker, NodeIterator };
   };
 
+  // CSSOM §6.2. Rules are independent of the text nodes of a style
+  // element. Constructed sheets can affect the cascade only after adoption.
+  let cssom;
+  const sheets = () => (cssom ??= makeSheets());
+  const makeSheets = () => {
+    const owners = new WeakMap();
+    const records = new WeakMap();
+    class CSSRuleList {
+      constructor() { throw new TypeError("Illegal constructor"); }
+      get length() { return this[NODES]().length; }
+      item(index) { return this[NODES]()[index] ?? null; }
+      [Symbol.iterator]() { return this[NODES]()[Symbol.iterator](); }
+    }
+    class StyleSheetList extends CSSRuleList {}
+    const list = (type, read) => {
+      const target = Object.create(type.prototype);
+      target[NODES] = read;
+      return new Proxy(target, collectionHandler);
+    };
+    const parse = (text, sheet) => {
+      const rules = call("rules", String(text));
+      if (!rules) return [];
+      return rules.split("\0").map(cssText => ({
+        cssText, parentStyleSheet: sheet, selectorText: cssText.split("{", 1)[0].trim(),
+      }));
+    };
+    const serialize = sheet => records.get(sheet).rules.map(rule => rule.cssText).join("\n");
+    const adopted = [];
+    const apply = () => call("adoptSheets", adopted.map(serialize).join("\n"));
+    const check = sheet => {
+      if (!records.has(sheet) || sheet.ownerNode) throw new DOMException("Expected a constructed sheet", "NotAllowedError");
+    };
+    const observable = new Proxy(adopted, {
+      set(target, key, value) {
+        if (isIndex(key)) check(value);
+        if (key === "length" && value > target.length) throw new RangeError("Invalid length");
+        const ok = Reflect.set(target, key, value);
+        if (ok) apply();
+        return ok;
+      },
+      deleteProperty(target, key) {
+        const ok = Reflect.deleteProperty(target, key);
+        if (ok) apply();
+        return ok;
+      },
+    });
+    const update = sheet => {
+      const { owner, source } = records.get(sheet);
+      if (owner) call("editSheet", owner[ID], source, serialize(sheet));
+      else if (adopted.includes(sheet)) apply();
+    };
+    const readable = sheet => {
+      const record = records.get(sheet);
+      if (record.opaque) throw new DOMException("Cross-origin stylesheet", "SecurityError");
+      return record;
+    };
+    class CSSStyleSheet {
+      constructor() {
+        records.set(this, { owner: null, rules: [], list: list(CSSRuleList, () => records.get(this).rules) });
+      }
+      get ownerNode() { return records.get(this).owner; }
+      get href() { return this.ownerNode?.href ?? null; }
+      get cssRules() { return readable(this).list; }
+      insertRule(text, index = 0) {
+        index >>>= 0;
+        const rules = readable(this).rules;
+        if (index > rules.length) throw new DOMException("Invalid index", "IndexSizeError");
+        const added = parse(text, this);
+        if (added.length !== 1) throw new DOMException("Expected a single rule", "SyntaxError");
+        rules.splice(index, 0, added[0]);
+        update(this);
+        return index;
+      }
+      deleteRule(index) {
+        index >>>= 0;
+        const rules = readable(this).rules;
+        if (index >= rules.length) throw new DOMException("Invalid index", "IndexSizeError");
+        rules.splice(index, 1);
+        update(this);
+      }
+      replaceSync(text) {
+        check(this);
+        records.get(this).rules = parse(text, this).filter(rule => !/^@import\b/i.test(rule.cssText));
+        update(this);
+      }
+    }
+    const sheetFor = owner => {
+      if (!owner.isConnected) return null;
+      const link = owner.localName === "link";
+      if (link && !owner.rel.toLowerCase().split(/\s+/).includes("stylesheet")) return null;
+      const source = link ? owner.getAttribute("href") : owner.textContent;
+      const previous = owners.get(owner);
+      if (previous && records.get(previous).source === source) return previous;
+      const text = link ? call("sheetText", owner[ID]) : source;
+      if (text === null) return null;
+      const sheet = new CSSStyleSheet();
+      Object.assign(records.get(sheet), { owner, source, opaque: text === undefined, rules: text === undefined ? [] : parse(text, sheet) });
+      owners.set(owner, sheet);
+      return sheet;
+    };
+    const all = list(StyleSheetList, () => queryAll(document, "style, link").map(sheetFor).filter(Boolean));
+    return { CSSStyleSheet, CSSRuleList, StyleSheetList, sheetFor, all, observable,
+      adopt(value) {
+        const next = [...value];
+        next.forEach(check);
+        adopted.splice(0, adopted.length, ...next);
+        apply();
+      },
+    };
+  };
+
+  let ranges;
+  const rangeApi = () => (ranges ??= makeRanges());
+  const makeRanges = () => {
+    const length = (node) => node instanceof CharacterData ? node.data.length : childrenOf(node).length;
+    const point = (node, offset) => {
+      if (!(node instanceof Node)) throw new TypeError("Expected a Node");
+      if (node.nodeType === 10) throw new DOMException("Invalid node", "InvalidNodeTypeError");
+      offset >>>= 0;
+      if (offset > length(node)) throw new DOMException("Invalid offset", "IndexSizeError");
+      return [node, offset];
+    };
+    const edge = (node, after) => {
+      const parent = node.parentNode;
+      if (!parent) throw new DOMException("No parent", "InvalidNodeTypeError");
+      return [parent, childrenOf(parent).indexOf(node) + Number(after)];
+    };
+    // DOM §5.2: compare boundary points in a single tree.
+    const compare = ([a, i], [b, j]) => {
+      if (a === b) return Math.sign(i - j);
+      if (a.contains(b)) {
+        while (b.parentNode !== a) b = b.parentNode;
+        return childrenOf(a).indexOf(b) < i ? 1 : -1;
+      }
+      if (b.contains(a)) return -compare([b, j], [a, i]);
+      return a.compareDocumentPosition(b) & 4 ? -1 : 1;
+    };
+    class Range {
+      #start = [document, 0];
+      #end = this.#start;
+      get startContainer() { return this.#start[0]; }
+      get startOffset() { return this.#start[1]; }
+      get endContainer() { return this.#end[0]; }
+      get endOffset() { return this.#end[1]; }
+      get collapsed() { return this.startContainer === this.endContainer && this.startOffset === this.endOffset; }
+      get commonAncestorContainer() {
+        let node = this.startContainer;
+        while (node && !node.contains(this.endContainer)) node = node.parentNode;
+        return node;
+      }
+      setStart(node, offset) {
+        this.#start = point(node, offset);
+        if (node.getRootNode() !== this.endContainer.getRootNode() || compare(this.#start, this.#end) > 0)
+          this.#end = this.#start;
+      }
+      setEnd(node, offset) {
+        this.#end = point(node, offset);
+        if (node.getRootNode() !== this.startContainer.getRootNode() || compare(this.#start, this.#end) > 0)
+          this.#start = this.#end;
+      }
+      setStartBefore(node) { this.setStart(...edge(node, false)); }
+      setStartAfter(node) { this.setStart(...edge(node, true)); }
+      setEndBefore(node) { this.setEnd(...edge(node, false)); }
+      setEndAfter(node) { this.setEnd(...edge(node, true)); }
+      selectNode(node) { this.setStartBefore(node); this.setEndAfter(node); }
+      selectNodeContents(node) { this.setStart(node, 0); this.setEnd(node, length(node)); }
+      cloneRange() {
+        const copy = new Range();
+        copy.#start = this.#start;
+        copy.#end = this.#end;
+        return copy;
+      }
+      collapse(toStart = false) {
+        if (toStart) this.#end = this.#start;
+        else this.#start = this.#end;
+      }
+      detach() {}
+      intersectsNode(node) {
+        if (node.getRootNode() !== this.startContainer.getRootNode()) return false;
+        return !node.parentNode || (compare(edge(node, false), this.#end) < 0 &&
+          compare(edge(node, true), this.#start) > 0);
+      }
+      *#parts() {
+        const root = this.commonAncestorContainer;
+        if (!root) return;
+        const walker = document.createTreeWalker(root, 4);
+        for (let node = root instanceof Text ? root : walker.nextNode(); node; node = walker.nextNode()) {
+          if (compare([node, 0], this.#end) > 0) break;
+          if (compare([node, node.length], this.#start) < 0) continue;
+          yield [node, node === this.startContainer ? this.startOffset : 0,
+            node === this.endContainer ? this.endOffset : node.length];
+        }
+      }
+      toString() {
+        let result = "";
+        for (const [node, from, to] of this.#parts()) result += node.data.slice(from, to);
+        return result;
+      }
+      getClientRects() {
+        const result = [];
+        for (const [node, from, to] of this.#parts()) {
+          // Estimate character advances within each laid-out word.
+          for (const [x, y, width, height, start, end] of boxesOf(node)) {
+            if (from > end || to < start) continue;
+            const advance = width / (end - start);
+            const first = Math.max(start, from);
+            result.push(domRect([x + (first - start) * advance, y, (Math.min(end, to) - first) * advance, height]));
+          }
+        }
+        return result;
+      }
+      getBoundingClientRect() {
+        const boxes = this.getClientRects().map(({ x, y, width, height }) => [x, y, width, height]);
+        return domRect(unionOf(boxes) ?? [0, 0, 0, 0]);
+      }
+    }
+    class Selection {
+      #range = null;
+      #backward = false;
+      constructor(key) {
+        if (key !== KEY) throw new TypeError("Illegal constructor");
+      }
+      get rangeCount() { return this.#range ? 1 : 0; }
+      get type() { return !this.#range ? "None" : this.isCollapsed ? "Caret" : "Range"; }
+      get isCollapsed() { return this.#range?.collapsed ?? true; }
+      get anchorNode() { return this.#range ? (this.#backward ? this.#range.endContainer : this.#range.startContainer) : null; }
+      get focusNode() { return this.#range ? (this.#backward ? this.#range.startContainer : this.#range.endContainer) : null; }
+      get anchorOffset() { return this.#range ? (this.#backward ? this.#range.endOffset : this.#range.startOffset) : 0; }
+      get focusOffset() { return this.#range ? (this.#backward ? this.#range.startOffset : this.#range.endOffset) : 0; }
+      getRangeAt(index) {
+        if (!this.#range || (index >>> 0) !== 0) throw new DOMException("Invalid index", "IndexSizeError");
+        return this.#range;
+      }
+      addRange(range) {
+        if (!(range instanceof Range)) throw new TypeError("Expected a Range");
+        if (!this.#range && range.startContainer.getRootNode() === document) this.#range = range;
+      }
+      removeRange(range) {
+        if (range !== this.#range) throw new DOMException("Unknown range", "NotFoundError");
+        this.removeAllRanges();
+      }
+      removeAllRanges() { this.#range = null; this.#backward = false; }
+      empty() { this.removeAllRanges(); }
+      collapse(node, offset = 0) {
+        if (node === null) return this.removeAllRanges();
+        this.setBaseAndExtent(node, offset, node, offset);
+      }
+      setPosition(node, offset) { this.collapse(node, offset); }
+      #current() {
+        if (!this.#range) throw new DOMException("Empty selection", "InvalidStateError");
+        return this.#range;
+      }
+      collapseToStart() { this.collapse(this.#current().startContainer, this.#range.startOffset); }
+      collapseToEnd() { this.collapse(this.#current().endContainer, this.#range.endOffset); }
+      setBaseAndExtent(anchor, a, focus, f) {
+        const start = point(anchor, a), end = point(focus, f);
+        if (anchor.getRootNode() !== document || focus.getRootNode() !== document) return;
+        const range = new Range();
+        this.#backward = compare(start, end) > 0;
+        range.setStart(...(this.#backward ? end : start));
+        range.setEnd(...(this.#backward ? start : end));
+        this.#range = range;
+      }
+      extend(node, offset = 0) {
+        this.#current();
+        this.setBaseAndExtent(this.anchorNode, this.anchorOffset, node, offset);
+      }
+      selectAllChildren(node) { this.setBaseAndExtent(node, 0, node, node.childNodes.length); }
+      toString() { return this.#range?.toString() ?? ""; }
+    }
+    return { Range, Selection, selection: new Selection(KEY) };
+  };
+
   const makeInterface = (name) => {
     switch (name) {
+      case "CSSStyleSheet":
+      case "CSSRuleList":
+      case "StyleSheetList":
+        return sheets()[name];
+      case "Range":
+      case "Selection":
+        return rangeApi()[name];
       case "TreeWalker":
       case "NodeIterator":
       case "NodeFilter":
@@ -2046,7 +2329,7 @@
         // "iframe"): there is no contentWindow or contentDocument yet.
         return htmlElement(name, [["src", "url"], ["srcdoc"], ["name"], ["width"], ["height"], ["allow"], ["loading"]]);
       case "HTMLLinkElement":
-        return htmlElement(name, [["href", "url"], ["rel"], ["media"], ["type"]]);
+        return htmlElement(name, [["href", "url"], ["rel"], ["as"], ["media"], ["type"]]);
       case "HTMLScriptElement":
         return htmlElement(name, [["src", "url"], ["type"], ["async", "boolean"], ["defer", "boolean"]]);
       case "HTMLStyleElement":
@@ -2249,6 +2532,11 @@
     return type;
   };
   for (const name of [
+    "CSSStyleSheet",
+    "CSSRuleList",
+    "StyleSheetList",
+    "Range",
+    "Selection",
     "TreeWalker",
     "NodeIterator",
     "NodeFilter",
@@ -2334,6 +2622,8 @@
   });
 
   class Document extends Node {
+    createRange() { return new (interfaceOf("Range"))(); }
+    getSelection() { return rangeApi().selection; }
     createTreeWalker(root, whatToShow, filter) {
       return new (interfaceOf("TreeWalker"))(KEY, root, whatToShow, filter);
     }
@@ -2417,6 +2707,9 @@
     get images() {
       return kept(this, "images", () => liveElements(() => queryAll(this, "img")));
     }
+    get styleSheets() { return sheets().all; }
+    get adoptedStyleSheets() { return sheets().observable; }
+    set adoptedStyleSheets(value) { sheets().adopt(value); }
     get links() {
       return kept(this, "links", () => liveElements(() => queryAll(this, "a[href], area[href]")));
     }
@@ -3431,6 +3724,7 @@
     for (const name of names) Object.defineProperty(globalThis, name, { configurable: true, enumerable: true, get: () => scrollPosition()[axis] });
   }
   Object.assign(globalThis, {
+    getSelection: () => rangeApi().selection,
     window: globalThis,
     self: globalThis,
     top: globalThis,
@@ -5176,7 +5470,32 @@
       const { start, end } = selections.get(control) ?? { start: length, end: length };
       return { start: Math.min(start, length), end: Math.min(end, length) };
     };
-    const select = (control, start, end) => selections.set(control, { start: Math.min(start, end), end });
+    const select = (control, start, end, anchor = start) => selections.set(control, { start: Math.min(start, end), end, anchor });
+    // Clipboard API §8. Only a keyboard action has a private clipboard.
+    const shortcut = (control, key) => {
+      const value = call("value", control[ID]);
+      const { start, end } = selectionOf(control);
+      if (key === "a") return select(control, 0, value.length);
+      const paste = key === "v";
+      if (!paste && control.type === "password") return;
+      let text = paste ? call("clipboard") : "";
+      if (text === null) return;
+      const event = new Event(paste ? "paste" : key === "x" ? "cut" : "copy", {
+        bubbles: true, cancelable: true, composed: true,
+      });
+      const plain = type => /^(text|text\/plain)$/i.test(type);
+      event.clipboardData = {
+        getData(type) { return plain(type) ? text : ""; },
+        setData(type, data) { if (!paste && plain(type)) text = String(data); },
+        clearData() { if (!paste) text = ""; },
+        get types() { return text ? ["text/plain"] : []; },
+      };
+      const allowed = fire(control, event);
+      if (!paste && (!allowed || start !== end)) call("clipboard", allowed ? value.slice(start, end) : text);
+      if (!allowed || control.hasAttribute("readonly")) return;
+      if (paste && text) edit(control, text, true, "insertFromPaste");
+      if (key === "x" && start !== end) edit(control, "Delete", false, "deleteByCut");
+    };
     // The text controls the user has edited since they last reported a change.
     const edited = new WeakSet();
     const commit = (control) => {
@@ -5186,7 +5505,7 @@
 
     // What a key does in a text control (Input Events §5.1): beforeinput, the
     // change to the value, input.
-    const edit = (control, key, typed) => {
+    const edit = (control, key, typed, action) => {
       const multiline = control.localName === "textarea";
       const value = call("value", control[ID]);
       const { start, end } = selectionOf(control);
@@ -5194,7 +5513,7 @@
       let next = null;
       let caret = start;
       if (typed) {
-        inputType = "insertText";
+        inputType = action ?? "insertText";
         next = value.slice(0, start) + key + value.slice(end);
         caret = start + key.length;
       } else if (key === "Enter") {
@@ -5204,12 +5523,21 @@
           caret = start + 1;
         }
       } else if (key === "Backspace" || key === "Delete") {
-        inputType = key === "Backspace" ? "deleteContentBackward" : "deleteContentForward";
+        inputType = action ?? (key === "Backspace" ? "deleteContentBackward" : "deleteContentForward");
         const from = start !== end || key === "Delete" ? start : Math.max(0, start - 1);
         const to = start !== end || key === "Backspace" ? end : Math.min(value.length, end + 1);
         next = value.slice(0, from) + value.slice(to);
         caret = from;
       } else {
+        // Keep the anchor fixed while Shift moves the focus in either direction.
+        if (modifiers.shiftKey && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(key)) {
+          const anchor = Math.min(selections.get(control)?.anchor ?? start, value.length);
+          const focus = anchor === start ? end : start;
+          const next = { ArrowLeft: focus - 1, ArrowRight: focus + 1, Home: 0, End: value.length }[key];
+          const pos = Math.max(0, Math.min(value.length, next));
+          select(control, Math.min(anchor, pos), Math.max(anchor, pos), anchor);
+          return;
+        }
         // Keys that only move the caret.
         const moved = { ArrowLeft: start !== end ? start : start - 1, ArrowRight: start !== end ? end : end + 1, Home: 0, End: value.length }[key];
         if (moved !== undefined) select(control, Math.max(0, Math.min(value.length, moved)), Math.max(0, Math.min(value.length, moved)));
@@ -5304,7 +5632,10 @@
         const link = target.localName === "a" && target.hasAttribute("href");
         // keypress is only for keys that produce characters; Chromium leaves it out for Enter on a link.
         if ((typed || (key === "Enter" && !link)) && !fire(target, keyEvent("keypress", key, code))) return;
-        if (isTextControl(target)) return edit(target, key, typed);
+        if (isTextControl(target)) {
+          if ((modifiers.ctrlKey || modifiers.metaKey) && !modifiers.altKey && /^[acxv]$/i.test(key)) return shortcut(target, key.toLowerCase());
+          return edit(target, key, typed);
+        }
         if (key === " ") spaced = target;
         else if (key === "Enter" && (link || isButton(target))) fire(target, new PointerEvent("click", { bubbles: true, cancelable: true, composed: true, view: globalThis, ...modifiers, ...POINTER }));
       },
@@ -5342,10 +5673,6 @@
   const runInserted = (nodes) => {
     for (const node of nodes) {
       if (!(node instanceof Element)) continue;
-      // The engine fetches the style sheet a link names, and tells the
-      // element (sheetLoaded). Links further down in what was inserted get
-      // their sheet too, but no event.
-      if (node.localName === "link" && node.isConnected) call("loadSheet", node[ID]);
       for (const script of ids(call("scripts", node[ID])).map(wrap)) {
         const type = (script.getAttribute("type") ?? "").trim().toLowerCase();
         const classic = ["", "text/javascript", "application/javascript", "module"].includes(type) && type !== "module";
@@ -5376,6 +5703,8 @@
     },
     // The style sheet of an inserted link is in (`ok`), or could not be fetched.
     sheetLoaded(id, ok) {
+      if (!wrappers.has(id) && call("getAttribute", id, ok ? "onload" : "onerror") === null &&
+          !listeners.has(document) && !listeners.has(windowTarget)) return;
       wrap(id).dispatchEvent(new Event(ok ? "load" : "error"));
     },
     parserAdded() {
@@ -5394,6 +5723,23 @@
       if (id !== null) syncWindowNames();
       internals.currentScript = id === null ? null : wrap(id);
       if (id !== null) internals.currentScript[STARTED] = true;
+    },
+    // HTML §4.2.5.3: schedule the first valid declarative refresh after load.
+    refresh() {
+      for (const meta of queryAll(document, 'meta[http-equiv="refresh" i][content]')) {
+        const match = /^\s*(\d+)(?:\.\d*)?(?:(?:\s*[,;]\s*|\s+)(?:url\s*=\s*)?(.*))?$/i.exec(meta.getAttribute("content"));
+        if (!match) continue;
+        const delay = Number(match[1]) * 1000;
+        if (!Number.isSafeInteger(delay)) continue;
+        let url = match[2]?.trim();
+        if (url && /^['"]/.test(url)) url = url.slice(1).split(url[0])[0];
+        if (url) {
+          try { url = new URL(url, locationObject.href); } catch { continue; }
+          if (!["http:", "https:"].includes(url.protocol)) continue;
+        }
+        schedule(() => url ? go(url.href, true) : locationObject.reload(), delay, false, []);
+        break;
+      }
     },
     // HTML §6.6.7: flush autofocus candidates once stylesheets are ready.
     autofocus() {

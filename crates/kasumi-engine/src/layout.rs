@@ -27,6 +27,8 @@ pub(crate) struct Rect {
     pub color: Color,
     /// Set on the invisible rectangles that record where an element is: its
     /// box, or one of its words. They answer what is at a point.
+    /// Source text node and UTF-16 offsets for Range geometry.
+    pub word: (NodeId, u32, u32),
     pub area: Option<NodeId>,
     /// Corner radii in pixels: top left, top right, bottom right, bottom left.
     pub radius: [f32; 4],
@@ -48,6 +50,7 @@ impl Rect {
         width: 0.0,
         height: 0.0,
         color: Color::TRANSPARENT,
+        word: (Document::ROOT, 0, 0),
         area: None,
         radius: [0.0; 4],
         ring: 0.0,
@@ -235,6 +238,7 @@ struct Forced {
 enum Inline {
     /// `owner`: the element whose text the word is.
     Word {
+        source: (NodeId, u32, u32),
         width: f32,
         font_size: f32,
         line_height: f32,
@@ -1381,11 +1385,20 @@ impl Layout<'_> {
                 match item {
                     Inline::Start { .. } | Inline::End { .. } => {}
                     Inline::Word {
-                        width, font_size, color, owner, lines, layer, offset, ..
+                        width,
+                        font_size,
+                        color,
+                        owner,
+                        lines,
+                        layer,
+                        offset,
+                        source,
+                        ..
                     } => {
                         let first = fragment.rects.len();
                         if let Some(owner) = owner {
-                            let area = Rect::area(owner, shift + start, top, width, height);
+                            let mut area = Rect::area(owner, shift + start, top, width, height);
+                            area.word = source;
                             fragment.rects.push(area);
                         }
                         // The band between the baseline and the x-height, where most ink is.
@@ -1489,13 +1502,23 @@ impl Layout<'_> {
         fragment
     }
 
-    fn words(&self, text: &str, style: &Style, owner: Option<NodeId>, items: &mut Vec<Inline>) {
+    fn words(
+        &self,
+        id: NodeId,
+        text: &str,
+        style: &Style,
+        owner: Option<NodeId>,
+        items: &mut Vec<Inline>,
+    ) {
         let height = line_height(style);
         let color = ink(style, style.color);
         let mut word = String::new();
-        let flush = |word: &mut String, items: &mut Vec<Inline>| {
+        let mut start = 0;
+        let flush = |word: &mut String, items: &mut Vec<Inline>, start: &mut u32| {
             if !word.is_empty() {
+                let end = *start + word.encode_utf16().count() as u32;
                 items.push(Inline::Word {
+                    source: (id, *start, end),
                     width: text_width(word, style),
                     font_size: style.font_size,
                     line_height: height,
@@ -1511,11 +1534,13 @@ impl Layout<'_> {
                     offset: (0.0, 0.0),
                 });
                 word.clear();
+                *start = end;
             }
         };
         for c in text.chars() {
             if c == '\n' && (style.preserve_whitespace || style.pre_line) {
-                flush(&mut word, items);
+                flush(&mut word, items, &mut start);
+                start += 1;
                 // CSS Text §4.1.1: with pre-line, the spaces around a line
                 // break go; those after it are dropped where the line starts.
                 if style.pre_line && matches!(items.last(), Some(Inline::Space { .. })) {
@@ -1523,7 +1548,8 @@ impl Layout<'_> {
                 }
                 items.push(Inline::Break);
             } else if c.is_ascii_whitespace() {
-                flush(&mut word, items);
+                flush(&mut word, items, &mut start);
+                start += 1;
                 // CSS Text §4.1.1: consecutive spaces collapse.
                 if style.preserve_whitespace || !matches!(items.last(), Some(Inline::Space { .. }))
                 {
@@ -1532,21 +1558,21 @@ impl Layout<'_> {
                 }
             } else if is_wide(c) {
                 // A line may break between any two wide characters.
-                flush(&mut word, items);
+                flush(&mut word, items, &mut start);
                 word.push(c);
-                flush(&mut word, items);
+                flush(&mut word, items, &mut start);
             } else {
                 word.push(c);
             }
         }
-        flush(&mut word, items);
+        flush(&mut word, items, &mut start);
     }
 
     /// Flattens an inline-level node into words, spaces and atomic boxes.
     fn inline_items(&self, id: NodeId, inherited: &Style, available: f32, items: &mut Vec<Inline>) {
         if let Some(text) = self.text(id) {
             let owner = self.owner(id).filter(|_| inherited.visible);
-            return self.words(text, inherited, owner, items);
+            return self.words(id, text, inherited, owner, items);
         }
         let Some(style) = self.style(id) else { return };
         let element = self.element(id);

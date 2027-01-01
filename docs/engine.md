@@ -149,7 +149,9 @@ Engine (ブラウザ)
 4. **`DOMContentLoaded` 済み。** スタイルシート(`<link>` と `@import`)と、届いた順に実行するスクリプトが全部届いたら `load`。
 
 - スタイルシートは、パーサが止まるたび・終わったときと、スタイルを使う要求が来たときに、Document から探して未取得のものを要求する。画像は読み込まない。
-- **スクリプトが挿入した `link` 要素**は、スクリプトの実行が終わったところで見に行く(`Page::inserted_sheets` → `Runtime::start_sheets`)。スタイルシートを指していれば要求し、届いたらその要素に `load`、取得できなければ `error` を送る(`Page::awaited_sheets`)。Window がすでに持っているシートなら、要求せずにイベントだけを(挿入とは別の機会に)送る。バンドラのランタイムは、CSS のチャンクをこの `load` で待ってから画面を切り替える(Turbopack)。対象は、スクリプトが直接挿入した `link` だけ: パーサが置いた `link` と、挿入された部分木の奥にある `link` は、シートは読むがイベントは送らない(#105)。
+- **スタイルシートの `link`** は、文書の更新後に `Runtime::start_sheets` が接続済みの要素を調べる。パーサ、`innerHTML`、フラグメントのいずれでも、前回と URL または用途が変わったものを読み込む。`preload as="style"` から `stylesheet` に変えたときは応答を再利用し、改めて `load` を送る。失敗時は `error`。待っている間に外れた要素や古い URL への通知は捨てる。
+- **CSSOM** の規則はシートを参照したときに作る。`insertRule` と `deleteRule` は元のテキストノードを変えずに規則を更新し、スタイルのキャッシュを無効にする。`document.adoptedStyleSheets` の規則は文書内のシートのあとに適用する。
+- **`meta` の自動更新** は Window の `load` のあと、最初の有効な `refresh` をタイマーに登録する。URL が無ければ再読み込みする。
 - **`async` のスクリプトと、スクリプトが挿入した外部スクリプト**は、パーサを止めずに取得し、届いた順に実行する(`Page::inserted_scripts` → `Runtime::start_scripts`)。実行のあとその要素に `load`、取得できなければ `error` を送る。アドレスは準備した時点(挿入したとき、または挿入済みの要素に `src` を付けたとき)のものを使う。`DOMContentLoaded` はこれらを待たず、`load` は待つ。Window が入れ替わったあとに届いたものは捨てる(realm の番号で見分ける)。`type="module"` は未対応(#20)。
 - 進行中のナビゲーションがある BrowsingContext で新しいナビゲーションを始めると、前のものは中止になる(`NavigationAborted`)。
 - 取得が 30 秒進まなければ失敗にする。
@@ -322,6 +324,7 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 - `performance` は最初の参照時に作る。計測点と区間は realm ごとに保持し、同名の計測点が複数あれば `measure` は最後に記録したものを使う。`getEntriesByName` は開始時刻順に返す。時刻は `Date.now()` から realm の開始時刻を引いたミリ秒で、`navigationStart` を 0 とする。高精度の単調時計ではない。`detail` のコピーには履歴と同じ直列化を使うため、循環参照などに制限がある。
 - `getModifierState` はイベントを作ったときの修飾キーの状態を返す。キーボードの操作で押した修飾キーはマウスとポインタのイベントにも渡す。`Accel` は Linux の Chromium に合わせて `Control` として扱う。
 - `TreeWalker` と `NodeIterator` は最初の利用時にインターフェースを作る。移動のたびに現在の木をたどり、`whatToShow` とフィルターで対象を絞る。`FILTER_REJECT` で子孫まで除くのは `TreeWalker` だけ。`NodeIterator` はノードの削除前に参照位置を更新する。通知先は弱参照で持ち、走査を終えたオブジェクトを保持し続けない。
+- **`Range` と `Selection`** も最初の利用時に作る。境界点を木の順に比較し、文書の選択は範囲への参照と選択方向を持つ。矩形にはレイアウトした単語の位置を使い、単語内の幅は UTF-16 の長さで按分する。DOM の編集に伴う境界点の自動補正は行わない。
 - コレクション: プレリュードの中ではノードの列は配列(`childrenOf`、`elementsOf`、`queryAll`)。スクリプトには `NodeList` / `HTMLCollection` を渡す。添字と名前でのアクセスのために `Proxy` で、ライブなものは Document の改訂番号(`Document::revision`)が変わっていたら読み直す。`children` / `childNodes` などは、同じノードからは同じオブジェクトを返す。
 - `getElementsByName` は HTML 要素の `name` を大文字小文字も含めて比較し、ライブな `NodeList` を返す。引数はセレクタに埋め込まない。
 - `compareDocumentPosition` は両ノードから親をたどり、共通の祖先の子の順序を比べる。別々の木にあるノードの順序はそれぞれの根の id で決める。仕様上、この順序は実装に任されている。
@@ -440,7 +443,7 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 
 - イベントはプレリュードの `__kasumi.keyDown` / `keyUp` が、フォーカスのある要素(無ければ `body`)に発火する。順序と中身は Chromium で記録したもの(`tests/bidi/keyboard.test.ts`): 文字を打つキーは `keydown` → `keypress` → `beforeinput` → `input` → `keyup`。`keydown` か `keypress` を取り消すと文字は入らず、`beforeinput` を取り消すと `input` が起きない。
 - **文字の入力**は、`input`(テキスト系の type)と `textarea` が対象。値はホスト操作で直接書き換える(要素の `value` プロパティを通さない)ので、React のように `value` プロパティを差し替えて変化を見張るフレームワークでも、入力が変化として見える。
-- **選択範囲**は部品ごとに値の中の位置で持つ(`selectionStart` / `selectionEnd` / `setSelectionRange` / `select`)。クリックでフォーカスしたときはカレットが末尾、Tab で入ったときは全選択。Backspace、Delete、左右の矢印、Home、End が効く。Shift を押しながらの範囲選択、コピーと貼り付け、IME の変換はまだ無い。
+- **選択範囲**は部品ごとに値の中の位置で持つ(`selectionStart` / `selectionEnd` / `setSelectionRange` / `select`)。クリックでフォーカスしたときはカレットが末尾、Tab で入ったときは全選択。Backspace、Delete、左右の矢印、Home、End が効く。Shift と左右の矢印・Home・End で始点を固定して選択範囲を伸縮する。Ctrl / Cmd と A・C・X・V で全選択・コピー・切り取り・貼り付けを行う。クリップボードは入力時に渡されたプレーンテキストだけを扱う。IME の変換はまだ無い。
 - **`change`** は、打ち込んだ後にフォーカスが外れるとき(`blur` の前)と、Enter のときに発火する。
 - **Tab** は、`tabindex` が正のものを先に、残りを文書順に回る。無効な部品、`tabindex` が負のもの、表示されていないもの(`display: none` など。ホスト操作 `rendered`)は飛ばす。最後の次は Document の外(`body`)に出て、その次で先頭に戻る。起点は、最後にフォーカスかクリックされた要素。
 - **Enter**: 1 行の欄では、フォームの送信ボタンがあればそれをクリックし、無くて欄が 1 つだけならフォームを送信する。`textarea` では改行。ボタンとリンクではクリック。

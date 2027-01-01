@@ -34,6 +34,9 @@ const KEYS: Record<string, string> = {
   Enter: "\uE006",
   Shift: "\uE008",
   ArrowLeft: "\uE012",
+  ArrowRight: "\uE014",
+  Control: "\uE009",
+  Meta: "\uE03D",
   Home: "\uE011",
   Delete: "\uE017",
 };
@@ -356,4 +359,42 @@ test("performActions rejects malformed key actions", async () => {
     const error = await keyboard(actions).catch((e) => e);
     expect(error.code).toBe("invalid argument");
   }
+});
+
+test("Shift arrows extend and shrink a selection, then typing replaces it", async () => {
+  await focus("who");
+  await evaluate('who.value = "abcd"; who.setSelectionRange(4,4)');
+  await keyboard([down("Shift"), down("ArrowLeft"), up("ArrowLeft"), down("ArrowLeft"), up("ArrowLeft"), up("Shift")]);
+  expect(await evaluate("[who.selectionStart, who.selectionEnd].join()")).toBe("2,4");
+  await keyboard([down("Shift"), down("ArrowRight"), up("ArrowRight"), up("Shift")]);
+  await press("x");
+  expect(await evaluate("who.value")).toBe("abcx");
+});
+
+test("copy, cut, select all and paste follow Chromium's editing event order", async () => {
+  await focus("who");
+  await evaluate(`who.value = "abcd"; who.setSelectionRange(2,4);
+    window.changes = [];
+    for (const type of ["copy","cut","paste","beforeinput","input"]) {
+      who.addEventListener(type, e => changes.push([type,e.inputType,e.data,e.clipboardData?.getData("text/plain")].join(":")));
+    }`);
+  await keyboard([down("Control"), ...["c", "x", "a", "v"].flatMap(k => [down(k), up(k)]), up("Control")]);
+  expect(await evaluate("who.value")).toBe("cd");
+  expect(await evaluate("changes.join('|')")).toBe(
+    "copy:::|cut:::|beforeinput:deleteByCut::|input:deleteByCut::|paste:::cd|beforeinput:insertFromPaste:cd:|input:insertFromPaste:cd:",
+  );
+});
+
+test("a cancelled paste leaves the target alone and a custom copy can cross tabs", async () => {
+  await focus("who");
+  await evaluate(`who.addEventListener("copy", e => { e.clipboardData.setData("text/plain", "saved"); e.preventDefault(); })`);
+  await keyboard([down("Meta"), down("c"), up("c"), up("Meta")]);
+  ({ context } = await kasumi.bidi.send("browsingContext.create", { type: "tab" }));
+  await evaluate(`document.body.innerHTML = '<textarea id="dest"></textarea>'; dest.focus();
+    dest.addEventListener("paste", e => e.preventDefault(), {once:true})`);
+  const paste = () => keyboard([down("Meta"), down("v"), up("v"), up("Meta")]);
+  await paste();
+  expect(await evaluate("dest.value")).toBe("");
+  await paste();
+  expect(await evaluate("dest.value")).toBe("saved");
 });
