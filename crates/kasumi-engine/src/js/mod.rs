@@ -60,8 +60,8 @@ pub(crate) struct Window {
     pub timer: Option<Instant>,
     /// The element that has the focus, if one has.
     pub focused: Option<NodeId>,
-    /// The element the pointer is over, if it is over one.
     pub hovered: Option<NodeId>,
+    pub active: Option<NodeId>,
     /// Where a link that was followed or a form that was submitted leads.
     /// The event loop picks it up and starts the navigation.
     pub follow: Option<Submission>,
@@ -203,7 +203,7 @@ impl Alignment {
 
 /// Everything the computed styles depend on: the document, how many of its
 /// style sheets have arrived, and the state selectors see.
-pub(crate) type StylesKey = (u64, usize, Option<NodeId>, Option<NodeId>, Option<NodeId>);
+pub(crate) type StylesKey = (u64, usize, css::State);
 
 /// A request a script has made. `id` is how the script knows it.
 pub(crate) struct ScriptRequest {
@@ -270,7 +270,7 @@ impl Window {
         let state = self.state();
         let arrived =
             self.stylesheets.values().filter(|s| !matches!(s, Stylesheet::Loading)).count();
-        (self.document.revision(), arrived, state.focused, state.hovered, state.target)
+        (self.document.revision(), arrived, state)
     }
 
     /// The styles and the layout of the document as it is now. The style
@@ -404,8 +404,7 @@ impl Window {
     /// The state of the document that selectors can see.
     pub fn state(&self) -> css::State {
         let target = self.fragment_target();
-        let inside = |node: &NodeId| self.document.is_inclusive_ancestor(Document::ROOT, *node);
-        css::State { focused: self.focus(), hovered: self.hovered.filter(inside), target }
+        css::State { focused: self.focus(), target, hovered: self.hovered, active: self.active }
     }
 
     pub fn href(&self) -> String {

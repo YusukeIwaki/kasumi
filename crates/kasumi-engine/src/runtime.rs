@@ -1031,7 +1031,15 @@ impl Runtime {
                         return Err(EngineError::OutOfBounds);
                     }
                     context.pointer = (x, y);
-                    ("pointerMove", 0)
+                    let buttons = context.buttons.iter().fold(0, |bits, button| {
+                        bits | match button {
+                            0 => 1,
+                            1 => 4,
+                            2 => 2,
+                            _ => 0,
+                        }
+                    });
+                    ("pointerMove", buttons)
                 }
                 PointerAction::Down { button } => {
                     if context.buttons.contains(&button) {
@@ -1061,17 +1069,23 @@ impl Runtime {
                     window.scroll,
                 )
             };
-            if function == "pointerMove" {
-                // What the pointer is over is what `:hover` matches. Over
-                // nothing that is laid out, the page is still told what the
-                // pointer has left.
-                window.borrow_mut().hovered = target;
-                let target = target.map_or(-1, |node| node.index() as i64);
-                context.fire(function, &format!("{target}, {x}, {y}"));
-                continue;
+            // Hit-test with the previous style, then expose the new state
+            // to event listeners and subsequent layout requests.
+            {
+                let mut window = window.borrow_mut();
+                match action {
+                    PointerAction::Move { .. } | PointerAction::MoveBy { .. } => {
+                        window.hovered = target
+                    }
+                    PointerAction::Down { button: 0 } => window.active = target,
+                    PointerAction::Up { button: 0 } => window.active = None,
+                    _ => {}
+                }
             }
-            // Nothing is laid out where the pointer is: nothing to tell.
-            if let Some(target) = target {
+            if matches!(action, PointerAction::Move { .. } | PointerAction::MoveBy { .. }) {
+                let id = target.map_or(-1, |node| node.index() as i64);
+                context.fire(function, &format!("{id}, {x}, {y}, {button}"));
+            } else if let Some(target) = target {
                 window.borrow_mut().user_active = true;
                 context.fire(function, &format!("{}, {x}, {y}, {button}", target.index()));
                 window.borrow_mut().user_active = false;

@@ -276,10 +276,12 @@ cookie は `net/cookie.rs` の `Jar` が持つ。user context の持ち物で、
 - 本文はバイト列として扱う。スクリプトとエンジンの間は「バイナリ文字列」(1 文字が 1 バイト)で受け渡し、プレリュードの中でも本文はその形で持つ(ホスト操作の引数と戻り値はプリミティブだけ、という決まりのまま)。UTF-8 との変換はホスト操作 `utf8Encode` / `utf8Decode`。
 - `arrayBuffer()` / `bytes()` / `blob()` / `formData()`、本文としての `ArrayBuffer`・型付き配列・`Blob`・`FormData`、`TextEncoder` / `TextDecoder`、`Blob` / `File`、`FormData`(form 要素からも作れる。ファイルは含まれない)がある(`makeFetch`)。
 - `TextDecoder` が受け付けるのは UTF-8 だけ(#42 の決定のとおり。Chromium は Shift_JIS なども受け付ける)。
-- `ReadableStream` は読む側だけ: 既定のリーダー、`tee()`、`for await`。`Blob.stream()`、`new Response(stream)` もある。
+- `ReadableStream` は既定のリーダー、`tee()`、`for await`、`pipeTo`、`pipeThrough` に対応。`WritableStream` は書き込みの完了を順に待ち、処理中の分も含めて `desiredSize` を計算する。`pipeTo` は両端をロックして運び、失敗や `AbortSignal` による中断を相手側に伝えてロックを解放する。
+- `TransformStream` は読み手の要求に応じて次の書き込みを進める。`TextEncoderStream` と `TextDecoderStream` はその上で UTF-8 を変換する。分割されたサロゲートペアと UTF-8 の途中のバイトは次の入力まで保持する。
+- `EventSource` は `fetch` で受け取った `text/event-stream` を届いた分から読む。本文を複製する必要がないため読み終えたバイトは捨てる。空行でイベントを区切り、複数の `data` を改行でつなぐ。切断時は `retry` ミリ秒（既定は 3000）待ち、最後の ID を `Last-Event-ID` に入れて再接続する。`close()`、HTTP 204 などの 200 以外の応答、異なる MIME 型で終了する。
 - `XMLHttpRequest` は `fetch` の上に作ってある(同じ要求、同じ CORS)。イベントの順序、`responseType`(`text` / `json` / `arraybuffer` / `blob`)、`timeout`、`abort()`、`upload`、届いた分だけの `responseText` は Chromium と比べてある。
 - Chromium と違う点: 同期の `XMLHttpRequest`(`open` の第 3 引数が `false`)は `NotSupportedError`(エンジンスレッドは待たない)。本文がストリームの要求は、全部書かれるのを待ってから送る(Chromium は HTTP/2 でなければ失敗させる)。`upload` のイベントは送り始めた時点でまとめて起こす。`upload` にリスナーがあっても preflight を強制しない。
-- 未対応: 書く側と変換のストリーム(`WritableStream` / `TransformStream` / `pipeTo` / `pipeThrough` / `TextDecoderStream`)、BYOB リーダー、`EventSource`(#96)、`responseXML` と `responseType = "document"`。
+- 未対応: BYOB リーダー、圧縮・展開のストリーム、`responseXML` と `responseType = "document"`。
 
 ### 圧縮の展開
 
@@ -433,7 +435,6 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
   - フォーム部品は Chromium の既定寸法を持つ置換要素として扱い、値やチェックの有無を塗り分ける
   - 重なりの順序: 位置指定された箱(と `opacity` が 1 未満の箱)は、自分の矩形を「レイヤー」にする。`z-index` を持つものは重ね合わせコンテキストで、中のレイヤーを抱え込む。最後に `Layout::stack` が、コンテキストごとに「負の `z-index` → フローの中身 → その他を `z-index` と木の順」で矩形を並べ替える。`Rect::area` も一緒に並ぶので、ヒットテストも同じ順序に従う
   - ヒットテスト(`hit`)は、点にある矩形を上から順に見て、最初の要素を返す。`pointer-events: none` の要素は飛ばす。`overflow` が `hidden` / `clip` の箱が切り落とす部分も無いものとする(箱が包含ブロックの系列に入っていない絶対配置の子孫は、切られない)。`auto` / `scroll` の箱は切らない(仮決定: 箱の中のスクロールが無いので、切ると中身に届かなくなる)。塗るほうの切り抜きは未実装(#67)。
-  - ポインタの移動(`pointerMove`)は、移った先の点でヒットテストをして、その要素を `Window::hovered` に覚える。`:hover` はこの要素とその祖先に一致し、スタイルのキャッシュの鍵に入る(変わったときだけ、次に見られたときに計算し直す)。プレリュードの `pointerMove` が、出た要素・入った要素への通知を Chromium の順に送る: ポインタイベントの `out` / `leave` / `over` / `enter`、それを写すマウスイベント、最後に `pointermove` / `mousemove`。何もレイアウトされていない点は、ルート要素の上とみなす。
   - 装飾: `border-radius`(背景は角を丸めて塗り、四辺が同じ枠線は輪として塗る)、`opacity`(矩形ごとに透明度を掛ける近似)、`box-shadow`(外側の最初の影を、ぼかしの幅に広げた数枚の半透明の矩形で)、枠線の `dashed` / `dotted` / `double`(線の濃さを下げる)、下線と取り消し線
   - 箱ごとのスクロール(#136)と `overflow` による切り抜き(#67)は未実装
 - **文字はグリフとして描かない。** 単語ごとに、文字種ごとの平均字幅(Chromium で実測した値)から幅を決め、x ハイトの帯を文字色の半透明で塗る。縮小してぼかすと、文字のある場所と濃さが Chromium とおおよそ合う。フォントファイルは読まない。行の折り返しは簡易規則(空白で折る、日本語は文字間で折る)。
@@ -462,17 +463,18 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 
 `Engine::pointer` が、ポインタの移動・ボタンを押す・離す・ホイールを順に行う。
 
-- **どの要素の上か**は、押すたび・離すたびにレイアウトし直して決める(前のイベントのハンドラが Document を変えているかもしれないため)。ある点を含む最後の(いちばん手前に塗られる)`Rect::area` が、そこにある要素。
+- **どの要素の上か**は、移動・押下・解放のたびに現在のレイアウトで決める(前のイベントのハンドラが Document を変えているかもしれないため)。ある点を含む最後の(いちばん手前に塗られる)`Rect::area` が、そこにある要素。
 - 要素の中心(`Engine::center`)は、その要素(または子孫)の最初の矩形の中心。ブロックなら箱の中心、インラインなら最初の単語の中心になる。仕様は「最初の client rect の中心」なので、複数の単語にまたがるインライン要素では少し左に寄る。
 - ポインタの座標は**ビューポートからのもの**(`clientX` / `clientY`。`pageX` / `pageY` はスクロール位置を足したもの)。ただし**ビューポートの外もそのままクリックできる**: 座標がビューポートをはみ出していてもよく、`center` はスクロールせずにその要素の今の位置を返す。エージェントが「スクロールしてからクリック」の往復をしなくて済むようにするため。受け付けないのは、Document の左上より手前の点と、レイアウトされていない要素(`display: none` など)だけ。
 - `overflow` で切り抜かれて見えない部分もクリックできてしまう(#67)。
-- イベントはプレリュードの `__kasumi.pointerDown` / `pointerUp` が発火する: `pointerdown` → `mousedown` →(フォーカスの移動)→ `pointerup` → `mouseup` → `click`。`click` は、押した要素と離した要素に共通するいちばん近い祖先に届く。順序と中身は Chromium で確かめたもの(`tests/bidi/input.test.ts`)。無効なフォーム部品には `pointerdown` / `pointerup` だけが届く。
+- イベントはプレリュードの `__kasumi.pointerDown` / `pointerUp` が発火する: `pointerdown` → `mousedown` →(フォーカスの移動)→ `pointerup` → `mouseup` → `click`。`click` は、押した要素と離した要素に共通するいちばん近い祖先に届く。順序と中身は Chromium で確かめたもの(`tests/bidi/input.test.ts`)。無効なフォーム部品でも `pointerdown` / `pointerup` は届く。
 - **既定の動作**は `dispatchEvent` の中にある(DOM の activation behavior)。ユーザーのクリックでも、スクリプトの `element.click()` でも同じに働く: チェックボックスとラジオボタンの切り替え(`input` と `change` の発火、`preventDefault` での巻き戻し)、`label` から部品へのクリックの転送、リンクのナビゲーション、フォームの送信。
 - **リンク**は、ホスト操作 `navigate` が Window に行き先を書き残し、イベントループが次の周回でナビゲーションを始める。`target` が別の BrowsingContext を指すリンクは、まだ何もしない(#154)。
 - **フォーカス**は `Window::focused` にあり、`focus()` / `blur()`、`document.activeElement`、a11y ツリーの `focused` がこれを見る。Chromium と同じく、要素にフォーカスがあるときも `RootWebArea` は `focused` のまま。
 - 読み込み時の `autofocus` は `load` のハンドラが終わったところで一度処理する。すでにフォーカスがあるときや URL のフラグメントが要素を指すときは移さない。文書順に、表示されていてフォーカスできる最初の候補へ、通常のフォーカス移動と同じ手順で移す。
 - **ホイール**(`PointerAction::Wheel`、#121)は、ビューポートの点にある要素に `wheel` イベント(`WheelEvent`、`deltaMode` はピクセル)を送り、キャンセルされなければ Document を `deltaX` / `deltaY` だけスクロールする。ポインタの位置は変わらない。`window`・`document`・ルート要素・`body` の `wheel` / `touchstart` / `touchmove` のリスナーは既定で passive(`preventDefault()` が効かない)で、`{ passive: false }` を付けたものと、ほかの要素のリスナーだけがスクロールを止められる。動きは 1 回で済ませる。
-- ポインタが動いただけでは何も発火しない(`pointermove` / `mousemove` / `mouseover` などは未実装。#60)。
+- 移動先の要素が変わると、ポインタとマウスの順に `out`、`leave`、`over`、`enter` を送り、最後に `pointermove`、`mousemove` を送る。何もレイアウトされていない点は、Chromium と同じくルート要素の上とみなす。`leave` と `enter` は共通の祖先を除いた経路にだけ送る。移動先と主ボタンの押下先を `css::State` に含め、要素と祖先で `:hover` / `:active` が変わるとスタイルとレイアウトを再計算する。
+- 右ボタンを押すと `contextmenu`、右または中ボタンを離すと `auxclick` が届く。主ボタンで同じ要素を続けてクリックすると `detail` が増え、2 回目の `click` のあとに `dblclick` を送る。連続とみなす目安は前の解放から次の押下まで 500 ms 未満、座標の差が各軸 2 CSS px 以内。
 
 ### キーボード
 
