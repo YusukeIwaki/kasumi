@@ -2,7 +2,7 @@
 //!
 //! Kept in memory, for as long as the engine runs. All documents share one
 //! [`WebStorage`]; which of its areas a document sees is decided here, from
-//! the document's origin and the tab it is shown in.
+//! the document's origin and the top-level browsing context it is shown in.
 
 use std::collections::HashMap;
 
@@ -12,14 +12,14 @@ use crate::net::url::Url;
 /// Chromium's limit is 10 MB, at two bytes a unit.
 const QUOTA: usize = 5 * 1024 * 1024;
 
-/// Which area: the tab for `sessionStorage` (`None` for `localStorage`), and
+/// Which area: the top-level browsing context for `sessionStorage` (`None` for `localStorage`), and
 /// the origin.
 type AreaKey = (Option<String>, String);
 
 /// A change that the other documents with the same area are told about with
 /// a `storage` event (HTML §12.2.1 "broadcast").
 pub(crate) struct Change {
-    pub tab: Option<String>,
+    pub top_context: Option<String>,
     pub origin: String,
     /// The realm of the document that made the change. It is not told.
     pub source: u64,
@@ -43,7 +43,7 @@ pub(crate) struct WebStorage {
 pub(crate) struct Owner<'a> {
     pub url: Option<&'a Url>,
     /// The top-level context the document is shown in.
-    pub tab: &'a str,
+    pub top_context: &'a str,
     pub realm: u64,
 }
 
@@ -52,7 +52,7 @@ impl Owner<'_> {
     /// origin is opaque has no storage (HTML §12.2.2, §12.2.3).
     fn area(&self, session: bool) -> Result<AreaKey, String> {
         match self.url.filter(|url| matches!(url.scheme(), "http" | "https")) {
-            Some(url) => Ok((session.then(|| self.tab.to_owned()), url.origin())),
+            Some(url) => Ok((session.then(|| self.top_context.to_owned()), url.origin())),
             None => Err("SecurityError: storage is not available to this document".into()),
         }
     }
@@ -121,21 +121,22 @@ impl WebStorage {
         Ok(())
     }
 
-    /// Forgets the session storage of a tab that has been closed.
-    pub fn close_tab(&mut self, tab: &str) {
-        self.areas.retain(|(owner, _), _| owner.as_deref() != Some(tab));
+    /// Forgets the session storage of a top-level browsing context that has
+    /// been closed.
+    pub fn close_top_context(&mut self, top_context: &str) {
+        self.areas.retain(|(owner, _), _| owner.as_deref() != Some(top_context));
     }
 
     fn changed(
         &mut self,
         owner: &Owner,
-        (tab, origin): AreaKey,
+        (top_context, origin): AreaKey,
         key: Option<&str>,
         old: Option<String>,
         new: Option<String>,
     ) {
         let url = owner.url.map(|url| url.href.clone()).unwrap_or_default();
         let key = key.map(str::to_owned);
-        self.changes.push(Change { tab, origin, source: owner.realm, key, old, new, url });
+        self.changes.push(Change { top_context, origin, source: owner.realm, key, old, new, url });
     }
 }

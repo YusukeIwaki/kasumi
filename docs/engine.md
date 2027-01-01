@@ -15,14 +15,14 @@
 | ブラウザ | 1 つの `Engine`。プロセスに 1 つ | Puppeteer の `Browser` | `Engine`(ハンドル)、`runtime::Runtime`(本体) |
 | user context | cookie とストレージの入れ物 | Puppeteer の `BrowserContext` | 未実装(#157)。`default` 1 つで、型は無い |
 | BrowsingContext | Document を見せる場所。セッション履歴を持つ | BiDi の `browsingContext` | `runtime::BrowsingContext`。読み込む前の iframe のものは `runtime::Frame`(未実装: 1 つの型にする。#198) |
-| トップレベルの BrowsingContext | 親の無い BrowsingContext。タブ | Puppeteer の `Page` | `ContextInfo::parent` が `None`。`js::Page::tab` はその id |
+| トップレベルの BrowsingContext | 親の無い BrowsingContext。タブ | Puppeteer の `Page` | `ContextInfo::parent` が `None`。`js::Window::top_context` はその id |
 | 子の BrowsingContext | iframe の中身 | Puppeteer の `Frame` | 同上 |
 | Document | DOM の Document | | `dom::Document` |
-| Window | 1 つの Document と、そのグローバルオブジェクト、それに付く状態(フォーカス、スクロール位置、タイマー、算出したスタイルなど) | | `js::Page`(未実装: `Window` に改名する。#197。Puppeteer の `Page` とは別物) |
+| Window | 1 つの Document と、そのグローバルオブジェクト、それに付く状態(フォーカス、スクロール位置、タイマー、算出したスタイルなど) | | `js::Window`(Puppeteer の `Page` とは別物) |
 | realm | Window のグローバルオブジェクトとその組み込み。Document が替わるたびに新しくなる | BiDi の window realm | `kasumi_js::Context`。番号は `ContextInfo::realm` |
 | ナビゲーション | BrowsingContext の Document を替えること(またはフラグメントへの移動) | BiDi の `navigation` | `runtime::Navigation` |
 | セッション履歴 | BrowsingContext ごとのエントリーの列 | | `runtime::History` |
-| ビューポート | 1280x1024、デバイスピクセル比 1。Document の上を動く窓 | | `VIEWPORT`、位置は `Page::scroll` |
+| ビューポート | 1280x1024、デバイスピクセル比 1。Document の上を動く窓 | | `VIEWPORT`、位置は `Window::scroll` |
 | ページのスクリプト | サイトが書いたスクリプト。プレリュードやヘルパーと区別して言う | | |
 
 kasumi だけの言葉:
@@ -76,7 +76,7 @@ Engine (ブラウザ)
 | `css` / `style` | パーサ、セレクタ、メディアクエリ / カスケード |
 | `a11y` | a11y ツリー |
 | `snapshot` | エージェント向けスナップショット(ref つき) |
-| `js` | Window(`Page`)と、プレリュードから呼ばれるホスト操作。フォームの送信、履歴の見え方、Web Storage |
+| `js` | `Window` と、プレリュードから呼ばれるホスト操作。フォームの送信、履歴の見え方、Web Storage |
 | `layout` / `paint` | レイアウト、ヒットテスト / 描画と PNG |
 
 未実装: `runtime.rs` には、イベントループのほかに、ナビゲーションの進行、セッション履歴、要求の発行とリダイレクト、iframe の扱いが入っている。それぞれを同じ階層のモジュール(`navigation`、`history`、`loader`、`frames`)に出し、`runtime` はループと振り分けだけにする(#199)。層は足さない。
@@ -87,7 +87,7 @@ Engine (ブラウザ)
 
 - **エンジンスレッドは複数にできる形にする。** BrowsingContext はどれか 1 本のエンジンスレッドに属し、そのスレッドがイベントループ、DOM、スクリプトを持つ。スレッドをまたぐ共有状態は持たない。`Engine` はそのスレッドへのチャネルを包んだハンドル(`Clone + Send`)。未実装: 今は 1 本だけ(#52)。
 - **エンジンスレッドは止まらない。** 1 周は「届いている要求を処理 → タイマー → Window が残した用事(リンクとフォーム、`fetch`、`IntersectionObserver` と `ResizeObserver`、`storage` イベント、ヘルパーの答え)→ 眠る → 届いた応答を処理」。眠るのは `kasumi-tls` の `Reactor::wait` で、要求、通信の進展、いちばん早いタイマーの期限のどれかで起きる。通信を待つ処理は、要求を出してループに戻り、応答が届いたときに続きを進める。
-- **Window はイベントループに用事を残す。** ホスト操作の中からはナビゲーションも通信も始めない。行き先や要求を Window に書き残し(`Page::follow`、`requests`、`moves` など)、ループが次に拾う。スクリプトの実行中に Window を借りないための決まりでもある。
+- **Window はイベントループに用事を残す。** ホスト操作の中からはナビゲーションも通信も始めない。行き先や要求を Window に書き残し(`Window::follow`、`requests`、`moves` など)、ループが次に拾う。スクリプトの実行中に Window を借りないための決まりでもある。
 - **時間は実時間で進める。** タイマーを先送りする仮想時計は使わない。ポーリングするページが、待ち時間なしでサーバーを叩き続けることになるため。
 - **スタイルが要る要求は、スタイルシートが届くまで保留する**(a11y ツリー、スナップショット、スクリーンショット。`Runtime::parked`)。エンジンスレッドは止めない。
 
@@ -153,7 +153,7 @@ Engine (ブラウザ)
 - スタイルシートは、パーサが止まるたび・終わったときと、スタイルを使う要求が来たときに、Document から探して未取得のものを要求する。画像は読み込まない。
 - **スタイルシートの `link`** は、文書の更新後に `Runtime::start_sheets` が接続済みの要素を調べる。パーサ、`innerHTML`、フラグメントのいずれでも、前回と URL または用途が変わったものを読み込む。`preload as="style"` から `stylesheet` に変えたときは応答を再利用し、改めて `load` を送る。失敗時は `error`。待っている間に外れた要素や古い URL への通知は捨てる。
 - **`meta` の自動更新** は Window の `load` のあと、最初の有効な `refresh` をタイマーに登録する。URL が無ければ再読み込みする。
-- **`async` のスクリプトと、スクリプトが挿入した外部スクリプト**は、パーサを止めずに取得し、届いた順に実行する(`Page::inserted_scripts` → `Runtime::start_scripts`)。実行のあとその要素に `load`、取得できなければ `error` を送る。アドレスは準備した時点(挿入したとき、または挿入済みの要素に `src` を付けたとき)のものを使う。`DOMContentLoaded` はこれらを待たず、`load` は待つ。Window が入れ替わったあとに届いたものは捨てる(realm の番号で見分ける)。`type="module"` は未対応(#20)。
+- **`async` のスクリプトと、スクリプトが挿入した外部スクリプト**は、パーサを止めずに取得し、届いた順に実行する(`Window::inserted_scripts` → `Runtime::start_scripts`)。実行のあとその要素に `load`、取得できなければ `error` を送る。アドレスは準備した時点(挿入したとき、または挿入済みの要素に `src` を付けたとき)のものを使う。`DOMContentLoaded` はこれらを待たず、`load` は待つ。Window が入れ替わったあとに届いたものは捨てる(realm の番号で見分ける)。`type="module"` は未対応(#20)。
 - 進行中のナビゲーションがある BrowsingContext で新しいナビゲーションを始めると、前のものは中止になる(`NavigationAborted`)。
 - 取得が 30 秒進まなければ失敗にする。
 - URL は WHATWG URL のパーサ(`net/url.rs`)で読む。期待値は `bun tools/url-capture.ts` で Chromium から採取する。本文は UTF-8 の HTML として解釈する(「自作するものと借りるもの」の文字コードの項)。
@@ -205,9 +205,9 @@ iframe の中身は、**必要になるまで読み込まない**(#68 の決定)
 - iframe 要素が Document から消えるか、親が別の Document にナビゲーションすると、子の BrowsingContext は破棄される(`ContextDestroyed`)。スクリプトが後から足した iframe は、次に `contexts` が呼ばれたときに見つかる。
 - 子の BrowsingContext の URL は、読み込む前から「読み込んだらそうなる URL」を返す(`about:srcdoc` を含む)。
 - **同じオリジンの親と子は、互いのオブジェクトに直接触れる。** 同じスレッドの realm は 1 つの VM(ヒープ)を共有するので、グローバルオブジェクトをそのまま渡せる(`kasumi-js` の `Global`。ホスト関数の答えとしてだけ渡せる)。
-  - `iframe.contentWindow` は子の realm のグローバルオブジェクト、`contentDocument` はその `document`。子の `parent` / `top` / `frameElement` は親のもの。親の持つ表(`Page::frame_windows`、別オリジンの子は `Page::opaque_frames`)と、子の持つ親の窓(`Page::embedder`)は、子の Document が替わるたび(`commit`)に `Runtime` が書き直す。別オリジンなら `contentWindow` は `null`、子の `parent` は自分自身(Chromium は `postMessage` だけが見える窓を返す。#159)。
+  - `iframe.contentWindow` は子の realm のグローバルオブジェクト、`contentDocument` はその `document`。子の `parent` / `top` / `frameElement` は親のもの。親の持つ表(`Window::frame_globals`、別オリジンの子は `Window::opaque_frames`)と、子の持つ親の窓(`Window::embedder`)は、子の Document が替わるたび(`commit`)に `Runtime` が書き直す。別オリジンなら `contentWindow` は `null`、子の `parent` は自分自身(Chromium は `postMessage` だけが見える窓を返す。#159)。
   - 子の Document のノードは子の realm のクラスのインスタンス(`paragraph instanceof HTMLElement` は親では false)。ブラウザと同じ。
-  - **親のスクリプトが `contentWindow` に触れたとき、その iframe がまだ読み込まれていなければ、その場で空の Document(`about:blank`、親と同じオリジン)と realm を作って渡す**(ホスト関数の中で作り、`Page::made_frames` に置く。イベントループの `adopt_frames` がそれを子の BrowsingContext にする)。`src` / `srcdoc` があれば、そこで読み込みも始める(#68 の段階 3)。読み込まれると Window は新しくなるので、読み込む前に取った `contentWindow` は古い Window を指したままになる(ブラウザは同じ `WindowProxy` を保つ。#159)。
+  - **親のスクリプトが `contentWindow` に触れたとき、その iframe がまだ読み込まれていなければ、その場で空の Document(`about:blank`、親と同じオリジン)と realm を作って渡す**(ホスト関数の中で作り、`Window::made_frames` に置く。イベントループの `adopt_frames` がそれを子の BrowsingContext にする)。`src` / `srcdoc` があれば、そこで読み込みも始める(#68 の段階 3)。読み込まれると Window は新しくなるので、読み込む前に取った `contentWindow` は古い Window を指したままになる(ブラウザは同じ `WindowProxy` を保つ。#159)。
   - Document に入っていない iframe の `contentWindow` は `null`。
 - 未対応: Window 間の `postMessage`(#159)。親の座標でのクリックが iframe の中の要素に届くこと(子の BrowsingContext を対象に、子の Document の座標でクリックすることはできる)。子の Document は、iframe の大きさではなくビューポートの大きさでレイアウトされる。
 
@@ -336,7 +336,7 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 - **`Worker`(専用ワーカー)は、作った Document と同じエンジンスレッドの別 realm**(#140 の仮決め)。並列には動かない: ワーカーの長い計算は、ページのスクリプトと同じく、そのスレッドの他の realm を待たせる。
   - 持ち物: `Runtime::contexts` の中の、`worker` を持つ要素(`runtime.rs` の `Worker`)。要求とタイマーの仕組みを BrowsingContext と共有するためにそこに置くだけで、BrowsingContext としては見せない(一覧にも `Event` にも出ない)。空の Document を持つが、スクリプトからは見えない。cookie と Web Storage の入れ物、トップレベルのサイトは作った Document と同じ。注目(タイマーの間引き)は作った Document に従う。
   - realm はプレリュードを評価したあと `__kasumi.becomeWorker` で Window のもの(`window`、`document`、DOM のインターフェース、`alert` など)を消し、`WorkerGlobalScope` のもの(`postMessage`、`close`、`name`、`WorkerNavigator`)を足す。JavaScriptCore ではグローバルオブジェクトのプロトタイプを替えられないので、`self instanceof WorkerGlobalScope` は `Symbol.hasInstance` で答える。
-  - メッセージは履歴の state と同じ直列化でテキストにして渡す(`Page::workers`)。イベントループの `run_workers` が運び、届け先では 1 件が 1 つのタスクになる。スクリプトが届いて実行されるまでのメッセージは待たせる。テキストにするので、`ArrayBuffer` や `MessagePort` の転送はできない(#207)。
+  - メッセージは履歴の state と同じ直列化でテキストにして渡す(`Window::workers`)。イベントループの `run_workers` が運び、届け先では 1 件が 1 つのタスクになる。スクリプトが届いて実行されるまでのメッセージは待たせる。テキストにするので、`ArrayBuffer` や `MessagePort` の転送はできない(#207)。
   - ワーカーの中で誰も処理しなかった例外は、作った側の `Worker` に `error`(`ErrorEvent`)として届く。スクリプトを取得できなければ、ただの `error` イベント。
   - 終わるとき: `terminate()`(届いていないメッセージは捨てる)、ワーカー自身の `close()`(その時点までに送ったメッセージは届ける)、作った Document が替わる・BrowsingContext が閉じる。ワーカーが作ったワーカーも一緒に終わる。
   - `importScripts` は、取得して実行し終えるまで戻らない API で、エンジンスレッドでは待てない。URL を渡すと `NetworkError` を投げる(#207)。
@@ -361,7 +361,7 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 
 ### レイアウトを聞く API
 
-- レイアウトの結果は、`getBoundingClientRect`、`offset*`、`client*`、`getComputedStyle` から見える。呼ばれたときにレイアウトし、結果は Document が変わるまで Window が保持する(`Page::laid_out`)。計算済みのスタイルとレイアウトが今の Document のものなら、スタイルシートを読み直さずにそれを使う。
+- レイアウトの結果は、`getBoundingClientRect`、`offset*`、`client*`、`getComputedStyle` から見える。呼ばれたときにレイアウトし、結果は Document が変わるまで Window が保持する(`Window::laid_out`)。計算済みのスタイルとレイアウトが今の Document のものなら、スタイルシートを読み直さずにそれを使う。
 - インライン要素の矩形は、その要素(と子孫)の単語や箱の矩形を行ごとにまとめたもの(`layout::boxes`)で、`getClientRects` は行ごとに 1 つ、`getBoundingClientRect` はその全体を返す。高さは文字の高さではなく行の高さ。
 - `getComputedStyle` が返すのは、エンジンが算出しているプロパティだけ(それ以外は空文字列)で、`length` と添字で列挙できるのもそのプロパティ(プレリュードの `COMPUTED_PROPERTIES`。`style.rs` の `resolved` に足したらここにも足す)。
 - `getBoundingClientRect` と `getClientRects` はビューポートからの位置、`offsetTop` などは Document の中の位置。
@@ -379,7 +379,7 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 - `select` は現行の仕様と Chromium に合わせ、専用の挿入モードを持たない。中の `option` / `optgroup` / `hr` が前の `option` や `optgroup` を閉じ、`select` と `input` の開始タグが `select` を閉じる。それ以外のタグは中に入る。
 - `template` の中身は、要素の子ではなく `Element::content` が指すフラグメントに入る。スクリプトからは `content`、直列化(`innerHTML`)もそちらを見る。
 - SVG と MathML の要素は `Element::namespace` で区別する。名前が同じでも HTML の要素としては扱わない(`a`、`title`、`script` など)。SVG の中の `script` は実行しない。MathML は a11y のロールが未対応で、中身だけが出る。
-- **カスタム要素**(HTML §4.13。`fixtures/custom-elements`)は、プレリュードが持つ(最初に `customElements` が触られたときに作る `makeCustomElements`。触らないページは、DOM の操作のたびの確認を払わない)。定義された名前は `Page::custom_names` に入り(ホスト操作 `customDefined`)、パーサはその名前の要素を挿入したところで止まって(`Paused::Custom`)、`__kasumi.customParsed` がコンストラクタとコールバックを走らせてから、中身のパースに進む。仕様ではコンストラクタは属性も置き場所も無い要素に対して走るので、その間だけ属性とツリーの中の位置を外しておく(ツリービルダーは先に全部済ませてしまっているため)。挿入・取り外し・属性の変更の通知は、`insert` / `detach` / `replaceAll` / `attributeChanged` から出す。コールバックは、仕様の「反応のキュー」を持たずに、その操作の終わりにすぐ呼ぶ(1 つの操作が複数の要素に反応を起こすときも、順序は Chromium と同じになる)。`new` と `super()` は `HTMLElement` のコンストラクタが受け、昇格中の要素があればそれを返す。`extends`(組み込み要素の拡張)、フォームに関わる要素(`ElementInternals`)、`adoptedCallback`、`:defined` は無い(#129)。
+- **カスタム要素**(HTML §4.13。`fixtures/custom-elements`)は、プレリュードが持つ(最初に `customElements` が触られたときに作る `makeCustomElements`。触らないページは、DOM の操作のたびの確認を払わない)。定義された名前は `Window::custom_names` に入り(ホスト操作 `customDefined`)、パーサはその名前の要素を挿入したところで止まって(`Paused::Custom`)、`__kasumi.customParsed` がコンストラクタとコールバックを走らせてから、中身のパースに進む。仕様ではコンストラクタは属性も置き場所も無い要素に対して走るので、その間だけ属性とツリーの中の位置を外しておく(ツリービルダーは先に全部済ませてしまっているため)。挿入・取り外し・属性の変更の通知は、`insert` / `detach` / `replaceAll` / `attributeChanged` から出す。コールバックは、仕様の「反応のキュー」を持たずに、その操作の終わりにすぐ呼ぶ(1 つの操作が複数の要素に反応を起こすときも、順序は Chromium と同じになる)。`new` と `super()` は `HTMLElement` のコンストラクタが受け、昇格中の要素があればそれを返す。`extends`(組み込み要素の拡張)、フォームに関わる要素(`ElementInternals`)、`adoptedCallback`、`:defined` は無い(#129)。
 - `document.write` は、パース中に限り対応する。書かれた文字列は、書いたスクリプトが終わってからパーサの入力の現在位置に差し込む(`html::Parser::write`)。**呼び出しの最中にはパースされない**ので、同じスクリプトの続きからは、書いた要素がまだ見えない(Chromium では見える。ホスト操作の中からスクリプトを評価できないための制限)。読み込みが終わったあとの `document.write` は何もしない。
 - 未対応: `frameset`。
 
@@ -391,8 +391,8 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 - `innerText` は a11y ツリーと同じ空白処理と文字変換を使い、ブロックの境界で 1 行、段落で 2 行の改行を要求する。隣り合う要求は大きい方を採り、`br` は 1 個ずつ改行にする。文書から外れた要素や `display: none` の部分木を直接読むときは `textContent` を返す。描画用テキストは最初の参照時に作り、スタイルのキャッシュと同じ鍵で再利用する。
 - テキストの行は `display` から近似している(`a11y/text.rs`)。ブロックレベルの箱の開始と終了を行の区切りとみなし、空白の畳み込みと行頭・行末の空白の除去を行う。
 - 算出しているのは、a11y とレイアウトが使うプロパティだけ。
-- **算出結果は Window がキャッシュする**(`Page::computed`)。鍵は、Document の改訂番号、届いたスタイルシートの数、フォーカスと `:target`。
-- **解析したスタイルシートも Window がキャッシュする**(`Page::authored`)。スクリプトは Document を何度も書き換えるが、スタイルシートの中身はほとんど変わらない。`style` 要素のテキストと `link` の宛先、届いたスタイルシートの数のハッシュが同じあいだは、解析した規則とその索引を使い回す(大きなスタイルシートを持つアプリで、Document が変わるたびの再計算が 240 ミリ秒から 30 ミリ秒になった。#204)。
+- **算出結果は Window がキャッシュする**(`Window::computed`)。鍵は、Document の改訂番号、届いたスタイルシートの数、フォーカスと `:target`。
+- **解析したスタイルシートも Window がキャッシュする**(`Window::authored`)。スクリプトは Document を何度も書き換えるが、スタイルシートの中身はほとんど変わらない。`style` 要素のテキストと `link` の宛先、届いたスタイルシートの数のハッシュが同じあいだは、解析した規則とその索引を使い回す(大きなスタイルシートを持つアプリで、Document が変わるたびの再計算が 240 ミリ秒から 30 ミリ秒になった。#204)。
 - 規則は、セレクタの右端の複合セレクタが要求する id / クラス / タグ名で索引を作り、要素ごとに候補だけを照合する。候補のうち、祖先に要る id / クラス / タグ名(子孫結合子・子結合子の左側のもの)を祖先が持っていないセレクタは、祖先をたどらずに捨てる(要素ごとに祖先の特徴を 512 ビットのブルームフィルタで持つ)。カスケードの順序は「オリジンと重要度 → レイヤー(`@layer`)→ 詳細度 → 出現順」。
 - `@supports` は「Chromium が対応しているか」を答える。プロパティと値の一覧は持たないので、他のエンジンのベンダープレフィックスが付いたものだけを非対応とみなす近似(`css/supports.rs`)。
 - `@container`(#80): 条件にはコンテナの大きさが要るので、**スタイル計算 → レイアウト → スタイル計算**の順に 2 回計算する。1 回目は `@container` の中の規則を効かせずに計算し、その結果でレイアウトして、コンテナ(`container-type` が `inline-size` / `size` の要素)の内容領域の大きさを取る。2 回目はその大きさで条件を判定する。2 回目が走るのは、`@container` の規則とコンテナの両方がある Document だけで、Document 全体を計算し直す。1 往復だけなので、クエリの結果で大きさが変わるコンテナが入れ子になっていると、内側の判定は 1 回目の大きさのまま。条件は幅と高さ(`min-` / `max-`、範囲の書き方、`and` / `or` / `not`)だけで、`style()` や `orientation`、コンテナ相対の単位(`cqw` など)は無い。a11y ツリーがレイアウトに触れるのはこのときだけ。
@@ -400,14 +400,14 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 - 書体が総称の `monospace` だけのとき、既定の文字の大きさは 16px ではなく 13px(Chromium の挙動)。`Style::size_origin` が大きさの出どころを覚えていて、キーワード(`medium` など)は書体に合わせて引き直し、キーワードや相対値に対する相対値(em、%)は書体が monospace に変わるときに 13/16 倍(戻るときは逆)にし、長さ(px、rem)で決まった大きさとその子孫は変えない。このため `font-family` も `font-size` と一緒に先に当てる。
 - `font` の一括指定は、大きさだけを `font-size` と同じ順番で先に決め(em の基準になるため)、太さ・書体・行の高さは他の宣言と同じ順番で当てる(`font_shorthand`)。書体が無いなど正しくない値は全体を無視する。システムフォント(`caption` など)は既定の大きさの sans-serif にする。単位の無い `line-height` は倍率のまま継承し、要素ごとの文字の大きさに掛ける。
 - `::before` / `::after` / `::marker` の `content` は、要素とは別に `Styles::generated` に持つ。カウンタ(`counter-reset` / `counter-increment` / `counter()` / `counters()`、リストの暗黙の `list-item`)と引用符の深さ(`open-quote` など、`quotes`、言語ごとの既定)は、全要素のスタイルが出たあとに木を文書順にたどって解決する(`resolve_generated`)。疑似要素自身の `counter-increment` / `counter-reset` は、その要素の子として扱う。カウンタの書式は定義済みのもの(decimal、decimal-leading-zero、roman、alpha / latin、lower-greek、disc / circle / square、none)だけで、`@counter-style` は持たない。a11y は生成された文字を `StaticText` として出す。レイアウトでは、`::before` / `::after` の箱とその中の文字に、Document のノードの数より先の番号を仮の `NodeId` として振り(`layout.rs` の `Origin`)、要素の子の前後に普通の箱として並べる。`content` が空でも箱はできる。ヒットテストでは元の要素に戻す。
-- **スクリプトが書き換えたスタイルシート(CSSOM)は、テキストにしてエンジンに戻す。** `CSSStyleSheet` と規則のオブジェクトはプレリュードにあり、スクリプトが見たときにだけシートのテキストから作る。`insertRule` などで変わったシートは、規則を並べ直したテキストを `setSheetRules` で渡し、以後はそれがその `style` / `link` 要素の中身の代わりになる(`Page::sheet_rules`)。`adoptedStyleSheets` のシートは、要素のシートのあとに効く(`Page::adopted_rules`)。`style` 要素のテキストが変わると、シートは作り直しになる。規則の中身は書かれたままの文字列で持ち、ブラウザのように正規化した形(`rgb(...)` など)にはしない。
+- **スクリプトが書き換えたスタイルシート(CSSOM)は、テキストにしてエンジンに戻す。** `CSSStyleSheet` と規則のオブジェクトはプレリュードにあり、スクリプトが見たときにだけシートのテキストから作る。`insertRule` などで変わったシートは、規則を並べ直したテキストを `setSheetRules` で渡し、以後はそれがその `style` / `link` 要素の中身の代わりになる(`Window::sheet_rules`)。`adoptedStyleSheets` のシートは、要素のシートのあとに効く(`Window::adopted_rules`)。`style` 要素のテキストが変わると、シートは作り直しになる。規則の中身は書かれたままの文字列で持ち、ブラウザのように正規化した形(`rgb(...)` など)にはしない。
 
 ## エージェント向けスナップショット
 
 エージェントに渡すのは Chromium のツリーそのものではなく、ref を振って削いだスナップショット(`Engine::snapshot`、`snapshot/`)。形は Playwright の ARIA スナップショット(AI モード)に合わせる(#175 の決定)。独自の形にすると正解が決められないが、Playwright の出力ならゴールデンにでき、Playwright MCP に慣れたモデルがそのまま読める。
 
 - 規則(ロール、名前、どの generic を畳むか、どの名前を省くか、YAML の引用)は Playwright の `ariaSnapshot` の実装(Apache-2.0)を読んで同じ手順にしてある。Chromium のツリー(`a11y/`)とはロールの名前も削ぎ方も違うので、別の木として DOM から作る。
-- ref(`e1`, `e2`, …)は、箱が見えて `pointer-events` が `none` でない要素に振る。同じ要素は、ロールと名前が変わらないあいだ同じ ref を保つ。Document が替わると 1 から振り直す。対応は Window が持つ(`Page::refs`)。
+- ref(`e1`, `e2`, …)は、箱が見えて `pointer-events` が `none` でない要素に振る。同じ要素は、ロールと名前が変わらないあいだ同じ ref を保つ。Document が替わると 1 から振り直す。対応は Window が持つ(`Window::refs`)。
 - **レイアウトを使う。** 箱が見えるかどうかにレイアウトの結果が要るので、スナップショットを取るとレイアウトが走る(a11y ツリーは走らない)。
 - **canvas に描くアプリ**(表計算、文書エディタ)の中身は、Chromium のツリーにも無い。エンジンは canvas に描かれた文字を拾ったり、`aria-live` の変化を別に返したりはしない(#185 の仮決定)。そういうアプリは、選んでいるセルや行を普通の部品(名前ボックス、数式バー)や `aria-live` の文として DOM に出すので、操作のあとにツリーを取り直せば読める。実物の Google スプレッドシート(名前ボックスと数式バー)とドキュメント(Ctrl+Alt+Z で読み上げの対応を有効にしたあとの `aria-live`)で確かめた。
 - 未実装: iframe の中身は入らない(#194)。読み込んでいない画像の箱(#191)、SVG と MathML の箱(#192)、表の CSS などの箱(#193)が Chromium と合わない。該当するページは `fixture.json` の `snapshot: failing`。
@@ -438,14 +438,14 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 
 ### スクロール
 
-**スクロールするのは Document 全体だけ**(#120。#61 の「持たない」を改めた)。ビューポートは Document の上を動く窓で、`Page::scroll` がその左上の位置。
+**スクロールするのは Document 全体だけ**(#120。#61 の「持たない」を改めた)。ビューポートは Document の上を動く窓で、`Window::scroll` がその左上の位置。
 
 - 動かすのは `scrollTo` / `scrollBy` / `scrollTop` / `scrollIntoView()`、`Engine::scroll_into_view`、ホイールだけで、位置は Document の大きさ(`layout::extent`。固定された箱を除いた矩形の右端・下端と、ビューポートの大きい方)に収める。
 - 動いたら、イベントループが次に回るとき `document` に `scroll` イベントを 1 回送る(何回動いても 1 回。`window` までバブルする)。
 - URL にフラグメントがあれば、同じ名前の `id` または `a[name]` を探す。見つからなければパーセント符号化を解いて探す。対象を上端に合わせ、空のフラグメントや対象のない `#top` は先頭へ移動する。位置が変わったときの `scroll` は通常のスクロールと同じ経路で送る。
 - `position: fixed` の箱とその中身は矩形に `fixed` の印が付いていて、スクロールで動かない。
 - `scrollTop` / `scrollHeight` などでスクロールするのはルート要素(`document.scrollingElement`)だけで、ほかの要素の `scrollTop` は常に 0、`scrollHeight` は `clientHeight` と同じ。
-- `Engine::scroll_into_view` は `Element.scrollIntoView()` と同じ計算(`Page::scroll_into_view`)。`block`(既定 `start`)と `inline`(既定 `nearest`)は箱を置く位置で、`only_if_necessary` のときは、箱の全体がすでにビューポートに入っていれば何もせず、入っていなければ指定どおりに動かす。固定された箱は動かさない。
+- `Engine::scroll_into_view` は `Element.scrollIntoView()` と同じ計算(`Window::scroll_into_view`)。`block`(既定 `start`)と `inline`(既定 `nearest`)は箱を置く位置で、`only_if_necessary` のときは、箱の全体がすでにビューポートに入っていれば何もせず、入っていなければ指定どおりに動かす。固定された箱は動かさない。
 - 箱ごとのスクロール(#136)、`behavior: "smooth"`、`position: sticky` は無い。
 
 ## 入力
@@ -463,7 +463,7 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 - イベントはプレリュードの `__kasumi.pointerDown` / `pointerUp` が発火する: `pointerdown` → `mousedown` →(フォーカスの移動)→ `pointerup` → `mouseup` → `click`。`click` は、押した要素と離した要素に共通するいちばん近い祖先に届く。順序と中身は Chromium で確かめたもの(`tests/bidi/input.test.ts`)。無効なフォーム部品には `pointerdown` / `pointerup` だけが届く。
 - **既定の動作**は `dispatchEvent` の中にある(DOM の activation behavior)。ユーザーのクリックでも、スクリプトの `element.click()` でも同じに働く: チェックボックスとラジオボタンの切り替え(`input` と `change` の発火、`preventDefault` での巻き戻し)、`label` から部品へのクリックの転送、リンクのナビゲーション、フォームの送信。
 - **リンク**は、ホスト操作 `navigate` が Window に行き先を書き残し、イベントループが次の周回でナビゲーションを始める。`target` が別の BrowsingContext を指すリンクは、まだ何もしない(#154)。
-- **フォーカス**は `Page::focused` にあり、`focus()` / `blur()`、`document.activeElement`、a11y ツリーの `focused` がこれを見る。Chromium と同じく、要素にフォーカスがあるときも `RootWebArea` は `focused` のまま。
+- **フォーカス**は `Window::focused` にあり、`focus()` / `blur()`、`document.activeElement`、a11y ツリーの `focused` がこれを見る。Chromium と同じく、要素にフォーカスがあるときも `RootWebArea` は `focused` のまま。
 - 読み込み時の `autofocus` は `load` のハンドラが終わったところで一度処理する。すでにフォーカスがあるときや URL のフラグメントが要素を指すときは移さない。文書順に、表示されていてフォーカスできる最初の候補へ、通常のフォーカス移動と同じ手順で移す。
 - **ホイール**(`PointerAction::Wheel`、#121)は、ビューポートの点にある要素に `wheel` イベント(`WheelEvent`、`deltaMode` はピクセル)を送り、キャンセルされなければ Document を `deltaX` / `deltaY` だけスクロールする。ポインタの位置は変わらない。`window`・`document`・ルート要素・`body` の `wheel` / `touchstart` / `touchmove` のリスナーは既定で passive(`preventDefault()` が効かない)で、`{ passive: false }` を付けたものと、ほかの要素のリスナーだけがスクロールを止められる。動きは 1 回で済ませる。
 - ポインタが動いただけでは何も発火しない(`pointermove` / `mousemove` / `mouseover` などは未実装。#60)。
@@ -501,7 +501,6 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 
 | あるべき形 | 現状 |
 | --- | --- |
-| Document ごとの状態の型は `Window` | `js::Page` という名前(Puppeteer の `Page` と紛れる)。フィールドの `tab` はトップレベルの BrowsingContext の id(#197) |
 | BrowsingContext は 1 つの型。読み込む前の iframe は「Window がまだ無い BrowsingContext」 | 読み込む前のものだけ `runtime::Frame` という別の型で、`Runtime::frames` に別に並ぶ(#198) |
 | user context が cookie の `Jar` と `WebStorage` を持ち、BrowsingContext はどれか 1 つに属する | user context の型が無く、どちらも `Runtime` に 1 つ(#157) |
 | `runtime` はイベントループと要求の振り分けだけ。ナビゲーション、セッション履歴、要求の発行とリダイレクト、iframe は同じ階層の別モジュール | すべて `runtime.rs`(約 2,700 行)にある(#199) |

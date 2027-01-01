@@ -17,7 +17,7 @@ use kasumi_tls::{Reactor, Waker};
 
 use crate::dom::{Document, NodeData, NodeId};
 use crate::js::storage::WebStorage;
-use crate::js::{self, HistoryView, Move, Page, Stylesheet};
+use crate::js::{self, HistoryView, Move, Stylesheet, Window};
 use crate::net::cookie::{self, Jar};
 use crate::net::encoding;
 use crate::net::fetch::{Allowance, Exposure, Fetch, Mode, Redirect};
@@ -134,10 +134,10 @@ impl Asker {
     }
 
     /// A request for something the page's document needs.
-    fn resource(page: &Page, dest: Dest, mode: &'static str) -> Asker {
+    fn resource(window: &Window, dest: Dest, mode: &'static str) -> Asker {
         Asker {
-            document: page.url.clone(),
-            top: Some(page.top_site()),
+            document: window.url.clone(),
+            top: Some(window.top_site()),
             dest,
             mode,
             credentials: true,
@@ -353,7 +353,7 @@ struct BrowsingContext {
     info: ContextInfo,
     js: JsContext,
     /// Shared with the host function of `js`. Never borrowed while script runs.
-    page: Rc<RefCell<Page>>,
+    window: Rc<RefCell<Window>>,
     /// The navigation under way, from its start until `load`.
     navigation: Option<Navigation>,
     history: History,
@@ -409,7 +409,7 @@ enum FrameSource {
 }
 
 impl FrameSource {
-    fn of(parent: &Page, element: NodeId) -> FrameSource {
+    fn of(parent: &Window, element: NodeId) -> FrameSource {
         let Some(iframe) = parent.document.element(element) else { return FrameSource::Blank };
         if let Some(source) = iframe.attribute("srcdoc") {
             return FrameSource::Inline(source.to_owned());
@@ -506,9 +506,9 @@ enum Target {
 
 impl BrowsingContext {
     /// Replaces the document, and with it the realm.
-    fn show(&mut self, page: Page, realm_id: u64) {
-        self.page = Rc::new(RefCell::new(page));
-        self.js = realm(&self.page);
+    fn show(&mut self, window: Window, realm_id: u64) {
+        self.window = Rc::new(RefCell::new(window));
+        self.js = realm(&self.window);
         self.info.realm = Some(realm_id);
     }
 
@@ -531,8 +531,8 @@ impl BrowsingContext {
     /// Regular expressions are evaluated in the realm only for documents with patterns.
     fn sync_patterns(&mut self) {
         let patterns = {
-            let page = self.page.borrow();
-            let document = &page.document;
+            let window = self.window.borrow();
+            let document = &window.document;
             document.elements().into_iter().any(|node| {
                 document
                     .element(node)
@@ -551,9 +551,9 @@ impl BrowsingContext {
 }
 
 /// The operations of the host function that answer with the window of
-/// another document (`None`: another operation). `own`: the window of `page`.
+/// another document (`None`: another operation). `own`: the global object of `window`.
 fn frame_operation(
-    page: &Rc<RefCell<Page>>,
+    window: &Rc<RefCell<Window>>,
     own: &JsGlobal,
     arguments: &[JsValue],
 ) -> Option<std::result::Result<JsReturned, String>> {
@@ -561,8 +561,8 @@ fn frame_operation(
     let null = || Some(Ok(JsReturned::Value(JsValue::Null)));
     match operation.as_str() {
         // HTML §7.3.1 `window.parent`, when scripts may reach it.
-        "parentWindow" => match &page.try_borrow().ok()?.embedder {
-            Some((window, _)) => Some(Ok(JsReturned::Global(window.clone()))),
+        "parentWindow" => match &window.try_borrow().ok()?.embedder {
+            Some((global, _)) => Some(Ok(JsReturned::Global(global.clone()))),
             None => null(),
         },
         // HTML §4.8.5 `iframe.contentWindow`.
@@ -570,18 +570,18 @@ fn frame_operation(
             let Some(JsValue::Number(index)) = arguments.get(1) else { return null() };
             let element = NodeId::from_index(*index as usize);
             let child = {
-                let mut parent = page.try_borrow_mut().ok()?;
+                let mut parent = window.try_borrow_mut().ok()?;
                 let document = &parent.document;
                 // An iframe that is not in the document has no window.
                 if !document.contains(element)
                     || !document.is_element(element, "iframe")
                     || !document.is_inclusive_ancestor(Document::ROOT, element)
                 {
-                    parent.frame_windows.remove(&element);
+                    parent.frame_globals.remove(&element);
                     return null();
                 }
-                if let Some(window) = parent.frame_windows.get(&element) {
-                    return Some(Ok(JsReturned::Global(window.clone())));
+                if let Some(global) = parent.frame_globals.get(&element) {
+                    return Some(Ok(JsReturned::Global(global.clone())));
                 }
                 if parent.opaque_frames.contains(&element) {
                     return null();
@@ -591,34 +591,34 @@ fn frame_operation(
             // The iframe has no context yet (docs/engine.md, "iframe"): its
             // blank document is made here, and the event loop takes it over.
             let js = blank_realm(&child);
-            let window = js.global();
-            let mut parent = page.try_borrow_mut().ok()?;
-            parent.frame_windows.insert(element, window.clone());
+            let global = js.global();
+            let mut parent = window.try_borrow_mut().ok()?;
+            parent.frame_globals.insert(element, global.clone());
             parent.made_frames.push((element, js, child));
             parent.wake_at(Instant::now());
-            Some(Ok(JsReturned::Global(window)))
+            Some(Ok(JsReturned::Global(global)))
         }
         _ => None,
     }
 }
 
-/// The page of the blank document an iframe shows first (HTML §7.3.1.1): it
+/// The window of the blank document an iframe shows first (HTML §7.3.1.1): it
 /// is of the origin of the document the iframe is in.
-fn blank_child(parent: &Page, window: JsGlobal, element: NodeId) -> Page {
-    Page {
+fn blank_child(parent: &Window, global: JsGlobal, element: NodeId) -> Window {
+    Window {
         document: parse_without_scripts(""),
         jar: parent.jar.clone(),
         storage: parent.storage.clone(),
-        tab: parent.tab.clone(),
+        top_context: parent.top_context.clone(),
         top_site: Some(parent.top_site()),
-        embedder: Some((window, element)),
-        ..Page::default()
+        embedder: Some((global, element)),
+        ..Window::default()
     }
 }
 
 /// The realm of an iframe's blank document, which is there in full at once.
-fn blank_realm(page: &Rc<RefCell<Page>>) -> JsContext {
-    let mut js = realm(page);
+fn blank_realm(window: &Rc<RefCell<Window>>) -> JsContext {
+    let mut js = realm(window);
     if let Err(exception) = js.evaluate("__kasumi.setReadyState(\"complete\")") {
         js::report(&exception);
     }
@@ -640,10 +640,10 @@ fn reachable(child: Option<&Url>, parent: Option<&Url>) -> bool {
 /// HTML §8.1.4.6: what a script throws is reported to its global object.
 const REPORTER: &str = "(error) => __kasumi.uncaught(error)";
 
-/// Creates a realm whose scripts see `page`.
-fn realm(page: &Rc<RefCell<Page>>) -> JsContext {
+/// Creates a realm whose scripts see `window`.
+fn realm(window: &Rc<RefCell<Window>>) -> JsContext {
     let mut js = JsContext::new();
-    let shared = Rc::clone(page);
+    let shared = Rc::clone(window);
     let own = js.global();
     js.set_host_function(
         js::HOST_FUNCTION,
@@ -652,7 +652,7 @@ fn realm(page: &Rc<RefCell<Page>>) -> JsContext {
                 return answer;
             }
             match shared.try_borrow_mut() {
-                Ok(mut page) => js::call(&mut page, arguments).map(JsReturned::Value),
+                Ok(mut window) => js::call(&mut window, arguments).map(JsReturned::Value),
                 Err(_) => Err("host: the page is busy".into()),
             }
         }),
@@ -739,7 +739,7 @@ enum Purpose {
 
 struct Runtime {
     client: Client,
-    /// The cookies. Pages share it, for `document.cookie`.
+    /// The cookies. Windows share it, for `document.cookie`.
     jar: Rc<RefCell<Jar>>,
     /// What scripts keep in `localStorage` and `sessionStorage`.
     storage: Rc<RefCell<WebStorage>>,
@@ -925,9 +925,9 @@ impl Runtime {
                         context.sync_patterns();
                     }
                     let _ = reply.send(self.context(&id).map(|context| {
-                        let page = context.page.borrow();
-                        let styles = page.styles(&author);
-                        a11y::build(&page.document, &styles, page.focus())
+                        let window = context.window.borrow();
+                        let styles = window.styles(&author);
+                        a11y::build(&window.document, &styles, window.focus())
                     }));
                 }
                 Ok(None) => self.parked.push(Request::AccessibilityTree(id, reply)),
@@ -938,12 +938,12 @@ impl Runtime {
             Request::Snapshot(id, reply) => match self.styles(&id) {
                 Ok(Some(author)) => {
                     let _ = reply.send(self.context(&id).map(|context| {
-                        let page = context.page.borrow();
-                        let styles = page.styles(&author);
+                        let window = context.window.borrow();
+                        let styles = window.styles(&author);
                         // Only what has a box to point at gets a ref.
-                        let rects = lay_out(&page, &author);
-                        let mut refs = page.refs.borrow_mut();
-                        snapshot::take(&page.document, &styles, &rects, page.focus(), &mut refs)
+                        let rects = lay_out(&window, &author);
+                        let mut refs = window.refs.borrow_mut();
+                        snapshot::take(&window.document, &styles, &rects, window.focus(), &mut refs)
                     }));
                 }
                 Ok(None) => self.parked.push(Request::Snapshot(id, reply)),
@@ -954,15 +954,15 @@ impl Runtime {
             Request::Screenshot(id, whole, clip, reply) => match self.styles(&id) {
                 Ok(Some(author)) => {
                     let _ = reply.send(self.context(&id).and_then(|context| {
-                        let page = context.page.borrow();
-                        let styles = page.styles(&author);
+                        let window = context.window.borrow();
+                        let styles = window.styles(&author);
                         let (width, height) = crate::VIEWPORT;
                         let (mut rects, background) =
-                            layout::layout(&page.document, &styles, width as f32, height as f32);
+                            layout::layout(&window.document, &styles, width as f32, height as f32);
                         // The viewport is where the document is scrolled to;
                         // in a picture of the document, what is fixed in the
                         // viewport is where it is seen now.
-                        let scroll = page.scroll;
+                        let scroll = window.scroll;
                         for rect in rects.iter_mut().filter(|rect| rect.fixed == whole) {
                             let sign = if whole { 1.0 } else { -1.0 };
                             rect.x += sign * scroll.0;
@@ -970,20 +970,20 @@ impl Runtime {
                         }
                         // The document is as wide as the viewport, and as tall as what is in it.
                         let bottom = rects.iter().map(|r| r.y + r.height).fold(0.0, f32::max);
-                        let page_height =
+                        let document_height =
                             if whole { bottom.max(height as f32) } else { height as f32 };
                         let (mut left, mut top) = (0.0f32, 0.0f32);
-                        let (mut right, mut below) = (width as f32, page_height);
+                        let (mut right, mut below) = (width as f32, document_height);
                         let area = match clip {
                             Some(crate::Clip::Area { x, y, width, height }) => {
                                 Some((x as f32, y as f32, width as f32, height as f32))
                             }
                             Some(crate::Clip::Node(node)) => {
                                 let element = NodeId::from_index(node as usize);
-                                if !page.document.contains(element) {
+                                if !window.document.contains(element) {
                                     return Err(EngineError::NoSuchNode(node));
                                 }
-                                let area = layout::first_area(&rects, &page.document, element);
+                                let area = layout::first_area(&rects, &window.document, element);
                                 Some(area.ok_or(EngineError::NothingToCapture)?)
                             }
                             None => None,
@@ -1022,7 +1022,7 @@ impl Runtime {
             },
             Request::Keyboard(id, actions, clipboard, reply) => {
                 let _ = reply.send(self.context(&id).map(|context| {
-                    context.page.borrow_mut().clipboard = Some(clipboard);
+                    context.window.borrow_mut().clipboard = Some(clipboard);
                     for action in actions {
                         let (function, key, code) = match action {
                             KeyAction::Down { key, code } => {
@@ -1034,12 +1034,12 @@ impl Runtime {
                                 ("keyUp", key, code)
                             }
                         };
-                        context.page.borrow_mut().user_active = true;
+                        context.window.borrow_mut().user_active = true;
                         context
                             .fire(function, &format!("{}, {}", js_string(&key), js_string(&code)));
-                        context.page.borrow_mut().user_active = false;
+                        context.window.borrow_mut().user_active = false;
                     }
-                    context.page.borrow_mut().clipboard.take().unwrap_or_default()
+                    context.window.borrow_mut().clipboard.take().unwrap_or_default()
                 }));
             }
             Request::ReleaseInput(id, reply) => {
@@ -1058,19 +1058,20 @@ impl Runtime {
             Request::Center(id, node, reply) => match self.styles(&id) {
                 Ok(Some(author)) => {
                     let _ = reply.send(self.context(&id).and_then(|context| {
-                        let page = context.page.borrow();
+                        let window = context.window.borrow();
                         let element = NodeId::from_index(node as usize);
-                        if !page.document.contains(element) {
+                        if !window.document.contains(element) {
                             return Err(EngineError::NoSuchNode(node));
                         }
-                        let rects = lay_out(&page, &author);
+                        let rects = lay_out(&window, &author);
                         let (x, y, width, height) =
-                            layout::first_area(&rects, &page.document, element)
+                            layout::first_area(&rects, &window.document, element)
                                 .ok_or(EngineError::OutOfBounds)?;
                         // In the viewport, which the document may be scrolled under.
-                        let (left, top) = match layout::is_fixed(&rects, &page.document, element) {
+                        let (left, top) = match layout::is_fixed(&rects, &window.document, element)
+                        {
                             true => (0.0, 0.0),
-                            false => page.scroll,
+                            false => window.scroll,
                         };
                         Ok((f64::from(x - left + width / 2.0), f64::from(y - top + height / 2.0)))
                     }));
@@ -1083,18 +1084,18 @@ impl Runtime {
             Request::ScrollIntoView(id, node, how, reply) => match self.styles(&id) {
                 Ok(Some(_)) => {
                     let _ = reply.send(self.context(&id).and_then(|context| {
-                        let mut page = context.page.borrow_mut();
+                        let mut window = context.window.borrow_mut();
                         let element = NodeId::from_index(node as usize);
-                        if !page.document.contains(element) {
+                        if !window.document.contains(element) {
                             return Err(EngineError::NoSuchNode(node));
                         }
                         let (block, inline) = match how.only_if_necessary {
                             // What is in view stays where it is, and what is
                             // not comes in the way that was asked for.
-                            true if page.in_view(element) => return Ok(()),
+                            true if window.in_view(element) => return Ok(()),
                             _ => (how.block, how.inline),
                         };
-                        match page.scroll_into_view(element, block, inline) {
+                        match window.scroll_into_view(element, block, inline) {
                             true => Ok(()),
                             false => Err(EngineError::OutOfBounds),
                         }
@@ -1133,24 +1134,24 @@ impl Runtime {
     fn start_scripts(&mut self) {
         let mut failed = Vec::new();
         for context in &mut self.contexts {
-            let scripts = std::mem::take(&mut context.page.borrow_mut().inserted_scripts);
+            let scripts = std::mem::take(&mut context.window.borrow_mut().inserted_scripts);
             for (script, source) in scripts {
                 let target = {
-                    let page = context.page.borrow();
-                    let base = page.url.as_ref();
+                    let window = context.window.borrow();
+                    let base = window.url.as_ref();
                     base.and_then(|base| url::parse_fetchable(&source, Some(base)).ok())
                 };
                 let Some(target) = target else {
                     failed.push((context.info.id.clone(), script));
                     continue;
                 };
-                let mut asker = Asker::resource(&context.page.borrow(), Dest::Script, "no-cors");
+                let mut asker = Asker::resource(&context.window.borrow(), Dest::Script, "no-cors");
                 let (client, jar) = (&mut self.client, &self.jar);
                 let request = dispatch(client, jar, &mut asker, "GET", &target, plain(), &[]);
                 let purpose = Purpose::InsertedScript(script, context.info.realm);
                 let id = context.info.id.clone();
                 self.fetches.insert(request, Load::new(id, purpose, target, "GET", asker));
-                context.page.borrow_mut().loading_scripts += 1;
+                context.window.borrow_mut().loading_scripts += 1;
             }
         }
         // A script whose address is not a URL fails without a request.
@@ -1168,28 +1169,29 @@ impl Runtime {
     fn start_sheets(&mut self) {
         for context in &mut self.contexts {
             let links = {
-                let page = &mut *context.page.borrow_mut();
-                if page.links_revision == page.document.revision() {
+                let window = &mut *context.window.borrow_mut();
+                if window.links_revision == window.document.revision() {
                     continue;
                 }
-                page.links_revision = page.document.revision();
+                window.links_revision = window.document.revision();
                 let mut current = HashMap::new();
                 let mut changed = Vec::new();
-                for id in page.document.elements() {
-                    if !page.document.is_element(id, "link") {
+                for id in window.document.elements() {
+                    if !window.document.is_element(id, "link") {
                         continue;
                     }
-                    let Some(target) = js::sheet_of(page, id) else { continue };
-                    let key = (target.href, page.document.element(id).is_some_and(js::is_preload));
-                    if page.sheet_links.get(&id) != Some(&key) {
+                    let Some(target) = js::sheet_of(window, id) else { continue };
+                    let key =
+                        (target.href, window.document.element(id).is_some_and(js::is_preload));
+                    if window.sheet_links.get(&id) != Some(&key) {
                         changed.push(id);
                     }
                     current.insert(id, key);
                 }
-                page.awaited_sheets.retain(|(id, _)| {
-                    current.contains_key(id) && page.sheet_links.get(id) == current.get(id)
+                window.awaited_sheets.retain(|(id, _)| {
+                    current.contains_key(id) && window.sheet_links.get(id) == current.get(id)
                 });
-                page.sheet_links = current;
+                window.sheet_links = current;
                 changed
             };
             if links.is_empty() {
@@ -1198,11 +1200,11 @@ impl Runtime {
             request_stylesheets(context, &mut self.client, &mut self.fetches);
             for link in links {
                 let state = {
-                    let page = &mut *context.page.borrow_mut();
-                    let Some(target) = js::sheet_of(page, link) else { continue };
-                    match page.stylesheets.get(&target.href) {
+                    let window = &mut *context.window.borrow_mut();
+                    let Some(target) = js::sheet_of(window, link) else { continue };
+                    match window.stylesheets.get(&target.href) {
                         Some(Stylesheet::Loading) => {
-                            page.awaited_sheets.push((link, target.href));
+                            window.awaited_sheets.push((link, target.href));
                             continue;
                         }
                         Some(Stylesheet::Loaded(_)) => true,
@@ -1221,17 +1223,17 @@ impl Runtime {
         let mut started = Vec::new();
         let mut aborted = Vec::new();
         for context in &self.contexts {
-            let mut page = context.page.borrow_mut();
-            let (origin, referrer) = match &page.url {
+            let mut window = context.window.borrow_mut();
+            let (origin, referrer) = match &window.url {
                 Some(url) => (url.origin(), Some(url.clone())),
                 None => ("null".to_owned(), None),
             };
             // What was given up before it was sent is not sent.
-            let unsent: Vec<u64> = page.requests.iter().map(|request| request.id).collect();
-            let given_up = std::mem::take(&mut page.aborted);
-            page.requests.retain(|request| !given_up.contains(&request.id));
-            page.aborted = given_up.into_iter().filter(|id| !unsent.contains(id)).collect();
-            for request in page.requests.drain(..) {
+            let unsent: Vec<u64> = window.requests.iter().map(|request| request.id).collect();
+            let given_up = std::mem::take(&mut window.aborted);
+            window.requests.retain(|request| !given_up.contains(&request.id));
+            window.aborted = given_up.into_iter().filter(|id| !unsent.contains(id)).collect();
+            for request in window.requests.drain(..) {
                 let fetch = Fetch {
                     method: request.method,
                     url: request.url,
@@ -1248,13 +1250,14 @@ impl Runtime {
                 };
                 started.push((context.info.id.clone(), request.id, Box::new(fetch)));
             }
-            aborted.extend(page.aborted.drain(..).map(|script| (context.info.id.clone(), script)));
+            aborted
+                .extend(window.aborted.drain(..).map(|script| (context.info.id.clone(), script)));
         }
         self.start_scripts();
         self.start_sheets();
         for (id, script, fetch) in started {
             let Ok(context) = self.context(&id) else { continue };
-            let asker = Asker::resource(&context.page.borrow(), Dest::Empty, "cors");
+            let asker = Asker::resource(&context.window.borrow(), Dest::Empty, "cors");
             self.launch(id, script, fetch, asker);
         }
         for (id, script) in aborted {
@@ -1425,7 +1428,7 @@ impl Runtime {
         let arrived: Vec<_> = self
             .contexts
             .iter()
-            .flat_map(|context| std::mem::take(&mut context.page.borrow_mut().answers))
+            .flat_map(|context| std::mem::take(&mut context.window.borrow_mut().answers))
             .collect();
         for (token, outcome) in arrived {
             if let Some(PendingAnswer { realm, reply, .. }) = self.answers.remove(&token) {
@@ -1461,13 +1464,15 @@ impl Runtime {
             realm: Some(self.next_realm),
             parent: None,
         };
-        let page =
-            Rc::new(RefCell::new(Page { document: parse_without_scripts(""), ..Page::default() }));
-        let js = realm(&page);
+        let window = Rc::new(RefCell::new(Window {
+            document: parse_without_scripts(""),
+            ..Window::default()
+        }));
+        let js = realm(&window);
         self.contexts.push(BrowsingContext {
             info: info.clone(),
             js,
-            page,
+            window,
             navigation: None,
             history: History {
                 entries: vec![Entry {
@@ -1520,14 +1525,14 @@ impl Runtime {
         ) {
             tree.push(context.info.clone());
             let Some(below) = children.get(context.info.id.as_str()) else { return };
-            let page = context.page.borrow();
-            for element in page.document.elements() {
+            let window = context.window.borrow();
+            for element in window.document.elements() {
                 let Some(id) = below.get(&element) else { continue };
                 match loaded.get(id) {
                     Some(child) => visit(child, children, loaded, tree),
                     None => tree.push(ContextInfo {
                         id: (*id).to_owned(),
-                        url: FrameSource::of(&page, element).url(),
+                        url: FrameSource::of(&window, element).url(),
                         realm: None,
                         parent: Some(context.info.id.clone()),
                     }),
@@ -1559,7 +1564,7 @@ impl Runtime {
             self.contexts.iter().find(|c| c.info.id == frame.parent).ok_or_else(unknown)?;
         Ok(ContextInfo {
             id: frame.id.clone(),
-            url: FrameSource::of(&parent.page.borrow(), frame.element).url(),
+            url: FrameSource::of(&parent.window.borrow(), frame.element).url(),
             realm: None,
             parent: Some(frame.parent.clone()),
         })
@@ -1573,8 +1578,8 @@ impl Runtime {
             return;
         };
         let iframes: Vec<NodeId> = {
-            let page = context.page.borrow();
-            let document = &page.document;
+            let window = context.window.borrow();
+            let document = &window.document;
             document
                 .elements()
                 .into_iter()
@@ -1643,18 +1648,18 @@ impl Runtime {
         self.abandon_answers(id, || EngineError::NoSuchContext(id.to_owned()));
         let closed = self.contexts.remove(index);
         if closed.info.parent.is_none() {
-            self.storage.borrow_mut().close_tab(id);
+            self.storage.borrow_mut().close_top_context(id);
         }
         // The document the iframe is in cannot reach the window any more.
         if let (Some(parent), Some(element)) = (&closed.info.parent, closed.element)
             && let Some(parent) = self.contexts.iter().find(|c| c.info.id == *parent)
         {
-            let mut page = parent.page.borrow_mut();
+            let mut window = parent.window.borrow_mut();
             let gone = closed.js.global();
-            if page.frame_windows.get(&element) == Some(&gone) {
-                page.frame_windows.remove(&element);
+            if window.frame_globals.get(&element) == Some(&gone) {
+                window.frame_globals.remove(&element);
             }
-            page.opaque_frames.remove(&element);
+            window.opaque_frames.remove(&element);
         }
         if let Some((_, reply)) = closed.navigation.and_then(|navigation| navigation.waiting) {
             reply(Err(EngineError::NavigationAborted));
@@ -1668,15 +1673,15 @@ impl Runtime {
         loop {
             let mut made = Vec::new();
             for context in &self.contexts {
-                let mut page = context.page.borrow_mut();
-                for (element, js, child) in std::mem::take(&mut page.made_frames) {
+                let mut window = context.window.borrow_mut();
+                for (element, js, child) in std::mem::take(&mut window.made_frames) {
                     made.push((context.info.id.clone(), element, js, child));
                 }
             }
             if made.is_empty() {
                 return;
             }
-            for (parent, element, js, page) in made {
+            for (parent, element, js, window) in made {
                 // The iframe was taken out of the document and put back: the
                 // window it had is gone.
                 let old = self.contexts.iter().find(|child| {
@@ -1684,9 +1689,9 @@ impl Runtime {
                 });
                 if let Some(old) = old.map(|old| old.info.id.clone()) {
                     self.destroy(&old, None);
-                    let window = js.global();
+                    let global = js.global();
                     if let Ok(parent) = self.context(&parent) {
-                        parent.page.borrow_mut().frame_windows.insert(element, window);
+                        parent.window.borrow_mut().frame_globals.insert(element, global);
                     }
                 }
                 let known = self.frames.iter().find(|f| f.parent == parent && f.element == element);
@@ -1694,7 +1699,7 @@ impl Runtime {
                     Some(frame) => frame.id.clone(),
                     None => self.new_frame(&parent, element),
                 };
-                self.wake_with(&id, true, Some((js, page)));
+                self.wake_with(&id, true, Some((js, window)));
             }
         }
     }
@@ -1727,9 +1732,9 @@ impl Runtime {
         // New workers. A worker may make workers too.
         let mut started = Vec::new();
         for context in &self.contexts {
-            let mut page = context.page.borrow_mut();
+            let mut window = context.window.borrow_mut();
             let realm = context.info.realm;
-            for (number, url, name) in std::mem::take(&mut page.workers.started) {
+            for (number, url, name) in std::mem::take(&mut window.workers.started) {
                 started.push((context.info.id.clone(), realm, number, url, name));
             }
         }
@@ -1741,9 +1746,9 @@ impl Runtime {
         // what it has posted and has not been delivered, is dropped.
         let mut ended = Vec::new();
         for context in &self.contexts {
-            let mut page = context.page.borrow_mut();
-            for number in std::mem::take(&mut page.workers.ended) {
-                page.workers.posted.retain(|(to, _)| *to != number);
+            let mut window = context.window.borrow_mut();
+            for number in std::mem::take(&mut window.workers.ended) {
+                window.workers.posted.retain(|(to, _)| *to != number);
                 ended.push((context.info.id.clone(), number));
             }
         }
@@ -1756,8 +1761,8 @@ impl Runtime {
         // From the owners to the workers.
         let mut posted = Vec::new();
         for context in &self.contexts {
-            let mut page = context.page.borrow_mut();
-            for (number, message) in std::mem::take(&mut page.workers.posted) {
+            let mut window = context.window.borrow_mut();
+            for (number, message) in std::mem::take(&mut window.workers.posted) {
                 posted.push((context.info.id.clone(), number, message));
             }
         }
@@ -1772,7 +1777,7 @@ impl Runtime {
             loop {
                 let context = &mut self.contexts[index];
                 // A worker that has closed itself runs no more tasks.
-                if context.page.borrow().workers.closed {
+                if context.window.borrow().workers.closed {
                     break;
                 }
                 let Some(worker) = context.worker.as_mut().filter(|worker| !worker.loading) else {
@@ -1788,11 +1793,11 @@ impl Runtime {
         let mut closed = Vec::new();
         for context in &self.contexts {
             let Some(worker) = &context.worker else { continue };
-            let mut page = context.page.borrow_mut();
-            for (message, text) in std::mem::take(&mut page.workers.said) {
+            let mut window = context.window.borrow_mut();
+            for (message, text) in std::mem::take(&mut window.workers.said) {
                 said.push((worker.owner.clone(), worker.owner_realm, worker.number, message, text));
             }
-            if page.workers.closed {
+            if window.workers.closed {
                 closed.push(context.info.id.clone());
             }
         }
@@ -1834,24 +1839,24 @@ impl Runtime {
         self.next_realm += 1;
         let id = format!("worker-{}", self.next_context);
         let (jar, storage) = (self.jar.clone(), self.storage.clone());
-        let (top_site, tab) = {
-            let page = owning.page.borrow();
-            (Some(page.top_site()), page.tab.clone())
+        let (top_site, top_context) = {
+            let window = owning.window.borrow();
+            (Some(window.top_site()), window.top_context.clone())
         };
-        let mut asker = Asker::resource(&owning.page.borrow(), Dest::Worker, "same-origin");
+        let mut asker = Asker::resource(&owning.window.borrow(), Dest::Worker, "same-origin");
         let attended_until = owning.attended_until;
-        let page = Page {
+        let window = Window {
             document: parse_without_scripts(""),
             url: Some(target.clone()),
             jar,
             storage,
-            tab,
+            top_context,
             realm: self.next_realm,
             top_site,
-            ..Page::default()
+            ..Window::default()
         };
-        let page = Rc::new(RefCell::new(page));
-        let js = realm(&page);
+        let window = Rc::new(RefCell::new(window));
+        let js = realm(&window);
         let info = ContextInfo {
             id: id.clone(),
             url: url.to_owned(),
@@ -1861,7 +1866,7 @@ impl Runtime {
         let mut context = BrowsingContext {
             info,
             js,
-            page,
+            window,
             navigation: None,
             history: History {
                 entries: vec![Entry {
@@ -1927,9 +1932,9 @@ impl Runtime {
         self.end_workers_of(id);
         let urls: HashMap<NodeId, String> = match self.contexts.iter().find(|c| c.info.id == id) {
             Some(context) => {
-                let page = context.page.borrow();
+                let window = context.window.borrow();
                 let frames = self.frames.iter().filter(|frame| frame.parent == id);
-                frames.map(|f| (f.element, FrameSource::of(&page, f.element).url())).collect()
+                frames.map(|f| (f.element, FrameSource::of(&window, f.element).url())).collect()
             }
             None => HashMap::new(),
         };
@@ -1969,24 +1974,24 @@ impl Runtime {
         self.wake_with(id, load, None);
     }
 
-    /// `made`: the realm and the page of the iframe's blank document, when a
-    /// script has asked for its window already.
-    fn wake_with(&mut self, id: &str, load: bool, made: Option<(JsContext, Rc<RefCell<Page>>)>) {
+    /// `made`: the realm and the window of the iframe's blank document, when
+    /// a script has asked for its global object already.
+    fn wake_with(&mut self, id: &str, load: bool, made: Option<(JsContext, Rc<RefCell<Window>>)>) {
         let Some(index) = self.frames.iter().position(|frame| frame.id == id) else { return };
         let frame = self.frames.remove(index);
         let Some(parent) = self.contexts.iter().find(|c| c.info.id == frame.parent) else { return };
         let (source, base) = {
-            let page = parent.page.borrow();
-            (FrameSource::of(&page, frame.element), page.url.clone())
+            let window = parent.window.borrow();
+            (FrameSource::of(&window, frame.element), window.url.clone())
         };
-        let (js, page) = made.unwrap_or_else(|| {
-            let page = blank_child(&parent.page.borrow(), parent.js.global(), frame.element);
-            let page = Rc::new(RefCell::new(page));
-            (blank_realm(&page), page)
+        let (js, window) = made.unwrap_or_else(|| {
+            let window = blank_child(&parent.window.borrow(), parent.js.global(), frame.element);
+            let window = Rc::new(RefCell::new(window));
+            (blank_realm(&window), window)
         });
-        parent.page.borrow_mut().frame_windows.insert(frame.element, js.global());
+        parent.window.borrow_mut().frame_globals.insert(frame.element, js.global());
         self.next_realm += 1;
-        page.borrow_mut().realm = self.next_realm;
+        window.borrow_mut().realm = self.next_realm;
         let info = ContextInfo {
             id: frame.id,
             url: "about:blank".into(),
@@ -1996,7 +2001,7 @@ impl Runtime {
         self.contexts.push(BrowsingContext {
             info,
             js,
-            page,
+            window,
             navigation: None,
             history: History {
                 entries: vec![Entry {
@@ -2095,11 +2100,11 @@ impl Runtime {
         let Ok(context) = self.context(id) else { return };
         if let Target::Fetch(target) = &target {
             // To a fragment of the document that is shown: nothing is loaded.
-            let mut page = context.page.borrow_mut();
-            if page.is_fragment_of_document(target) {
-                page.go_to_fragment(target.clone(), false);
-                let moved = page.moves.pop();
-                drop(page);
+            let mut window = context.window.borrow_mut();
+            if window.is_fragment_of_document(target) {
+                window.go_to_fragment(target.clone(), false);
+                let moved = window.moves.pop();
+                drop(window);
                 if let Some(Move::Fragment { replace, from, to, saved }) = moved {
                     reply(Ok(self.fragment_navigated(id, replace, &from, to, saved)));
                 }
@@ -2146,7 +2151,7 @@ impl Runtime {
                 };
                 let code = format!(
                     "__kasumi.storageChanged({},{},{},{},{})",
-                    change.tab.is_some(),
+                    change.top_context.is_some(),
                     optional(&change.key),
                     optional(&change.old),
                     optional(&change.new),
@@ -2154,11 +2159,14 @@ impl Runtime {
                 );
                 for context in &mut self.contexts {
                     let told = {
-                        let page = context.page.borrow();
+                        let window = context.window.borrow();
                         let same_origin =
-                            page.url.as_ref().is_some_and(|url| url.origin() == change.origin);
-                        let same_tab = change.tab.as_ref().is_none_or(|tab| *tab == page.tab);
-                        page.realm != change.source && same_origin && same_tab
+                            window.url.as_ref().is_some_and(|url| url.origin() == change.origin);
+                        let same_top_context = change
+                            .top_context
+                            .as_ref()
+                            .is_none_or(|top_context| *top_context == window.top_context);
+                        window.realm != change.source && same_origin && same_top_context
                     };
                     if told {
                         context.evaluate(&code);
@@ -2176,7 +2184,7 @@ impl Runtime {
         // A document that has been scrolled is told so first, once for all
         // the moves since the last time.
         for context in &mut self.contexts {
-            if std::mem::take(&mut context.page.borrow_mut().scrolled) {
+            if std::mem::take(&mut context.window.borrow_mut().scrolled) {
                 context.evaluate("__kasumi.scrolled()");
             }
         }
@@ -2185,17 +2193,17 @@ impl Runtime {
             let mut checked = false;
             for context in &mut self.contexts {
                 {
-                    let mut page = context.page.borrow_mut();
-                    let key = (page.styles_key(), page.scroll);
-                    if !page.observing || page.observed == Some(key) {
+                    let mut window = context.window.borrow_mut();
+                    let key = (window.styles_key(), window.scroll);
+                    if !window.observing || window.observed == Some(key) {
                         continue;
                     }
                     if round == 3 {
                         // More than that waits for the next turn of the loop.
-                        page.wake_at(Instant::now());
+                        window.wake_at(Instant::now());
                         continue;
                     }
-                    page.observed = Some(key);
+                    window.observed = Some(key);
                 }
                 checked = true;
                 context.evaluate("__kasumi.checkObservers()");
@@ -2212,7 +2220,7 @@ impl Runtime {
         while let Some(parent) = context.and_then(|context| context.info.parent.as_deref()) {
             context = self.contexts.iter().find(|context| context.info.id == parent);
         }
-        context.map_or("null".into(), |context| context.page.borrow().top_site())
+        context.map_or("null".into(), |context| context.window.borrow().top_site())
     }
 
     /// Fetches the document of the history entry at `index` again and shows
@@ -2243,7 +2251,7 @@ impl Runtime {
             self.revisit(id, index, NavigationWait::Started, Box::new(|_| {}));
             return Ok(());
         }
-        history.entries[history.index].position = context.page.borrow().position();
+        history.entries[history.index].position = context.window.borrow().position();
         let position = history.entries[index].position;
         // Another entry of the same document: it stays, and is told.
         history.index = index;
@@ -2251,10 +2259,10 @@ impl Runtime {
         let (url, state) = (entry.url.clone(), entry.state.clone());
         let view = history.view();
         let from = {
-            let mut page = context.page.borrow_mut();
-            let from = page.href();
-            page.url = url;
-            page.history = view;
+            let mut window = context.window.borrow_mut();
+            let from = window.href();
+            window.url = url;
+            window.history = view;
             from
         };
         let to = context.history.current().href();
@@ -2262,7 +2270,7 @@ impl Runtime {
         let info = self.next_navigation_info(id, &to);
         self.emit(Event::FragmentNavigated(info));
         self.traversed(id, state.as_deref(), &from, &to);
-        self.context(id)?.page.borrow_mut().restore_position(position);
+        self.context(id)?.window.borrow_mut().restore_position(position);
         Ok(())
     }
 
@@ -2410,7 +2418,7 @@ impl Runtime {
         });
         self.deferred.remove(id);
         if let Ok(context) = self.context(id) {
-            for sheet in context.page.borrow_mut().stylesheets.values_mut() {
+            for sheet in context.window.borrow_mut().stylesheets.values_mut() {
                 if matches!(sheet, Stylesheet::Loading) {
                     *sheet = Stylesheet::Failed;
                 }
@@ -2503,7 +2511,7 @@ impl Runtime {
         let Load { context: id, purpose, asker, .. } = load;
         let Ok(context) = self.context(&id) else { return };
         // A subresource that cannot be loaded contributes nothing.
-        let page_url = context.info.url.clone();
+        let document_url = context.info.url.clone();
         let text = |response: std::result::Result<Response, String>| {
             let response =
                 response.ok().filter(|response| (200..300).contains(&response.status))?;
@@ -2511,7 +2519,7 @@ impl Runtime {
             let declared = encoding::declared_by_resource(content_type, &response.body);
             let (text, warning) = encoding::decode(&response.body, declared.as_ref());
             if let Some(warning) = warning {
-                warn(&format!("a resource of {page_url}: {warning}"));
+                warn(&format!("a resource of {document_url}: {warning}"));
             }
             Some(text)
         };
@@ -2552,8 +2560,8 @@ impl Runtime {
                     return;
                 }
                 {
-                    let mut page = context.page.borrow_mut();
-                    page.loading_scripts = page.loading_scripts.saturating_sub(1);
+                    let mut window = context.window.borrow_mut();
+                    window.loading_scripts = window.loading_scripts.saturating_sub(1);
                 }
                 let code = text(response);
                 if let Some(code) = &code {
@@ -2575,7 +2583,7 @@ impl Runtime {
                             js::report(&exception);
                         }
                         // The messages that were posted meanwhile are due.
-                        context.page.borrow_mut().wake_at(Instant::now());
+                        context.window.borrow_mut().wake_at(Instant::now());
                     }
                     None => {
                         // HTML §10.2.5: a script that cannot be fetched is an
@@ -2622,17 +2630,17 @@ impl Runtime {
                 let sheet = text(response).map_or(Stylesheet::Failed, Stylesheet::Loaded);
                 let loaded = matches!(sheet, Stylesheet::Loaded(_));
                 let links: Vec<NodeId> = {
-                    let page = &mut *context.page.borrow_mut();
+                    let window = &mut *context.window.borrow_mut();
                     let (arrived, waiting) =
-                        page.awaited_sheets.drain(..).partition(|(_, awaited)| *awaited == href);
-                    page.awaited_sheets = waiting;
-                    page.stylesheets.insert(href.clone(), sheet);
+                        window.awaited_sheets.drain(..).partition(|(_, awaited)| *awaited == href);
+                    window.awaited_sheets = waiting;
+                    window.stylesheets.insert(href.clone(), sheet);
                     arrived
                         .into_iter()
                         .map(|(link, _)| link)
                         .filter(|link| {
-                            page.document.is_inclusive_ancestor(Document::ROOT, *link)
-                                && js::sheet_of(page, *link).is_some_and(|url| url.href == href)
+                            window.document.is_inclusive_ancestor(Document::ROOT, *link)
+                                && js::sheet_of(window, *link).is_some_and(|url| url.href == href)
                         })
                         .collect()
                 };
@@ -2659,12 +2667,12 @@ impl Runtime {
         self.next_realm += 1;
         let realm_id = self.next_realm;
         let (jar, top_site) = (self.jar.clone(), self.top_site(id));
-        let (storage, tab) = (self.storage.clone(), self.top_context(id));
+        let (storage, top_context) = (self.storage.clone(), self.top_context(id));
         // The document the context's iframe is in, if it is an iframe's.
         let embedder = self.contexts.iter().find(|c| c.info.id == id).and_then(|child| {
             let parent = child.info.parent.as_deref()?;
             let parent = self.contexts.iter().find(|c| c.info.id == parent)?;
-            let url = parent.page.borrow().url.clone();
+            let url = parent.window.borrow().url.clone();
             Some((parent.info.id.clone(), child.element?, parent.js.global(), url))
         });
         let Ok(context) = self.context(id) else { return };
@@ -2673,24 +2681,25 @@ impl Runtime {
         let target = target.take();
 
         // Outside of `Parser::run`, the tree under construction lives in the
-        // page, where scripts and other requests find it.
+        // window, where scripts and other requests find it.
         let mut parser = html::Parser::new(source);
         let top_site = context.info.parent.is_some().then_some(top_site);
         let realm = realm_id;
-        let mut page = Page { url: target, jar, storage, tab, realm, top_site, ..Page::default() };
+        let mut window =
+            Window { url: target, jar, storage, top_context, realm, top_site, ..Window::default() };
         let reached =
-            embedder.as_ref().is_some_and(|(.., url)| reachable(page.url.as_ref(), url.as_ref()));
+            embedder.as_ref().is_some_and(|(.., url)| reachable(window.url.as_ref(), url.as_ref()));
         if reached {
-            page.embedder =
-                embedder.as_ref().map(|(_, element, window, _)| (window.clone(), *element));
+            window.embedder =
+                embedder.as_ref().map(|(_, element, global, _)| (global.clone(), *element));
         }
-        std::mem::swap(parser.document_mut(), &mut page.document);
+        std::mem::swap(parser.document_mut(), &mut window.document);
         // The history takes the document in.
         let history = &mut context.history;
-        history.entries[history.index].position = context.page.borrow().position();
+        history.entries[history.index].position = context.window.borrow().position();
         let entry = Entry {
             position: js::Position::default(),
-            url: page.url.clone(),
+            url: window.url.clone(),
             state: None,
             document: realm_id,
         };
@@ -2713,22 +2722,22 @@ impl Runtime {
                 history.index = index;
             }
         }
-        page.history = history.view();
+        window.history = history.view();
         navigation.stage = Stage::Parsing { parser: Box::new(parser), blocked: false };
         context.info.url = navigation.url.clone();
         let info = navigation.info(id);
-        context.show(page, realm_id);
-        let window = context.js.global();
+        context.show(window, realm_id);
+        let global = context.js.global();
         if let Some((parent, element, ..)) = embedder
             && let Some(parent) = self.contexts.iter().find(|c| c.info.id == parent)
         {
-            let mut page = parent.page.borrow_mut();
+            let mut window = parent.window.borrow_mut();
             if reached {
-                page.opaque_frames.remove(&element);
-                page.frame_windows.insert(element, window);
+                window.opaque_frames.remove(&element);
+                window.frame_globals.insert(element, global);
             } else {
-                page.frame_windows.remove(&element);
-                page.opaque_frames.insert(element);
+                window.frame_globals.remove(&element);
+                window.opaque_frames.insert(element);
             }
         }
         self.emit(Event::NavigationCommitted(info));
@@ -2745,20 +2754,20 @@ impl Runtime {
 
         while let Stage::Parsing { parser, blocked: false } = &mut navigation.stage {
             let (script, recorded) = {
-                let page = &mut *context.page.borrow_mut();
+                let window = &mut *context.window.borrow_mut();
                 // What the last script wrote comes before the rest of the input.
-                let written = std::mem::take(&mut page.written);
+                let written = std::mem::take(&mut window.written);
                 if !written.is_empty() {
                     parser.write(&written);
                 }
-                parser.define(&page.custom_names);
-                std::mem::swap(parser.document_mut(), &mut page.document);
-                if page.observe_parser {
+                parser.define(&window.custom_names);
+                std::mem::swap(parser.document_mut(), &mut window.document);
+                if window.observe_parser {
                     parser.document_mut().insertions = Some(Vec::new());
                 }
                 let script = parser.run();
-                std::mem::swap(parser.document_mut(), &mut page.document);
-                (script, page.observe_parser)
+                std::mem::swap(parser.document_mut(), &mut window.document);
+                (script, window.observe_parser)
             };
             // Deliver at the microtask checkpoint before running the script.
             if recorded {
@@ -2778,12 +2787,12 @@ impl Runtime {
                     break;
                 }
             };
-            let prepared = prepare_script(&context.page.borrow(), script);
+            let prepared = prepare_script(&context.window.borrow(), script);
             match prepared {
                 None => {}
                 Some(Script::Inline(code)) => {
                     context.run_script(script, &code, &navigation.url, line);
-                    if context.page.borrow().follow.is_some() {
+                    if context.window.borrow().follow.is_some() {
                         // The script navigates away: the rest of the document
                         // is not needed. `follow_links` takes it from here.
                         context.navigation = Some(navigation);
@@ -2792,11 +2801,11 @@ impl Runtime {
                 }
                 // It runs when it arrives, and the parser does not wait.
                 Some(Script::Async(source)) => {
-                    context.page.borrow_mut().inserted_scripts.push((script, source));
+                    context.window.borrow_mut().inserted_scripts.push((script, source));
                 }
                 Some(Script::External { url, defer: false }) => {
                     let mut asker =
-                        Asker::resource(&context.page.borrow(), Dest::Script, "no-cors");
+                        Asker::resource(&context.window.borrow(), Dest::Script, "no-cors");
                     let (client, jar) = (&mut self.client, &self.jar);
                     let request = dispatch(client, jar, &mut asker, "GET", &url, plain(), &[]);
                     let purpose = Purpose::BlockingScript(script);
@@ -2810,7 +2819,7 @@ impl Runtime {
                 Some(Script::External { url, defer: true }) => {
                     let list = self.deferred.entry(id.to_owned()).or_default();
                     let mut asker =
-                        Asker::resource(&context.page.borrow(), Dest::Script, "no-cors");
+                        Asker::resource(&context.window.borrow(), Dest::Script, "no-cors");
                     let (client, jar) = (&mut self.client, &self.jar);
                     let request = dispatch(client, jar, &mut asker, "GET", &url, plain(), &[]);
                     let purpose = Purpose::DeferredScript(list.len());
@@ -2843,14 +2852,14 @@ impl Runtime {
             }
         }
         if matches!(navigation.stage, Stage::Interactive)
-            && !context.page.borrow().awaits_stylesheets()
-            && !context.page.borrow().awaits_scripts()
+            && !context.window.borrow().awaits_stylesheets()
+            && !context.window.borrow().awaits_scripts()
         {
             context.fire("setReadyState", "\"complete\"");
             context.fire("fire", "\"window\", \"load\", false");
             context.fire("pageShow", "");
             let position = context.history.current().position;
-            context.page.borrow_mut().restore_position(position);
+            context.window.borrow_mut().restore_position(position);
             context.fire("autofocus", "");
             context.fire("refresh", "");
             // The contexts of the document's iframes are announced before its load.
@@ -2876,27 +2885,27 @@ impl Runtime {
                 .ok_or_else(|| EngineError::NoSuchContext(id.to_owned()))?;
             let (function, button) = match *action {
                 PointerAction::Wheel { x, y, delta_x, delta_y } => {
-                    let scroll = context.page.borrow().scroll;
+                    let scroll = context.window.borrow().scroll;
                     if x + f64::from(scroll.0) < 0.0 || y + f64::from(scroll.1) < 0.0 {
                         return Err(EngineError::OutOfBounds);
                     }
                     let author = request_stylesheets(context, &mut self.client, &mut self.fetches);
                     let target = {
-                        let page = context.page.borrow();
+                        let window = context.window.borrow();
                         layout::hit(
-                            &lay_out(&page, &author),
-                            &page.document,
-                            &page.styles(&author),
+                            &lay_out(&window, &author),
+                            &window.document,
+                            &window.styles(&author),
                             x as f32,
                             y as f32,
-                            page.scroll,
+                            window.scroll,
                         )
                     };
                     // Over nothing that is laid out, the wheel still turns for the document.
                     let target = target.map_or(-1, |node| node.index() as i64);
-                    context.page.borrow_mut().user_active = true;
+                    context.window.borrow_mut().user_active = true;
                     context.fire("wheel", &format!("{target}, {x}, {y}, {delta_x}, {delta_y}"));
-                    context.page.borrow_mut().user_active = false;
+                    context.window.borrow_mut().user_active = false;
                     continue;
                 }
                 PointerAction::Move { x, y } | PointerAction::MoveBy { x, y } => {
@@ -2906,7 +2915,7 @@ impl Runtime {
                     // The point is in the viewport, but need not be inside
                     // it: any point of the document can be reached, also
                     // below the viewport, without scrolling to it first.
-                    let scroll = context.page.borrow().scroll;
+                    let scroll = context.window.borrow().scroll;
                     if x + f64::from(scroll.0) < 0.0 || y + f64::from(scroll.1) < 0.0 {
                         return Err(EngineError::OutOfBounds);
                     }
@@ -2931,21 +2940,21 @@ impl Runtime {
             let (x, y) = context.pointer;
             let author = request_stylesheets(context, &mut self.client, &mut self.fetches);
             let target = {
-                let page = context.page.borrow();
+                let window = context.window.borrow();
                 layout::hit(
-                    &lay_out(&page, &author),
-                    &page.document,
-                    &page.styles(&author),
+                    &lay_out(&window, &author),
+                    &window.document,
+                    &window.styles(&author),
                     x as f32,
                     y as f32,
-                    page.scroll,
+                    window.scroll,
                 )
             };
             // Nothing is laid out where the pointer is: nothing to tell.
             if let Some(target) = target {
-                context.page.borrow_mut().user_active = true;
+                context.window.borrow_mut().user_active = true;
                 context.fire(function, &format!("{}, {x}, {y}, {button}", target.index()));
-                context.page.borrow_mut().user_active = false;
+                context.window.borrow_mut().user_active = false;
             }
         }
         Ok(())
@@ -2960,7 +2969,7 @@ impl Runtime {
                 .contexts
                 .iter()
                 .filter_map(|context| {
-                    let moves = std::mem::take(&mut context.page.borrow_mut().moves);
+                    let moves = std::mem::take(&mut context.window.borrow_mut().moves);
                     (!moves.is_empty()).then(|| (context.info.id.clone(), moves))
                 })
                 .collect();
@@ -2974,10 +2983,10 @@ impl Runtime {
             }
         }
         for context in &self.contexts {
-            let mut page = context.page.borrow_mut();
-            if !page.moves.is_empty() {
+            let mut window = context.window.borrow_mut();
+            if !window.moves.is_empty() {
                 // More than that waits for the next turn of the loop.
-                page.wake_at(Instant::now());
+                window.wake_at(Instant::now());
             }
         }
 
@@ -2985,19 +2994,19 @@ impl Runtime {
             .contexts
             .iter()
             .filter_map(|context| {
-                let mut page = context.page.borrow_mut();
-                let submission = page.follow.take()?;
+                let mut window = context.window.borrow_mut();
+                let submission = window.follow.take()?;
                 // Like Chromium, a document that leaves before it has loaded
                 // leaves no entry behind, and neither does one that is
                 // asked for again.
                 let again = submission.post.is_none()
-                    && page.url.as_ref().is_some_and(|url| url.href == submission.url.href);
+                    && window.url.as_ref().is_some_and(|url| url.href == submission.url.href);
                 let handling = match submission.replace || context.navigation.is_some() || again {
                     true => Handling::Replace,
                     false => Handling::Push,
                 };
                 // A document without a URL of its own says nothing about itself.
-                let target = match &page.url {
+                let target = match &window.url {
                     Some(referrer) => {
                         let (origin, referrer) = (referrer.origin(), referrer.clone());
                         let (post, user) = (submission.post, submission.user);
@@ -3057,7 +3066,7 @@ impl Runtime {
             .ok_or_else(|| EngineError::NoSuchContext(id.to_owned()))?;
         // The document may have gained style sheets since they were last looked for.
         let author = request_stylesheets(context, &mut self.client, &mut self.fetches);
-        Ok((!context.page.borrow().awaits_stylesheets()).then_some(author))
+        Ok((!context.window.borrow().awaits_stylesheets()).then_some(author))
     }
 
     fn retry_parked(&mut self) {
@@ -3083,22 +3092,23 @@ impl Runtime {
             }
             current
         };
-        let page = root(self, id);
+        let window = root(self, id);
         let others: Vec<ContextId> = self
             .contexts
             .iter()
             .filter(|context| {
-                context.info.id != id && (context.info.parent.is_some() || context.info.id == page)
+                context.info.id != id
+                    && (context.info.parent.is_some() || context.info.id == window)
             })
             .map(|context| context.info.id.clone())
-            .filter(|other| root(self, other) == page)
+            .filter(|other| root(self, other) == window)
             .collect();
         let until = now + self.attention;
         for context in &mut self.contexts {
             if context.info.id == id {
                 if context.attended_until <= now {
                     // Timers that were held back are looked at again right away.
-                    context.page.borrow_mut().wake_at(now);
+                    context.window.borrow_mut().wake_at(now);
                 }
                 context.attended_until = until;
             } else if others.contains(&context.info.id) {
@@ -3123,7 +3133,7 @@ impl Runtime {
     /// When the timers of the context's document run next: when the first is
     /// due or, for an unattended document, at the next shared tick after that.
     fn timer_due(&self, context: &BrowsingContext, now: Instant) -> Option<Instant> {
-        let due = context.page.borrow().timer?;
+        let due = context.window.borrow().timer?;
         if self.is_attended(context, now) {
             return Some(due);
         }
@@ -3144,7 +3154,7 @@ impl Runtime {
             .collect();
         for (index, attended) in due {
             let context = &mut self.contexts[index];
-            context.page.borrow_mut().timer = None;
+            context.window.borrow_mut().timer = None;
             // Animation frames are for documents somebody looks at.
             // One timer for each call, so that the microtasks of one run
             // before the next. -2: more of those that were due together.
@@ -3153,7 +3163,7 @@ impl Runtime {
                     Ok(JsValue::Number(-2.0)) => continue,
                     Ok(JsValue::Number(wait)) if wait >= 0.0 => {
                         context
-                            .page
+                            .window
                             .borrow_mut()
                             .wake_at(Instant::now() + Duration::from_millis(wait as u64));
                     }
@@ -3196,8 +3206,8 @@ fn js_string(text: &str) -> String {
 }
 
 /// Lays out the page for the viewport and returns its rectangles.
-fn lay_out(page: &Page, author: &AuthorStyles) -> Rc<Vec<layout::Rect>> {
-    page.layout(author)
+fn lay_out(window: &Window, author: &AuthorStyles) -> Rc<Vec<layout::Rect>> {
+    window.layout(author)
 }
 
 fn parse_without_scripts(source: &str) -> Document {
@@ -3219,8 +3229,8 @@ enum Script {
 
 /// What to run for a script element, or `None` if it is not a classic script
 /// to execute (HTML §4.12.1.1 "prepare a script").
-fn prepare_script(page: &Page, script: NodeId) -> Option<Script> {
-    let document = &page.document;
+fn prepare_script(window: &Window, script: NodeId) -> Option<Script> {
+    let document = &window.document;
     let element = document.element(script)?;
     let kind = element.attribute("type").unwrap_or("").trim().to_ascii_lowercase();
     let classic = [
@@ -3246,7 +3256,7 @@ fn prepare_script(page: &Page, script: NodeId) -> Option<Script> {
         // defer and async apply to external scripts only.
         return Some(Script::Inline(code));
     };
-    let url = url::parse_fetchable(source, Some(page.url.as_ref()?)).ok()?;
+    let url = url::parse_fetchable(source, Some(window.url.as_ref()?)).ok()?;
     // HTML §4.12.1.1: async wins over defer.
     if element.attribute("async").is_some() {
         return Some(Script::Async(source.to_owned()));
@@ -3262,16 +3272,16 @@ fn request_stylesheets(
     client: &mut Client,
     fetches: &mut HashMap<RequestId, Load>,
 ) -> Rc<AuthorStyles> {
-    let page = &mut *context.page.borrow_mut();
+    let window = &mut *context.window.borrow_mut();
     let mut missing = Vec::new();
-    let styles = js::author_styles(page, &mut missing);
+    let styles = js::author_styles(window, &mut missing);
     for target in missing {
-        if page.stylesheets.contains_key(&target.href) {
+        if window.stylesheets.contains_key(&target.href) {
             continue;
         }
-        page.stylesheets.insert(target.href.clone(), Stylesheet::Loading);
-        let mut asker = Asker::resource(page, Dest::Style, "no-cors");
-        let request = dispatch(client, &page.jar, &mut asker, "GET", &target, plain(), &[]);
+        window.stylesheets.insert(target.href.clone(), Stylesheet::Loading);
+        let mut asker = Asker::resource(window, Dest::Style, "no-cors");
+        let request = dispatch(client, &window.jar, &mut asker, "GET", &target, plain(), &[]);
         let purpose = Purpose::Stylesheet(target.href.clone());
         fetches.insert(request, Load::new(context.info.id.clone(), purpose, target, "GET", asker));
     }
