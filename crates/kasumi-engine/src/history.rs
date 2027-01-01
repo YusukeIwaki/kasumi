@@ -29,6 +29,11 @@ pub(crate) struct Entry {
 }
 
 impl Entry {
+    /// The entry of the blank document a context shows first.
+    pub(crate) fn blank(document: u64) -> Entry {
+        Entry { position: js::Position::default(), url: None, state: None, document }
+    }
+
     pub(crate) fn href(&self) -> String {
         self.url.as_ref().map_or("about:blank".to_owned(), |url| url.href.clone())
     }
@@ -76,7 +81,7 @@ impl Runtime {
 
     /// Moves `delta` entries through the context's history.
     pub(crate) fn traverse(&mut self, id: &str, delta: i64) -> Result<()> {
-        let context = self.context(id)?;
+        let (context, window) = self.shown(id)?;
         let history = &mut context.history;
         let index = (history.index as i64)
             .checked_add(delta)
@@ -91,7 +96,7 @@ impl Runtime {
             self.revisit(id, index, NavigationWait::Started, Box::new(|_| {}));
             return Ok(());
         }
-        history.entries[history.index].position = context.window.borrow().position();
+        history.entries[history.index].position = window.borrow().position();
         let position = history.entries[index].position;
         // Another entry of the same document: it stays, and is told.
         history.index = index;
@@ -99,7 +104,7 @@ impl Runtime {
         let (url, state) = (entry.url.clone(), entry.state.clone());
         let view = history.view();
         let from = {
-            let mut window = context.window.borrow_mut();
+            let mut window = window.borrow_mut();
             let from = window.href();
             window.url = url;
             window.history = view;
@@ -110,7 +115,7 @@ impl Runtime {
         let info = self.next_navigation_info(id, &to);
         self.emit(Event::FragmentNavigated(info));
         self.traversed(id, state.as_deref(), &from, &to);
-        self.context(id)?.window.borrow_mut().restore_position(position);
+        window.borrow_mut().restore_position(position);
         Ok(())
     }
 

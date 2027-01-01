@@ -2,7 +2,7 @@
 //! thread like the realm that made them.
 
 use crate::history::{Entry, History};
-use crate::js::{self, Window};
+use crate::js::Window;
 use crate::loader::{Asker, Dest, Load, Purpose, dispatch, plain};
 use crate::navigation::parse_without_scripts;
 use crate::net::url::{self};
@@ -36,7 +36,8 @@ impl Runtime {
         // New workers. A worker may make workers too.
         let mut started = Vec::new();
         for context in &self.contexts {
-            let mut window = context.window.borrow_mut();
+            let Some(window) = &context.window else { continue };
+            let mut window = window.borrow_mut();
             let realm = context.info.realm;
             for (number, url, name) in std::mem::take(&mut window.workers.started) {
                 started.push((context.info.id.clone(), realm, number, url, name));
@@ -50,7 +51,8 @@ impl Runtime {
         // what it has posted and has not been delivered, is dropped.
         let mut ended = Vec::new();
         for context in &self.contexts {
-            let mut window = context.window.borrow_mut();
+            let Some(window) = &context.window else { continue };
+            let mut window = window.borrow_mut();
             for number in std::mem::take(&mut window.workers.ended) {
                 window.workers.posted.retain(|(to, _)| *to != number);
                 ended.push((context.info.id.clone(), number));
@@ -65,7 +67,8 @@ impl Runtime {
         // From the owners to the workers.
         let mut posted = Vec::new();
         for context in &self.contexts {
-            let mut window = context.window.borrow_mut();
+            let Some(window) = &context.window else { continue };
+            let mut window = window.borrow_mut();
             for (number, message) in std::mem::take(&mut window.workers.posted) {
                 posted.push((context.info.id.clone(), number, message));
             }
@@ -81,7 +84,7 @@ impl Runtime {
             loop {
                 let context = &mut self.contexts[index];
                 // A worker that has closed itself runs no more tasks.
-                if context.window.borrow().workers.closed {
+                if context.window.as_ref().is_none_or(|window| window.borrow().workers.closed) {
                     break;
                 }
                 let Some(worker) = context.worker.as_mut().filter(|worker| !worker.loading) else {
@@ -96,8 +99,8 @@ impl Runtime {
         let mut said = Vec::new();
         let mut closed = Vec::new();
         for context in &self.contexts {
-            let Some(worker) = &context.worker else { continue };
-            let mut window = context.window.borrow_mut();
+            let (Some(worker), Some(window)) = (&context.worker, &context.window) else { continue };
+            let mut window = window.borrow_mut();
             for (message, text) in std::mem::take(&mut window.workers.said) {
                 said.push((worker.owner.clone(), worker.owner_realm, worker.number, message, text));
             }
@@ -133,6 +136,7 @@ impl Runtime {
         let Some(owning) = self.contexts.iter().find(|context| context.info.id == owner) else {
             return;
         };
+        let Some(owning_window) = owning.window.clone() else { return };
         let Ok(target) = url::parse_fetchable(url, None) else {
             if let Some(owning) = self.contexts.iter_mut().find(|c| c.info.id == owner) {
                 owning.fire("workerSaid", &format!("{number}, \"failed\", \"\""));
@@ -144,10 +148,10 @@ impl Runtime {
         let id = format!("worker-{}", self.next_context);
         let (jar, storage) = (self.jar.clone(), self.storage.clone());
         let (top_site, top_context) = {
-            let window = owning.window.borrow();
+            let window = owning_window.borrow();
             (Some(window.top_site()), window.top_context.clone())
         };
-        let mut asker = Asker::resource(&owning.window.borrow(), Dest::Worker, "same-origin");
+        let mut asker = Asker::resource(&owning_window.borrow(), Dest::Worker, "same-origin");
         let attended_until = owning.attended_until;
         let window = Window {
             document: parse_without_scripts(""),
@@ -169,18 +173,10 @@ impl Runtime {
         };
         let mut context = BrowsingContext {
             info,
-            js,
-            window,
+            js: Some(js),
+            window: Some(window),
             navigation: None,
-            history: History {
-                entries: vec![Entry {
-                    position: js::Position::default(),
-                    url: None,
-                    state: None,
-                    document: self.next_realm,
-                }],
-                index: 0,
-            },
+            history: History { entries: vec![Entry::blank(self.next_realm)], index: 0 },
             pointer: (0.0, 0.0),
             buttons: Vec::new(),
             keys: Vec::new(),

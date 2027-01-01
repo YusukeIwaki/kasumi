@@ -10,7 +10,7 @@ use crate::net::fetch::{Exposure, Fetch, Mode, Redirect};
 use crate::net::http::{Client, Part, RequestId, Response};
 use crate::net::site;
 use crate::net::url::{self, Url};
-use crate::runtime::{BrowsingContext, REPORTER, Runtime, js_string, warn};
+use crate::runtime::{REPORTER, Runtime, js_string, warn};
 use crate::style::AuthorStyles;
 use crate::{ContextId, EngineError, Event};
 use std::cell::RefCell;
@@ -249,11 +249,12 @@ pub(crate) enum Purpose {
 /// Collects the author style sheets of the context's document, and requests
 /// the external ones it refers to that have not been requested before.
 pub(crate) fn request_stylesheets(
-    context: &mut BrowsingContext,
+    context: &str,
+    window: &RefCell<Window>,
     client: &mut Client,
     fetches: &mut HashMap<RequestId, Load>,
 ) -> Rc<AuthorStyles> {
-    let window = &mut *context.window.borrow_mut();
+    let window = &mut *window.borrow_mut();
     let mut missing = Vec::new();
     let styles = js::author_styles(window, &mut missing);
     for target in missing {
@@ -264,7 +265,7 @@ pub(crate) fn request_stylesheets(
         let mut asker = Asker::resource(window, Dest::Style, "no-cors");
         let request = dispatch(client, &window.jar, &mut asker, "GET", &target, plain(), &[]);
         let purpose = Purpose::Stylesheet(target.href.clone());
-        fetches.insert(request, Load::new(context.info.id.clone(), purpose, target, "GET", asker));
+        fetches.insert(request, Load::new(context.to_owned(), purpose, target, "GET", asker));
     }
     styles
 }
@@ -274,10 +275,11 @@ impl Runtime {
     fn start_scripts(&mut self) {
         let mut failed = Vec::new();
         for context in &mut self.contexts {
-            let scripts = std::mem::take(&mut context.window.borrow_mut().inserted_scripts);
+            let Some(window) = context.window.clone() else { continue };
+            let scripts = std::mem::take(&mut window.borrow_mut().inserted_scripts);
             for (script, source) in scripts {
                 let target = {
-                    let window = context.window.borrow();
+                    let window = window.borrow();
                     let base = window.url.as_ref();
                     base.and_then(|base| url::parse_fetchable(&source, Some(base)).ok())
                 };
@@ -285,13 +287,13 @@ impl Runtime {
                     failed.push((context.info.id.clone(), script));
                     continue;
                 };
-                let mut asker = Asker::resource(&context.window.borrow(), Dest::Script, "no-cors");
+                let mut asker = Asker::resource(&window.borrow(), Dest::Script, "no-cors");
                 let (client, jar) = (&mut self.client, &self.jar);
                 let request = dispatch(client, jar, &mut asker, "GET", &target, plain(), &[]);
                 let purpose = Purpose::InsertedScript(script, context.info.realm);
                 let id = context.info.id.clone();
                 self.fetches.insert(request, Load::new(id, purpose, target, "GET", asker));
-                context.window.borrow_mut().loading_scripts += 1;
+                window.borrow_mut().loading_scripts += 1;
             }
         }
         // A script whose address is not a URL fails without a request.
@@ -308,8 +310,9 @@ impl Runtime {
     /// reuses its response but has a new load event.
     fn start_sheets(&mut self) {
         for context in &mut self.contexts {
+            let Some(window) = context.window.clone() else { continue };
             let links = {
-                let window = &mut *context.window.borrow_mut();
+                let window = &mut *window.borrow_mut();
                 if window.links_revision == window.document.revision() {
                     continue;
                 }
@@ -337,10 +340,10 @@ impl Runtime {
             if links.is_empty() {
                 continue;
             }
-            request_stylesheets(context, &mut self.client, &mut self.fetches);
+            request_stylesheets(&context.info.id, &window, &mut self.client, &mut self.fetches);
             for link in links {
                 let state = {
-                    let window = &mut *context.window.borrow_mut();
+                    let window = &mut *window.borrow_mut();
                     let Some(target) = js::sheet_of(window, link) else { continue };
                     match window.stylesheets.get(&target.href) {
                         Some(Stylesheet::Loading) => {
@@ -363,7 +366,8 @@ impl Runtime {
         let mut started = Vec::new();
         let mut aborted = Vec::new();
         for context in &self.contexts {
-            let mut window = context.window.borrow_mut();
+            let Some(window) = &context.window else { continue };
+            let mut window = window.borrow_mut();
             let (origin, referrer) = match &window.url {
                 Some(url) => (url.origin(), Some(url.clone())),
                 None => ("null".to_owned(), None),
@@ -396,8 +400,8 @@ impl Runtime {
         self.start_scripts();
         self.start_sheets();
         for (id, script, fetch) in started {
-            let Ok(context) = self.context(&id) else { continue };
-            let asker = Asker::resource(&context.window.borrow(), Dest::Empty, "cors");
+            let Ok((_, window)) = self.shown(&id) else { continue };
+            let asker = Asker::resource(&window.borrow(), Dest::Empty, "cors");
             self.launch(id, script, fetch, asker);
         }
         for (id, script) in aborted {
@@ -570,8 +574,8 @@ impl Runtime {
             context != id
         });
         self.deferred.remove(id);
-        if let Ok(context) = self.context(id) {
-            for sheet in context.window.borrow_mut().stylesheets.values_mut() {
+        if let Ok((_, window)) = self.shown(id) {
+            for sheet in window.borrow_mut().stylesheets.values_mut() {
                 if matches!(sheet, Stylesheet::Loading) {
                     *sheet = Stylesheet::Failed;
                 }
@@ -716,8 +720,8 @@ impl Runtime {
                 if context.info.realm != realm {
                     return;
                 }
-                {
-                    let mut window = context.window.borrow_mut();
+                if let Some(window) = &context.window {
+                    let mut window = window.borrow_mut();
                     window.loading_scripts = window.loading_scripts.saturating_sub(1);
                 }
                 let code = text(response);
@@ -734,13 +738,15 @@ impl Runtime {
                     Some(code) => {
                         worker.loading = false;
                         let url = Some(load.url.href.as_str());
-                        if let Err(exception) =
-                            context.js.evaluate_reporting(&code, url, 1, REPORTER)
+                        if let Some(js) = &mut context.js
+                            && let Err(exception) = js.evaluate_reporting(&code, url, 1, REPORTER)
                         {
                             js::report(&exception);
                         }
                         // The messages that were posted meanwhile are due.
-                        context.window.borrow_mut().wake_at(Instant::now());
+                        if let Some(window) = &context.window {
+                            window.borrow_mut().wake_at(Instant::now());
+                        }
                     }
                     None => {
                         // HTML §10.2.5: a script that cannot be fetched is an
@@ -786,8 +792,9 @@ impl Runtime {
             Purpose::Stylesheet(href) => {
                 let sheet = text(response).map_or(Stylesheet::Failed, Stylesheet::Loaded);
                 let loaded = matches!(sheet, Stylesheet::Loaded(_));
+                let Some(window) = &context.window else { return };
                 let links: Vec<NodeId> = {
-                    let window = &mut *context.window.borrow_mut();
+                    let window = &mut *window.borrow_mut();
                     let (arrived, waiting) =
                         window.awaited_sheets.drain(..).partition(|(_, awaited)| *awaited == href);
                     window.awaited_sheets = waiting;

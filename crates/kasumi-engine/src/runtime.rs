@@ -5,7 +5,7 @@
 //! slow server never holds up another context.
 
 use crate::dom::NodeId;
-use crate::frames::{Frame, FrameSource, frame_operation};
+use crate::frames::{FrameSource, frame_operation};
 use crate::history::{Entry, History};
 use crate::js::storage::WebStorage;
 use crate::js::{self, Window};
@@ -114,9 +114,13 @@ impl Request {
 
 pub(crate) struct BrowsingContext {
     pub(crate) info: ContextInfo,
-    pub(crate) js: JsContext,
-    /// Shared with the host function of `js`. Never borrowed while script runs.
-    pub(crate) window: Rc<RefCell<Window>>,
+    /// The realm of the document the context shows. `None`, like `window`:
+    /// the context of an iframe whose document has not been needed yet. It
+    /// costs nothing but this entry: no realm, no request.
+    pub(crate) js: Option<JsContext>,
+    /// The window of that document. Shared with the host function of `js`.
+    /// Never borrowed while script runs.
+    pub(crate) window: Option<Rc<RefCell<Window>>>,
     /// The navigation under way, from its start until `load`.
     pub(crate) navigation: Option<Navigation>,
     pub(crate) history: History,
@@ -141,13 +145,16 @@ pub(crate) struct BrowsingContext {
 impl BrowsingContext {
     /// Replaces the document, and with it the realm.
     pub(crate) fn show(&mut self, window: Window, realm_id: u64) {
-        self.window = Rc::new(RefCell::new(window));
-        self.js = realm(&self.window);
+        let window = Rc::new(RefCell::new(window));
+        self.js = Some(realm(&window));
+        self.window = Some(window);
         self.info.realm = Some(realm_id);
     }
 
     pub(crate) fn evaluate(&mut self, code: &str) {
-        if let Err(exception) = self.js.evaluate(code) {
+        if let Some(js) = &mut self.js
+            && let Err(exception) = js.evaluate(code)
+        {
             js::report(&exception);
         }
     }
@@ -156,7 +163,9 @@ impl BrowsingContext {
     /// element): while it runs, it is the document's current script.
     pub(crate) fn run_script(&mut self, script: NodeId, code: &str, url: &str, line: i32) {
         self.fire("setCurrentScript", &script.index().to_string());
-        if let Err(exception) = self.js.evaluate_reporting(code, Some(url), line, REPORTER) {
+        if let Some(js) = &mut self.js
+            && let Err(exception) = js.evaluate_reporting(code, Some(url), line, REPORTER)
+        {
             js::report(&exception);
         }
         self.fire("setCurrentScript", "null");
@@ -164,8 +173,9 @@ impl BrowsingContext {
 
     /// Regular expressions are evaluated in the realm only for documents with patterns.
     pub(crate) fn sync_patterns(&mut self) {
+        let Some(window) = &self.window else { return };
         let patterns = {
-            let window = self.window.borrow();
+            let window = window.borrow();
             let document = &window.document;
             document.elements().into_iter().any(|node| {
                 document
@@ -217,8 +227,6 @@ pub(crate) struct Runtime {
     /// What scripts keep in `localStorage` and `sessionStorage`.
     pub(crate) storage: Rc<RefCell<WebStorage>>,
     pub(crate) contexts: Vec<BrowsingContext>,
-    /// The contexts of iframes that have not been loaded.
-    pub(crate) frames: Vec<Frame>,
     /// What other origins have allowed in answer to a preflight, by the
     /// origin that asked and the URL it asked about.
     pub(crate) preflights: HashMap<(String, String), Allowance>,
@@ -272,7 +280,6 @@ pub(crate) fn spawn() -> (Sender<Request>, Waker) {
                 jar: Rc::default(),
                 storage: Rc::default(),
                 contexts: Vec::new(),
-                frames: Vec::new(),
                 deferred: HashMap::new(),
                 fetches: HashMap::new(),
                 parked: Vec::new(),
@@ -433,8 +440,8 @@ impl Runtime {
                     if let Some(context) = self.contexts.iter_mut().find(|c| c.info.id == id) {
                         context.sync_patterns();
                     }
-                    let _ = reply.send(self.context(&id).map(|context| {
-                        let window = context.window.borrow();
+                    let _ = reply.send(self.shown(&id).map(|(_, window)| {
+                        let window = window.borrow();
                         let styles = window.styles(&author);
                         a11y::build(&window.document, &styles, window.focus())
                     }));
@@ -446,8 +453,8 @@ impl Runtime {
             },
             Request::Snapshot(id, reply) => match self.styles(&id) {
                 Ok(Some(author)) => {
-                    let _ = reply.send(self.context(&id).map(|context| {
-                        let window = context.window.borrow();
+                    let _ = reply.send(self.shown(&id).map(|(_, window)| {
+                        let window = window.borrow();
                         let styles = window.styles(&author);
                         // Only what has a box to point at gets a ref.
                         let rects = lay_out(&window, &author);
@@ -462,8 +469,8 @@ impl Runtime {
             },
             Request::Screenshot(id, whole, clip, reply) => match self.styles(&id) {
                 Ok(Some(author)) => {
-                    let _ = reply.send(self.context(&id).and_then(|context| {
-                        let window = context.window.borrow();
+                    let _ = reply.send(self.shown(&id).and_then(|(_, window)| {
+                        let window = window.borrow();
                         let styles = window.styles(&author);
                         let (width, height) = crate::VIEWPORT;
                         let (mut rects, background) =
@@ -530,8 +537,8 @@ impl Runtime {
                 }
             },
             Request::Keyboard(id, actions, clipboard, reply) => {
-                let _ = reply.send(self.context(&id).map(|context| {
-                    context.window.borrow_mut().clipboard = Some(clipboard);
+                let _ = reply.send(self.shown(&id).map(|(context, window)| {
+                    window.borrow_mut().clipboard = Some(clipboard);
                     for action in actions {
                         let (function, key, code) = match action {
                             KeyAction::Down { key, code } => {
@@ -543,12 +550,12 @@ impl Runtime {
                                 ("keyUp", key, code)
                             }
                         };
-                        context.window.borrow_mut().user_active = true;
+                        window.borrow_mut().user_active = true;
                         context
                             .fire(function, &format!("{}, {}", js_string(&key), js_string(&code)));
-                        context.window.borrow_mut().user_active = false;
+                        window.borrow_mut().user_active = false;
                     }
-                    context.window.borrow_mut().clipboard.take().unwrap_or_default()
+                    window.borrow_mut().clipboard.take().unwrap_or_default()
                 }));
             }
             Request::ReleaseInput(id, reply) => {
@@ -566,8 +573,8 @@ impl Runtime {
             }
             Request::Center(id, node, reply) => match self.styles(&id) {
                 Ok(Some(author)) => {
-                    let _ = reply.send(self.context(&id).and_then(|context| {
-                        let window = context.window.borrow();
+                    let _ = reply.send(self.shown(&id).and_then(|(_, window)| {
+                        let window = window.borrow();
                         let element = NodeId::from_index(node as usize);
                         if !window.document.contains(element) {
                             return Err(EngineError::NoSuchNode(node));
@@ -592,8 +599,8 @@ impl Runtime {
             },
             Request::ScrollIntoView(id, node, how, reply) => match self.styles(&id) {
                 Ok(Some(_)) => {
-                    let _ = reply.send(self.context(&id).and_then(|context| {
-                        let mut window = context.window.borrow_mut();
+                    let _ = reply.send(self.shown(&id).and_then(|(_, window)| {
+                        let mut window = window.borrow_mut();
                         let element = NodeId::from_index(node as usize);
                         if !window.document.contains(element) {
                             return Err(EngineError::NoSuchNode(node));
@@ -622,13 +629,16 @@ impl Runtime {
                     Ok(context) => context,
                     Err(error) => return reply(Err(error)),
                 };
+                let Some(js) = &mut context.js else {
+                    return reply(Err(EngineError::NoSuchContext(id)));
+                };
                 let realm = context.info.realm.unwrap_or_default();
                 let arguments = [
                     JsValue::String(realm.to_string()),
                     JsValue::String(argument),
                     JsValue::String(if later { token.to_string() } else { String::new() }),
                 ];
-                let outcome = context.js.call_helper(helper, &arguments, script.as_deref());
+                let outcome = js.call_helper(helper, &arguments, script.as_deref());
                 if later && outcome == Ok(JsValue::Undefined) {
                     // The helper has handed its answer to `__kasumi.later`.
                     self.answers.insert(token, PendingAnswer { context: id, realm, reply });
@@ -647,7 +657,8 @@ impl Runtime {
         let arrived: Vec<_> = self
             .contexts
             .iter()
-            .flat_map(|context| std::mem::take(&mut context.window.borrow_mut().answers))
+            .filter_map(|context| context.window.as_ref())
+            .flat_map(|window| std::mem::take(&mut window.borrow_mut().answers))
             .collect();
         for (token, outcome) in arrived {
             if let Some(PendingAnswer { realm, reply, .. }) = self.answers.remove(&token) {
@@ -690,18 +701,10 @@ impl Runtime {
         let js = realm(&window);
         self.contexts.push(BrowsingContext {
             info: info.clone(),
-            js,
-            window,
+            js: Some(js),
+            window: Some(window),
             navigation: None,
-            history: History {
-                entries: vec![Entry {
-                    position: js::Position::default(),
-                    url: None,
-                    state: None,
-                    document: self.next_realm,
-                }],
-                index: 0,
-            },
+            history: History { entries: vec![Entry::blank(self.next_realm)], index: 0 },
             pointer: (0.0, 0.0),
             buttons: Vec::new(),
             keys: Vec::new(),
@@ -719,42 +722,36 @@ impl Runtime {
     fn context_tree(&mut self) -> Vec<ContextInfo> {
         // The documents may have gained or lost iframes since they were last looked at.
         self.adopt_frames();
-        let loaded: Vec<ContextId> = self.contexts.iter().map(|c| c.info.id.clone()).collect();
+        let loaded = self.contexts.iter().filter(|c| c.window.is_some());
+        let loaded: Vec<ContextId> = loaded.map(|c| c.info.id.clone()).collect();
         for id in &loaded {
             self.find_frames(id);
         }
         // The children of each context, by the iframe element they are for.
-        let mut children: HashMap<&str, HashMap<NodeId, &str>> = HashMap::new();
-        for frame in &self.frames {
-            children.entry(&frame.parent).or_default().insert(frame.element, &frame.id);
-        }
+        let mut children: HashMap<&str, HashMap<NodeId, &BrowsingContext>> = HashMap::new();
         for child in &self.contexts {
             if let (Some(parent), Some(element)) = (&child.info.parent, child.element) {
-                children.entry(parent).or_default().insert(element, &child.info.id);
+                children.entry(parent).or_default().insert(element, child);
             }
         }
-        let loaded: HashMap<&str, &BrowsingContext> =
-            self.contexts.iter().map(|context| (context.info.id.as_str(), context)).collect();
 
         fn visit(
             context: &BrowsingContext,
-            children: &HashMap<&str, HashMap<NodeId, &str>>,
-            loaded: &HashMap<&str, &BrowsingContext>,
+            children: &HashMap<&str, HashMap<NodeId, &BrowsingContext>>,
             tree: &mut Vec<ContextInfo>,
         ) {
             tree.push(context.info.clone());
             let Some(below) = children.get(context.info.id.as_str()) else { return };
-            let window = context.window.borrow();
+            let Some(window) = &context.window else { return };
+            let window = window.borrow();
             for element in window.document.elements() {
-                let Some(id) = below.get(&element) else { continue };
-                match loaded.get(id) {
-                    Some(child) => visit(child, children, loaded, tree),
-                    None => tree.push(ContextInfo {
-                        id: (*id).to_owned(),
-                        url: FrameSource::of(&window, element).url(),
-                        realm: None,
-                        parent: Some(context.info.id.clone()),
-                    }),
+                let Some(child) = below.get(&element) else { continue };
+                if child.window.is_some() {
+                    visit(child, children, tree);
+                } else {
+                    // Not loaded: it is at what it would show.
+                    let url = FrameSource::of(&window, element).url();
+                    tree.push(ContextInfo { url, ..child.info.clone() });
                 }
             }
         }
@@ -762,44 +759,45 @@ impl Runtime {
         let shown =
             |context: &&BrowsingContext| context.info.parent.is_none() && context.worker.is_none();
         for context in self.contexts.iter().filter(shown) {
-            visit(context, &children, &loaded, &mut tree);
+            visit(context, &children, &mut tree);
         }
         tree
     }
 
     /// One context, by its id or by its realm.
     fn lookup(&self, by: &Lookup) -> Result<ContextInfo> {
-        let loaded = self.contexts.iter().filter(|c| c.worker.is_none()).find(|context| match by {
+        let found = self.contexts.iter().filter(|c| c.worker.is_none()).find(|context| match by {
             Lookup::Id(id) => context.info.id == *id,
             Lookup::Realm(realm) => context.info.realm == Some(*realm),
         });
-        if let Some(context) = loaded {
+        let unknown = || {
+            EngineError::NoSuchContext(match by {
+                Lookup::Id(id) => id.clone(),
+                Lookup::Realm(_) => String::new(),
+            })
+        };
+        let context = found.ok_or_else(unknown)?;
+        if context.window.is_some() {
             return Ok(context.info.clone());
         }
-        let Lookup::Id(id) = by else { return Err(EngineError::NoSuchContext(String::new())) };
-        let unknown = || EngineError::NoSuchContext(id.clone());
-        let frame = self.frames.iter().find(|frame| frame.id == *id).ok_or_else(unknown)?;
-        let parent =
-            self.contexts.iter().find(|c| c.info.id == frame.parent).ok_or_else(unknown)?;
-        Ok(ContextInfo {
-            id: frame.id.clone(),
-            url: FrameSource::of(&parent.window.borrow(), frame.element).url(),
-            realm: None,
-            parent: Some(frame.parent.clone()),
-        })
+        // The context of an iframe that is not loaded is at what it would show.
+        let parent = context.info.parent.as_ref().ok_or_else(unknown)?;
+        let parent = self.contexts.iter().find(|c| c.info.id == *parent).ok_or_else(unknown)?;
+        let (window, element) = parent.window.as_ref().zip(context.element).ok_or_else(unknown)?;
+        let url = FrameSource::of(&window.borrow(), element).url();
+        Ok(ContextInfo { url, ..context.info.clone() })
     }
 
     /// Destroys the context of an iframe, and those below it. `url`: what the
     /// iframe showed, if it was never loaded.
     pub(crate) fn destroy(&mut self, id: &str, url: Option<String>) {
-        if let Some(index) = self.frames.iter().position(|frame| frame.id == id) {
-            let frame = self.frames.remove(index);
-            self.emit(Event::ContextDestroyed(ContextInfo {
-                id: frame.id,
-                url: url.unwrap_or_else(|| "about:blank".into()),
-                realm: None,
-                parent: Some(frame.parent),
-            }));
+        let not_loaded = |c: &BrowsingContext| c.info.id == id && c.window.is_none();
+        if let Some(index) = self.contexts.iter().position(not_loaded) {
+            let mut info = self.contexts.remove(index).info;
+            if let Some(url) = url {
+                info.url = url;
+            }
+            self.emit(Event::ContextDestroyed(info));
             return;
         }
         self.destroy_children(id);
@@ -815,9 +813,10 @@ impl Runtime {
         // The document the iframe is in cannot reach the window any more.
         if let (Some(parent), Some(element)) = (&closed.info.parent, closed.element)
             && let Some(parent) = self.contexts.iter().find(|c| c.info.id == *parent)
+            && let Some(window) = &parent.window
+            && let Some(gone) = closed.js.as_ref().map(JsContext::global)
         {
-            let mut window = parent.window.borrow_mut();
-            let gone = closed.js.global();
+            let mut window = window.borrow_mut();
             if window.frame_globals.get(&element) == Some(&gone) {
                 window.frame_globals.remove(&element);
             }
@@ -854,11 +853,25 @@ impl Runtime {
         Ok(())
     }
 
+    /// The context with this id, if it shows a document: the context of an
+    /// iframe that has not been loaded is woken first (`wake`).
     pub(crate) fn context(&mut self, id: &str) -> Result<&mut BrowsingContext> {
         self.contexts
             .iter_mut()
-            .find(|c| c.info.id == id)
+            .find(|c| c.info.id == id && c.window.is_some())
             .ok_or_else(|| EngineError::NoSuchContext(id.to_owned()))
+    }
+
+    /// The context with this id and the window of the document it shows.
+    pub(crate) fn shown(
+        &mut self,
+        id: &str,
+    ) -> Result<(&mut BrowsingContext, Rc<RefCell<Window>>)> {
+        let context = self.context(id)?;
+        match context.window.clone() {
+            Some(window) => Ok((context, window)),
+            None => Err(EngineError::NoSuchContext(id.to_owned())),
+        }
     }
 
     /// The top-level context that the context is shown in.
@@ -899,7 +912,8 @@ impl Runtime {
                 );
                 for context in &mut self.contexts {
                     let told = {
-                        let window = context.window.borrow();
+                        let Some(window) = &context.window else { continue };
+                        let window = window.borrow();
                         let same_origin =
                             window.url.as_ref().is_some_and(|url| url.origin() == change.origin);
                         let same_top_context = change
@@ -924,7 +938,9 @@ impl Runtime {
         // A document that has been scrolled is told so first, once for all
         // the moves since the last time.
         for context in &mut self.contexts {
-            if std::mem::take(&mut context.window.borrow_mut().scrolled) {
+            if let Some(window) = &context.window
+                && std::mem::take(&mut window.borrow_mut().scrolled)
+            {
                 context.evaluate("__kasumi.scrolled()");
             }
         }
@@ -933,7 +949,8 @@ impl Runtime {
             let mut checked = false;
             for context in &mut self.contexts {
                 {
-                    let mut window = context.window.borrow_mut();
+                    let Some(window) = &context.window else { continue };
+                    let mut window = window.borrow_mut();
                     let key = (window.styles_key(), window.scroll);
                     if !window.observing || window.observed == Some(key) {
                         continue;
@@ -960,7 +977,8 @@ impl Runtime {
         while let Some(parent) = context.and_then(|context| context.info.parent.as_deref()) {
             context = self.contexts.iter().find(|context| context.info.id == parent);
         }
-        context.map_or("null".into(), |context| context.window.borrow().top_site())
+        let window = context.and_then(|context| context.window.as_ref());
+        window.map_or("null".into(), |window| window.borrow().top_site())
     }
 
     /// Performs mouse input in a context. The element under the pointer is
@@ -973,15 +991,18 @@ impl Runtime {
                 .iter_mut()
                 .find(|c| c.info.id == id)
                 .ok_or_else(|| EngineError::NoSuchContext(id.to_owned()))?;
+            let window = context.window.clone();
+            let window = window.ok_or_else(|| EngineError::NoSuchContext(id.to_owned()))?;
             let (function, button) = match *action {
                 PointerAction::Wheel { x, y, delta_x, delta_y } => {
-                    let scroll = context.window.borrow().scroll;
+                    let scroll = window.borrow().scroll;
                     if x + f64::from(scroll.0) < 0.0 || y + f64::from(scroll.1) < 0.0 {
                         return Err(EngineError::OutOfBounds);
                     }
-                    let author = request_stylesheets(context, &mut self.client, &mut self.fetches);
+                    let author =
+                        request_stylesheets(id, &window, &mut self.client, &mut self.fetches);
                     let target = {
-                        let window = context.window.borrow();
+                        let window = window.borrow();
                         layout::hit(
                             &lay_out(&window, &author),
                             &window.document,
@@ -993,9 +1014,9 @@ impl Runtime {
                     };
                     // Over nothing that is laid out, the wheel still turns for the document.
                     let target = target.map_or(-1, |node| node.index() as i64);
-                    context.window.borrow_mut().user_active = true;
+                    window.borrow_mut().user_active = true;
                     context.fire("wheel", &format!("{target}, {x}, {y}, {delta_x}, {delta_y}"));
-                    context.window.borrow_mut().user_active = false;
+                    window.borrow_mut().user_active = false;
                     continue;
                 }
                 PointerAction::Move { x, y } | PointerAction::MoveBy { x, y } => {
@@ -1005,7 +1026,7 @@ impl Runtime {
                     // The point is in the viewport, but need not be inside
                     // it: any point of the document can be reached, also
                     // below the viewport, without scrolling to it first.
-                    let scroll = context.window.borrow().scroll;
+                    let scroll = window.borrow().scroll;
                     if x + f64::from(scroll.0) < 0.0 || y + f64::from(scroll.1) < 0.0 {
                         return Err(EngineError::OutOfBounds);
                     }
@@ -1028,9 +1049,9 @@ impl Runtime {
                 }
             };
             let (x, y) = context.pointer;
-            let author = request_stylesheets(context, &mut self.client, &mut self.fetches);
+            let author = request_stylesheets(id, &window, &mut self.client, &mut self.fetches);
             let target = {
-                let window = context.window.borrow();
+                let window = window.borrow();
                 layout::hit(
                     &lay_out(&window, &author),
                     &window.document,
@@ -1044,16 +1065,16 @@ impl Runtime {
                 // What the pointer is over is what `:hover` matches. Over
                 // nothing that is laid out, the page is still told what the
                 // pointer has left.
-                context.window.borrow_mut().hovered = target;
+                window.borrow_mut().hovered = target;
                 let target = target.map_or(-1, |node| node.index() as i64);
                 context.fire(function, &format!("{target}, {x}, {y}"));
                 continue;
             }
             // Nothing is laid out where the pointer is: nothing to tell.
             if let Some(target) = target {
-                context.window.borrow_mut().user_active = true;
+                window.borrow_mut().user_active = true;
                 context.fire(function, &format!("{}, {x}, {y}, {button}", target.index()));
-                context.window.borrow_mut().user_active = false;
+                window.borrow_mut().user_active = false;
             }
         }
         Ok(())
@@ -1067,9 +1088,11 @@ impl Runtime {
             .iter_mut()
             .find(|c| c.info.id == id)
             .ok_or_else(|| EngineError::NoSuchContext(id.to_owned()))?;
+        let window = context.window.clone();
+        let window = window.ok_or_else(|| EngineError::NoSuchContext(id.to_owned()))?;
         // The document may have gained style sheets since they were last looked for.
-        let author = request_stylesheets(context, &mut self.client, &mut self.fetches);
-        Ok((!context.window.borrow().awaits_stylesheets()).then_some(author))
+        let author = request_stylesheets(id, &window, &mut self.client, &mut self.fetches);
+        Ok((!window.borrow().awaits_stylesheets()).then_some(author))
     }
 
     pub(crate) fn retry_parked(&mut self) {
@@ -1109,9 +1132,11 @@ impl Runtime {
         let until = now + self.attention;
         for context in &mut self.contexts {
             if context.info.id == id {
-                if context.attended_until <= now {
+                if context.attended_until <= now
+                    && let Some(window) = &context.window
+                {
                     // Timers that were held back are looked at again right away.
-                    context.window.borrow_mut().wake_at(now);
+                    window.borrow_mut().wake_at(now);
                 }
                 context.attended_until = until;
             } else if others.contains(&context.info.id) {
@@ -1136,7 +1161,7 @@ impl Runtime {
     /// When the timers of the context's document run next: when the first is
     /// due or, for an unattended document, at the next shared tick after that.
     fn timer_due(&self, context: &BrowsingContext, now: Instant) -> Option<Instant> {
-        let due = context.window.borrow().timer?;
+        let due = context.window.as_ref()?.borrow().timer?;
         if self.is_attended(context, now) {
             return Some(due);
         }
@@ -1157,16 +1182,16 @@ impl Runtime {
             .collect();
         for (index, attended) in due {
             let context = &mut self.contexts[index];
-            context.window.borrow_mut().timer = None;
+            let (Some(js), Some(window)) = (&mut context.js, &context.window) else { continue };
+            window.borrow_mut().timer = None;
             // Animation frames are for documents somebody looks at.
             // One timer for each call, so that the microtasks of one run
             // before the next. -2: more of those that were due together.
             loop {
-                match context.js.evaluate(&format!("__kasumi.runTimers({attended})")) {
+                match js.evaluate(&format!("__kasumi.runTimers({attended})")) {
                     Ok(JsValue::Number(-2.0)) => continue,
                     Ok(JsValue::Number(wait)) if wait >= 0.0 => {
-                        context
-                            .window
+                        window
                             .borrow_mut()
                             .wake_at(Instant::now() + Duration::from_millis(wait as u64));
                     }

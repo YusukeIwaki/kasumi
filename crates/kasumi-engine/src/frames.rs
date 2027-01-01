@@ -10,18 +10,8 @@ use crate::runtime::{BrowsingContext, Runtime, realm};
 use crate::{ContextId, ContextInfo, Event, JsValue, NavigationWait};
 use crate::{JsContext, JsGlobal, JsReturned};
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Instant;
-
-/// The context of an iframe whose document has not been needed yet. It costs
-/// nothing but this entry: no realm, no request.
-pub(crate) struct Frame {
-    pub(crate) id: ContextId,
-    pub(crate) parent: ContextId,
-    /// The iframe element in the parent's document.
-    pub(crate) element: NodeId,
-}
 
 /// What an iframe shows (HTML §4.8.5 "process the iframe attributes").
 pub(crate) enum FrameSource {
@@ -148,8 +138,9 @@ impl Runtime {
         let Some(context) = self.contexts.iter().find(|context| context.info.id == id) else {
             return;
         };
+        let Some(window) = &context.window else { return };
         let iframes: Vec<NodeId> = {
-            let window = context.window.borrow();
+            let window = window.borrow();
             let document = &window.document;
             document
                 .elements()
@@ -158,16 +149,10 @@ impl Runtime {
                 .collect()
         };
         let known: Vec<NodeId> = self
-            .frames
+            .contexts
             .iter()
-            .filter(|frame| frame.parent == id)
-            .map(|frame| frame.element)
-            .chain(
-                self.contexts
-                    .iter()
-                    .filter(|child| child.info.parent.as_deref() == Some(id))
-                    .filter_map(|child| child.element),
-            )
+            .filter(|child| child.info.parent.as_deref() == Some(id))
+            .filter_map(|child| child.element)
             .collect();
         if iframes.is_empty() && known.is_empty() {
             return;
@@ -179,19 +164,13 @@ impl Runtime {
             self.new_frame(id, *element);
         }
         let gone: Vec<ContextId> = self
-            .frames
+            .contexts
             .iter()
-            .filter(|f| f.parent == id && !iframes.contains(&f.element))
-            .map(|f| f.id.clone())
-            .chain(
-                self.contexts
-                    .iter()
-                    .filter(|child| {
-                        child.info.parent.as_deref() == Some(id)
-                            && child.element.is_none_or(|element| !iframes.contains(&element))
-                    })
-                    .map(|child| child.info.id.clone()),
-            )
+            .filter(|child| {
+                child.info.parent.as_deref() == Some(id)
+                    && child.element.is_none_or(|element| !iframes.contains(&element))
+            })
+            .map(|child| child.info.id.clone())
             .collect();
         for child in gone {
             self.destroy(&child, None);
@@ -204,7 +183,8 @@ impl Runtime {
         loop {
             let mut made = Vec::new();
             for context in &self.contexts {
-                let mut window = context.window.borrow_mut();
+                let Some(window) = &context.window else { continue };
+                let mut window = window.borrow_mut();
                 for (element, js, child) in std::mem::take(&mut window.made_frames) {
                     made.push((context.info.id.clone(), element, js, child));
                 }
@@ -215,83 +195,80 @@ impl Runtime {
             for (parent, element, js, window) in made {
                 // The iframe was taken out of the document and put back: the
                 // window it had is gone.
-                let old = self.contexts.iter().find(|child| {
+                let of_iframe = |child: &&BrowsingContext| {
                     child.info.parent.as_deref() == Some(&parent) && child.element == Some(element)
-                });
+                };
+                let old =
+                    self.contexts.iter().filter(|child| child.window.is_some()).find(of_iframe);
                 if let Some(old) = old.map(|old| old.info.id.clone()) {
                     self.destroy(&old, None);
                     let global = js.global();
-                    if let Ok(parent) = self.context(&parent) {
-                        parent.window.borrow_mut().frame_globals.insert(element, global);
+                    if let Ok(parent) = self.context(&parent)
+                        && let Some(window) = &parent.window
+                    {
+                        window.borrow_mut().frame_globals.insert(element, global);
                     }
                 }
-                let known = self.frames.iter().find(|f| f.parent == parent && f.element == element);
-                let id = match known {
-                    Some(frame) => frame.id.clone(),
-                    None => self.new_frame(&parent, element),
-                };
+                let known = self.contexts.iter().find(of_iframe).map(|known| known.info.id.clone());
+                let id = known.unwrap_or_else(|| self.new_frame(&parent, element));
                 self.wake_with(&id, true, Some((js, window)));
             }
         }
     }
 
-    /// Notes that the iframe `element` of the document of `parent` has a
-    /// context, which is not loaded, and announces it.
+    /// Gives the iframe `element` of the document of `parent` a context,
+    /// which is not loaded: it has no window yet. Announces it.
     fn new_frame(&mut self, parent: &str, element: NodeId) -> ContextId {
         self.next_context += 1;
-        let frame = Frame {
+        let info = ContextInfo {
             id: format!("context-{}", self.next_context),
-            parent: parent.to_owned(),
-            element,
-        };
-        // Like Chromium, a new context is announced before it has a document.
-        self.emit(Event::ContextCreated(ContextInfo {
-            id: frame.id.clone(),
             url: "about:blank".into(),
             realm: None,
             parent: Some(parent.to_owned()),
-        }));
-        let id = frame.id.clone();
-        self.frames.push(frame);
+        };
+        self.contexts.push(BrowsingContext {
+            info: info.clone(),
+            js: None,
+            window: None,
+            navigation: None,
+            history: History { entries: vec![Entry::blank(0)], index: 0 },
+            pointer: (0.0, 0.0),
+            buttons: Vec::new(),
+            keys: Vec::new(),
+            element: Some(element),
+            waking: false,
+            attended_until: Instant::now(),
+            worker: None,
+        });
+        // Like Chromium, a new context is announced before it has a document.
+        let id = info.id.clone();
+        self.emit(Event::ContextCreated(info));
         id
     }
 
     /// Destroys the contexts of the iframes of a context's document.
     pub(crate) fn destroy_children(&mut self, id: &str) {
         self.end_workers_of(id);
-        let urls: HashMap<NodeId, String> = match self.contexts.iter().find(|c| c.info.id == id) {
-            Some(context) => {
-                let window = context.window.borrow();
-                let frames = self.frames.iter().filter(|frame| frame.parent == id);
-                frames.map(|f| (f.element, FrameSource::of(&window, f.element).url())).collect()
-            }
-            None => HashMap::new(),
-        };
-        let children: Vec<(ContextId, Option<String>)> = self
-            .frames
+        let window = self.contexts.iter().find(|c| c.info.id == id).and_then(|c| c.window.clone());
+        // The children, where their iframes are in the document, and what
+        // those that were never loaded would have shown.
+        let mut children: Vec<(usize, ContextId, Option<String>)> = self
+            .contexts
             .iter()
-            .filter(|frame| frame.parent == id)
-            .map(|frame| (frame.id.clone(), urls.get(&frame.element).cloned()))
-            .chain(
-                self.contexts
-                    .iter()
-                    .filter(|child| child.info.parent.as_deref() == Some(id))
-                    .map(|child| (child.info.id.clone(), None)),
-            )
+            .filter(|child| child.info.parent.as_deref() == Some(id))
+            .map(|child| {
+                let url = match (&window, child.element) {
+                    (Some(window), Some(element)) if child.window.is_none() => {
+                        Some(FrameSource::of(&window.borrow(), element).url())
+                    }
+                    _ => None,
+                };
+                (child.element.map_or(usize::MAX, NodeId::index), child.info.id.clone(), url)
+            })
             .collect();
         // In tree order, like the events of Chromium.
-        let mut ordered = children;
-        let position = |runtime: &Runtime, child: &str| {
-            runtime
-                .frames
-                .iter()
-                .find(|frame| frame.id == child)
-                .map(|frame| frame.element)
-                .or_else(|| runtime.contexts.iter().find(|c| c.info.id == child)?.element)
-                .map_or(usize::MAX, NodeId::index)
-        };
-        ordered.sort_by_key(|(child, _)| position(self, child));
-        for (child, url) in ordered {
+        children.sort_by_key(|(position, ..)| *position);
+        for (_, child, url) in children {
             self.destroy(&child, url);
         }
     }
@@ -306,49 +283,35 @@ impl Runtime {
     /// `made`: the realm and the window of the iframe's blank document, when
     /// a script has asked for its global object already.
     fn wake_with(&mut self, id: &str, load: bool, made: Option<(JsContext, Rc<RefCell<Window>>)>) {
-        let Some(index) = self.frames.iter().position(|frame| frame.id == id) else { return };
-        let frame = self.frames.remove(index);
-        let Some(parent) = self.contexts.iter().find(|c| c.info.id == frame.parent) else { return };
+        let not_loaded = |c: &BrowsingContext| c.info.id == id && c.window.is_none();
+        let Some(index) = self.contexts.iter().position(not_loaded) else { return };
+        let child = &self.contexts[index];
+        let parent = child.info.parent.as_ref().zip(child.element).and_then(|(parent, element)| {
+            let parent = self.contexts.iter().find(|c| c.info.id == *parent)?;
+            Some((parent.js.as_ref()?.global(), parent.window.clone()?, element))
+        });
+        let Some((parent_global, parent, element)) = parent else {
+            self.contexts.remove(index);
+            return;
+        };
         let (source, base) = {
-            let window = parent.window.borrow();
-            (FrameSource::of(&window, frame.element), window.url.clone())
+            let parent = parent.borrow();
+            (FrameSource::of(&parent, element), parent.url.clone())
         };
         let (js, window) = made.unwrap_or_else(|| {
-            let window = blank_child(&parent.window.borrow(), parent.js.global(), frame.element);
+            let window = blank_child(&parent.borrow(), parent_global, element);
             let window = Rc::new(RefCell::new(window));
             (blank_realm(&window), window)
         });
-        parent.window.borrow_mut().frame_globals.insert(frame.element, js.global());
+        parent.borrow_mut().frame_globals.insert(element, js.global());
         self.next_realm += 1;
         window.borrow_mut().realm = self.next_realm;
-        let info = ContextInfo {
-            id: frame.id,
-            url: "about:blank".into(),
-            realm: Some(self.next_realm),
-            parent: Some(frame.parent),
-        };
-        self.contexts.push(BrowsingContext {
-            info,
-            js,
-            window,
-            navigation: None,
-            history: History {
-                entries: vec![Entry {
-                    position: js::Position::default(),
-                    url: None,
-                    state: None,
-                    document: self.next_realm,
-                }],
-                index: 0,
-            },
-            pointer: (0.0, 0.0),
-            buttons: Vec::new(),
-            keys: Vec::new(),
-            element: Some(frame.element),
-            waking: false,
-            attended_until: Instant::now() + self.attention,
-            worker: None,
-        });
+        let child = &mut self.contexts[index];
+        child.info.realm = Some(self.next_realm);
+        child.js = Some(js);
+        child.window = Some(window);
+        child.history = History { entries: vec![Entry::blank(self.next_realm)], index: 0 };
+        child.attended_until = Instant::now() + self.attention;
         let target = match source {
             _ if !load => return,
             // The document of the parent asks for it.

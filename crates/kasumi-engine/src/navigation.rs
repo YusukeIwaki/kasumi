@@ -210,10 +210,10 @@ impl Runtime {
                 return reply(Err(EngineError::NavigationFailed(reason)));
             }
         };
-        let Ok(context) = self.context(id) else { return };
+        let Ok((context, shown)) = self.shown(id) else { return };
         if let Target::Fetch(target) = &target {
             // To a fragment of the document that is shown: nothing is loaded.
-            let mut window = context.window.borrow_mut();
+            let mut window = shown.borrow_mut();
             if window.is_fragment_of_document(target) {
                 window.go_to_fragment(target.clone(), false);
                 let moved = window.moves.pop();
@@ -378,8 +378,8 @@ impl Runtime {
         let embedder = self.contexts.iter().find(|c| c.info.id == id).and_then(|child| {
             let parent = child.info.parent.as_deref()?;
             let parent = self.contexts.iter().find(|c| c.info.id == parent)?;
-            let url = parent.window.borrow().url.clone();
-            Some((parent.info.id.clone(), child.element?, parent.js.global(), url))
+            let url = parent.window.as_ref()?.borrow().url.clone();
+            Some((parent.info.id.clone(), child.element?, parent.js.as_ref()?.global(), url))
         });
         let Ok(context) = self.context(id) else { return };
         let Some(navigation) = &mut context.navigation else { return };
@@ -402,7 +402,9 @@ impl Runtime {
         std::mem::swap(parser.document_mut(), &mut window.document);
         // The history takes the document in.
         let history = &mut context.history;
-        history.entries[history.index].position = context.window.borrow().position();
+        if let Some(shown) = &context.window {
+            history.entries[history.index].position = shown.borrow().position();
+        }
         let entry = Entry {
             position: js::Position::default(),
             url: window.url.clone(),
@@ -433,11 +435,12 @@ impl Runtime {
         context.info.url = navigation.url.clone();
         let info = navigation.info(id);
         context.show(window, realm_id);
-        let global = context.js.global();
+        let global = context.js.as_ref().map(|js| js.global());
         if let Some((parent, element, ..)) = embedder
             && let Some(parent) = self.contexts.iter().find(|c| c.info.id == parent)
+            && let (Some(window), Some(global)) = (&parent.window, global)
         {
-            let mut window = parent.window.borrow_mut();
+            let mut window = window.borrow_mut();
             if reached {
                 window.opaque_frames.remove(&element);
                 window.frame_globals.insert(element, global);
@@ -456,11 +459,12 @@ impl Runtime {
     /// end of parsing (§13.2.7 The end).
     pub(crate) fn advance(&mut self, id: &str) {
         let Some(context) = self.contexts.iter_mut().find(|c| c.info.id == id) else { return };
+        let Some(window) = context.window.clone() else { return };
         let Some(mut navigation) = context.navigation.take() else { return };
 
         while let Stage::Parsing { parser, blocked: false } = &mut navigation.stage {
             let (script, recorded) = {
-                let window = &mut *context.window.borrow_mut();
+                let window = &mut *window.borrow_mut();
                 // What the last script wrote comes before the rest of the input.
                 let written = std::mem::take(&mut window.written);
                 if !written.is_empty() {
@@ -493,12 +497,12 @@ impl Runtime {
                     break;
                 }
             };
-            let prepared = prepare_script(&context.window.borrow(), script);
+            let prepared = prepare_script(&window.borrow(), script);
             match prepared {
                 None => {}
                 Some(Script::Inline(code)) => {
                     context.run_script(script, &code, &navigation.url, line);
-                    if context.window.borrow().follow.is_some() {
+                    if window.borrow().follow.is_some() {
                         // The script navigates away: the rest of the document
                         // is not needed. `follow_links` takes it from here.
                         context.navigation = Some(navigation);
@@ -507,11 +511,10 @@ impl Runtime {
                 }
                 // It runs when it arrives, and the parser does not wait.
                 Some(Script::Async(source)) => {
-                    context.window.borrow_mut().inserted_scripts.push((script, source));
+                    window.borrow_mut().inserted_scripts.push((script, source));
                 }
                 Some(Script::External { url, defer: false }) => {
-                    let mut asker =
-                        Asker::resource(&context.window.borrow(), Dest::Script, "no-cors");
+                    let mut asker = Asker::resource(&window.borrow(), Dest::Script, "no-cors");
                     let (client, jar) = (&mut self.client, &self.jar);
                     let request = dispatch(client, jar, &mut asker, "GET", &url, plain(), &[]);
                     let purpose = Purpose::BlockingScript(script);
@@ -524,8 +527,7 @@ impl Runtime {
                 }
                 Some(Script::External { url, defer: true }) => {
                     let list = self.deferred.entry(id.to_owned()).or_default();
-                    let mut asker =
-                        Asker::resource(&context.window.borrow(), Dest::Script, "no-cors");
+                    let mut asker = Asker::resource(&window.borrow(), Dest::Script, "no-cors");
                     let (client, jar) = (&mut self.client, &self.jar);
                     let request = dispatch(client, jar, &mut asker, "GET", &url, plain(), &[]);
                     let purpose = Purpose::DeferredScript(list.len());
@@ -535,7 +537,7 @@ impl Runtime {
                 }
             }
         }
-        request_stylesheets(context, &mut self.client, &mut self.fetches);
+        request_stylesheets(id, &window, &mut self.client, &mut self.fetches);
 
         if matches!(navigation.stage, Stage::Parsed) {
             let pending = self.deferred.get(id).is_some_and(|list| {
@@ -554,18 +556,18 @@ impl Runtime {
                 navigation.reached(NavigationWait::Interactive, &info);
                 navigation.stage = Stage::Interactive;
                 // Those scripts may have added style sheets.
-                request_stylesheets(context, &mut self.client, &mut self.fetches);
+                request_stylesheets(id, &window, &mut self.client, &mut self.fetches);
             }
         }
         if matches!(navigation.stage, Stage::Interactive)
-            && !context.window.borrow().awaits_stylesheets()
-            && !context.window.borrow().awaits_scripts()
+            && !window.borrow().awaits_stylesheets()
+            && !window.borrow().awaits_scripts()
         {
             context.fire("setReadyState", "\"complete\"");
             context.fire("fire", "\"window\", \"load\", false");
             context.fire("pageShow", "");
             let position = context.history.current().position;
-            context.window.borrow_mut().restore_position(position);
+            window.borrow_mut().restore_position(position);
             context.fire("autofocus", "");
             context.fire("refresh", "");
             // The contexts of the document's iframes are announced before its load.
@@ -588,7 +590,7 @@ impl Runtime {
                 .contexts
                 .iter()
                 .filter_map(|context| {
-                    let moves = std::mem::take(&mut context.window.borrow_mut().moves);
+                    let moves = std::mem::take(&mut context.window.as_ref()?.borrow_mut().moves);
                     (!moves.is_empty()).then(|| (context.info.id.clone(), moves))
                 })
                 .collect();
@@ -602,7 +604,8 @@ impl Runtime {
             }
         }
         for context in &self.contexts {
-            let mut window = context.window.borrow_mut();
+            let Some(window) = &context.window else { continue };
+            let mut window = window.borrow_mut();
             if !window.moves.is_empty() {
                 // More than that waits for the next turn of the loop.
                 window.wake_at(Instant::now());
@@ -613,7 +616,7 @@ impl Runtime {
             .contexts
             .iter()
             .filter_map(|context| {
-                let mut window = context.window.borrow_mut();
+                let mut window = context.window.as_ref()?.borrow_mut();
                 let submission = window.follow.take()?;
                 // Like Chromium, a document that leaves before it has loaded
                 // leaves no entry behind, and neither does one that is

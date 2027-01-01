@@ -14,7 +14,7 @@
 | --- | --- | --- | --- |
 | ブラウザ | 1 つの `Engine`。プロセスに 1 つ | Puppeteer の `Browser` | `Engine`(ハンドル)、`runtime::Runtime`(本体) |
 | user context | cookie とストレージの入れ物 | Puppeteer の `BrowserContext` | 未実装(#157)。`default` 1 つで、型は無い |
-| BrowsingContext | Document を見せる場所。セッション履歴を持つ | BiDi の `browsingContext` | `runtime::BrowsingContext`。読み込む前の iframe のものは `runtime::Frame`(未実装: 1 つの型にする。#198) |
+| BrowsingContext | Document を見せる場所。セッション履歴を持つ | BiDi の `browsingContext` | `runtime::BrowsingContext`。読み込む前の iframe のものは、`window` と `js`(realm)が `None` |
 | トップレベルの BrowsingContext | 親の無い BrowsingContext。タブ | Puppeteer の `Page` | `ContextInfo::parent` が `None`。`js::Window::top_context` はその id |
 | 子の BrowsingContext | iframe の中身 | Puppeteer の `Frame` | 同上 |
 | Document | DOM の Document | | `dom::Document` |
@@ -203,7 +203,7 @@ HTTP のリダイレクト(301 / 302 / 303 / 307 / 308 で `Location` がある�
 
 iframe の中身は、**必要になるまで読み込まない**(#68 の決定)。親と iframe を同時に動かし続けることはしない。
 
-- iframe は子の BrowsingContext になる。親の `load` のときと、`Engine::contexts` が呼ばれたときに、Document の中の `iframe` 要素を探して子の BrowsingContext を割り当てる(`find_frames`)。この時点では id と「親のどの要素か」を覚えるだけ(`Frame`)で、Window も通信も無い(`ContextInfo::realm` は `None`)。
+- iframe は子の BrowsingContext になる。親の `load` のときと、`Engine::contexts` が呼ばれたときに、Document の中の `iframe` 要素を探して子の BrowsingContext を割り当てる(`find_frames`)。この時点では id と「親のどの要素か」を覚えるだけで、Window も realm も通信も無い(`BrowsingContext::window` と `js` が `None`、`ContextInfo::realm` も `None`)。`Runtime::context` はこういう BrowsingContext を返さないので、Document が要る処理は、先に読み込む(`wake`)か、無いものとして扱う。
 - **その子の BrowsingContext を対象にした要求が初めて来たとき**に、`src`(または `srcdoc`)を読み込む(`wake`)。要求は読み込みが終わるまで保留され、`load`(または失敗)の後に答える。`navigate` だけは、元の中身を読み込まずにそのままナビゲーションする。
 - 親の a11y ツリーには `Iframe` ノードだけが出る(名前は `title`)。中身は子の BrowsingContext のツリー。Chromium の `Accessibility.getFullAXTree` も同じ分け方をする。
 - 親の `load` は iframe を待たない。iframe 要素の `load` イベントは発火しない。スクリーンショットでは、iframe の部分は大きさだけ確保して空白(`fixtures/iframe-basics` の `outer` の画像が `failing` のままなのはこのため)。
@@ -507,7 +507,6 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 
 | あるべき形 | 現状 |
 | --- | --- |
-| BrowsingContext は 1 つの型。読み込む前の iframe は「Window がまだ無い BrowsingContext」 | 読み込む前のものだけ `runtime::Frame` という別の型で、`Runtime::frames` に別に並ぶ(#198) |
 | user context が cookie の `Jar` と `WebStorage` を持ち、BrowsingContext はどれか 1 つに属する | user context の型が無く、どちらも `Runtime` に 1 つ(#157) |
 | エージェント向けの機能(スナップショット、ref での操作、落ち着くまで待つ)は `Engine` のメソッド | 未実装(#175、#176、#177)。`accessibility_tree` だけ |
 | 要素を探す(セレクタ、テキスト、ロールと名前)のは `Engine` のメソッド | ロールと名前で探す口(`__kasumi.accessible`)だけがエンジンにあり、ほかはアダプタのヘルパーが探す(#200) |
