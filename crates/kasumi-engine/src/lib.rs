@@ -17,11 +17,16 @@ mod js;
 mod layout;
 mod net;
 pub use net::http::ProxyConfig;
+mod frames;
+mod history;
+mod loader;
+mod navigation;
 mod paint;
 mod runtime;
 mod snapshot;
 mod style;
 mod user_agent;
+mod workers;
 pub use user_agent::user_agent;
 
 use std::sync::{Arc, mpsc};
