@@ -323,12 +323,6 @@ fn header_role(document: &Document, id: NodeId, element: &Element) -> &'static s
     if in_thead || only_headers { "columnheader" } else { "rowheader" }
 }
 
-/// The option a drop-down shows: the last one marked selected, else the
-/// first one (HTML §4.10.7).
-pub(super) fn shown_option(document: &Document, select: NodeId) -> Option<NodeId> {
-    document.selected_options(select).first().copied()
-}
-
 fn input(builder: &Builder, element: &Element, context: &Context) -> Native {
     let value = element.current_value().unwrap_or("");
     let kind = controls::input_type(element);

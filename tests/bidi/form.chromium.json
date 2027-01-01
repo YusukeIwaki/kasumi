@@ -1,5 +1,5 @@
 {
-  "chromium": "Chrome/159.0.8154.112/@320e043c27115e490236803d38a3bac84239eff5",
+  "chromium": "Chrome/156.0.8078.79/@a21ce95c24ce3964416f09ae1862f53f319eb4d0",
   "cases": [
     {
       "name": "GET: the data replaces the query of the action",
@@ -264,6 +264,48 @@
         {
           "method": "GET",
           "target": "/echo?k=v",
+          "headers": {
+            "referer": "{origin}/"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "required stops submission and fires invalid",
+      "title": "Invalid",
+      "url": "{origin}/",
+      "requests": []
+    },
+    {
+      "name": "custom validity stops requestSubmit",
+      "title": "Forms",
+      "url": "{origin}/",
+      "requests": []
+    },
+    {
+      "name": "novalidate bypasses validation",
+      "title": "Received",
+      "url": "{origin}/echo?q=a+b%26c%3Dd&empty=#kept",
+      "requests": [
+        {
+          "method": "GET",
+          "target": "/echo?q=a+b%26c%3Dd&empty=",
+          "headers": {
+            "referer": "{origin}/"
+          },
+          "body": ""
+        }
+      ]
+    },
+    {
+      "name": "formnovalidate bypasses validation",
+      "title": "Received",
+      "url": "{origin}/echo?q=a+b%26c%3Dd&empty=#kept",
+      "requests": [
+        {
+          "method": "GET",
+          "target": "/echo?q=a+b%26c%3Dd&empty=",
           "headers": {
             "referer": "{origin}/"
           },

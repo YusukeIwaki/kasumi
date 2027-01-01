@@ -318,3 +318,20 @@ test("a malformed scroll action is an invalid argument", async () => {
     actions: [{ type: "wheel", id: "wheel", actions: [{ type: "pause", duration: 1 }] }],
   });
 });
+
+test("fragments decode UTF-8, leave missing targets alone and return to the top", async () => {
+  await evaluate('document.getElementById("target").id = "日本語"');
+  for (const [fragment, y, events, target] of [
+    ["日本語", 2100, "scroll 2100", "日本語"],
+    ["missing", 2100, "", ""],
+    ["top", 0, "scroll 0", ""],
+    ["%E6%97%A5%E6%9C%AC%E8%AA%9E", 2100, "scroll 2100", "日本語"],
+    ["", 0, "scroll 0", ""],
+  ] as const) {
+    await evaluate(`location.hash = ${JSON.stringify(fragment)}`);
+    await settle();
+    expect(await at()).toBe("0 " + y);
+    expect(await seen()).toBe(events);
+    expect(await evaluate('document.querySelector(":target")?.id ?? ""')).toBe(target);
+  }
+});

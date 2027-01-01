@@ -11,7 +11,7 @@ pub(crate) mod form;
 pub(crate) mod history;
 pub(crate) mod storage;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -24,7 +24,7 @@ use crate::net::url::{self, Url};
 use crate::style::{self, AuthorStyles, Styles};
 use crate::{JsException, JsValue, a11y, html, layout};
 pub(crate) use form::{Post, Submission};
-pub(crate) use history::{HistoryView, Move};
+pub(crate) use history::{HistoryView, Move, Position};
 
 /// The bytes of a binary string: one character for each byte.
 fn binary(text: &str) -> Vec<u8> {
@@ -91,9 +91,6 @@ pub(crate) struct Page {
     /// What scripts have written with `document.write` and the parser has
     /// not been given yet.
     pub written: String,
-    /// The inputs whose value does not match their `pattern`, as the realm
-    /// last worked out (`__kasumi.syncPatterns`), by [`NodeId::index`].
-    pub pattern_mismatch: HashSet<usize>,
     /// The external scripts to fetch and run as soon as they arrive: the
     /// ones scripts have inserted, and the `async` ones of the parser.
     /// With the address each had when it was prepared.
@@ -377,11 +374,7 @@ impl Page {
 
     /// The state of the document that selectors can see.
     pub fn state(&self) -> css::State {
-        // HTML §7.4.6.3: the target is the element whose id is the fragment.
-        let fragment = self.url.as_ref().and_then(|url| url.href.split_once('#'));
-        let target = fragment
-            .filter(|(_, fragment)| !fragment.is_empty())
-            .and_then(|(_, fragment)| self.document.element_by_id(fragment));
+        let target = self.fragment_target();
         css::State { focused: self.focus(), target }
     }
 
@@ -971,9 +964,28 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
         }
         // What the prelude found when it tested the patterns of the inputs.
         "patternMismatches" => {
-            page.pattern_mismatch =
+            let mut failing: Box<[usize]> =
                 string(0)?.split(',').filter_map(|id| id.parse().ok()).collect();
+            failing.sort_unstable();
+            if page.document.pattern_mismatch != failing {
+                page.document.pattern_mismatch = failing;
+                page.document.invalidate_styles();
+            }
             JsValue::Undefined
+        }
+        "validity" => JsValue::String(form::validity(&page.document, node(0)?).flags()),
+        "customValidity" => {
+            let id = node(0)?;
+            if arguments.len() > 1 {
+                let message = string(1)?;
+                if message.is_empty() {
+                    page.document.custom_errors.remove(&id);
+                } else {
+                    page.document.custom_errors.insert(id, message.to_owned());
+                }
+                page.document.invalidate_styles();
+            }
+            JsValue::String(page.document.custom_errors.get(&id).cloned().unwrap_or_default())
         }
         "write" => {
             page.written.push_str(string(0)?);
@@ -1155,7 +1167,7 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
             // Style sheets that have not arrived yet contribute nothing.
             let author = author_styles(page, &mut Vec::new());
             let styles = page.styles(&author);
-            let tree = a11y::build(&page.document, &styles, page.focus(), &page.pattern_mismatch);
+            let tree = a11y::build(&page.document, &styles, page.focus());
             let mut found = Vec::new();
             tree.visit(&mut |node| {
                 let Some(source) = node.source else { return };
@@ -1386,6 +1398,12 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
             }
             json.push(']');
             JsValue::String(json)
+        }
+        "manualScroll" => {
+            if !arguments.is_empty() {
+                page.history.manual = flag(0);
+            }
+            JsValue::Boolean(page.history.manual)
         }
         "historyLength" => JsValue::Number(page.history.length as f64),
         "historyState" => page.history.state.clone().map_or(JsValue::Null, JsValue::String),

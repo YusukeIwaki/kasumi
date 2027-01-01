@@ -98,7 +98,7 @@ Engine (ブラウザ)
 - **注目**: その BrowsingContext を対象にした要求が来てから 10 秒間(`KASUMI_ATTENTION_MS` で変えられる)。読み込み中と、`load` から 10 秒間も注目中として扱う(読み込み直後の初期化を遅らせないため)。親と iframe のあいだでは、最後に要求の対象になったものだけが注目中になる。
 - **注目していない Window**: タイマーは、期限の次の「全 Window 共通の 1 秒の刻み」まで待たされる(`timer_due`)。刻みを揃えるので、Window がいくつあってもエンジンスレッドが起きるのは 1 秒に 1 回で済む。`requestAnimationFrame` のコールバックは保留のまま、注目が戻ると再開する。
 - **間引かないもの**: 通信の応答とイベント。止めるのではなく間引くので、セッションの維持などは遅れるだけで止まらない。
-- ページには伝えない: `document.visibilityState` は `visible` のまま。ページの振る舞い(と a11y ツリー)を変えないため。
+- タイマーの間引きはページに伝えず、文書を離れるまでは `document.visibilityState` を `visible` に保つ。ページの振る舞い(と a11y ツリー)を変えないため。
 - 効果(`bun tools/idle-contexts.ts`、300 の BrowsingContext がそれぞれ 10 ms ごとにポーリング、release、Linux aarch64、2026-12-31): 注目中はプロセスの CPU が約 100%(エンジンスレッド 1 本を使い切る)、注目が外れると約 1%。
 
 ## realm とメモリ
@@ -176,16 +176,22 @@ HTTP のリダイレクト(301 / 302 / 303 / 307 / 308 で `Location` がある�
 
 - 仕様と違って Chromium に合わせた点: フラグメントだけのナビゲーションでも `popstate` が(`hashchange` より先に)起きる。`pushState` の URL が空文字列なら URL を変えない。`hashchange` は、フラグメント以外が同じ URL の間を動いたときだけ起きる。
 - Chromium と違う点: POST で届いた Document に戻るときも GET で取り直す(Chromium は再送信を確かめる)。`load` より前のナビゲーションは、ユーザーのクリックによるものでもエントリーを置き換える(Chromium はスクリプトが始めたものだけ)。
-- 未対応: `pageshow` / `pagehide` / `beforeunload` / `unload`、Navigation API(`window.navigation`)、`history.scrollRestoration` の効果(履歴を移動してもスクロール位置は戻さず、覚えるだけ。#174)、iframe の中のナビゲーションを親の履歴に入れること(iframe は自分の履歴を持つ)。
+- 別の Document を開くときは要求の前に `beforeunload` を送る。入れ替えが決まったときに古い Window に `pagehide` を送り、Document を `hidden` にして `visibilitychange` を送る。新しい Window では `load` のあとに `pageshow` を送る。Document を取り直すので `PageTransitionEvent.persisted` は常に false。同じ Document の履歴移動ではこれらのイベントを送らない。
+- `history.scrollRestoration` の設定とスクロール位置をエントリーごとに持つ。同じスクリプト内で `pushState` の直後にスクロールしても元の位置を失わないよう、移動時点の位置を `Move` に含める。戻る・進むとき、行き先の設定が `auto` ならその位置を復元する。別の Document に戻った場合も読み込んだあとに復元する。
+- 未対応: `beforeunload` の確認ダイアログ、`unload`、Navigation API(`window.navigation`)、iframe の中のナビゲーションを親の履歴に入れること(iframe は自分の履歴を持つ)。
 
 ### form の送信
+
+フォームの検証は `js/form.rs` の `validity` を Web API、CSS の擬似クラス、a11y ツリーで共有する。空の必須テキスト欄は、検証では不正でも入力前の a11y ツリーでは不正と表示しない。`setCustomValidity` のメッセージは Document 内で要素ごとに保持し、空文字列で解除する。
+
+クリックや `requestSubmit` での送信は、`novalidate` / `formnovalidate` が無い限り、送信前に対象の部品を文書順に検証する。不正な部品ごとにバブルしない `invalid` を送り、1 つでも不正なら送信しない。`invalid` をキャンセルするとその部品へのフォーカス移動を抑える。`checkValidity` はフォーカスを動かさない。`form.submit()` は検証も `submit` イベントも通らない。
 
 `submit` イベントがキャンセルされなければ、エンジンがフォームを送ってナビゲーションする(`js/form.rs`)。何を送るか(コントロールの選別、`select` や `textarea` の値、改行の CRLF 化)と、3 つの符号化(urlencoded / multipart / text/plain)、ボタンの `formaction` / `formmethod` / `formenctype` による上書きを行う。要求には、送信元の Document の `Origin`(POST のとき)と `Referer` が付く。リンクをたどるときも `Referer` が付く。POST のあとのリダイレクトは、307 / 308 だけがフォームを送り直し、それ以外は GET になる。
 
 正しさは Chromium との一致で確かめる: `fixtures/nav-form` のフォームを両方で送信し、サーバーに届いた要求と行き着いた URL を比べる(`tests/bidi/form.cases.ts`、記録は `bun tools/form-capture.ts`)。
 
 - 仕様と違って Chromium に合わせた点: ボタンの `formenctype` は `Content-Type` を決めるが、本文が text/plain の形になるのは form 自身の `enctype` も text/plain のときだけで、それ以外は urlencoded になる(multipart は別で、ボタンの指定どおり)。
-- 未対応: 送信前の入力の検証(`required` など)、`target`(常に同じ BrowsingContext で開く。#154)、ファイル、画像ボタンのクリック位置(0 を送る)、Enter キーなどによる暗黙の送信の一部。
+- 未対応: 検証結果の吹き出し、`target`(常に同じ BrowsingContext で開く。#154)、ファイル、画像ボタンのクリック位置(0 を送る)、Enter キーなどによる暗黙の送信の一部。
 
 ## iframe
 
@@ -335,7 +341,7 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 - イベントハンドラ: `onclick="..."` などの属性は、最初に必要になったとき(そのイベントが届いたとき、プロパティが読まれたとき)にコンパイルする。スコープは要素 → フォーム → Document。`window.onload = fn` は、グローバルオブジェクトに定義しておかず、スクリプトが作った普通のプロパティをイベントの配送時に読む(グローバルオブジェクトのプロパティは realm ごとのメモリが大きいため)。そのため `"onload" in window` は、設定するまで false(Chromium は true)。要素の `on*` プロパティは、よく使われる 20 種類だけを持つ。
 - `select` の選択状態は、`option` ごとに `Element::checked` に持つ(チェックボックスと同じ欄)。どれが選ばれているかは `Document::selected_options` が決め、a11y・フォームの送信・`:checked`・スクリプトが同じものを見る。
 - `crypto`: 乱数は `kasumi-tls` 経由で OS から取得する。`getRandomValues` は整数型の配列に 1 回 65,536 バイトまで書き込み、`randomUUID` はバージョン 4 の UUID を返す。
-- 入力欄の `pattern` に値が合うかどうかだけは、a11y ツリーを作る前にスクリプトエンジンに評価させる(`__kasumi.syncPatterns` → `Page::pattern_mismatch`)。正規表現エンジンを Rust 側に持たないため(#84 の決定)。`pattern` を持つ入力欄が無ければ何もしない。
+- 入力欄の `pattern` は、解析後や入力値の変更時、検証時、a11y ツリーを作る前にスクリプトエンジンに評価させる(`__kasumi.syncPatterns` → `Document::pattern_mismatch`)。正規表現エンジンを Rust 側に持たないため(#84 の決定)。`pattern` を持つ入力欄が無ければ何もしない。
 
 ### レイアウトを聞く API
 
@@ -412,6 +418,7 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 
 - 動かすのは `scrollTo` / `scrollBy` / `scrollTop` / `scrollIntoView()`、`Engine::scroll_into_view`、ホイールだけで、位置は Document の大きさ(`layout::extent`。固定された箱を除いた矩形の右端・下端と、ビューポートの大きい方)に収める。
 - 動いたら、イベントループが次に回るとき `document` に `scroll` イベントを 1 回送る(何回動いても 1 回。`window` までバブルする)。
+- URL にフラグメントがあれば、同じ名前の `id` または `a[name]` を探す。見つからなければパーセント符号化を解いて探す。対象を上端に合わせ、空のフラグメントや対象のない `#top` は先頭へ移動する。位置が変わったときの `scroll` は通常のスクロールと同じ経路で送る。
 - `position: fixed` の箱とその中身は矩形に `fixed` の印が付いていて、スクロールで動かない。
 - `scrollTop` / `scrollHeight` などでスクロールするのはルート要素(`document.scrollingElement`)だけで、ほかの要素の `scrollTop` は常に 0、`scrollHeight` は `clientHeight` と同じ。
 - `Engine::scroll_into_view` は `Element.scrollIntoView()` と同じ計算(`Page::scroll_into_view`)。`block`(既定 `start`)と `inline`(既定 `nearest`)は箱を置く位置で、`only_if_necessary` のときは、箱の全体がすでにビューポートに入っていれば何もせず、入っていなければ指定どおりに動かす。固定された箱は動かさない。

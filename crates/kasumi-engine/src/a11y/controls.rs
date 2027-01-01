@@ -7,7 +7,7 @@ use super::{AxNode, AxProperty, Builder, Context};
 use crate::dom::{Element, NodeId};
 
 /// The type of an input, in lowercase.
-pub(super) fn input_type(element: &Element) -> String {
+pub(crate) fn input_type(element: &Element) -> String {
     element.attribute("type").map_or("text".to_owned(), str::to_ascii_lowercase)
 }
 
@@ -139,7 +139,7 @@ pub(crate) fn sanitized<'a>(kind: &str, element: &'a Element) -> Option<&'a str>
     valid.then_some(value)
 }
 
-pub(super) fn is_date_like(kind: &str) -> bool {
+pub(crate) fn is_date_like(kind: &str) -> bool {
     matches!(kind, "date" | "time" | "datetime-local" | "month" | "week")
 }
 
@@ -207,21 +207,6 @@ pub(super) fn date_like(kind: &str, element: &Element, disabled: bool) -> Native
     Native { role: Some(role), value: value.map(str::to_owned), children: Some(children) }
 }
 
-/// HTML §4.10.5.1.5 valid email address.
-fn is_email(text: &str) -> bool {
-    let Some((local, domain)) = text.split_once('@') else {
-        return false;
-    };
-    let atext = |c: char| c.is_ascii_alphanumeric() || ".!#$%&'*+/=?^_`{|}~-".contains(c);
-    let label = |label: &str| {
-        (1..=63).contains(&label.len())
-            && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
-            && !label.starts_with('-')
-            && !label.ends_with('-')
-    };
-    !local.is_empty() && local.chars().all(atext) && domain.split('.').all(label)
-}
-
 /// Whether Chromium reports the element as invalid: `aria-invalid` decides
 /// when it is there, else the constraint validation of a form control.
 pub(super) fn is_invalid(
@@ -234,78 +219,20 @@ pub(super) fn is_invalid(
         None | Some("") => {}
         Some(value) => return !value.eq_ignore_ascii_case("false"),
     }
-    let tag = element.name.as_str();
-    let kind = if tag == "input" { input_type(element) } else { String::new() };
-    // HTML §4.10.20.1: these are barred from constraint validation.
-    let barred = !matches!(tag, "input" | "select" | "textarea")
-        || element.attribute("disabled").is_some()
-        || context.disabled
-        || (tag != "select" && element.attribute("readonly").is_some())
-        || matches!(kind.as_str(), "hidden" | "button" | "submit" | "reset" | "image");
-    if barred {
+    if context.disabled {
         return false;
     }
-    let required = element.attribute("required").is_some();
-    let value = element.current_value().unwrap_or("");
-    // HTML §4.10.5.3.6: the pattern applies to these types, when there is a value.
-    let patterned =
-        matches!(kind.as_str(), "text" | "search" | "url" | "tel" | "email" | "password");
-    if tag == "input" && patterned && builder.mismatched.contains(&id.index()) {
-        return true;
-    }
-    match (tag, kind.as_str()) {
-        ("input", "checkbox") => required && !element.is_checked(),
-        ("input", "radio") => {
-            // HTML §4.10.5.1.16: one button of the group has to be checked.
-            let name = element.attribute("name").filter(|name| !name.is_empty());
-            let document = builder.document;
-            let group_checked = || {
-                document.elements().into_iter().filter_map(|node| document.element(node)).any(
-                    |other| {
-                        other.name == "input"
-                            && input_type(other) == "radio"
-                            && other.attribute("name") == name
-                            && other.is_checked()
-                    },
-                )
-            };
-            required && !element.is_checked() && !(name.is_some() && group_checked())
+    let state = crate::js::form::validity(builder.document, id);
+    // Chromium does not mark an untouched empty text field invalid.
+    let immediate = match element.name.as_str() {
+        "input" => {
+            let kind = input_type(element);
+            matches!(kind.as_str(), "checkbox" | "radio") || is_date_like(&kind)
         }
-        ("select", _) => {
-            // HTML §4.10.7: a required drop-down that shows its placeholder option.
-            let shown = super::roles::shown_option(builder.document, id);
-            let empty = shown
-                .and_then(|option| builder.document.element(option))
-                .is_none_or(|option| option.attribute("value") == Some(""));
-            required && empty
-        }
-        ("input", "email") if !value.is_empty() => match element.attribute("multiple").is_some() {
-            true => !value.split(',').all(|address| is_email(address.trim())),
-            false => !is_email(value),
-        },
-        ("input", "url") if !value.is_empty() => crate::net::url::parse(value, None).is_err(),
-        ("input", "number") => {
-            let bound = |name: &str| element.attribute(name).and_then(|v| v.parse::<f64>().ok());
-            value.parse::<f64>().is_ok_and(|value| {
-                bound("min").is_some_and(|min| value < min)
-                    || bound("max").is_some_and(|max| value > max)
-            })
-        }
-        ("input", kind) if is_date_like(kind) => {
-            // Chromium reports a required text field that is empty only once
-            // the user has been there; a date is reported at once. Valid
-            // values of one type compare as text.
-            let bound = |name: &str| element.attribute(name).filter(|_| kind != "time");
-            match sanitized(kind, element) {
-                None => required,
-                Some(value) => {
-                    bound("min").is_some_and(|min| value < min)
-                        || bound("max").is_some_and(|max| value > max)
-                }
-            }
-        }
+        "select" => true,
         _ => false,
-    }
+    };
+    state.candidate && !state.valid() && (!state.missing || immediate || state.custom)
 }
 
 /// The value of a range input: clamped to its range and moved to the

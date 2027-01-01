@@ -3,6 +3,7 @@
 //! Nodes live in an arena and are addressed by [`NodeId`], which stays valid for
 //! the lifetime of the document. That is what JS wrappers will hold on to.
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -166,6 +167,9 @@ pub(crate) struct Insertion {
 pub(crate) struct Document {
     /// Present only during a parser run with child-list observers.
     pub insertions: Option<Vec<Insertion>>,
+    pub custom_errors: HashMap<NodeId, String>,
+    /// Patterns are evaluated by the realm with JavaScript regular expressions.
+    pub pattern_mismatch: Box<[usize]>,
     nodes: Vec<Node>,
     /// Changes with every change to the document. What is derived from a
     /// document (its styles) is still valid as long as this is the same.
@@ -190,6 +194,8 @@ impl Document {
 
     pub fn new() -> Self {
         Document {
+            custom_errors: HashMap::new(),
+            pattern_mismatch: Box::default(),
             insertions: None,
             nodes: vec![Node { parent: None, children: Vec::new(), data: NodeData::Document }],
             revision: next_revision(),

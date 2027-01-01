@@ -418,6 +418,7 @@ struct History {
 }
 
 struct Entry {
+    position: js::Position,
     /// `None`: about:blank.
     url: Option<Url>,
     /// What `history.pushState` stored, as the prelude serialized it.
@@ -449,6 +450,7 @@ impl History {
         HistoryView {
             index: self.index,
             length: self.entries.len(),
+            manual: self.current().position.manual,
             state: self.current().state.clone(),
         }
     }
@@ -502,6 +504,22 @@ impl BrowsingContext {
             js::report(&exception);
         }
         self.fire("setCurrentScript", "null");
+    }
+
+    /// Regular expressions are evaluated in the realm only for documents with patterns.
+    fn sync_patterns(&mut self) {
+        let patterns = {
+            let page = self.page.borrow();
+            let document = &page.document;
+            document.elements().into_iter().any(|node| {
+                document
+                    .element(node)
+                    .is_some_and(|e| e.is_html("input") && e.attribute("pattern").is_some())
+            })
+        };
+        if patterns {
+            self.fire("syncPatterns", "");
+        }
     }
 
     /// Calls a function of the prelude's engine interface.
@@ -780,24 +798,12 @@ impl Runtime {
                     // Whether a value matches its pattern is for the script
                     // engine to say: it is asked first, if there are patterns.
                     if let Some(context) = self.contexts.iter_mut().find(|c| c.info.id == id) {
-                        let patterns = {
-                            let page = context.page.borrow();
-                            let document = &page.document;
-                            document.elements().into_iter().any(|node| {
-                                document.element(node).is_some_and(|element| {
-                                    element.is_html("input")
-                                        && element.attribute("pattern").is_some()
-                                })
-                            })
-                        };
-                        if patterns {
-                            context.fire("syncPatterns", "");
-                        }
+                        context.sync_patterns();
                     }
                     let _ = reply.send(self.context(&id).map(|context| {
                         let page = context.page.borrow();
                         let styles = page.styles(&author);
-                        a11y::build(&page.document, &styles, page.focus(), &page.pattern_mismatch)
+                        a11y::build(&page.document, &styles, page.focus())
                     }));
                 }
                 Ok(None) => self.parked.push(Request::AccessibilityTree(id, reply)),
@@ -1340,7 +1346,12 @@ impl Runtime {
             page,
             navigation: None,
             history: History {
-                entries: vec![Entry { url: None, state: None, document: self.next_realm }],
+                entries: vec![Entry {
+                    position: js::Position::default(),
+                    url: None,
+                    state: None,
+                    document: self.next_realm,
+                }],
                 index: 0,
             },
             pointer: (0.0, 0.0),
@@ -1591,7 +1602,12 @@ impl Runtime {
             page,
             navigation: None,
             history: History {
-                entries: vec![Entry { url: None, state: None, document: self.next_realm }],
+                entries: vec![Entry {
+                    position: js::Position::default(),
+                    url: None,
+                    state: None,
+                    document: self.next_realm,
+                }],
                 index: 0,
             },
             pointer: (0.0, 0.0),
@@ -1686,8 +1702,8 @@ impl Runtime {
                 page.go_to_fragment(target.clone(), false);
                 let moved = page.moves.pop();
                 drop(page);
-                if let Some(Move::Fragment { replace, from, to }) = moved {
-                    reply(Ok(self.fragment_navigated(id, replace, &from, to)));
+                if let Some(Move::Fragment { replace, from, to, saved }) = moved {
+                    reply(Ok(self.fragment_navigated(id, replace, &from, to, saved)));
                 }
                 return;
             }
@@ -1828,6 +1844,8 @@ impl Runtime {
             self.revisit(id, index, NavigationWait::Started, Box::new(|_| {}));
             return Ok(());
         }
+        history.entries[history.index].position = context.page.borrow().position();
+        let position = history.entries[index].position;
         // Another entry of the same document: it stays, and is told.
         history.index = index;
         let entry = history.current();
@@ -1845,6 +1863,7 @@ impl Runtime {
         let info = self.next_navigation_info(id, &to);
         self.emit(Event::FragmentNavigated(info));
         self.traversed(id, state.as_deref(), &from, &to);
+        self.context(id)?.page.borrow_mut().restore_position(position);
         Ok(())
     }
 
@@ -1875,11 +1894,14 @@ impl Runtime {
         replace: bool,
         from: &str,
         to: Url,
+        saved: js::Position,
     ) -> NavigationInfo {
         let href = to.href.clone();
         if let Ok(context) = self.context(id) {
             let document = context.history.current().document;
-            let entry = Entry { url: Some(to), state: None, document };
+            context.history.entries[context.history.index].position = saved;
+            let position = js::Position { scroll: None, manual: saved.manual };
+            let entry = Entry { position, url: Some(to), state: None, document };
             match replace {
                 true => context.history.entries[context.history.index] = entry,
                 false => context.history.push(entry),
@@ -1900,6 +1922,9 @@ impl Runtime {
         wait: NavigationWait,
         reply: NavigationReply,
     ) {
+        if let Ok(context) = self.context(id) {
+            context.fire("beforeUnload", "");
+        }
         let previous = self.context(id).ok().and_then(|context| context.navigation.take());
 
         self.next_navigation += 1;
@@ -2195,6 +2220,9 @@ impl Runtime {
     /// The document of the context's navigation has arrived: the context
     /// shows it from now on, in a new realm.
     fn commit(&mut self, id: &str, source: &str) {
+        if let Ok(context) = self.context(id) {
+            context.fire("pageHide", "");
+        }
         // What the previous document was still loading is of no use any more,
         // and neither are the contexts of its iframes.
         self.cancel_fetches(id);
@@ -2218,7 +2246,13 @@ impl Runtime {
         std::mem::swap(parser.document_mut(), &mut page.document);
         // The history takes the document in.
         let history = &mut context.history;
-        let entry = Entry { url: page.url.clone(), state: None, document: realm_id };
+        history.entries[history.index].position = context.page.borrow().position();
+        let entry = Entry {
+            position: js::Position::default(),
+            url: page.url.clone(),
+            state: None,
+            document: realm_id,
+        };
         match navigation.handling {
             Handling::Push => history.push(entry),
             Handling::Replace => history.entries[history.index] = entry,
@@ -2277,6 +2311,7 @@ impl Runtime {
             }
             let Some((script, line)) = script else {
                 navigation.stage = Stage::Parsed;
+                context.sync_patterns();
                 context.fire("setReadyState", "\"interactive\"");
                 break;
             };
@@ -2350,6 +2385,9 @@ impl Runtime {
         {
             context.fire("setReadyState", "\"complete\"");
             context.fire("fire", "\"window\", \"load\", false");
+            context.fire("pageShow", "");
+            let position = context.history.current().position;
+            context.page.borrow_mut().restore_position(position);
             context.fire("autofocus", "");
             context.fire("refresh", "");
             // The contexts of the document's iframes are announced before its load.
@@ -2503,10 +2541,11 @@ impl Runtime {
     /// document did.
     fn record(&mut self, id: &str, step: Move) {
         match step {
-            Move::State { replace, url, state } => {
+            Move::State { saved, replace, url, state } => {
                 let Ok(context) = self.context(id) else { return };
                 let document = context.history.current().document;
-                let entry = Entry { url, state, document };
+                context.history.entries[context.history.index].position = saved;
+                let entry = Entry { position: saved, url, state, document };
                 let href = entry.href();
                 match replace {
                     true => context.history.entries[context.history.index] = entry,
@@ -2516,8 +2555,8 @@ impl Runtime {
                 let info = HistoryInfo { context: id.to_owned(), url: href, at: SystemTime::now() };
                 self.emit(Event::HistoryUpdated(info));
             }
-            Move::Fragment { replace, from, to } => {
-                self.fragment_navigated(id, replace, &from, to);
+            Move::Fragment { replace, from, to, saved } => {
+                self.fragment_navigated(id, replace, &from, to, saved);
             }
             Move::Go(0) => {
                 let Ok(context) = self.context(id) else { return };

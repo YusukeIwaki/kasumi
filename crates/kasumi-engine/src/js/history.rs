@@ -12,13 +12,15 @@ pub(crate) struct HistoryView {
     pub index: usize,
     /// `history.length`.
     pub length: usize,
+    /// Whether the page handles scroll restoration for this entry.
+    pub manual: bool,
     /// The state of the current entry, as the prelude serialized it.
     pub state: Option<String>,
 }
 
 impl Default for HistoryView {
     fn default() -> Self {
-        HistoryView { index: 0, length: 1, state: None }
+        HistoryView { index: 0, length: 1, manual: false, state: None }
     }
 }
 
@@ -27,14 +29,70 @@ impl Default for HistoryView {
 /// and tells whoever listens.
 pub(crate) enum Move {
     /// `history.pushState` or `replaceState`.
-    State { replace: bool, url: Option<Url>, state: Option<String> },
+    State { saved: Position, replace: bool, url: Option<Url>, state: Option<String> },
     /// A navigation to a fragment of the document.
-    Fragment { replace: bool, from: String, to: Url },
+    Fragment { saved: Position, replace: bool, from: String, to: Url },
     /// `history.go`: not carried out yet. 0 reloads the document.
     Go(i64),
 }
 
+/// Persisted user state and restoration mode of a session history entry.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Position {
+    pub scroll: Option<(f32, f32)>,
+    pub manual: bool,
+}
+
 impl Page {
+    pub fn position(&self) -> Position {
+        Position { scroll: Some(self.scroll), manual: self.history.manual }
+    }
+
+    pub fn restore_position(&mut self, position: Position) {
+        if !position.manual
+            && let Some((x, y)) = position.scroll
+        {
+            if self.scroll != (x, y) {
+                self.scroll_to(x, y);
+            }
+        } else if position.scroll.is_none() {
+            self.scroll_to_fragment();
+        }
+    }
+
+    // HTML §7.4.6.3: first try the literal fragment, then its UTF-8 decoding.
+    pub fn fragment_target(&self) -> Option<crate::dom::NodeId> {
+        let fragment = self.url.as_ref()?.fragment().filter(|s| !s.is_empty())?;
+        let find = |name: &str| {
+            self.document.element_by_id(name).or_else(|| {
+                self.document.elements().into_iter().find(|&id| {
+                    self.document
+                        .element(id)
+                        .is_some_and(|e| e.is_html("a") && e.attribute("name") == Some(name))
+                })
+            })
+        };
+        find(fragment).or_else(|| {
+            if !fragment.contains('%') {
+                return None;
+            }
+            find(&String::from_utf8_lossy(&url::percent_decode(fragment)))
+        })
+    }
+
+    fn scroll_to_fragment(&mut self) {
+        if let Some(id) = self.fragment_target() {
+            self.scroll_into_view(id, super::Alignment::Start, super::Alignment::Nearest);
+        } else if self
+            .url
+            .as_ref()
+            .and_then(Url::fragment)
+            .is_some_and(|s| s.is_empty() || s.eq_ignore_ascii_case("top"))
+        {
+            self.scroll_to(0.0, 0.0);
+        }
+    }
+
     /// Whether `target` is the document's own URL but for its fragment, so
     /// that navigating there loads nothing (HTML §7.4.2.2 "navigate", step 15).
     pub fn is_fragment_of_document(&self, target: &Url) -> bool {
@@ -54,7 +112,8 @@ impl Page {
         }
         self.history.state = None;
         self.url = Some(target.clone());
-        self.moves.push(Move::Fragment { replace, from, to: target });
+        self.moves.push(Move::Fragment { saved: self.position(), replace, from, to: target });
+        self.scroll_to_fragment();
     }
 
     /// `history.pushState` and `replaceState` (HTML §7.2.5 "shared history
@@ -93,7 +152,7 @@ impl Page {
         }
         self.history.state = state.clone();
         self.url = target.clone();
-        self.moves.push(Move::State { replace, url: target, state });
+        self.moves.push(Move::State { saved: self.position(), replace, url: target, state });
         Ok(())
     }
 }

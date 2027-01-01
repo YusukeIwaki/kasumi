@@ -82,6 +82,8 @@ enum Simple {
     /// `:link` / `:any-link`
     Link,
     Checked,
+    Required(bool),
+    Valid(bool),
     Disabled,
     Enabled,
     /// Valid selectors that match nothing here: `:hover`, `:active`, `:visited`.
@@ -364,6 +366,8 @@ impl Simple {
             Simple::Checked => {
                 element.is_checked() || (element.name == "option" && element.is_selected())
             }
+            Simple::Required(required) => crate::js::form::required(element) == Some(*required),
+            Simple::Valid(valid) => crate::js::form::matches_validity(document, node, *valid),
             Simple::Disabled => element.attribute("disabled").is_some(),
             Simple::Enabled => {
                 matches!(
@@ -576,6 +580,10 @@ impl Parser {
             "root" => Some(Simple::Root),
             "link" | "any-link" => Some(Simple::Link),
             "checked" => Some(Simple::Checked),
+            "required" => Some(Simple::Required(true)),
+            "optional" => Some(Simple::Required(false)),
+            "valid" => Some(Simple::Valid(true)),
+            "invalid" => Some(Simple::Valid(false)),
             "disabled" => Some(Simple::Disabled),
             "enabled" => Some(Simple::Enabled),
             "has" => {

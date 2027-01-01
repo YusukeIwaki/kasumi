@@ -1,0 +1,9 @@
+<!doctype html>
+<title>Scroll</title>
+<style>body { margin: 0 } div { height: 1400px }</style>
+<a style="position:fixed" href="#target" id="jump">Jump</a>
+<div></div><div id="target">Target</div>
+<script>
+window.log = [];
+addEventListener("scroll", () => log.push("scroll " + scrollY));
+</script>

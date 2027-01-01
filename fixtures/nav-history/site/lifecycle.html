@@ -1,0 +1,13 @@
+<!doctype html>
+<title>Lifecycle</title>
+<script>
+window.log = JSON.parse(sessionStorage.events || "[]");
+sessionStorage.removeItem("events");
+for (const type of ["load", "pageshow", "beforeunload", "pagehide", "visibilitychange"]) {
+  addEventListener(type, event => {
+    const entry = [type, event.persisted, document.visibilityState, document.hidden].join(":");
+    if (type === "load" || type === "pageshow") log.push(entry);
+    else sessionStorage.events = JSON.stringify([...JSON.parse(sessionStorage.events || "[]"), entry]);
+  });
+}
+</script>

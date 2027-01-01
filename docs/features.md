@@ -69,7 +69,7 @@ kasumi は、AI エージェントが大量のページを同時に読んで操�
 | --- | --- | --- |
 | 1. 開ける | 普通のサイトが、壊れずに最後まで読み込まれる。ここが無いと何も始まらない | #20(ES modules)、#22、#28、#129(Shadow DOM)、#148、#128、#124、#50、#96、#101 ❓、#102 ❓、#123 ❓、#140 ❓、#141 ❓、#147 ❓ |
 | 2. 読める | エージェントが、少ないトークンで正しくページを読める | #191・#192・#193・#194(スナップショットの残り)、#196、#177(落ち着くまで待つ)、#53、#180 ❓(本文の取り出し)、#85 ❓、#86、#54、#109 |
-| 3. 操作できる | エージェントが、利用者と同じことを ref でできる | #176(ref で操作)、#149(`select`)、#60(ホバー)、#144(`dialog` など)、#132 ❓(トランジションの完了)、#145、#142、#150、#154、#156、#159、#160、#174、#67、#136、#152 ❓、#153 ❓、#170、#171、#172、#40、#41 |
+| 3. 操作できる | エージェントが、利用者と同じことを ref でできる | #176(ref で操作)、#149(`select`)、#60(ホバー)、#144(`dialog` など)、#132 ❓(トランジションの完了)、#145、#150、#154、#159、#160、#67、#136、#152 ❓、#153 ❓、#170、#171、#172、#40、#41 |
 | 4. 多数を、状態を持って | 300 コンテキストを別々のログインで、止まらずに動かす | #157(ユーザーコンテキスト)、#169、#125(HTTP キャッシュ)、#52、#69、#35、#126、#31、#32 |
 | 5. つなぐ | BiDi 以外の入口と、組み込み | #178(MCP)、#181 ❓(WebMCP)、#33、#3 ❓、#168 ❓ |
 | 6. 見た目 | スクリーンショットを撮られたときの絵を Chromium に近づける。スナップショットには現れないので後回し | #179 ❓(見られるまで読み込まない)、#15(画像)、#137、#138、#133 ❓、#131、#130、#135、#108、#173、#182、#65 ❓、#97、#64、#161 ❓ |
@@ -90,7 +90,7 @@ kasumi が本当に作りたい部分。どの行もエンジンの機能とし�
 | --- | --- | --- |
 | Chromium と同じアクセシビリティツリー(土台) | ✅ | 「6. アクセシビリティツリー」。`kasumi:accessibility.getTree` |
 | ツリーのロールと名前で要素を探す | ✅ | `browsingContext.locateNodes` の `accessibility` |
-| ref を振って削いだスナップショット | 🟡 | `kasumi:agent.snapshot`。Playwright の ARIA スナップショット(AI モード)と同じ形で、149 ページ中 132 ページが Playwright と一致。残り: 読み込んでいない画像の箱 #191、SVG と MathML の箱 #192、表の CSS などの箱 #193、iframe の中身 #194 |
+| ref を振って削いだスナップショット | 🟡 | `kasumi:agent.snapshot`。Playwright の ARIA スナップショット(AI モード)と同じ形で、150 ページ中 133 ページが Playwright と一致。残り: 読み込んでいない画像の箱 #191、SVG と MathML の箱 #192、表の CSS などの箱 #193、iframe の中身 #194 |
 | ref で操作する(クリック、入力、選択、ホバー) | ⬜ | #176 |
 | 操作のあと、落ち着くまで待って、変わったところを返す | ⬜ | #177。今は BiDi の `load` まで。`network.*` のイベントは #53 |
 | 本文をテキスト / Markdown で取り出す | ❓ | #180 |
@@ -249,7 +249,7 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | `MutationObserver` | ✅ | 読み込み中にパーサが追加したノードも通知する |
 | `IntersectionObserver`、`ResizeObserver` | ✅ | 監視対象の交差とサイズの変化を通知する |
 | レイアウトの参照(`getBoundingClientRect`、`offset*`、`getComputedStyle`) | ✅ | `getComputedStyle` は算出しているプロパティだけ。`innerText` は表示に応じた空白と改行を返す |
-| フォームの API(`value`、`checked`、`select` の状態、`FormData`、`requestSubmit`) | 🟡 | 検証(`checkValidity`、`required` による送信の中止。#142) |
+| フォームの API(`value`、`checked`、`select` の状態、`FormData`、`requestSubmit`) | ✅ | `validity`、`checkValidity` / `reportValidity`、`setCustomValidity`、送信前の検証と `invalid` イベント。`:valid` / `:invalid` / `:required` / `:optional` にも対応 |
 | `fetch`(CORS、ストリーミング)、`Headers` / `Request` / `Response`、`AbortController` | ✅ | |
 | `XMLHttpRequest` | 🟡 | 同期と `responseXML` は無い |
 | Streams | 🟡 | 読む側だけ。書く側と変換は #96 |
@@ -296,10 +296,10 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | リンク、`location` への代入、`location.replace` | ✅ | |
 | フォームの送信(GET / POST、3 つの符号化、`formaction` など) | 🟡 | ファイル、送信前の検証、`target` は無い |
 | セッション履歴(`pushState` / `replaceState`、`popstate`、`hashchange`、戻る・進む・再読み込み) | ✅ | 戻る・進むは取り直す(bfcache は持たない) |
-| フラグメントへの移動、`:target` | 🟡 | その位置へのスクロールと、履歴の移動でのスクロール位置の復元(#174) |
+| フラグメントへの移動、`:target` | ✅ | 初回の表示・リンク・`location.hash` で対象へスクロール。戻る・進むときは履歴ごとの `history.scrollRestoration` に従う |
 | `target="_blank"`、`window.open` | ⬜ | #154。新しいコンテキストを作って `contextCreated` を送る |
 | `<meta http-equiv="refresh">` | ✅ | 読み込み後、指定秒数で再読み込みまたは別 URL へ遷移 |
-| `pageshow` / `pagehide` / `beforeunload` | ⬜ | #156 |
+| `pageshow` / `pagehide` / `beforeunload` / `visibilitychange` | ✅ | 文書を入れ替えるときに通知。`persisted` は常に false |
 | Navigation API(`window.navigation`) | ➖ | 機能を確かめてから使われる(原則 6) |
 | bfcache、プリレンダリング、Speculation Rules | ➖ | |
 

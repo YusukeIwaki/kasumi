@@ -1,0 +1,35 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Constraint validation</title>
+<form id="signup">
+  <label>Email <input id="mail" type="email" required></label>
+  <label>Code <input id="code" pattern="[A-Z]+" value="123"></label>
+  <label>Amount <input id="amount" type="number" min="2" max="10" value="1"></label>
+  <label>Accept <input id="accept" type="checkbox" required></label>
+  <label>Skipped <input id="skip" disabled required></label>
+</form>
+<ul id="results"></ul>
+<script>
+const log = (...values) => {
+  const item = document.createElement("li");
+  item.textContent = values.join(" ");
+  results.appendChild(item);
+};
+const events = [];
+signup.addEventListener("invalid", e => events.push(e.target.id), true);
+const state = mail.validity;
+log("required", state.valueMissing, mail.matches(":required"), code.matches(":optional"), skip.willValidate);
+log("checks", code.validity.patternMismatch, amount.validity.rangeUnderflow, accept.validity.valueMissing);
+log("form", signup.checkValidity(), signup.matches(":invalid"), events.join(","));
+mail.value = "bad";
+log("email", state.typeMismatch, mail.matches(":invalid"));
+mail.value = "me@example.org";
+code.value = "OK";
+amount.value = "6";
+accept.checked = true;
+log("fixed", state.valid, signup.reportValidity(), signup.matches(":valid"));
+mail.setCustomValidity("Taken");
+log("custom", mail.validationMessage, state.customError, mail.checkValidity());
+mail.setCustomValidity("");
+log("clear", mail.reportValidity(), mail.matches(":valid"));
+</script>
