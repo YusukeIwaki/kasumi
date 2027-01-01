@@ -1,0 +1,25 @@
+- generic [active] [ref=e1]:
+  - heading "Style sheets from script" [level=1] [ref=e2]
+  - paragraph [ref=e4]: Shown
+  - paragraph [ref=e5]: Styled by a sheet made by script
+  - paragraph [ref=e6]: Styled by an adopted sheet
+  - list [ref=e7]:
+    - listitem [ref=e8]: "typeof: [\"function\",\"function\",\"function\",\"function\",\"function\"]"
+    - listitem [ref=e9]: "sheets: [1,true,true,true,\"authored\",null,\"text/css\",false,null,\"\",null,\"[object CSSStyleSheet]\",\"[object StyleSheetList]\"]"
+    - listitem [ref=e10]: "rules: [2,true,true,true,1,\".box\",true,null,\"200px\",\"[object CSSRuleList]\"]"
+    - listitem [ref=e11]: "media rule: [true,4,\"(min-width: 100px)\",\"(min-width: 100px)\",1,\".wide\",true]"
+    - listitem [ref=e12]: "insert: [0,3,4,\".hidden\",\".hidden { display: none; }\",\".box { height: 60px; }\"]"
+    - listitem [ref=e13]: "declarations: [\"60px\",\"60px\",1,\"height\",\"height: 60px;\"]"
+    - listitem [ref=e14]: "changed: [\".box { height: 80px; margin-left: 20px; }\",\"\",\"20px\"]"
+    - listitem [ref=e15]: "selector: div.box { height: 80px; margin-left: 20px; }"
+    - listitem [ref=e16]: "not a rule: SyntaxError"
+    - listitem [ref=e17]: "beyond the end: IndexSizeError"
+    - listitem [ref=e18]: "delete: [\".shown\",null,4,\".box\"]"
+    - listitem [ref=e19]: "delete beyond the end: IndexSizeError"
+    - listitem [ref=e20]: "text is as written: false"
+    - listitem [ref=e21]: "not in the document: null"
+    - listitem [ref=e22]: "made: [1,\"\",2,true,true]"
+    - listitem [ref=e23]: "constructed: [2,null,0,\"0px\"]"
+    - listitem [ref=e24]: "adopted: [1,true,2]"
+    - listitem [ref=e25]: "disabled: [\"none\",true,\"block\"]"
+    - listitem [ref=e26]: "computed: [\"80px\",\"20px\",\"none\",\"40px\",\"700\",\"80px\"]"

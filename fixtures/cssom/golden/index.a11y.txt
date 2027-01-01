@@ -1,0 +1,67 @@
+RootWebArea "Style sheets from script" focused
+  heading "Style sheets from script" level=1
+    StaticText "Style sheets from script"
+  paragraph
+    StaticText "Shown"
+  paragraph
+    StaticText "Styled by a sheet made by script"
+  paragraph
+    StaticText "Styled by an adopted sheet"
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "typeof: [\"function\",\"function\",\"function\",\"function\",\"function\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "sheets: [1,true,true,true,\"authored\",null,\"text/css\",false,null,\"\",null,\"[object CSSStyleSheet]\",\"[object StyleSheetList]\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "rules: [2,true,true,true,1,\".box\",true,null,\"200px\",\"[object CSSRuleList]\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "media rule: [true,4,\"(min-width: 100px)\",\"(min-width: 100px)\",1,\".wide\",true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "insert: [0,3,4,\".hidden\",\".hidden { display: none; }\",\".box { height: 60px; }\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "declarations: [\"60px\",\"60px\",1,\"height\",\"height: 60px;\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "changed: [\".box { height: 80px; margin-left: 20px; }\",\"\",\"20px\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "selector: div.box { height: 80px; margin-left: 20px; }"
+    listitem level=1
+      ListMarker "• "
+      StaticText "not a rule: SyntaxError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "beyond the end: IndexSizeError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "delete: [\".shown\",null,4,\".box\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "delete beyond the end: IndexSizeError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "text is as written: false"
+    listitem level=1
+      ListMarker "• "
+      StaticText "not in the document: null"
+    listitem level=1
+      ListMarker "• "
+      StaticText "made: [1,\"\",2,true,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "constructed: [2,null,0,\"0px\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "adopted: [1,true,2]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "disabled: [\"none\",true,\"block\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "computed: [\"80px\",\"20px\",\"none\",\"40px\",\"700\",\"80px\"]"

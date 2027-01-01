@@ -1,0 +1,8 @@
+- list [ref=e2]:
+  - listitem [ref=e3]: "identity: [true,true,0,false]"
+  - listitem [ref=e4]: "supported: allow-downloads allow-forms allow-modals allow-orientation-lock allow-pointer-lock allow-popups allow-popups-to-escape-sandbox allow-presentation allow-same-origin allow-scripts allow-storage-access-by-user-activation allow-top-navigation allow-top-navigation-by-user-activation"
+  - listitem [ref=e5]: "case: true"
+  - listitem [ref=e6]: "add: [\"allow-scripts allow-forms\",2,true]"
+  - listitem [ref=e7]: "attribute: [\"allow-popups\"]"
+  - listitem [ref=e8]: "forward: [\"allow-modals allow-scripts\",\"allow-modals allow-scripts\"]"
+  - listitem [ref=e9]: "remove: allow-scripts"

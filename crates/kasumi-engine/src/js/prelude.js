@@ -1549,6 +1549,7 @@
     }
   };
 
+  const sandboxTokens = new Set("allow-downloads allow-forms allow-modals allow-orientation-lock allow-pointer-lock allow-popups allow-popups-to-escape-sandbox allow-presentation allow-same-origin allow-scripts allow-storage-access-by-user-activation allow-top-navigation allow-top-navigation-by-user-activation".split(" "));
   const htmlElement = (name, properties = []) => {
     const type = { [name]: class extends HTMLElement {} }[name];
     reflect(type, properties);
@@ -1786,8 +1787,10 @@
       item(index) { return this[NODES]()[index >>> 0] ?? null; }
       contains(token) { return this[NODES]().includes(String(token)); }
       supports(token) {
-        if (this[attribute] !== "rel") throw new TypeError("No supported tokens");
         const name = String(token).toLowerCase();
+        // HTML §7.5.1 the sandboxing flags, as Chromium knows them.
+        if (this[attribute] === "sandbox") return sandboxTokens.has(name);
+        if (this[attribute] !== "rel") throw new TypeError("No supported tokens");
         return this[element].localName === "link" ? linkTypes.has(name) : ["noopener", "noreferrer", "opener"].includes(name);
       }
       add(...tokens) {
@@ -1827,6 +1830,440 @@
       get [Symbol.toStringTag]() { return "DOMTokenList"; }
       toString() { return this.value; }
     };
+  };
+
+  // CSSOM: style sheets as objects. The engine styles the document from the
+  // text of its sheets, so a sheet a script has changed is handed back to it
+  // as text (`setSheetRules`), which then takes the place of what the
+  // element says. Rules are parsed here only as far as scripts look at them:
+  // selectors and declarations are kept as they were written, not in the
+  // canonical form browsers serialize them to.
+  let cssom;
+  const makeCssom = () => {
+    const STATE = Symbol("state");
+    const SHEET = Symbol("sheet");
+    const clean = (text) => text.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/\s+/g, " ").trim();
+    // Where the string or comment that starts at `at` ends, or `at` itself.
+    const skip = (text, at) => {
+      const c = text[at];
+      if (c === "/" && text[at + 1] === "*") {
+        const end = text.indexOf("*/", at + 2);
+        return end < 0 ? text.length : end + 2;
+      }
+      if (c !== '"' && c !== "'") return at;
+      let i = at + 1;
+      while (i < text.length && text[i] !== c) i += text[i] === "\\" ? 2 : 1;
+      return i + 1;
+    };
+    // The rules at the top level of `text`: [prelude, body], the body null
+    // for a statement such as `@import`.
+    const split = (text) => {
+      const rules = [];
+      let start = 0;
+      let depth = 0;
+      let open = -1;
+      for (let i = 0; i < text.length; i++) {
+        const after = skip(text, i);
+        if (after !== i) {
+          i = after - 1;
+          continue;
+        }
+        const c = text[i];
+        if (c === "{") {
+          if (depth++ === 0) open = i;
+        } else if (c === "}") {
+          if (depth > 0 && --depth === 0) rules.push([clean(text.slice(start, open)), text.slice(open + 1, i)]);
+          if (depth === 0) start = i + 1;
+        } else if (c === ";" && depth === 0) {
+          const statement = clean(text.slice(start, i));
+          if (statement.startsWith("@")) rules.push([statement, null]);
+          start = i + 1;
+        }
+      }
+      // CSS Syntax §5.4.8: the end of the input closes what is open.
+      if (depth > 0) rules.push([clean(text.slice(start, open)), text.slice(open + 1)]);
+      return rules;
+    };
+    // The declarations of a block, by property name.
+    const declarationsOf = (body) => {
+      const declarations = new Map();
+      let start = 0;
+      let depth = 0;
+      const add = (part) => {
+        const colon = part.indexOf(":");
+        if (colon > 0) declarations.set(clean(part.slice(0, colon)).toLowerCase(), clean(part.slice(colon + 1)));
+      };
+      for (let i = 0; i < body.length; i++) {
+        const after = skip(body, i);
+        if (after !== i) {
+          i = after - 1;
+          continue;
+        }
+        if ("([{".includes(body[i])) depth++;
+        else if (")]}".includes(body[i])) depth--;
+        else if (body[i] === ";" && depth === 0) {
+          add(body.slice(start, i));
+          start = i + 1;
+        }
+      }
+      add(body.slice(start));
+      return declarations;
+    };
+    const serialize = (declarations) => [...declarations].map(([name, value]) => `${name}: ${value};`).join(" ");
+    // CSSOM §6.6.1 CSSStyleDeclaration over the declarations `read` gives; `write` keeps a changed set.
+    const block = (read, write) => {
+      const important = /\s*!\s*important$/i;
+      const api = {
+        getPropertyValue: (name) => (read().get(String(name).toLowerCase()) ?? "").replace(important, ""),
+        getPropertyPriority: (name) => (important.test(read().get(String(name).toLowerCase()) ?? "") ? "important" : ""),
+        setProperty(name, value, priority) {
+          const declarations = read();
+          if (value == null || value === "") declarations.delete(String(name).toLowerCase());
+          else declarations.set(String(name).toLowerCase(), priority ? `${value} !${priority}` : String(value));
+          write(declarations);
+        },
+        removeProperty(name) {
+          const old = api.getPropertyValue(name);
+          api.setProperty(name, "");
+          return old;
+        },
+        item: (index) => [...read().keys()][index] ?? "",
+      };
+      return new Proxy(api, {
+        get(target, key) {
+          if (key === Symbol.toStringTag) return "CSSStyleDeclaration";
+          if (typeof key === "symbol" || key in target) return target[key];
+          if (key === "cssText") return serialize(read());
+          if (key === "length") return read().size;
+          if (/^\d+$/.test(key)) return [...read().keys()][key];
+          return target.getPropertyValue(camelToKebab(key));
+        },
+        set(target, key, value) {
+          if (key === "cssText") write(declarationsOf(String(value)));
+          else target.setProperty(camelToKebab(key), value);
+          return true;
+        },
+      });
+    };
+
+    class CSSRule {
+      constructor(key, state) {
+        if (key !== KEY) throw new TypeError("Illegal constructor");
+        // parent: the sheet or the rule this one is in.
+        this[STATE] = state;
+      }
+      get parentStyleSheet() {
+        let { parent } = this[STATE];
+        while (parent instanceof CSSRule) ({ parent } = parent[STATE]);
+        return parent;
+      }
+      get parentRule() {
+        const { parent } = this[STATE];
+        return parent instanceof CSSRule ? parent : null;
+      }
+      // A rule that is kept as it was written (`@font-face`, `@keyframes`, ...).
+      get type() {
+        return { "@import": 3, "@font-face": 5, "@page": 6, "@keyframes": 7, "@namespace": 10 }[this[STATE].prelude.split(" ")[0]] ?? 0;
+      }
+      get cssText() {
+        const { prelude, body } = this[STATE];
+        return body === null ? `${prelude};` : `${prelude} { ${clean(body)} }`;
+      }
+      set cssText(_) {}
+      get [Symbol.toStringTag]() {
+        return this.constructor.name;
+      }
+    }
+    Object.assign(CSSRule, { STYLE_RULE: 1, CHARSET_RULE: 2, IMPORT_RULE: 3, MEDIA_RULE: 4, FONT_FACE_RULE: 5, PAGE_RULE: 6, KEYFRAMES_RULE: 7, KEYFRAME_RULE: 8, NAMESPACE_RULE: 10, SUPPORTS_RULE: 12 });
+    class CSSStyleRule extends CSSRule {
+      get type() {
+        return 1;
+      }
+      get selectorText() {
+        return this[STATE].prelude;
+      }
+      set selectorText(value) {
+        this[STATE].prelude = clean(String(value));
+        sync(this.parentStyleSheet);
+      }
+      get style() {
+        const state = this[STATE];
+        return (state.style ??= block(
+          () => (state.declarations ??= declarationsOf(state.body)),
+          (declarations) => {
+            state.declarations = declarations;
+            sync(this.parentStyleSheet);
+          },
+        ));
+      }
+      set style(value) {
+        this.style.cssText = value;
+      }
+      get cssText() {
+        const { prelude, body, declarations } = this[STATE];
+        const inside = serialize(declarations ?? declarationsOf(body));
+        return `${prelude} { ${inside === "" ? "" : `${inside} `}}`;
+      }
+    }
+    // CSSOM §6.4.2 insert a CSS rule, §6.4.3 remove a CSS rule.
+    const insert = (parent, rules, text, index, interfaceName) => {
+      const parts = split(String(text));
+      const rule = parts.length === 1 ? make(parent, parts[0]) : null;
+      if (!rule) throw new DOMException(`Failed to execute 'insertRule' on '${interfaceName}': Failed to parse the rule '${text}'.`, "SyntaxError");
+      index >>>= 0;
+      if (index > rules.length) throw new DOMException(`Failed to execute 'insertRule' on '${interfaceName}': The index provided (${index}) is larger than the maximum index (${rules.length}).`, "IndexSizeError");
+      rules.splice(index, 0, rule);
+      return index;
+    };
+    const remove = (rules, index, interfaceName) => {
+      index >>>= 0;
+      if (index >= rules.length) throw new DOMException(`Failed to execute 'deleteRule' on '${interfaceName}': The index provided (${index}) is larger than the maximum index (${rules.length - 1}).`, "IndexSizeError");
+      rules.splice(index, 1)[0][STATE].parent = null;
+    };
+    class CSSRuleList {
+      constructor(key, rules) {
+        if (key !== KEY) throw new TypeError("Illegal constructor");
+        this[STATE] = rules;
+      }
+      get length() {
+        return this[STATE]().length;
+      }
+      item(index) {
+        return this[STATE]()[index >>> 0] ?? null;
+      }
+      *[Symbol.iterator]() {
+        yield* this[STATE]();
+      }
+      get [Symbol.toStringTag]() {
+        return "CSSRuleList";
+      }
+    }
+    // A list that answers to `list[0]`: `items` gives what is in it now.
+    const indexed = (list, items) =>
+      new Proxy(list, {
+        get(target, key) {
+          if (typeof key === "string" && /^\d+$/.test(key)) return items()[key];
+          const value = Reflect.get(target, key, target);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+        has: (target, key) => key in target || (typeof key === "string" && /^\d+$/.test(key) && Number(key) < items().length),
+      });
+    const ruleList = (rules) => indexed(new CSSRuleList(KEY, rules), rules);
+    class CSSGroupingRule extends CSSRule {
+      get type() {
+        return 0;
+      }
+      get cssRules() {
+        const state = this[STATE];
+        return (state.list ??= ruleList(() => state.rules));
+      }
+      insertRule(text, index = 0) {
+        index = insert(this, this[STATE].rules, text, index, this.constructor.name);
+        sync(this.parentStyleSheet);
+        return index;
+      }
+      deleteRule(index) {
+        remove(this[STATE].rules, index, this.constructor.name);
+        sync(this.parentStyleSheet);
+      }
+      get cssText() {
+        const { prelude, rules } = this[STATE];
+        return `${prelude} {\n${rules.map((rule) => `  ${rule.cssText}\n`).join("")}}`;
+      }
+    }
+    class CSSConditionRule extends CSSGroupingRule {
+      get conditionText() {
+        return this[STATE].prelude.replace(/^@[\w-]+\s*/, "");
+      }
+    }
+    const mediaList = (text) => ({
+      mediaText: text,
+      length: text === "" ? 0 : text.split(",").length,
+      item: (index) => text.split(",")[index]?.trim() ?? null,
+      get [Symbol.toStringTag]() {
+        return "MediaList";
+      },
+    });
+    class CSSMediaRule extends CSSConditionRule {
+      get type() {
+        return 4;
+      }
+      get media() {
+        return mediaList(this.conditionText);
+      }
+    }
+    class CSSSupportsRule extends CSSConditionRule {
+      get type() {
+        return 12;
+      }
+    }
+    // The rule [prelude, body] says, in `parent`: null if it is none.
+    const make = (parent, [prelude, body]) => {
+      if (prelude === "") return null;
+      if (!prelude.startsWith("@")) return body === null ? null : new CSSStyleRule(KEY, { parent, prelude, body });
+      const name = /^@([\w-]+)/.exec(prelude)?.[1].toLowerCase();
+      const Grouping = { media: CSSMediaRule, supports: CSSSupportsRule, layer: CSSGroupingRule, container: CSSConditionRule, scope: CSSGroupingRule, "starting-style": CSSGroupingRule }[name];
+      if (!Grouping || body === null) return new CSSRule(KEY, { parent, prelude, body });
+      const rule = new Grouping(KEY, { parent, prelude, body });
+      rule[STATE].rules = split(body).map((part) => make(rule, part)).filter(Boolean);
+      return rule;
+    };
+
+    class StyleSheet {
+      constructor(key) {
+        if (key !== KEY) throw new TypeError("Illegal constructor");
+      }
+    }
+    class CSSStyleSheet extends StyleSheet {
+      constructor(options, made) {
+        super(KEY);
+        // owner: the element of the sheet. text: what the rules are parsed from.
+        this[STATE] = options === KEY ? { ...made, disabled: false, rules: null } : { owner: null, text: "", href: null, constructed: true, media: String(options?.media ?? ""), disabled: Boolean(options?.disabled), rules: null };
+      }
+      get ownerNode() {
+        return this[STATE].owner;
+      }
+      get ownerRule() {
+        return null;
+      }
+      get parentStyleSheet() {
+        return null;
+      }
+      get href() {
+        return this[STATE].href;
+      }
+      get type() {
+        return "text/css";
+      }
+      get title() {
+        return this[STATE].owner?.getAttribute("title") || null;
+      }
+      get media() {
+        return mediaList(this[STATE].owner?.getAttribute("media") ?? this[STATE].media ?? "");
+      }
+      get disabled() {
+        return this[STATE].disabled;
+      }
+      set disabled(value) {
+        this[STATE].disabled = Boolean(value);
+        sync(this);
+      }
+      get cssRules() {
+        return (this[STATE].list ??= ruleList(() => rulesOf(this)));
+      }
+      get rules() {
+        return this.cssRules;
+      }
+      insertRule(text, index = 0) {
+        index = insert(this, rulesOf(this), text, index, "CSSStyleSheet");
+        sync(this);
+        return index;
+      }
+      deleteRule(index) {
+        remove(rulesOf(this), index, "CSSStyleSheet");
+        sync(this);
+      }
+      addRule(selector, style, index) {
+        this.insertRule(`${selector} { ${style ?? ""} }`, index ?? rulesOf(this).length);
+        return -1;
+      }
+      removeRule(index = 0) {
+        this.deleteRule(index);
+      }
+      replaceSync(text) {
+        if (!this[STATE].constructed) throw new DOMException("Failed to execute 'replaceSync' on 'CSSStyleSheet': Can't call replaceSync on non-constructed CSSStyleSheets.", "NotAllowedError");
+        this[STATE].rules = split(String(text)).map((part) => make(this, part)).filter(Boolean);
+        sync(this);
+      }
+      replace(text) {
+        try {
+          this.replaceSync(text);
+          return Promise.resolve(this);
+        } catch (error) {
+          return Promise.reject(error);
+        }
+      }
+      get [Symbol.toStringTag]() {
+        return "CSSStyleSheet";
+      }
+    }
+    const rulesOf = (sheet) => (sheet[STATE].rules ??= split(sheet[STATE].text).map((part) => make(sheet, part)).filter(Boolean));
+    const textOf = (sheet) => (sheet[STATE].disabled ? "" : rulesOf(sheet).map((rule) => rule.cssText).join("\n"));
+    // The sheets the document has adopted (CSSOM §6.2 adoptedStyleSheets).
+    const adoptedSheets = [];
+    // Tells the engine what the rules of a sheet are now.
+    const sync = (sheet) => {
+      if (!sheet) return;
+      const { owner } = sheet[STATE];
+      if (owner) call("setSheetRules", owner[ID], textOf(sheet));
+      else if (adoptedSheets.includes(sheet)) call("adoptSheets", adoptedSheets.map(textOf).join("\n"));
+    };
+    const adopt = (sheets) => {
+      for (const sheet of sheets) {
+        if (!(sheet instanceof CSSStyleSheet)) throw new TypeError("Failed to set the 'adoptedStyleSheets' property on 'Document': Failed to convert value to 'CSSStyleSheet'.");
+        if (!sheet[STATE].constructed) throw new DOMException("Failed to set the 'adoptedStyleSheets' property on 'Document': Can't adopt non-constructed stylesheets.", "NotAllowedError");
+      }
+      adoptedSheets.splice(0, adoptedSheets.length, ...sheets);
+      call("adoptSheets", adoptedSheets.map(textOf).join("\n"));
+    };
+    // The list scripts see: changing it adopts what is then in it.
+    const adopted = new Proxy(adoptedSheets, {
+      set(target, key, value) {
+        target[key] = value;
+        if (key !== "length" || value < target.length) adopt([...target]);
+        return true;
+      },
+      deleteProperty(target, key) {
+        delete target[key];
+        return true;
+      },
+    });
+    // CSSOM §6.3: the sheet of a style or link element that is in the document.
+    const sheetOf = (element) => {
+      if (!element.isConnected) return null;
+      let sheet = element[SHEET];
+      if (element.localName === "style") {
+        const text = element.textContent;
+        // A style element whose text has changed starts over with a new sheet.
+        if (!sheet || sheet[STATE].text !== text) {
+          if (sheet) call("setSheetRules", element[ID], null);
+          sheet = element[SHEET] = new CSSStyleSheet(KEY, { owner: element, text, href: null });
+        }
+        return sheet;
+      }
+      const linked = call("linkedSheet", element[ID]);
+      if (linked === null) return null;
+      const href = linked.slice(0, linked.indexOf("\n"));
+      if (!sheet || sheet[STATE].href !== href) sheet = element[SHEET] = new CSSStyleSheet(KEY, { owner: element, text: linked.slice(href.length + 1), href });
+      return sheet;
+    };
+    const sheets = () => {
+      const found = [];
+      for (const element of document.querySelectorAll("style, link")) {
+        const sheet = sheetOf(element);
+        if (sheet) found.push(sheet);
+      }
+      return found;
+    };
+    class StyleSheetList {
+      constructor(key) {
+        if (key !== KEY) throw new TypeError("Illegal constructor");
+      }
+      get length() {
+        return sheets().length;
+      }
+      item(index) {
+        return sheets()[index >>> 0] ?? null;
+      }
+      *[Symbol.iterator]() {
+        yield* sheets();
+      }
+      get [Symbol.toStringTag]() {
+        return "StyleSheetList";
+      }
+    }
+    const styleSheets = indexed(new StyleSheetList(KEY), sheets);
+    return { StyleSheet, CSSStyleSheet, StyleSheetList, CSSRuleList, CSSRule, CSSStyleRule, CSSGroupingRule, CSSConditionRule, CSSMediaRule, CSSSupportsRule, styleSheets, adopted, adopt, sheetOf };
   };
 
   // DOM §4.9.2 Attr and NamedNodeMap: views of the attributes the engine
@@ -2405,6 +2842,13 @@
         // document of this origin (docs/engine.md, "iframe").
         Object.defineProperties(type.prototype, {
           contentWindow: { configurable: true, enumerable: true, get() { return call("frameWindow", this[ID]); } },
+          // What the tokens forbid is not enforced: the document inside runs as any other.
+          sandbox: {
+            configurable: true,
+            enumerable: true,
+            get() { return kept(this, "sandbox", () => new (interfaceOf("DOMTokenList"))(KEY, this, "sandbox")); },
+            set(value) { this.sandbox.value = value; },
+          },
           contentDocument: { configurable: true, enumerable: true, get() { return call("frameWindow", this[ID])?.document ?? null; } },
         });
         return type;
@@ -2438,12 +2882,29 @@
         });
         return type;
       }
-      case "HTMLLinkElement":
-        return htmlElement(name, [["href", "url"], ["rel"], ["media"], ["type"]]);
+      case "HTMLLinkElement": {
+        const type = htmlElement(name, [["href", "url"], ["rel"], ["media"], ["type"]]);
+        Object.defineProperty(type.prototype, "sheet", { configurable: true, enumerable: true, get() { return (cssom ??= makeCssom()).sheetOf(this); } });
+        return type;
+      }
       case "HTMLScriptElement":
         return htmlElement(name, [["src", "url"], ["type"], ["async", "boolean"], ["defer", "boolean"]]);
-      case "HTMLStyleElement":
-        return htmlElement(name, [["media"], ["type"]]);
+      case "HTMLStyleElement": {
+        const type = htmlElement(name, [["media"], ["type"]]);
+        Object.defineProperty(type.prototype, "sheet", { configurable: true, enumerable: true, get() { return (cssom ??= makeCssom()).sheetOf(this); } });
+        return type;
+      }
+      case "StyleSheet":
+      case "CSSStyleSheet":
+      case "StyleSheetList":
+      case "CSSRuleList":
+      case "CSSRule":
+      case "CSSStyleRule":
+      case "CSSGroupingRule":
+      case "CSSConditionRule":
+      case "CSSMediaRule":
+      case "CSSSupportsRule":
+        return (cssom ??= makeCssom())[name];
       case "HTMLFormElement": {
         const type = htmlElement(name, [["action", "url"], ["rel"], ["method"], ["name"], ["noValidate", "boolean"], ["target"], ["enctype"]]);
         Object.defineProperties(type.prototype, {
@@ -2681,6 +3142,16 @@
     "MessagePort",
     "MessageEvent",
     "Worker",
+    "StyleSheet",
+    "CSSStyleSheet",
+    "StyleSheetList",
+    "CSSRuleList",
+    "CSSRule",
+    "CSSStyleRule",
+    "CSSGroupingRule",
+    "CSSConditionRule",
+    "CSSMediaRule",
+    "CSSSupportsRule",
     "Attr",
     "NamedNodeMap",
     "DOMTokenList",
@@ -2859,6 +3330,16 @@
     }
     get documentURI() {
       return this.URL;
+    }
+    // CSSOM §6.2: the sheets of the document's style and link elements.
+    get styleSheets() {
+      return (cssom ??= makeCssom()).styleSheets;
+    }
+    get adoptedStyleSheets() {
+      return (cssom ??= makeCssom()).adopted;
+    }
+    set adoptedStyleSheets(sheets) {
+      (cssom ??= makeCssom()).adopt([...sheets]);
     }
     // DOM §4.5: quirks mode, which a document without a doctype is in.
     get compatMode() {

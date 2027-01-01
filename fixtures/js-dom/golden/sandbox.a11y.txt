@@ -1,0 +1,23 @@
+RootWebArea "Sandbox tokens" focused
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "identity: [true,true,0,false]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "supported: allow-downloads allow-forms allow-modals allow-orientation-lock allow-pointer-lock allow-popups allow-popups-to-escape-sandbox allow-presentation allow-same-origin allow-scripts allow-storage-access-by-user-activation allow-top-navigation allow-top-navigation-by-user-activation"
+    listitem level=1
+      ListMarker "• "
+      StaticText "case: true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "add: [\"allow-scripts allow-forms\",2,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "attribute: [\"allow-popups\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "forward: [\"allow-modals allow-scripts\",\"allow-modals allow-scripts\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "remove: allow-scripts"

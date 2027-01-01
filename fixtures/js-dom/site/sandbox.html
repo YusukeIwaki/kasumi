@@ -1,0 +1,20 @@
+<!doctype html>
+<title>Sandbox tokens</title>
+<ul id="log"></ul>
+<script src="/log.js"></script>
+<script>
+const frame = document.createElement("iframe");
+const list = frame.sandbox;
+log("identity", [list instanceof DOMTokenList, list === frame.sandbox, list.length, frame.hasAttribute("sandbox")]);
+const candidates = "allow-downloads allow-forms allow-modals allow-orientation-lock allow-pointer-lock allow-popups allow-popups-to-escape-sandbox allow-presentation allow-same-origin allow-scripts allow-storage-access-by-user-activation allow-top-navigation allow-top-navigation-by-user-activation allow-top-navigation-to-custom-protocols allow-everything allow scripts".split(" ");
+log("supported", candidates.filter((token) => list.supports(token)).join(" "));
+log("case", list.supports("ALLOW-SCRIPTS"));
+list.add("allow-scripts", "allow-forms");
+log("add", [frame.getAttribute("sandbox"), list.length, list.contains("allow-forms")]);
+frame.setAttribute("sandbox", "allow-popups");
+log("attribute", [...list]);
+frame.sandbox = "allow-modals allow-scripts";
+log("forward", [list.value, frame.getAttribute("sandbox")]);
+list.remove("allow-modals");
+log("remove", String(list));
+</script>

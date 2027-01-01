@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Style sheets from script</title>
+<style id="authored">
+.box { width: 200px; height: 40px; background: #36c; }
+@media (min-width: 100px) { .wide { color: #060; } }
+</style>
+</head>
+<body>
+<h1>Style sheets from script</h1>
+<div class="box"></div>
+<p class="hidden">Hidden by an inserted rule</p>
+<p class="shown wide">Shown</p>
+<p class="late">Styled by a sheet made by script</p>
+<p class="adopted">Styled by an adopted sheet</p>
+<ul id="log"></ul>
+<script>
+function log(label, value) {
+  const item = document.createElement("li");
+  item.textContent = `${label}: ${typeof value === "string" ? value : JSON.stringify(value)}`;
+  document.getElementById("log").appendChild(item);
+}
+function attempt(label, action) {
+  try {
+    log(label, action());
+  } catch (error) {
+    log(label, error.name);
+  }
+}
+const one = (selector) => document.querySelector(selector);
+const authored = document.getElementById("authored").sheet;
+log("typeof", [typeof CSSStyleSheet, typeof CSSRule, typeof CSSStyleRule, typeof CSSMediaRule, typeof StyleSheetList]);
+log("sheets", [document.styleSheets.length, document.styleSheets[0] === authored, document.styleSheets.item(0) === authored,
+  authored instanceof CSSStyleSheet, authored.ownerNode.id, authored.href, authored.type, authored.disabled, authored.title,
+  authored.media.mediaText, authored.ownerRule, String(authored), String(document.styleSheets)]);
+const rules = authored.cssRules;
+log("rules", [rules.length, rules === authored.cssRules, authored.rules === rules, rules[0] instanceof CSSStyleRule, rules[0].type,
+  rules[0].selectorText, rules[0].parentStyleSheet === authored, rules[0].parentRule, rules[0].style.width, String(rules)]);
+log("media rule", [rules[1] instanceof CSSMediaRule, rules[1].type, rules[1].conditionText, rules[1].media.mediaText,
+  rules[1].cssRules.length, rules[1].cssRules[0].selectorText, rules[1].cssRules[0].parentRule === rules[1]]);
+
+// Rules added by script apply like the ones that were written.
+log("insert", [authored.insertRule(".hidden { display: none }"), authored.insertRule(".box{height:60px}", authored.cssRules.length),
+  authored.cssRules.length, authored.cssRules[0].selectorText, authored.cssRules[0].cssText, authored.cssRules[3].cssText]);
+const box = authored.cssRules[3];
+log("declarations", [box.style.height, box.style.getPropertyValue("height"), box.style.length, box.style[0], box.style.cssText]);
+box.style.height = "80px";
+box.style.setProperty("margin-left", "20px");
+log("changed", [box.cssText, box.style.removeProperty("nothing"), box.style.marginLeft]);
+box.selectorText = "div.box";
+log("selector", box.cssText);
+attempt("not a rule", () => authored.insertRule("not a rule"));
+attempt("beyond the end", () => authored.insertRule("p { }", 99));
+authored.insertRule(".shown { display: none; }", 1);
+log("delete", [authored.cssRules[1].selectorText, authored.deleteRule(1), authored.cssRules.length, authored.cssRules[1].selectorText]);
+attempt("delete beyond the end", () => authored.deleteRule(99));
+log("text is as written", document.getElementById("authored").textContent.includes("hidden"));
+
+// A style element made by script has a sheet once it is in the document.
+const made = document.createElement("style");
+log("not in the document", made.sheet);
+document.head.appendChild(made);
+made.sheet.insertRule(".late { font-weight: bold; margin-left: 40px; }");
+log("made", [made.sheet.cssRules.length, made.textContent, document.styleSheets.length, made.sheet === made.sheet,
+  document.styleSheets[1] === made.sheet]);
+
+// A sheet that belongs to no element, adopted by the document.
+const constructed = new CSSStyleSheet();
+constructed.replaceSync(".adopted { text-indent: 10px; } .adopted { margin-left: 80px; }");
+log("constructed", [constructed.cssRules.length, constructed.ownerNode, document.adoptedStyleSheets.length,
+  getComputedStyle(one(".adopted")).marginLeft]);
+document.adoptedStyleSheets = [constructed];
+log("adopted", [document.adoptedStyleSheets.length, document.adoptedStyleSheets[0] === constructed, document.styleSheets.length]);
+
+// A sheet that is turned off.
+const off = document.createElement("style");
+off.textContent = ".shown { display: none; }";
+document.head.appendChild(off);
+const during = getComputedStyle(one(".shown")).display;
+off.sheet.disabled = true;
+log("disabled", [during, off.sheet.disabled, getComputedStyle(one(".shown")).display]);
+
+log("computed", [getComputedStyle(one(".box")).height, getComputedStyle(one(".box")).marginLeft, getComputedStyle(one(".hidden")).display,
+  getComputedStyle(one(".late")).marginLeft, getComputedStyle(one(".late")).fontWeight, getComputedStyle(one(".adopted")).marginLeft]);
+</script>
+</body>
+</html>

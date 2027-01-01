@@ -191,6 +191,11 @@ impl Document {
         self.revision
     }
 
+    /// Something outside the tree that the styles depend on has changed.
+    pub fn touch(&mut self) {
+        self.revision = next_revision();
+    }
+
     pub fn node(&self, id: NodeId) -> &Node {
         &self.nodes[id.0]
     }

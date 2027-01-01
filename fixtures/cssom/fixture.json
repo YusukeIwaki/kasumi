@@ -1,0 +1,6 @@
+{
+  "description": "スクリプトからのスタイルシート(CSS-in-JS のライブラリの形): style 要素の sheet に insertRule / deleteRule で規則を足し引きし、規則の style を書き換え、new CSSStyleSheet() を adoptedStyleSheets で当てる。足した規則は、書いてあった規則と同じように効く(隠れる段落、箱の大きさ)。",
+  "pages": [
+    { "name": "index", "path": "/", "a11y": "pass", "image": "pass", "snapshot": "pass" }
+  ]
+}

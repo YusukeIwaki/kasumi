@@ -100,6 +100,12 @@ pub(crate) struct Page {
     /// The inserted `link` elements whose style sheet is on its way, with
     /// the address it was requested at.
     pub awaited_sheets: Vec<(NodeId, String)>,
+    /// The rules of the style sheets scripts have changed (CSSOM
+    /// `insertRule` and the like), as text, by the `style` or `link` element
+    /// of the sheet: they take the place of what the element says.
+    pub sheet_rules: HashMap<NodeId, String>,
+    /// The rules of the sheets the document has adopted (`adoptedStyleSheets`).
+    pub adopted_rules: String,
     /// The windows of the document's iframes that its scripts may reach
     /// (`contentWindow`: those of its origin), by the iframe element.
     pub frame_windows: HashMap<NodeId, JsGlobal>,
@@ -421,7 +427,9 @@ pub(crate) fn author_styles(page: &Page, missing: &mut Vec<Url>) -> Rc<AuthorSty
             continue;
         }
         name.hash(&mut hasher);
-        if name == "style" {
+        if let Some(rules) = page.sheet_rules.get(&node) {
+            rules.hash(&mut hasher);
+        } else if name == "style" {
             for child in &page.document.node(node).children {
                 if let NodeData::Text(text) = &page.document.node(*child).data {
                     text.hash(&mut hasher);
@@ -433,6 +441,7 @@ pub(crate) fn author_styles(page: &Page, missing: &mut Vec<Url>) -> Rc<AuthorSty
         }
         sources.push(node);
     }
+    page.adopted_rules.hash(&mut hasher);
     let key = hasher.finish();
     if let Some((known, styles, lacking)) = &*page.authored.borrow()
         && *known == key
@@ -445,6 +454,10 @@ pub(crate) fn author_styles(page: &Page, missing: &mut Vec<Url>) -> Rc<AuthorSty
     let mut lacking = Vec::new();
     for node in sources {
         let Some(element) = page.document.element(node) else { continue };
+        if let Some(rules) = page.sheet_rules.get(&node) {
+            add_stylesheet(&mut styles, page, &mut lacking, rules, base.as_deref(), 0);
+            continue;
+        }
         match element.name.as_str() {
             "style" => {
                 let text: String = page
@@ -470,6 +483,10 @@ pub(crate) fn author_styles(page: &Page, missing: &mut Vec<Url>) -> Rc<AuthorSty
                 }
             }
         }
+    }
+    // CSSOM §6.2: adopted sheets come after those of the document's elements.
+    if !page.adopted_rules.is_empty() {
+        add_stylesheet(&mut styles, page, &mut lacking, &page.adopted_rules, base.as_deref(), 0);
     }
     let styles = Rc::new(styles);
     missing.extend(lacking.iter().cloned());
@@ -993,6 +1010,45 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
                 page.document.insert_before(id, copy, None);
             }
             JsValue::Undefined
+        }
+        // CSSOM: the rules of the sheet of a `style` or `link` element are now
+        // these (null: what the element says again).
+        "setSheetRules" => {
+            let id = node(0)?;
+            match arguments.get(1) {
+                Some(JsValue::String(rules)) => page.sheet_rules.insert(id, rules.clone()),
+                _ => page.sheet_rules.remove(&id),
+            };
+            page.document.touch();
+            JsValue::Undefined
+        }
+        "adoptSheets" => {
+            page.adopted_rules = string(0)?.to_owned();
+            page.document.touch();
+            JsValue::Undefined
+        }
+        // The text of the style sheet a `link` element refers to, once it is there.
+        "linkedSheet" => {
+            let element = element(&page.document, node(0)?)?;
+            let rel = element.attribute("rel").unwrap_or("").to_ascii_lowercase();
+            let base = page.url.as_ref().map(|url| url.href.as_str());
+            let target = match (element.attribute("href"), base) {
+                (Some(href), Some(base))
+                    if rel.split_ascii_whitespace().any(|t| t == "stylesheet") =>
+                {
+                    url::parse(base, None)
+                        .and_then(|base| url::parse_fetchable(href, Some(&base)))
+                        .ok()
+                }
+                _ => None,
+            };
+            match target.and_then(|target| page.stylesheets.get(&target.href).map(|s| (target, s)))
+            {
+                Some((target, Stylesheet::Loaded(text))) => {
+                    JsValue::String(format!("{}\n{text}", target.href))
+                }
+                _ => JsValue::Null,
+            }
         }
         // HTML §10.2.6.3 `new Worker(url)`: the number the page knows it by.
         "workerCreate" => {

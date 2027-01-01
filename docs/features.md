@@ -67,7 +67,7 @@ kasumi は、AI エージェントが大量のページを同時に読んで操�
 
 | 段 | ねらい | issue |
 | --- | --- | --- |
-| 1. 開ける | 普通のサイトが、壊れずに最後まで読み込まれる。ここが無いと何も始まらない | #20(ES modules)、#22、#28、#129(Shadow DOM)、#134(CSS-in-JS)、#103、#105、#190、#206、#148、#128、#124、#50、#96、#62、#101 ❓、#102 ❓、#123 ❓、#140 ❓、#141 ❓、#147 ❓ |
+| 1. 開ける | 普通のサイトが、壊れずに最後まで読み込まれる。ここが無いと何も始まらない | #20(ES modules)、#22、#28、#129(Shadow DOM)、#103、#105、#190、#206、#148、#128、#124、#50、#96、#62、#101 ❓、#102 ❓、#123 ❓、#140 ❓、#141 ❓、#147 ❓ |
 | 2. 読める | エージェントが、少ないトークンで正しくページを読める | #191・#192・#193・#194(スナップショットの残り)、#196、#177(落ち着くまで待つ)、#53、#180 ❓(本文の取り出し)、#185 ❓(canvas に描かれた中身)、#85 ❓、#86、#139、#59、#54、#109 |
 | 3. 操作できる | エージェントが、利用者と同じことを ref でできる | #176(ref で操作)、#195(`autofocus`)、#149(`select`)、#60(ホバー)、#144(`dialog` など)、#132 ❓(トランジションの完了)、#145、#142、#150、#154、#155、#156、#159、#160、#151、#174、#67、#136、#152 ❓、#186(iframe の中へのキー入力)、#153 ❓、#170、#171、#172、#189、#40、#41 |
 | 4. 多数を、状態を持って | 300 コンテキストを別々のログインで、止まらずに動かす | #157(ユーザーコンテキスト)、#158、#169、#125(HTTP キャッシュ)、#52、#69、#35、#126、#31、#32 |
@@ -159,7 +159,7 @@ kasumi が本当に作りたい部分。どの行もエンジンの機能とし�
 | `transform` | ❓ | #133。平行移動(`translate`)だけを位置に反映する案。回転・拡大・3D は対象外 |
 | `filter`、`backdrop-filter`、`mask`、`clip-path`、ブレンド | ➖ | |
 | 印刷用(`@page`、`@media print`) | ➖ | |
-| スクリプトからのスタイルシート(`document.styleSheets`、`CSSStyleSheet`、`adoptedStyleSheets`) | ⬜ | #134。CSS-in-JS のライブラリが使う |
+| スクリプトからのスタイルシート(`document.styleSheets`、`CSSStyleSheet`、`adoptedStyleSheets`) | ✅ | `insertRule` / `deleteRule`、規則の `style` と `selectorText` の書き換え、`new CSSStyleSheet()` と `replaceSync`、`disabled`。規則の `cssText` は書かれたままの値で返す(ブラウザの正規化した形ではない)。Shadow DOM の `adoptedStyleSheets` は #129 |
 
 ## 4. レイアウト
 
@@ -323,6 +323,7 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | 親と子のスクリプトのやり取り(`contentWindow`、`postMessage`、`parent` / `top`) | 🟡 | 同じオリジンの iframe は `contentWindow` / `contentDocument`、子からの `parent` / `top` / `frameElement` で互いのオブジェクトに触れる。残り(#159): 別オリジンの窓(`postMessage` だけが見える形)、Window 間の `postMessage`、`frames[i]`、ナビゲーションをまたいで同じ `contentWindow` を保つこと |
 | 親の座標でのクリックを iframe の中に届ける、iframe の大きさでのレイアウト | ⬜ | #138。タブに送ったキー入力を、iframe の中でフォーカスを持つ要素に届けるのは #186 |
 | iframe 要素の `load` イベント | ⬜ | #160 |
+| `iframe.sandbox`(トークンの読み書きと `supports`) | 🟡 | 属性は読み書きできる。制限そのもの(スクリプトの禁止など)は掛けない(#211) |
 | `sandbox`、Permissions Policy、CSP | ❓ | #161。守る相手(人間の利用者)がいないので、持たない案 |
 
 ## 13. WebDriver BiDi
