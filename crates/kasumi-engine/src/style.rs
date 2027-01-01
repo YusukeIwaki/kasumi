@@ -2754,3 +2754,19 @@ fn color(value: &str, current: Color) -> Option<Color> {
         _ => NAMED.iter().find(|(name, _)| *name == value).map(|(_, hex)| rgb(*hex, 255)),
     }
 }
+
+/// Diagnostics for the local BiDi benchmarks, compiled out of normal releases.
+pub(crate) fn trace() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    cfg!(any(debug_assertions, feature = "style-trace"))
+        && *ENABLED.get_or_init(|| std::env::var_os("KASUMI_STYLE_TRACE").is_some())
+}
+
+#[cfg(any(debug_assertions, feature = "style-trace"))]
+impl Drop for AuthorStyles {
+    fn drop(&mut self) {
+        if trace() && !self.rules.is_empty() {
+            eprintln!("style drop {}", self.rules.len());
+        }
+    }
+}

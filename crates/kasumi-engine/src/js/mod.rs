@@ -588,6 +588,12 @@ fn external_stylesheet(
     };
     match window.stylesheets.get(&target.href) {
         Some(Stylesheet::Loaded(text)) => {
+            if style::trace() {
+                eprintln!(
+                    "style parse {}",
+                    window.url.as_ref().map_or("", |url| url.href.as_str())
+                );
+            }
             add_stylesheet(styles, window, missing, text, Some(&target.href), depth);
         }
         Some(Stylesheet::Loading | Stylesheet::Failed) => {}

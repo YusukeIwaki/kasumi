@@ -7,6 +7,7 @@ import { BidiClient } from "./bidi";
 export const BINARY = process.env.KASUMI_BIN ?? resolve(import.meta.dir, "../../target/debug/kasumi");
 
 export interface Kasumi {
+  pid: number;
   bidi: BidiClient;
   /** Resolves with the exit code once the process has ended. */
   exited: Promise<number>;
@@ -53,6 +54,7 @@ export async function launch(env: Record<string, string> = {}): Promise<Kasumi> 
   const endpoint = await readEndpoint(child.stdout);
   const bidi = await BidiClient.connect(endpoint);
   return {
+    pid: child.pid,
     bidi,
     exited: child.exited,
     stderrLines: () => [...lines],
