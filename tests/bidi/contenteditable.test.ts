@@ -30,11 +30,11 @@ beforeAll(async () => {
 });
 afterAll(() => kasumi.close());
 
-async function open(server: FixtureServer): Promise<string> {
+async function open(server: FixtureServer, path = "/"): Promise<string> {
   const { context } = await kasumi.bidi.send("browsingContext.create", { type: "tab" });
   await kasumi.bidi.send("browsingContext.navigate", {
     context,
-    url: `${server.origin}/`,
+    url: `${server.origin}${path}`,
     wait: "complete",
   });
   return context;
@@ -91,6 +91,70 @@ test(
     }
   },
 );
+
+// Recorded from Chromium: what `steps()` of the page writes down.
+test("the window of an iframe is told when the iframe gains and loses the focus", async () => {
+  const server = await serveFixture("iframe-key-target");
+  try {
+    const context = await open(server, "/focus.html");
+    expect(JSON.parse(await evaluate(context, "JSON.stringify(steps())"))).toEqual([
+      "focus inner window",
+      "focus box",
+      "box: target true true true",
+      "blur box",
+      "blur inner window",
+      "focus search",
+      "search: search false false true",
+      "blur search",
+      "focus inner window",
+      "focus box",
+      "box again: target true true true",
+      "blur box",
+      "blur inner window",
+      "focus search",
+      "blur search",
+      "focus inner window",
+      "window: target false true true",
+      "blur inner window",
+      "focus search",
+      "blur search",
+      "focus inner window",
+      "iframe: target false true true",
+    ]);
+  } finally {
+    await server.stop();
+  }
+});
+
+test("a modifier released in another document is up in the iframe too", async () => {
+  const server = await serveFixture("iframe-key-target");
+  try {
+    const context = await open(server, "/focus.html");
+    await evaluate(context, "box.focus()");
+    // Alt goes down in the iframe and up in the document around it.
+    await kasumi.bidi.send("input.performActions", {
+      context,
+      actions: [
+        {
+          type: "key",
+          id: "keyboard",
+          actions: [
+            { type: "keyDown", value: "\uE00A" },
+            { type: "keyDown", value: "/" },
+            { type: "keyUp", value: "/" },
+            { type: "keyUp", value: "\uE00A" },
+          ],
+        },
+      ],
+    });
+    expect(await evaluate(context, "document.activeElement.id")).toBe("search");
+    await evaluate(context, "box.focus()");
+    await type(kasumi.bidi, context, "z");
+    expect(await evaluate(context, "keys.join()")).toBe("Alt with Alt,/ with Alt,z");
+  } finally {
+    await server.stop();
+  }
+});
 
 // What the host holds and where the caret is after each step, for a host
 // that starts with this markup: type "hi", Backspace, ArrowLeft, Delete,

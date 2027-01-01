@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Focus between a document and its iframe</title>
+<input id="search" aria-label="Search">
+<iframe id="target" src="about:blank" title="Key target"></iframe>
+<script>
+  // What the windows and the elements are told as the focus moves between
+  // the document and the one in its iframe. `steps()` is run by the test.
+  const seen = [];
+  const frame = document.getElementById("target");
+  const search = document.getElementById("search");
+  const inner = frame.contentDocument;
+  const box = inner.createElement("div");
+  box.contentEditable = "true";
+  inner.body.append(box);
+  for (const type of ["focus", "blur"]) {
+    frame.contentWindow.addEventListener(type, (event) => { if (event.target === frame.contentWindow) seen.push(type + " inner window"); });
+    box.addEventListener(type, () => seen.push(type + " box"));
+    search.addEventListener(type, () => seen.push(type + " search"));
+  }
+  // A key with Alt held moves the focus out of the iframe, as the shortcut
+  // of an editor that opens a search field does.
+  const keys = [];
+  box.addEventListener("keydown", (event) => {
+    keys.push(`${event.key}${event.altKey ? " with Alt" : ""}`);
+    if (event.altKey && event.key === "/") search.focus();
+  });
+  const state = (step) => seen.push(`${step}: ${document.activeElement.id} ${inner.activeElement === box} ${inner.hasFocus()} ${document.hasFocus()}`);
+  const steps = () => {
+    seen.length = 0;
+    box.focus(); state("box");
+    search.focus(); state("search");
+    box.focus(); state("box again");
+    search.focus(); frame.contentWindow.focus(); state("window");
+    search.focus(); frame.focus(); state("iframe");
+    return seen;
+  };
+</script>

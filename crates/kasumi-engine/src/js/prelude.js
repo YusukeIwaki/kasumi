@@ -1451,7 +1451,7 @@
       this.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, composed: true, view: globalThis }));
     }
     focus() {
-      if (user().isFocusable(this)) user().moveFocus(this);
+      if (user().isFocusable(this) || this.localName === "iframe") user().moveFocus(this);
     }
     blur() {
       if (focused() === this) user().moveFocus(null);
@@ -3773,6 +3773,8 @@
       return event;
     }
     hasFocus() {
+      // HTML §6.6.6: the document of an iframe has it while the iframe does.
+      if (shown(this) && embedder) return embedder.__kasumi.frameHasFocus(globalThis);
       return shown(this);
     }
     // HTML §6.8.4 (obsolete) editing commands. There are none here
@@ -7432,9 +7434,15 @@
     const moveFocus = (element) => {
       const old = focused();
       if (element) tabStart = element;
-      if (old === element) return;
+      if (old === element) {
+        // The element may have the focus of a document that has none itself.
+        if (element) embedder?.__kasumi.frameFocused(globalThis);
+        return;
+      }
       // A text control that was edited reports it when it loses the focus.
       if (old) commit(old);
+      // The document in an iframe that loses the focus is told first.
+      innerWindow(old)?.__kasumi.windowFocused(false);
       call("focus", element ? element[ID] : null);
       if (old) {
         old.dispatchEvent(new FocusEvent("blur", { relatedTarget: element }));
@@ -7443,6 +7451,8 @@
       if (element && focused() === element) {
         // In the document around an iframe, the iframe is what has the focus.
         embedder?.__kasumi.frameFocused(globalThis);
+        // An iframe passes the focus on to the window of its document.
+        innerWindow(element)?.__kasumi.windowFocused(true);
         element.dispatchEvent(new FocusEvent("focus", { relatedTarget: old }));
         element.dispatchEvent(new FocusEvent("focusin", { bubbles: true, relatedTarget: old }));
       }
@@ -7980,12 +7990,17 @@
         if (receiver instanceof Element && isTextControl(receiver)) selections.delete(receiver);
       },
       // A key went down (UI Events §3.7 Keyboard events, Input Events).
-      keyDown(key, code) {
+      // `held`: for the document of an iframe, the modifiers that are down
+      // according to the document around it. The keys of one keyboard go to
+      // whichever document has the focus, so a modifier can go down in one
+      // and up in another.
+      keyDown(key, code, held) {
+        if (held) Object.assign(modifiers, held);
         if (key in MODIFIERS) modifiers[MODIFIERS[key]] = true;
         const target = focused() ?? document.body ?? document.documentElement;
         // The keys of a tab go to the document that has the focus.
         const inner = innerWindow(target);
-        if (inner) return inner.__kasumi.keyDown(key, code);
+        if (inner) return inner.__kasumi.keyDown(key, code, modifiers);
         spaced = null;
         if (!fire(target, keyEvent("keydown", key, code))) return;
         if (key === "Tab") return moveFocusByTab(modifiers.shiftKey);
@@ -8001,11 +8016,12 @@
         if (key === " ") spaced = target;
         else if (key === "Enter" && (link || isButton(target))) fire(target, new PointerEvent("click", { bubbles: true, cancelable: true, composed: true, view: globalThis, ...modifiers, ...POINTER }));
       },
-      keyUp(key, code) {
+      keyUp(key, code, held) {
+        if (held) Object.assign(modifiers, held);
         if (key in MODIFIERS) modifiers[MODIFIERS[key]] = false;
         const target = focused() ?? document.body ?? document.documentElement;
         const inner = innerWindow(target);
-        if (inner) return inner.__kasumi.keyUp(key, code);
+        if (inner) return inner.__kasumi.keyUp(key, code, modifiers);
         fire(target, keyEvent("keyup", key, code));
         // The space bar clicks buttons and toggles when it is released.
         if (key === " " && spaced === target && (isButton(target) || isToggle(target))) {
@@ -8418,11 +8434,25 @@
       const iframe = engine.frameElement(window);
       const old = focused();
       if (!iframe || old === iframe) return;
+      if (old?.localName === "iframe") call("frameWindow", old[ID])?.__kasumi.windowFocused(false);
       call("focus", iframe[ID]);
       embedder?.__kasumi.frameFocused(globalThis);
-      if (!old) return;
-      old.dispatchEvent(new FocusEvent("blur", { relatedTarget: null }));
-      old.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: null }));
+      if (old) {
+        old.dispatchEvent(new FocusEvent("blur", { relatedTarget: null }));
+        old.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: null }));
+      }
+      window.__kasumi.windowFocused(true);
+    },
+    // The iframe this document is shown in has gained or lost the focus of
+    // the document around it (HTML §6.6.4): the window is told, and what
+    // had the focus in here loses it, as in Chromium.
+    windowFocused(on) {
+      if (!on && focused()) user().moveFocus(null);
+      windowTarget.dispatchEvent(new FocusEvent(on ? "focus" : "blur"));
+    },
+    // Whether the iframe that shows the document of `window` has the focus.
+    frameHasFocus(window) {
+      return focused() === engine.frameElement(window) && document.hasFocus();
     },
     // The iframe of this document that shows the document of `window`.
     frameElement(window) {
