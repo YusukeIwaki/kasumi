@@ -47,9 +47,10 @@ pub(crate) struct TextCache {
     text: a11y::RenderedText,
 }
 
-/// The state of one document that scripts can reach.
+/// A window: one document, and the state that comes with it and that
+/// scripts can reach. A navigation to another document makes a new one.
 #[derive(Default)]
-pub(crate) struct Page {
+pub(crate) struct Window {
     pub document: Document,
     /// `None` for about:blank.
     pub url: Option<Url>,
@@ -70,7 +71,7 @@ pub(crate) struct Page {
     pub storage: Rc<RefCell<storage::WebStorage>>,
     /// The top-level context the document is shown in: `sessionStorage` is
     /// kept for each.
-    pub tab: String,
+    pub top_context: String,
     /// The number of the document's realm.
     pub realm: u64,
     /// The site of the top-level document, for the document of an iframe.
@@ -118,13 +119,13 @@ pub(crate) struct Page {
     pub custom_names: HashSet<String>,
     /// The windows of the document's iframes that its scripts may reach
     /// (`contentWindow`: those of its origin), by the iframe element.
-    pub frame_windows: HashMap<NodeId, JsGlobal>,
+    pub frame_globals: HashMap<NodeId, JsGlobal>,
     /// The iframes that show a document of another origin.
     pub opaque_frames: HashSet<NodeId>,
     /// The iframes a script asked the window of before the event loop gave
-    /// them a context: the realm and the page made for them meanwhile
+    /// them a context: the realm and the window made for them meanwhile
     /// (`Runtime::adopt_frames`).
-    pub made_frames: Vec<(NodeId, JsContext, Rc<RefCell<Page>>)>,
+    pub made_frames: Vec<(NodeId, JsContext, Rc<RefCell<Window>>)>,
     /// When the document is shown in an iframe of a document of its origin:
     /// the window of that document, and the iframe element there.
     pub embedder: Option<(JsGlobal, NodeId)>,
@@ -226,7 +227,7 @@ pub(crate) enum Stylesheet {
     Failed,
 }
 
-impl Page {
+impl Window {
     /// Whether a style sheet the document asked for has not arrived yet.
     pub fn awaits_stylesheets(&self) -> bool {
         self.stylesheets.values().any(|sheet| matches!(sheet, Stylesheet::Loading))
@@ -254,7 +255,7 @@ impl Page {
         }
     }
 
-    /// Asks the event loop to run this page's timers no later than `at`.
+    /// Asks the event loop to run this window's timers no later than `at`.
     pub fn wake_at(&mut self, at: Instant) {
         self.timer = Some(self.timer.map_or(at, |timer| timer.min(at)));
     }
@@ -346,7 +347,7 @@ impl Page {
     }
 
     /// The computed styles of the document. `author` is what
-    /// [`author_styles`] returns for the page as it is now.
+    /// [`author_styles`] returns for the document as it is now.
     pub fn styles(&self, author: &AuthorStyles) -> Rc<Styles> {
         let state = self.state();
         let key = self.styles_key();
@@ -414,22 +415,23 @@ impl Page {
 /// Collects the author style sheets of a document in cascade order: `style`
 /// elements and `<link rel="stylesheet">`, each preceded by what it imports.
 /// External style sheets the page has not asked for yet are added to `missing`.
-pub(crate) fn author_styles(page: &Page, missing: &mut Vec<Url>) -> Rc<AuthorStyles> {
+pub(crate) fn author_styles(window: &Window, missing: &mut Vec<Url>) -> Rc<AuthorStyles> {
     // Scripts change the document far more often than its style sheets, and
     // parsing those is most of the work: what was parsed last is kept for as
     // long as the text of the sheets, and which of them have arrived, stay.
     let mut hasher = DefaultHasher::new();
-    let base = page.url.as_ref().map(|url| url.href.clone());
+    let base = window.url.as_ref().map(|url| url.href.clone());
     base.hash(&mut hasher);
-    page.stylesheets.len().hash(&mut hasher);
-    page.stylesheets
+    window.stylesheets.len().hash(&mut hasher);
+    window
+        .stylesheets
         .values()
         .filter(|s| matches!(s, Stylesheet::Loading))
         .count()
         .hash(&mut hasher);
     let mut sources = Vec::new();
-    for node in page.document.elements() {
-        let Some(element) = page.document.element(node) else { continue };
+    for node in window.document.elements() {
+        let Some(element) = window.document.element(node) else { continue };
         let name = element.name.as_str();
         if (name != "style" && name != "link")
             || !css::media_matches(element.attribute("media").unwrap_or(""))
@@ -437,11 +439,11 @@ pub(crate) fn author_styles(page: &Page, missing: &mut Vec<Url>) -> Rc<AuthorSty
             continue;
         }
         name.hash(&mut hasher);
-        if let Some(rules) = page.sheet_rules.get(&node) {
+        if let Some(rules) = window.sheet_rules.get(&node) {
             rules.hash(&mut hasher);
         } else if name == "style" {
-            for child in &page.document.node(node).children {
-                if let NodeData::Text(text) = &page.document.node(*child).data {
+            for child in &window.document.node(node).children {
+                if let NodeData::Text(text) = &window.document.node(*child).data {
                     text.hash(&mut hasher);
                 }
             }
@@ -451,9 +453,9 @@ pub(crate) fn author_styles(page: &Page, missing: &mut Vec<Url>) -> Rc<AuthorSty
         }
         sources.push(node);
     }
-    page.adopted_rules.hash(&mut hasher);
+    window.adopted_rules.hash(&mut hasher);
     let key = hasher.finish();
-    if let Some((known, styles, lacking)) = &*page.authored.borrow()
+    if let Some((known, styles, lacking)) = &*window.authored.borrow()
         && *known == key
     {
         missing.extend(lacking.iter().cloned());
@@ -463,29 +465,29 @@ pub(crate) fn author_styles(page: &Page, missing: &mut Vec<Url>) -> Rc<AuthorSty
     let mut styles = AuthorStyles::default();
     let mut lacking = Vec::new();
     for node in sources {
-        let Some(element) = page.document.element(node) else { continue };
-        if let Some(rules) = page.sheet_rules.get(&node) {
-            add_stylesheet(&mut styles, page, &mut lacking, rules, base.as_deref(), 0);
+        let Some(element) = window.document.element(node) else { continue };
+        if let Some(rules) = window.sheet_rules.get(&node) {
+            add_stylesheet(&mut styles, window, &mut lacking, rules, base.as_deref(), 0);
             continue;
         }
         match element.name.as_str() {
             "style" => {
-                let text: String = page
+                let text: String = window
                     .document
                     .node(node)
                     .children
                     .iter()
-                    .filter_map(|child| match &page.document.node(*child).data {
+                    .filter_map(|child| match &window.document.node(*child).data {
                         NodeData::Text(text) => Some(text.as_str()),
                         _ => None,
                     })
                     .collect();
-                add_stylesheet(&mut styles, page, &mut lacking, &text, base.as_deref(), 0);
+                add_stylesheet(&mut styles, window, &mut lacking, &text, base.as_deref(), 0);
             }
             _ => {
                 if is_preload(element) {
-                    if let Some(target) = sheet_of(page, node)
-                        && !page.stylesheets.contains_key(&target.href)
+                    if let Some(target) = sheet_of(window, node)
+                        && !window.stylesheets.contains_key(&target.href)
                     {
                         lacking.push(target);
                     }
@@ -497,18 +499,25 @@ pub(crate) fn author_styles(page: &Page, missing: &mut Vec<Url>) -> Rc<AuthorSty
                 if let (true, Some(href), Some(base)) =
                     (is_stylesheet, element.attribute("href"), base.as_deref())
                 {
-                    external_stylesheet(&mut styles, page, &mut lacking, base, href, 0);
+                    external_stylesheet(&mut styles, window, &mut lacking, base, href, 0);
                 }
             }
         }
     }
     // CSSOM §6.2: adopted sheets come after those of the document's elements.
-    if !page.adopted_rules.is_empty() {
-        add_stylesheet(&mut styles, page, &mut lacking, &page.adopted_rules, base.as_deref(), 0);
+    if !window.adopted_rules.is_empty() {
+        add_stylesheet(
+            &mut styles,
+            window,
+            &mut lacking,
+            &window.adopted_rules,
+            base.as_deref(),
+            0,
+        );
     }
     let styles = Rc::new(styles);
     missing.extend(lacking.iter().cloned());
-    *page.authored.borrow_mut() = Some((key, styles.clone(), lacking));
+    *window.authored.borrow_mut() = Some((key, styles.clone(), lacking));
     styles
 }
 
@@ -550,8 +559,8 @@ pub(crate) fn is_preload(element: &Element) -> bool {
 
 /// The address of the style sheet a `link` element names, if it names one
 /// that applies.
-pub(crate) fn sheet_of(page: &Page, link: NodeId) -> Option<Url> {
-    let element = page.document.element(link)?;
+pub(crate) fn sheet_of(window: &Window, link: NodeId) -> Option<Url> {
+    let element = window.document.element(link)?;
     let rel = element.attribute("rel").unwrap_or("").to_ascii_lowercase();
     let mut tokens = rel.split_ascii_whitespace();
     if element.name != "link"
@@ -561,12 +570,12 @@ pub(crate) fn sheet_of(page: &Page, link: NodeId) -> Option<Url> {
     {
         return None;
     }
-    url::parse_fetchable(element.attribute("href")?, Some(page.url.as_ref()?)).ok()
+    url::parse_fetchable(element.attribute("href")?, Some(window.url.as_ref()?)).ok()
 }
 
 fn external_stylesheet(
     styles: &mut AuthorStyles,
-    page: &Page,
+    window: &Window,
     missing: &mut Vec<Url>,
     base: &str,
     reference: &str,
@@ -577,9 +586,9 @@ fn external_stylesheet(
     else {
         return;
     };
-    match page.stylesheets.get(&target.href) {
+    match window.stylesheets.get(&target.href) {
         Some(Stylesheet::Loaded(text)) => {
-            add_stylesheet(styles, page, missing, text, Some(&target.href), depth);
+            add_stylesheet(styles, window, missing, text, Some(&target.href), depth);
         }
         Some(Stylesheet::Loading | Stylesheet::Failed) => {}
         None => missing.push(target),
@@ -588,7 +597,7 @@ fn external_stylesheet(
 
 fn add_stylesheet(
     styles: &mut AuthorStyles,
-    page: &Page,
+    window: &Window,
     missing: &mut Vec<Url>,
     text: &str,
     base: Option<&str>,
@@ -598,7 +607,7 @@ fn add_stylesheet(
     // The depth limit guards against import cycles.
     if let (Some(base), true) = (base, depth < 8) {
         for import in &sheet.imports {
-            external_stylesheet(styles, page, missing, base, import, depth + 1);
+            external_stylesheet(styles, window, missing, base, import, depth + 1);
         }
     }
     styles.rules.extend(sheet.rules);
@@ -641,7 +650,7 @@ fn contains_names(document: &Document, root: NodeId) -> bool {
 }
 
 /// Dispatches one call of the host function: `arguments[0]` names the operation.
-pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
+pub(crate) fn call(window: &mut Window, arguments: &[JsValue]) -> HostResult {
     let Some(JsValue::String(operation)) = arguments.first() else {
         return Err("host: missing operation".into());
     };
@@ -652,7 +661,7 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
     };
     let node = |index: usize| match arguments.get(index) {
         Some(JsValue::Number(id))
-            if *id >= 0.0 && page.document.contains(NodeId::from_index(*id as usize)) =>
+            if *id >= 0.0 && window.document.contains(NodeId::from_index(*id as usize)) =>
         {
             Ok(NodeId::from_index(*id as usize))
         }
@@ -670,7 +679,7 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
     Ok(match operation.as_str() {
         "type" => {
             // DOM §4.4 nodeType
-            let kind = match page.document.node(node(0)?).data {
+            let kind = match window.document.node(node(0)?).data {
                 NodeData::Element(_) => 1,
                 NodeData::Text(_) => 3,
                 NodeData::Comment(_) => 8,
@@ -680,22 +689,22 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
             };
             JsValue::Number(f64::from(kind))
         }
-        "name" => JsValue::String(element(&page.document, node(0)?)?.name),
+        "name" => JsValue::String(element(&window.document, node(0)?)?.name),
         "namespace" => {
-            JsValue::String(element(&page.document, node(0)?)?.namespace.uri().to_owned())
+            JsValue::String(element(&window.document, node(0)?)?.namespace.uri().to_owned())
         }
         // The template contents of a template element.
-        "content" => optional_node(element(&page.document, node(0)?)?.content),
-        "parent" => optional_node(page.document.node(node(0)?).parent),
-        "children" => node_list(page.document.node(node(0)?).children.iter().copied()),
-        "data" => match &page.document.node(node(0)?).data {
+        "content" => optional_node(element(&window.document, node(0)?)?.content),
+        "parent" => optional_node(window.document.node(node(0)?).parent),
+        "children" => node_list(window.document.node(node(0)?).children.iter().copied()),
+        "data" => match &window.document.node(node(0)?).data {
             NodeData::Text(text) | NodeData::Comment(text) => JsValue::String(text.clone()),
             _ => JsValue::Null,
         },
         "setData" => {
             let (id, text) = (node(0)?, string(1)?.to_owned());
             if let NodeData::Text(data) | NodeData::Comment(data) =
-                &mut page.document.node_mut(id).data
+                &mut window.document.node_mut(id).data
             {
                 *data = text;
             }
@@ -720,54 +729,54 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
             let mut element = Element::new(name, Vec::new());
             element.namespace = namespace;
             if element.is_html("template") {
-                element.content = Some(page.document.create(NodeData::Fragment));
+                element.content = Some(window.document.create(NodeData::Fragment));
             }
-            optional_node(Some(page.document.create(NodeData::Element(element))))
+            optional_node(Some(window.document.create(NodeData::Element(element))))
         }
         "createText" => {
-            optional_node(Some(page.document.create(NodeData::Text(string(0)?.to_owned()))))
+            optional_node(Some(window.document.create(NodeData::Text(string(0)?.to_owned()))))
         }
         "createComment" => {
-            optional_node(Some(page.document.create(NodeData::Comment(string(0)?.to_owned()))))
+            optional_node(Some(window.document.create(NodeData::Comment(string(0)?.to_owned()))))
         }
-        "createFragment" => optional_node(Some(page.document.create(NodeData::Fragment))),
+        "createFragment" => optional_node(Some(window.document.create(NodeData::Fragment))),
         // DOM §4.5.1: the root of a document that is not shown, and a
         // doctype for one. They live in the same tree store as the page.
-        "createDocumentNode" => optional_node(Some(page.document.create(NodeData::Document))),
+        "createDocumentNode" => optional_node(Some(window.document.create(NodeData::Document))),
         // DOMParser: a document that is not shown, holding this markup parsed
         // as a whole document. Its scripts do not run.
         "parseDocument" => {
             let mut parser = html::Parser::new(string(0)?);
             while parser.run().is_some() {}
             let parsed = parser.finish();
-            let made = page.document.create(NodeData::Document);
+            let made = window.document.create(NodeData::Document);
             for child in &parsed.node(Document::ROOT).children {
-                let copy = page.document.import(&parsed, *child, true);
-                page.document.insert_before(made, copy, None);
+                let copy = window.document.import(&parsed, *child, true);
+                window.document.insert_before(made, copy, None);
             }
             optional_node(Some(made))
         }
-        "createDoctype" => optional_node(Some(page.document.create(NodeData::Doctype))),
+        "createDoctype" => optional_node(Some(window.document.create(NodeData::Doctype))),
         "insertBefore" => {
             let (parent, child, reference) = (node(0)?, node(1)?, optional(2)?);
             // DOM §4.2.3 Ensure pre-insertion validity
-            if page.document.is_inclusive_ancestor(child, parent) {
+            if window.document.is_inclusive_ancestor(child, parent) {
                 return Err("HierarchyRequestError: the new child contains the parent".into());
             }
             if reference
-                .is_some_and(|reference| page.document.node(reference).parent != Some(parent))
+                .is_some_and(|reference| window.document.node(reference).parent != Some(parent))
             {
                 return Err("NotFoundError: the reference node is not a child of this node".into());
             }
             if matches!(
-                page.document.node(parent).data,
+                window.document.node(parent).data,
                 NodeData::Text(_) | NodeData::Comment(_) | NodeData::Doctype
             ) {
                 return Err("HierarchyRequestError: this node type cannot have children".into());
             }
             // Inserting a node before itself leaves it in place.
             let reference = if reference == Some(child) {
-                let siblings = &page.document.node(parent).children;
+                let siblings = &window.document.node(parent).children;
                 siblings
                     .iter()
                     .position(|sibling| *sibling == child)
@@ -776,33 +785,33 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
             } else {
                 reference
             };
-            let names = contains_names(&page.document, child);
-            page.document.insert_before(parent, child, reference);
+            let names = contains_names(&window.document, child);
+            window.document.insert_before(parent, child, reference);
             JsValue::Boolean(names)
         }
         "remove" => {
             let child = node(0)?;
-            page.document.detach(child);
-            JsValue::Boolean(contains_names(&page.document, child))
+            window.document.detach(child);
+            JsValue::Boolean(contains_names(&window.document, child))
         }
         "clone" => {
             let (id, deep) = (node(0)?, flag(1));
-            optional_node(Some(page.document.clone_subtree(id, deep)))
+            optional_node(Some(window.document.clone_subtree(id, deep)))
         }
         "getAttribute" => {
-            let element = element(&page.document, node(0)?)?;
+            let element = element(&window.document, node(0)?)?;
             element
                 .attribute(&attribute_name(&element, string(1)?))
                 .map_or(JsValue::Null, |value| JsValue::String(value.to_owned()))
         }
         "setAttribute" => {
             let (id, value) = (node(0)?, string(2)?.to_owned());
-            let name = attribute_name(&element(&page.document, id)?, string(1)?);
+            let name = attribute_name(&element(&window.document, id)?, string(1)?);
             if name.is_empty() || name.contains(|c: char| c.is_whitespace() || "=/>\"'".contains(c))
             {
                 return Err("InvalidCharacterError: invalid attribute name".into());
             }
-            if let Some(element) = page.document.element_mut(id) {
+            if let Some(element) = window.document.element_mut(id) {
                 match element.attributes.iter_mut().find(|(key, _)| *key == name) {
                     Some(attribute) => attribute.1 = value,
                     None => element.attributes.push((name, value)),
@@ -812,19 +821,19 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
         }
         "removeAttribute" => {
             let id = node(0)?;
-            let name = attribute_name(&element(&page.document, id)?, string(1)?);
-            if let Some(element) = page.document.element_mut(id) {
+            let name = attribute_name(&element(&window.document, id)?, string(1)?);
+            if let Some(element) = window.document.element_mut(id) {
                 element.remove_attribute(&name);
             }
             JsValue::Undefined
         }
         // The value of the attribute with exactly this qualified name.
-        "attributeValue" => element(&page.document, node(0)?)?
+        "attributeValue" => element(&window.document, node(0)?)?
             .attribute(string(1)?)
             .map_or(JsValue::Null, |value| JsValue::String(value.to_owned())),
         "removeAttributeExact" => {
             let name = string(1)?.to_owned();
-            if let Some(element) = page.document.element_mut(node(0)?) {
+            if let Some(element) = window.document.element_mut(node(0)?) {
                 element.remove_attribute(&name);
             }
             JsValue::Undefined
@@ -832,7 +841,7 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
         // The qualified name of the attribute with this namespace ("" for
         // none) and local name, or null.
         "attributeNS" => {
-            let element = element(&page.document, node(0)?)?;
+            let element = element(&window.document, node(0)?)?;
             let namespace = Some(string(1)?).filter(|namespace| !namespace.is_empty());
             match element.attribute_index(namespace, string(2)?) {
                 Some(index) => JsValue::String(element.attributes[index].0.clone()),
@@ -861,7 +870,7 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
             {
                 return Err("NamespaceError: the prefix does not fit the namespace".into());
             }
-            let Some(element) = page.document.element_mut(id) else {
+            let Some(element) = window.document.element_mut(id) else {
                 return Ok(JsValue::Undefined);
             };
             let name = match element.attribute_index(namespace, local) {
@@ -884,7 +893,7 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
         }
         // The namespace of each attribute, in order, "-" for none.
         "attributeNamespaces" => {
-            let element = element(&page.document, node(0)?)?;
+            let element = element(&window.document, node(0)?)?;
             let namespaces: Vec<&str> = element
                 .attributes
                 .iter()
@@ -893,26 +902,26 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
             JsValue::String(namespaces.join(" "))
         }
         "value" => {
-            let (id, element) = (node(0)?, element(&page.document, node(0)?)?);
+            let (id, element) = (node(0)?, element(&window.document, node(0)?)?);
             match element.name.as_str() {
                 // A textarea's default value is its text content (HTML §4.10.11).
                 "textarea" => JsValue::String(
-                    element.value.unwrap_or_else(|| text_content(&page.document, id)),
+                    element.value.unwrap_or_else(|| text_content(&window.document, id)),
                 ),
                 _ => JsValue::String(element.current_value().unwrap_or("").to_owned()),
             }
         }
         "setValue" => {
             let (id, value) = (node(0)?, string(1)?.to_owned());
-            if let Some(element) = page.document.element_mut(id) {
+            if let Some(element) = window.document.element_mut(id) {
                 element.value = Some(value);
             }
             JsValue::Undefined
         }
-        "checked" => JsValue::Boolean(element(&page.document, node(0)?)?.is_checked()),
+        "checked" => JsValue::Boolean(element(&window.document, node(0)?)?.is_checked()),
         "setChecked" => {
             let (id, checked) = (node(0)?, flag(1));
-            if let Some(element) = page.document.element_mut(id) {
+            if let Some(element) = window.document.element_mut(id) {
                 element.checked = Some(checked);
             }
             JsValue::Undefined
@@ -925,26 +934,26 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
                 Some(JsValue::Boolean(selected)) => Some(*selected),
                 _ => None,
             };
-            if let Some(element) = page.document.element_mut(id) {
+            if let Some(element) = window.document.element_mut(id) {
                 element.checked = selected;
             }
             JsValue::Undefined
         }
-        "selectedOptions" => node_list(page.document.selected_options(node(0)?)),
+        "selectedOptions" => node_list(window.document.selected_options(node(0)?)),
         // HTML §4.10.21.5 the reset algorithm of a control: back to its defaults.
         "resetControl" => {
-            if let Some(element) = page.document.element_mut(node(0)?) {
+            if let Some(element) = window.document.element_mut(node(0)?) {
                 element.value = None;
                 element.checked = None;
             }
             JsValue::Undefined
         }
-        "revision" => JsValue::Number(page.document.revision() as f64),
+        "revision" => JsValue::Number(window.document.revision() as f64),
         // The script elements among a node and its descendants, if the node
         // is in the document: the ones to run when it has been inserted.
         "scripts" => {
             let root = node(0)?;
-            let document = &page.document;
+            let document = &window.document;
             let connected = document.is_inclusive_ancestor(Document::ROOT, root);
             let scripts = std::iter::once(root).chain(document.descendants(root)).filter(|node| {
                 connected && document.element(*node).is_some_and(|e| e.is_html("script"))
@@ -953,35 +962,35 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
         }
         "innerText" => {
             let id = node(0)?;
-            if !page.document.is_inclusive_ancestor(Document::ROOT, id) {
+            if !window.document.is_inclusive_ancestor(Document::ROOT, id) {
                 return Ok(JsValue::Null);
             }
-            let key = page.styles_key();
-            let cached: &TextCache = match &page.rendered_text {
+            let key = window.styles_key();
+            let cached: &TextCache = match &window.rendered_text {
                 Some(previous) if previous.key == key => previous.as_ref(),
                 _ => {
-                    let author = author_styles(page, &mut Vec::new());
-                    let styles = page.styles(&author);
-                    let text = a11y::RenderedText::for_document(&page.document, &styles);
-                    page.rendered_text.insert(Box::new(TextCache { key, styles, text }))
+                    let author = author_styles(window, &mut Vec::new());
+                    let styles = window.styles(&author);
+                    let text = a11y::RenderedText::for_document(&window.document, &styles);
+                    window.rendered_text.insert(Box::new(TextCache { key, styles, text }))
                 }
             };
             cached
                 .text
-                .inner_text(&page.document, &cached.styles, id)
+                .inner_text(&window.document, &cached.styles, id)
                 .map_or(JsValue::Null, JsValue::String)
         }
         // The border box of an element in the layout, as "x,y,width,height",
         // or "" if it has none.
         "rect" => {
             let id = node(0)?;
-            let (styles, rects) = page.laid_out_now();
+            let (styles, rects) = window.laid_out_now();
             // The boxes of the element, one for each line of an inline element.
-            let boxes = layout::boxes(&rects, &page.document, &styles, id);
+            let boxes = layout::boxes(&rects, &window.document, &styles, id);
             // In the viewport: the document may be scrolled under it.
-            let (left, top) = match layout::is_fixed(&rects, &page.document, id) {
+            let (left, top) = match layout::is_fixed(&rects, &window.document, id) {
                 true => (0.0, 0.0),
-                false => page.scroll,
+                false => window.scroll,
             };
             let texts: Vec<String> = boxes
                 .iter()
@@ -1025,7 +1034,7 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
         // The resolved value of a property of an element, or "".
         "computed" => {
             let id = node(0)?;
-            let (styles, rects) = page.laid_out_now();
+            let (styles, rects) = window.laid_out_now();
             let size = rects
                 .iter()
                 .find(|rect| rect.area == Some(id))
@@ -1037,8 +1046,9 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
         // HTML §4.12.1.1: an external script that a script has inserted.
         "loadScript" => {
             let script = node(0)?;
-            let source = element(&page.document, script)?.attribute("src").unwrap_or("").to_owned();
-            page.inserted_scripts.push((script, source));
+            let source =
+                element(&window.document, script)?.attribute("src").unwrap_or("").to_owned();
+            window.inserted_scripts.push((script, source));
             JsValue::Undefined
         }
         "rules" => JsValue::String(css::rule_texts(&string(0)?.replace('\0', "�")).join("\0")),
@@ -1047,32 +1057,32 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
             let mut failing: Box<[usize]> =
                 string(0)?.split(',').filter_map(|id| id.parse().ok()).collect();
             failing.sort_unstable();
-            if page.document.pattern_mismatch != failing {
-                page.document.pattern_mismatch = failing;
-                page.document.invalidate_styles();
+            if window.document.pattern_mismatch != failing {
+                window.document.pattern_mismatch = failing;
+                window.document.invalidate_styles();
             }
             JsValue::Undefined
         }
-        "validity" => JsValue::String(form::validity(&page.document, node(0)?).flags()),
+        "validity" => JsValue::String(form::validity(&window.document, node(0)?).flags()),
         "customValidity" => {
             let id = node(0)?;
             if arguments.len() > 1 {
                 let message = string(1)?;
                 if message.is_empty() {
-                    page.document.custom_errors.remove(&id);
+                    window.document.custom_errors.remove(&id);
                 } else {
-                    page.document.custom_errors.insert(id, message.to_owned());
+                    window.document.custom_errors.insert(id, message.to_owned());
                 }
-                page.document.invalidate_styles();
+                window.document.invalidate_styles();
             }
-            JsValue::String(page.document.custom_errors.get(&id).cloned().unwrap_or_default())
+            JsValue::String(window.document.custom_errors.get(&id).cloned().unwrap_or_default())
         }
         "write" => {
-            page.written.push_str(string(0)?);
+            window.written.push_str(string(0)?);
             JsValue::Undefined
         }
         "attributeNames" => {
-            let names: Vec<String> = element(&page.document, node(0)?)?
+            let names: Vec<String> = element(&window.document, node(0)?)?
                 .attributes
                 .into_iter()
                 .map(|(name, _)| name)
@@ -1083,23 +1093,28 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
             let (root, all) = (node(0)?, flag(2));
             let selectors = parse_selectors(string(1)?)?;
             // Looked up once: finding the target of the fragment walks the document.
-            let state = page.state();
-            let matches = page.document.descendants(root).into_iter().skip(1).filter(|candidate| {
-                selectors.iter().any(|selector| selector.matches(&page.document, state, *candidate))
-            });
+            let state = window.state();
+            let matches =
+                window.document.descendants(root).into_iter().skip(1).filter(|candidate| {
+                    selectors
+                        .iter()
+                        .any(|selector| selector.matches(&window.document, state, *candidate))
+                });
             if all { node_list(matches) } else { node_list(matches.take(1)) }
         }
         "matches" => {
             let selectors = parse_selectors(string(1)?)?;
             let id = node(0)?;
             JsValue::Boolean(
-                selectors.iter().any(|selector| selector.matches(&page.document, page.state(), id)),
+                selectors
+                    .iter()
+                    .any(|selector| selector.matches(&window.document, window.state(), id)),
             )
         }
         "windowNames" => {
             let mut names = String::new();
-            for id in page.document.elements() {
-                if let Some(element) = page.document.element(id) {
+            for id in window.document.elements() {
+                if let Some(element) = window.document.element(id) {
                     for name in window_names(element) {
                         if !name.contains('\0') {
                             names.push_str(name);
@@ -1112,23 +1127,23 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
         }
         "namedItems" => {
             let name = string(0)?;
-            node_list(page.document.elements().into_iter().filter(|id| {
-                page.document.element(*id).is_some_and(|e| window_names(e).any(|n| n == name))
+            node_list(window.document.elements().into_iter().filter(|id| {
+                window.document.element(*id).is_some_and(|e| window_names(e).any(|n| n == name))
             }))
         }
-        "getElementById" => optional_node(page.document.element_by_id(string(0)?)),
-        "innerHTML" => JsValue::String(html::serialize::inner(&page.document, node(0)?)),
-        "outerHTML" => JsValue::String(html::serialize::outer(&page.document, node(0)?)),
+        "getElementById" => optional_node(window.document.element_by_id(string(0)?)),
+        "innerHTML" => JsValue::String(html::serialize::inner(&window.document, node(0)?)),
+        "outerHTML" => JsValue::String(html::serialize::outer(&window.document, node(0)?)),
         "setInnerHTML" => {
             // A template is given new template contents.
-            let (id, markup) = (page.document.content_or_self(node(0)?), string(1)?);
+            let (id, markup) = (window.document.content_or_self(node(0)?), string(1)?);
             let (fragment, body) = html::parse_body_fragment(markup);
-            for child in page.document.node(id).children.clone() {
-                page.document.detach(child);
+            for child in window.document.node(id).children.clone() {
+                window.document.detach(child);
             }
             for child in &fragment.node(body).children {
-                let copy = page.document.import(&fragment, *child, true);
-                page.document.insert_before(id, copy, None);
+                let copy = window.document.import(&fragment, *child, true);
+                window.document.insert_before(id, copy, None);
             }
             JsValue::Undefined
         }
@@ -1137,26 +1152,26 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
         "setSheetRules" => {
             let id = node(0)?;
             match arguments.get(1) {
-                Some(JsValue::String(rules)) => page.sheet_rules.insert(id, rules.clone()),
-                _ => page.sheet_rules.remove(&id),
+                Some(JsValue::String(rules)) => window.sheet_rules.insert(id, rules.clone()),
+                _ => window.sheet_rules.remove(&id),
             };
-            page.document.invalidate_styles();
+            window.document.invalidate_styles();
             JsValue::Undefined
         }
         "customDefined" => {
-            page.custom_names.insert(string(0)?.to_owned());
+            window.custom_names.insert(string(0)?.to_owned());
             JsValue::Undefined
         }
         "adoptSheets" => {
-            page.adopted_rules = string(0)?.to_owned();
-            page.document.invalidate_styles();
+            window.adopted_rules = string(0)?.to_owned();
+            window.document.invalidate_styles();
             JsValue::Undefined
         }
         // The text of the style sheet a `link` element refers to, once it is there.
         "linkedSheet" => {
-            let element = element(&page.document, node(0)?)?;
+            let element = element(&window.document, node(0)?)?;
             let rel = element.attribute("rel").unwrap_or("").to_ascii_lowercase();
-            let base = page.url.as_ref().map(|url| url.href.as_str());
+            let base = window.url.as_ref().map(|url| url.href.as_str());
             let target = match (element.attribute("href"), base) {
                 (Some(href), Some(base))
                     if rel.split_ascii_whitespace().any(|t| t == "stylesheet") =>
@@ -1167,7 +1182,8 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
                 }
                 _ => None,
             };
-            match target.and_then(|target| page.stylesheets.get(&target.href).map(|s| (target, s)))
+            match target
+                .and_then(|target| window.stylesheets.get(&target.href).map(|s| (target, s)))
             {
                 Some((target, Stylesheet::Loaded(text))) => {
                     JsValue::String(format!("{}\n{text}", target.href))
@@ -1177,11 +1193,11 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
         }
         // HTML §10.2.6.3 `new Worker(url)`: the number the page knows it by.
         "workerCreate" => {
-            page.workers.made += 1;
-            let worker = (page.workers.made, string(0)?.to_owned(), string(1)?.to_owned());
-            page.workers.started.push(worker);
-            page.wake_at(Instant::now());
-            JsValue::Number(f64::from(page.workers.made))
+            window.workers.made += 1;
+            let worker = (window.workers.made, string(0)?.to_owned(), string(1)?.to_owned());
+            window.workers.started.push(worker);
+            window.wake_at(Instant::now());
+            JsValue::Number(f64::from(window.workers.made))
         }
         "workerPost" | "workerEnd" => {
             let number = match arguments.first() {
@@ -1189,21 +1205,21 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
                 _ => return Err(format!("host {operation}: argument 0 must be a number")),
             };
             match operation.as_str() {
-                "workerPost" => page.workers.posted.push((number, string(1)?.to_owned())),
-                _ => page.workers.ended.push(number),
+                "workerPost" => window.workers.posted.push((number, string(1)?.to_owned())),
+                _ => window.workers.ended.push(number),
             }
-            page.wake_at(Instant::now());
+            window.wake_at(Instant::now());
             JsValue::Undefined
         }
         // In a worker: a message for its owner, or an exception to report there.
         "workerSay" => {
-            page.workers.said.push((flag(0), string(1)?.to_owned()));
-            page.wake_at(Instant::now());
+            window.workers.said.push((flag(0), string(1)?.to_owned()));
+            window.wake_at(Instant::now());
             JsValue::Undefined
         }
         "workerClose" => {
-            page.workers.closed = true;
-            page.wake_at(Instant::now());
+            window.workers.closed = true;
+            window.wake_at(Instant::now());
             JsValue::Undefined
         }
         "setTimer" => {
@@ -1211,14 +1227,14 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
                 Some(JsValue::Number(ms)) if *ms >= 0.0 => Duration::from_millis(*ms as u64),
                 _ => Duration::ZERO,
             };
-            page.wake_at(Instant::now() + delay);
+            window.wake_at(Instant::now() + delay);
             JsValue::Undefined
         }
         // A form is submitted, by the element that is argument 1 if any.
         "submit" => {
-            let submission = form::submit(page, node(0)?, optional(1)?);
+            let submission = form::submit(window, node(0)?, optional(1)?);
             if submission.is_some() {
-                page.follow = submission;
+                window.follow = submission;
             }
             JsValue::Undefined
         }
@@ -1237,7 +1253,7 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
                 Err(_) => JsValue::Null,
             }
         }
-        "resolve" => match url::parse(string(0)?, page.url.as_ref()) {
+        "resolve" => match url::parse(string(0)?, window.url.as_ref()) {
             Ok(url) => JsValue::String(url.href),
             Err(_) => return Err(format!("TypeError: Failed to parse URL from {}", string(0)?)),
         },
@@ -1276,7 +1292,7 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
                 Some(JsValue::String(mode)) if mode == "manual" => Redirect::Manual,
                 _ => Redirect::Follow,
             };
-            page.requests.push(ScriptRequest {
+            window.requests.push(ScriptRequest {
                 id,
                 method: string(1)?.to_owned(),
                 url,
@@ -1290,7 +1306,7 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
         }
         "abortFetch" => {
             if let Some(JsValue::Number(id)) = arguments.first() {
-                page.aborted.push(*id as u64);
+                window.aborted.push(*id as u64);
             }
             JsValue::Undefined
         }
@@ -1301,7 +1317,7 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
                 Some(JsValue::String(reason)) => Err(reason.clone()),
                 _ => Ok(string(1)?.to_owned()),
             };
-            page.answers.push((token, answer));
+            window.answers.push((token, answer));
             JsValue::Undefined
         }
         "accessible" => {
@@ -1311,7 +1327,7 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
                 .split(',')
                 .filter_map(|id| id.parse().ok())
                 .map(NodeId::from_index)
-                .filter(|id| page.document.contains(*id))
+                .filter(|id| window.document.contains(*id))
                 .collect();
             let text = |index: usize| match arguments.get(index) {
                 Some(JsValue::String(text)) => Some(text.as_str()),
@@ -1319,9 +1335,9 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
             };
             let (role, name) = (text(1), text(2));
             // Style sheets that have not arrived yet contribute nothing.
-            let author = author_styles(page, &mut Vec::new());
-            let styles = page.styles(&author);
-            let tree = a11y::build(&page.document, &styles, page.focus());
+            let author = author_styles(window, &mut Vec::new());
+            let styles = window.styles(&author);
+            let tree = a11y::build(&window.document, &styles, window.focus());
             let mut found = Vec::new();
             tree.visit(&mut |node| {
                 let Some(source) = node.source else { return };
@@ -1329,7 +1345,7 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
                     && name.is_none_or(|name| Some(name) == node.name.as_deref())
                     && starts
                         .iter()
-                        .any(|start| page.document.is_inclusive_ancestor(*start, source))
+                        .any(|start| window.document.is_inclusive_ancestor(*start, source))
                 {
                     found.push(source);
                 }
@@ -1338,17 +1354,18 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
         }
         "rendered" => {
             // Of these elements, the ones that generate a box and are visible.
-            let author = author_styles(page, &mut Vec::new());
-            let styles = page.styles(&author);
+            let author = author_styles(window, &mut Vec::new());
+            let styles = window.styles(&author);
             let shown = |id: &NodeId| {
                 let mut node = Some(*id);
-                while let Some(current) = node.filter(|node| page.document.element(*node).is_some())
+                while let Some(current) =
+                    node.filter(|node| window.document.element(*node).is_some())
                 {
                     if styles.get(current).is_none_or(|style| style.display == style::Display::None)
                     {
                         return false;
                     }
-                    node = page.document.node(current).parent;
+                    node = window.document.node(current).parent;
                 }
                 styles.get(*id).is_some_and(|style| style.visible)
             };
@@ -1356,11 +1373,11 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
                 .split(',')
                 .filter_map(|id| id.parse().ok())
                 .map(NodeId::from_index)
-                .filter(|id| page.document.contains(*id));
+                .filter(|id| window.document.contains(*id));
             node_list(candidates.filter(shown))
         }
         "clipboard" => {
-            let Some(clipboard) = &mut page.clipboard else { return Ok(JsValue::Null) };
+            let Some(clipboard) = &mut window.clipboard else { return Ok(JsValue::Null) };
             if let Some(JsValue::String(text)) = arguments.first() {
                 clipboard.0 = text.as_str().into();
                 JsValue::Undefined
@@ -1368,9 +1385,9 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
                 JsValue::String(clipboard.0.to_string())
             }
         }
-        "focused" => optional_node(page.focus()),
+        "focused" => optional_node(window.focus()),
         "focus" => {
-            page.focused = optional(0)?;
+            window.focused = optional(0)?;
             JsValue::Undefined
         }
         "navigate" => {
@@ -1379,15 +1396,15 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
             // document when the event loop gets to it. URLs that cannot be
             // fetched lead nowhere.
             let (reference, replace) = (string(0)?, flag(1));
-            if url::parse(reference, page.url.as_ref()).is_err() {
+            if url::parse(reference, window.url.as_ref()).is_err() {
                 return Err(format!("SyntaxError: '{reference}' is not a valid URL."));
             }
-            if let Ok(target) = url::parse_fetchable(reference, page.url.as_ref()) {
-                if page.is_fragment_of_document(&target) {
-                    page.go_to_fragment(target, replace);
+            if let Ok(target) = url::parse_fetchable(reference, window.url.as_ref()) {
+                if window.is_fragment_of_document(&target) {
+                    window.go_to_fragment(target, replace);
                 } else {
-                    let user = page.user_active;
-                    page.follow = Some(Submission { url: target, post: None, replace, user });
+                    let user = window.user_active;
+                    window.follow = Some(Submission { url: target, post: None, replace, user });
                 }
             }
             JsValue::Undefined
@@ -1401,27 +1418,27 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
                 Some(JsValue::String(reference)) => Some(reference.as_str()),
                 _ => None,
             };
-            page.set_state(state, reference, flag(2))?;
+            window.set_state(state, reference, flag(2))?;
             JsValue::Undefined
         }
         // `document.cookie`. A document without a URL has no cookies.
-        "cookie" => JsValue::String(match &page.url {
+        "cookie" => JsValue::String(match &window.url {
             Some(url) => {
-                page.jar.borrow_mut().for_script(url, page.cookie_context(), cookie::now())
+                window.jar.borrow_mut().for_script(url, window.cookie_context(), cookie::now())
             }
             None => String::new(),
         }),
         "setCookie" => {
-            if let Some(url) = &page.url {
-                let context = page.cookie_context();
-                page.jar.borrow_mut().receive(url, string(0)?, false, context, cookie::now());
+            if let Some(url) = &window.url {
+                let context = window.cookie_context();
+                window.jar.borrow_mut().receive(url, string(0)?, false, context, cookie::now());
             }
             JsValue::Undefined
         }
         // Where the document is scrolled to, and how far it reaches: "x,y".
-        "scroll" => JsValue::String(format!("{},{}", page.scroll.0, page.scroll.1)),
+        "scroll" => JsValue::String(format!("{},{}", window.scroll.0, window.scroll.1)),
         "scrollSize" => {
-            let (_, rects) = page.laid_out_now();
+            let (_, rects) = window.laid_out_now();
             let viewport = (crate::VIEWPORT.0 as f32, crate::VIEWPORT.1 as f32);
             let (width, height) = layout::extent(&rects, viewport);
             JsValue::String(format!("{width},{height}"))
@@ -1431,7 +1448,7 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
                 Some(JsValue::Number(value)) if value.is_finite() => *value as f32,
                 _ => 0.0,
             };
-            page.scroll_to(number(0), number(1));
+            window.scroll_to(number(0), number(1));
             JsValue::Undefined
         }
         "scrollIntoView" => {
@@ -1439,16 +1456,16 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
                 Alignment::parse(string(index)?)
                     .ok_or_else(|| "TypeError: not an alignment".to_owned())
             };
-            page.scroll_into_view(node(0)?, alignment(1)?, alignment(2)?);
+            window.scroll_into_view(node(0)?, alignment(1)?, alignment(2)?);
             JsValue::Undefined
         }
         "observeParser" => {
-            page.observe_parser = flag(0);
+            window.observe_parser = flag(0);
             JsValue::Undefined
         }
         "parserAdditions" => {
             // Node zero (the document) cannot be a sibling.
-            let records = page.document.insertions.take().unwrap_or_default();
+            let records = window.document.insertions.take().unwrap_or_default();
             node_list(records.into_iter().flat_map(|r| {
                 [
                     r.parent,
@@ -1461,17 +1478,20 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
         // Whether the document has targets of an observer of the layout. Saying
         // so again asks for a check: there is a new target.
         "observing" => {
-            page.observing = flag(0);
-            page.observed = None;
+            window.observing = flag(0);
+            window.observed = None;
             JsValue::Undefined
         }
         // Web storage (HTML §12.2). The first argument says which area:
         // true for `sessionStorage`.
         "storageLength" | "storageKey" | "storageGet" | "storageSet" | "storageRemove"
         | "storageClear" => {
-            let owner =
-                storage::Owner { url: page.url.as_ref(), tab: &page.tab, realm: page.realm };
-            let mut store = page.storage.borrow_mut();
+            let owner = storage::Owner {
+                url: window.url.as_ref(),
+                top_context: &window.top_context,
+                realm: window.realm,
+            };
+            let mut store = window.storage.borrow_mut();
             let session = flag(0);
             let text = |value: Option<&str>| match value {
                 Some(value) => JsValue::String(value.to_owned()),
@@ -1504,7 +1524,7 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
         // Encoding §10.1.1: what is not UTF-8 becomes U+FFFD or, when the
         // second argument says so, an error. Unless the third says to keep
         // it, a byte order mark at the start is dropped.
-        "trustworthy" => JsValue::Boolean(page.url.as_ref().is_some_and(site::is_trustworthy)),
+        "trustworthy" => JsValue::Boolean(window.url.as_ref().is_some_and(site::is_trustworthy)),
         "randomBytes" => {
             let Some(JsValue::Number(size)) = arguments.first() else {
                 return Err("TypeError: expected a byte length".into());
@@ -1534,7 +1554,7 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
         }
         // What the form would send, as a JSON array of names and values in turn.
         "formEntries" => {
-            let entries = form::entry_list(&page.document, node(0)?, optional(1)?);
+            let entries = form::entry_list(&window.document, node(0)?, optional(1)?);
             let mut json = String::from("[");
             for text in entries.iter().flat_map(|(name, value)| [name, value]) {
                 if json.len() > 1 {
@@ -1555,21 +1575,21 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
         }
         "manualScroll" => {
             if !arguments.is_empty() {
-                page.history.manual = flag(0);
+                window.history.manual = flag(0);
             }
-            JsValue::Boolean(page.history.manual)
+            JsValue::Boolean(window.history.manual)
         }
-        "historyLength" => JsValue::Number(page.history.length as f64),
-        "historyState" => page.history.state.clone().map_or(JsValue::Null, JsValue::String),
+        "historyLength" => JsValue::Number(window.history.length as f64),
+        "historyState" => window.history.state.clone().map_or(JsValue::Null, JsValue::String),
         "go" => {
             let delta = match arguments.first() {
                 Some(JsValue::Number(delta)) => *delta as i64,
                 _ => 0,
             };
-            page.moves.push(Move::Go(delta));
+            window.moves.push(Move::Go(delta));
             JsValue::Undefined
         }
-        "location" => JsValue::String(page.href()),
+        "location" => JsValue::String(window.href()),
         "mediaMatches" => JsValue::Boolean(css::media_matches(string(0)?)),
         "log" => {
             eprintln!("kasumi: console.{}: {}", string(0)?, string(1)?);

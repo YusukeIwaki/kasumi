@@ -1,6 +1,6 @@
 //! Constraint validation and form submission (HTML §4.10.21).
 
-use super::{Page, text_content};
+use super::{Window, text_content};
 use crate::dom::{Document, Element, NodeId};
 use crate::net::url::{self, Url};
 
@@ -241,8 +241,12 @@ pub(crate) struct Submission {
 /// Not implemented: validation of the controls before submitting, `target`
 /// (the form's own context is navigated), files, and the coordinates of a
 /// click on an image button (sent as 0).
-pub(crate) fn submit(page: &Page, form: NodeId, submitter: Option<NodeId>) -> Option<Submission> {
-    let document = &page.document;
+pub(crate) fn submit(
+    window: &Window,
+    form: NodeId,
+    submitter: Option<NodeId>,
+) -> Option<Submission> {
+    let document = &window.document;
     let form_element = document.element(form)?;
     let submitter_element = submitter.and_then(|node| document.element(node));
     // The submitter's form* attributes win over the form's.
@@ -264,8 +268,8 @@ pub(crate) fn submit(page: &Page, form: NodeId, submitter: Option<NodeId>) -> Op
     }
     // An empty action is the document's own URL.
     let action = match action.trim() {
-        "" => page.url.clone()?,
-        action => url::parse_fetchable(action, page.url.as_ref()).ok()?,
+        "" => window.url.clone()?,
+        action => url::parse_fetchable(action, window.url.as_ref()).ok()?,
     };
 
     let entries = normalized(entry_list(document, form, submitter));
@@ -275,7 +279,7 @@ pub(crate) fn submit(page: &Page, form: NodeId, submitter: Option<NodeId>) -> Op
             url: action.with_query(&urlencoded(&entries)),
             post: None,
             replace: false,
-            user: page.user_active,
+            user: window.user_active,
         });
     }
     let enctype = setting("formenctype", "enctype");
@@ -303,7 +307,7 @@ pub(crate) fn submit(page: &Page, form: NodeId, submitter: Option<NodeId>) -> Op
         };
         Post { content_type: content_type.into(), body: body.into_bytes() }
     };
-    Some(Submission { url: action, post: Some(post), replace: false, user: page.user_active })
+    Some(Submission { url: action, post: Some(post), replace: false, user: window.user_active })
 }
 
 /// HTML §4.10.21.4 "constructing the entry list": the names and values of

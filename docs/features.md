@@ -228,7 +228,7 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | クラシックスクリプト(インライン、外部、`defer`、`async`、スクリプトが挿入したもの) | ✅ | |
 | ES modules(`type="module"`、`import`、動的 `import()`、`modulepreload`) | ⬜ | #20。Vite の SPA(#22)と Next.js の App Router(#28)の前提 |
 | イベントループ(タスク、マイクロタスク、Promise) | 🟡 | 利用者の操作などから届くイベントで、リスナーの間にマイクロタスクが走らない(#190) |
-| タイマー(`setTimeout` / `setInterval` / `requestAnimationFrame`) | ✅ | 実時間。`requestAnimationFrame` は 1 秒に 1 回と、入力の直後。注目していない文書は 1 秒に 1 回に間引く(#69) |
+| タイマー(`setTimeout` / `setInterval` / `requestAnimationFrame`) | ✅ | 実時間。`requestAnimationFrame` は 1 秒に 1 回と、入力の直後。注目していない文書は 1 秒に 1 回に間引く(#69)。別の Window に掛けたタイマーの順が、混んでいるとまれに入れ替わる(#217) |
 | `requestIdleCallback`、`MessageChannel`、`queueMicrotask`、`structuredClone`、`reportError` | ✅ | `MessageChannel` は同じ realm 内の非同期通信に対応。ポート自体の転送は未対応。`structuredClone` は一般的な JS の値と ArrayBuffer の転送に対応。空き時間の処理は `cancelIdleCallback` で取り消せる |
 | 例外の報告(`error` イベント、`unhandledrejection`、スタックトレース) | 🟡 | 外部・インラインの `Error.stack` に URL・行・桁が出る。スクリプト要素・イベントリスナー・タイマーが投げた例外と `reportError` は、Window に `error` を送る。`unhandledrejection` は #208。BiDi への通知は #166 |
 | `console` | 🟡 | 標準エラーに出す。BiDi の `log.entryAdded` は「13. BiDi」 |

@@ -1,9 +1,9 @@
 //! The session history as the scripts of a document see and change it
 //! (HTML §7.4 Navigation and session history). The history itself outlives
-//! documents and lives in the event loop; a page has a view of it, and tells
+//! documents and lives in the event loop; a window has a view of it, and tells
 //! the loop what its scripts did.
 
-use super::Page;
+use super::Window;
 use crate::net::url::{self, Url};
 
 /// What a document knows of the session history.
@@ -24,7 +24,7 @@ impl Default for HistoryView {
     }
 }
 
-/// Something scripts did to the history. Unless it says otherwise, the page
+/// Something scripts did to the history. Unless it says otherwise, the window
 /// shows the result already; the event loop brings the history up to date
 /// and tells whoever listens.
 pub(crate) enum Move {
@@ -43,7 +43,7 @@ pub(crate) struct Position {
     pub manual: bool,
 }
 
-impl Page {
+impl Window {
     pub fn position(&self) -> Position {
         Position { scroll: Some(self.scroll), manual: self.history.manual }
     }
