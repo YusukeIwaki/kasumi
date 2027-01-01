@@ -245,6 +245,7 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | `CharacterData` の `insertData` / `deleteData` / `replaceData` / `appendData` / `substringData` | ✅ | |
 | `document.execCommand` / `queryCommandSupported` など | 🟡 | 関数はあるが、どのコマンドもサポートしないと答える(書式の編集は持たない。#212) |
 | `window.focus()`、別の Window の文書のノードにまたがる `Range` | ✅ | 同一オリジンの iframe との間 |
+| `new Text()` などのコンストラクタ、`elementFromPoint`、切り離された文書の `isConnected` | ⬜ | #213 |
 | `meta` 要素のプロパティ(`name`、`content`、`httpEquiv`)、`String(node)` がインターフェース名を返すこと | ✅ | |
 | 属性ノード(`Attr`、`getAttributeNode`、`setAttributeNode`、`removeAttributeNode`、`createAttribute`、`attributes` の `NamedNodeMap`) | ✅ | Google のエディタが `getAttributeNode("tabindex").specified` を読む |
 | 検索(`querySelector(All)`、`getElementBy*`、`closest`、`matches`) | ✅ | |
