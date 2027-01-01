@@ -1038,6 +1038,7 @@ impl Runtime {
                         context
                             .fire(function, &format!("{}, {}", js_string(&key), js_string(&code)));
                         context.page.borrow_mut().user_active = false;
+                        context.fire("produceFrame", "");
                     }
                     context.page.borrow_mut().clipboard.take().unwrap_or_default()
                 }));
@@ -2969,6 +2970,7 @@ impl Runtime {
                 context.page.borrow_mut().user_active = true;
                 context.fire(function, &format!("{}, {x}, {y}, {button}", target.index()));
                 context.page.borrow_mut().user_active = false;
+                context.fire("produceFrame", "");
             }
         }
         Ok(())

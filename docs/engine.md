@@ -476,6 +476,7 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 `Engine::keyboard` が、キーを押す・離すを順に行う。キーは DOM の `key` と `code` で渡す。
 
 - イベントはプレリュードの `__kasumi.keyDown` / `keyUp` が、フォーカスのある要素(無ければ `body`)に発火する。順序と中身は Chromium で記録したもの(`tests/bidi/keyboard.test.ts`): 文字を打つキーは `keydown` → `keypress` → `beforeinput` → `input` → `keyup`。`keydown` か `keypress` を取り消すと文字は入らず、`beforeinput` を取り消すと `input` が起きない。
+- **入力のあとにフレームを 1 つ出す**(`produceFrame`)。描画は見られるときにしかしないので、`requestAnimationFrame` のコールバックはふだん 1 秒に 1 回しか走らない。ただし、キーとマウスの入力を 1 つ配るたびに、待っているコールバックをまとめて 1 回走らせる(描画するブラウザで、入力から 16 ms 以内にフレームが来るのと同じ)。フォーカスのある iframe の Window にも同じことをする。1 つのコマンドで続けて送った入力にも、1 つずつフレームが付く。Chromium では近すぎる入力が同じフレームに入ることがあるが、kasumi では決まって別になる。利用者の操作を「1 フレームに 1 回の変更」にまとめるページ(表計算のセルの移動など)で、続けて送ったキーが 1 回分に潰れないため。
 - **文字の入力**は、`input`(テキスト系の type)と `textarea` が対象。値はホスト操作で直接書き換える(要素の `value` プロパティを通さない)ので、React のように `value` プロパティを差し替えて変化を見張るフレームワークでも、入力が変化として見える。
 - **選択範囲**は部品ごとに値の中の位置で持つ(`selectionStart` / `selectionEnd` / `setSelectionRange` / `select`)。クリックでフォーカスしたときはカレットが末尾、Tab で入ったときは全選択。Backspace、Delete、左右の矢印、Home、End が効く。Shift と左右の矢印・Home・End で始点を固定して選択範囲を伸縮する。Ctrl / Cmd と A・C・X・V で全選択・コピー・切り取り・貼り付けを行う。クリップボードは入力時に渡されたプレーンテキストだけを扱う。IME の変換はまだ無い。
 - **`change`** は、打ち込んだ後にフォーカスが外れるとき(`blur` の前)と、Enter のときに発火する。

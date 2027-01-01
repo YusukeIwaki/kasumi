@@ -398,3 +398,23 @@ test("a cancelled paste leaves the target alone and a custom copy can cross tabs
   await paste();
   expect(await evaluate("dest.value")).toBe("saved");
 });
+
+// Chromium, with the inputs 40 ms apart: 5 moves and 3 presses. Closer
+// together there, some share a frame; kasumi gives each its own.
+const FRAMES = `
+  globalThis.moves = 0; let pending = null;
+  addEventListener("keydown", (e) => { if (pending === e.key) return; pending = e.key; requestAnimationFrame(() => { pending = null; moves++; }); });
+  globalThis.presses = 0; let waiting = false;
+  addEventListener("mousedown", () => { if (waiting) return; waiting = true; requestAnimationFrame(() => { waiting = false; presses++; }); });`;
+
+test("each key is followed by an animation frame, so a page that moves once a frame sees them all", async () => {
+  await evaluate(FRAMES);
+  await press("ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight");
+  expect(await evaluate("moves")).toBe(5);
+});
+
+test("each press of the mouse is followed by an animation frame", async () => {
+  await evaluate(FRAMES);
+  for (let i = 0; i < 3; i++) await clickOn("#plain");
+  expect(await evaluate("presses")).toBe(3);
+});

@@ -8772,6 +8772,26 @@
       internals.readyState = state;
       document.dispatchEvent(new Event("readystatechange"));
     },
+    // Input is followed by a frame, as it is within 16 ms in a browser that
+    // draws: the animation callbacks that wait run now, together, as those
+    // of one frame do (HTML §8.1.7.3 "update the rendering"). Those they
+    // request wait for the next frame. Pages fold what the user did into
+    // one change per frame, and would lose all but the first of several
+    // keys otherwise.
+    produceFrame() {
+      const waiting = [...timers].filter(([, timer]) => timer.frame).sort((a, b) => a[0] - b[0]);
+      for (const [id, timer] of waiting) {
+        if (!timers.delete(id)) continue;
+        try {
+          timer.callback(...timer.args);
+        } catch (error) {
+          reportError(error);
+        }
+      }
+      // Keys go on to the document of the iframe that has the focus.
+      const element = focused();
+      if (element?.localName === "iframe") innerWindow(element)?.__kasumi.produceFrame();
+    },
     // Runs one of the timers that are due and returns the milliseconds until
     // the next one, -1 if none is pending, or -2 if more of those that were
     // due together wait: the engine then calls again at once. A timer is a
