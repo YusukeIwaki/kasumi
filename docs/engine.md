@@ -68,7 +68,12 @@ Engine (ブラウザ)
 
 | モジュール | 仕事 |
 | --- | --- |
-| `runtime` | エンジンスレッドのイベントループ。BrowsingContext の表、要求の振り分け、タイマー |
+| `runtime` | エンジンスレッドのイベントループ。BrowsingContext の表、要求の振り分け、タイマーと注目 |
+| `navigation` | ナビゲーションの進行(要求、commit、パース、`DOMContentLoaded`、`load`)。リンクとフォームの行き先 |
+| `history` | セッション履歴と、その中の移動 |
+| `loader` | 要求の発行(`Asker`、`dispatch`)、リダイレクト、応答の受け取りと振り分け。スクリプト、スタイルシート、`fetch` |
+| `frames` | iframe: 子の BrowsingContext の割り当て、読み込み、破棄 |
+| `workers` | ワーカーの realm とメッセージ |
 | `net` | URL、HTTP クライアント、cookie、CORS の判定、サイトの判定、応答の符号化、文字コードの判定 |
 | `inflate` | DEFLATE の展開 |
 | `html` | トークナイザ、ツリー構築、直列化 |
@@ -79,7 +84,7 @@ Engine (ブラウザ)
 | `js` | `Window` と、プレリュードから呼ばれるホスト操作。フォームの送信、履歴の見え方、Web Storage |
 | `layout` / `paint` | レイアウト、ヒットテスト / 描画と PNG |
 
-未実装: `runtime.rs` には、イベントループのほかに、ナビゲーションの進行、セッション履歴、要求の発行とリダイレクト、iframe の扱いが入っている。それぞれを同じ階層のモジュール(`navigation`、`history`、`loader`、`frames`)に出し、`runtime` はループと振り分けだけにする(#199)。層は足さない。
+`navigation` から `workers` までは `Runtime` のメソッドを仕事ごとに分けたもので、どれも同じ `Runtime` と `BrowsingContext` を直接読み書きする。あいだに層は無い(trait や中間の型を挟まない)。
 
 ## エンジンスレッドとイベントループ
 
@@ -334,7 +339,7 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 - `requestIdleCallback` は最初の予約で Window ごとの待ち行列を作る。`runTimers` が期限の来たタイマーを処理した後、1 回に 1 件を呼び出す。空き時間の目安は次のタイマーまで、最長 50 ms。予約の期限を過ぎたものを優先し、その場合は `didTimeout` が真で残り時間は 0 になる。Chromium の描画スケジュールは再現しない。
 - `reportError` は Window に `ErrorEvent` を同期的に送り、キャンセルされなければ標準エラーに出す。`window.onerror` にはメッセージ、URL、行、桁、元の値を渡す。このハンドラは真を返すと通知をキャンセルする。位置は JavaScriptCore のスタックから取るため、取得できない場合は空の URL と 0 を返す。
 - **`Worker`(専用ワーカー)は、作った Document と同じエンジンスレッドの別 realm**(#140 の仮決め)。並列には動かない: ワーカーの長い計算は、ページのスクリプトと同じく、そのスレッドの他の realm を待たせる。
-  - 持ち物: `Runtime::contexts` の中の、`worker` を持つ要素(`runtime.rs` の `Worker`)。要求とタイマーの仕組みを BrowsingContext と共有するためにそこに置くだけで、BrowsingContext としては見せない(一覧にも `Event` にも出ない)。空の Document を持つが、スクリプトからは見えない。cookie と Web Storage の入れ物、トップレベルのサイトは作った Document と同じ。注目(タイマーの間引き)は作った Document に従う。
+  - 持ち物: `Runtime::contexts` の中の、`worker` を持つ要素(`workers.rs` の `Worker`)。要求とタイマーの仕組みを BrowsingContext と共有するためにそこに置くだけで、BrowsingContext としては見せない(一覧にも `Event` にも出ない)。空の Document を持つが、スクリプトからは見えない。cookie と Web Storage の入れ物、トップレベルのサイトは作った Document と同じ。注目(タイマーの間引き)は作った Document に従う。
   - realm はプレリュードを評価したあと `__kasumi.becomeWorker` で Window のもの(`window`、`document`、DOM のインターフェース、`alert` など)を消し、`WorkerGlobalScope` のもの(`postMessage`、`close`、`name`、`WorkerNavigator`)を足す。JavaScriptCore ではグローバルオブジェクトのプロトタイプを替えられないので、`self instanceof WorkerGlobalScope` は `Symbol.hasInstance` で答える。
   - メッセージは履歴の state と同じ直列化でテキストにして渡す(`Window::workers`)。イベントループの `run_workers` が運び、届け先では 1 件が 1 つのタスクになる。スクリプトが届いて実行されるまでのメッセージは待たせる。テキストにするので、`ArrayBuffer` や `MessagePort` の転送はできない(#207)。
   - ワーカーの中で誰も処理しなかった例外は、作った側の `Worker` に `error`(`ErrorEvent`)として届く。スクリプトを取得できなければ、ただの `error` イベント。
@@ -504,7 +509,6 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 | --- | --- |
 | BrowsingContext は 1 つの型。読み込む前の iframe は「Window がまだ無い BrowsingContext」 | 読み込む前のものだけ `runtime::Frame` という別の型で、`Runtime::frames` に別に並ぶ(#198) |
 | user context が cookie の `Jar` と `WebStorage` を持ち、BrowsingContext はどれか 1 つに属する | user context の型が無く、どちらも `Runtime` に 1 つ(#157) |
-| `runtime` はイベントループと要求の振り分けだけ。ナビゲーション、セッション履歴、要求の発行とリダイレクト、iframe は同じ階層の別モジュール | すべて `runtime.rs`(約 2,700 行)にある(#199) |
 | エージェント向けの機能(スナップショット、ref での操作、落ち着くまで待つ)は `Engine` のメソッド | 未実装(#175、#176、#177)。`accessibility_tree` だけ |
 | 要素を探す(セレクタ、テキスト、ロールと名前)のは `Engine` のメソッド | ロールと名前で探す口(`__kasumi.accessible`)だけがエンジンにあり、ほかはアダプタのヘルパーが探す(#200) |
 | エンジンスレッドは複数。BrowsingContext はどれか 1 本に属する | 1 本だけ(#52) |
