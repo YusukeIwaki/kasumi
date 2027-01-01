@@ -3490,6 +3490,27 @@
     hasFocus() {
       return shown(this);
     }
+    // HTML §6.8.4 (obsolete) editing commands. There are none here
+    // (#212): every command answers as an unknown one does in Chromium,
+    // so a page that asks first takes its other path.
+    execCommand() {
+      return false;
+    }
+    queryCommandSupported() {
+      return false;
+    }
+    queryCommandEnabled() {
+      return false;
+    }
+    queryCommandState() {
+      return false;
+    }
+    queryCommandIndeterm() {
+      return false;
+    }
+    queryCommandValue() {
+      return "";
+    }
     // HTML §8.4.3: while the document is parsed, what is written is parsed
     // next. It is parsed once the script that wrote it has ended, not
     // during the call: the script itself does not see what it wrote.
@@ -5125,6 +5146,46 @@
       Object.assign(selected, { range, backward });
       selectionChanged();
     };
+    // A range can be set on the nodes of another window's document (that
+    // of an iframe, or of the document around this one). Those nodes
+    // belong to the other realm, so a range of that realm does the work
+    // from then on, until this one is set on nodes of its own realm again.
+    const moved = new WeakMap();
+    const windowOf = (node) => {
+      if (node === null || typeof node !== "object" || node instanceof Node) return null;
+      try {
+        const window = (node.ownerDocument ?? node).defaultView;
+        return window && window !== globalThis && node instanceof window.Node ? window : null;
+      } catch {
+        return null;
+      }
+    };
+    for (const prototype of [AbstractRange.prototype, Range.prototype]) {
+      for (const [name, descriptor] of Object.entries(Object.getOwnPropertyDescriptors(prototype))) {
+        if (name === "constructor" || prototype === AbstractRange.prototype && !descriptor.get) continue;
+        if (descriptor.get) {
+          const get = descriptor.get;
+          descriptor.get = function () {
+            const other = moved.get(this);
+            return other ? other[name] : get.call(this);
+          };
+        } else if (typeof descriptor.value === "function") {
+          const method = descriptor.value;
+          descriptor.value = {
+            [name](...args) {
+              const window = windowOf(args[0]);
+              if (window) moved.set(this, window.document.createRange());
+              else if (args[0] instanceof Node && moved.delete(this)) {
+                bounds.set(this, { startNode: document, startOffset: 0, endNode: document, endOffset: 0 });
+              }
+              const other = moved.get(this);
+              return other ? other[name](...args) : method.apply(this, args);
+            },
+          }[name];
+        } else continue;
+        Object.defineProperty(prototype, name, descriptor);
+      }
+    }
     const inDocument = (node) => rootOf(node) === document;
     const end = (anchor) => {
       const at = selected.range && bounds.get(selected.range);
@@ -5165,7 +5226,7 @@
       }
       addRange(range) {
         if (!(range instanceof Range)) throw new TypeError("Failed to execute 'addRange' on 'Selection': parameter 1 is not of type 'Range'.");
-        if (selected.range || !inDocument(range.startContainer)) return;
+        if (selected.range || moved.has(range) || !inDocument(range.startContainer)) return;
         Object.assign(selected, { range, backward: false });
         selectionChanged();
       }
@@ -5540,6 +5601,15 @@
     scrollBy: (...args) => scrollDocument(args, true),
     getComputedStyle,
     getSelection: () => ranges().selection,
+    // HTML §7.2.7.1 window.focus(): the keys go to this document. For the
+    // document of an iframe, the iframe takes the focus of the document
+    // around it, and an iframe of this document gives the focus up.
+    focus: () => {
+      if (focused()?.localName === "iframe") user().moveFocus(null);
+      embedder?.__kasumi.frameFocused(globalThis);
+    },
+    // Chromium's window.blur() does nothing.
+    blur: () => {},
     DOMException,
     NodeList,
     HTMLCollection,

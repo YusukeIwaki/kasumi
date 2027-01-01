@@ -50,6 +50,9 @@ RootWebArea "Character data and editable state" focused
       StaticText "what is inside it does not: host"
     listitem level=1
       ListMarker "• "
+      StaticText "an unknown editing command: [false,false,false,false,false,\"\"]"
+    listitem level=1
+      ListMarker "• "
       StaticText "InputEvent: [\"insertText\",\"a\",true,null,0]"
   StaticText "in"
   StaticText "off"

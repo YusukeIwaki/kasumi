@@ -31,7 +31,7 @@ test("a page that scripts its iframes ends up like Chromium's", async () => {
     target: { context },
     awaitPromise: true,
   });
-  expect(finished.result).toEqual({ type: "number", value: 15 });
+  expect(finished.result).toEqual({ type: "number", value: 20 });
   await expectA11yToMatchGolden(kasumi.bidi, context, "iframe-script", "after");
   expect(kasumi.stderrLines()).toEqual([]);
 

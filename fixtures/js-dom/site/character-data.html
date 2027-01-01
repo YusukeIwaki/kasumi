@@ -46,6 +46,7 @@ id("host").focus();
 log("an editing host takes the focus", document.activeElement.id);
 id("inside").focus();
 log("what is inside it does not", document.activeElement.id);
+log("an unknown editing command", [document.execCommand("no-such-command"), document.queryCommandSupported("no-such-command"), document.queryCommandEnabled("no-such-command"), document.queryCommandState("no-such-command"), document.queryCommandIndeterm("no-such-command"), document.queryCommandValue("no-such-command")]);
 document.activeElement.blur();
 const event = new InputEvent("beforeinput", { inputType: "insertText", data: "a", isComposing: true });
 log("InputEvent", [event.inputType, event.data, event.isComposing, event.dataTransfer, event.getTargetRanges().length]);

@@ -16,7 +16,8 @@
     - listitem [ref=e16]: "set nonsense: SyntaxError"
     - listitem [ref=e17]: "an editing host takes the focus: host"
     - listitem [ref=e18]: "what is inside it does not: host"
-    - listitem [ref=e19]: "InputEvent: [\"insertText\",\"a\",true,null,0]"
-  - generic [ref=e20]: inoff
-  - paragraph [ref=e21]: plain
-  - paragraph [ref=e22]: odd
+    - listitem [ref=e19]: "an unknown editing command: [false,false,false,false,false,\"\"]"
+    - listitem [ref=e20]: "InputEvent: [\"insertText\",\"a\",true,null,0]"
+  - generic [ref=e21]: inoff
+  - paragraph [ref=e22]: plain
+  - paragraph [ref=e23]: odd

@@ -11,13 +11,18 @@
     - listitem [ref=e11]: "globals: [2,\"Scripting an iframe\",\"function\",true,false]"
     - listitem [ref=e12]: "made by script: [null,\"object\",true,0,true]"
     - listitem [ref=e13]: "removed: [null,null]"
-    - listitem [ref=e14]: "before it has loaded: [\"object\",\"about:blank\"]"
-    - listitem [ref=e15]: "the child says: [true,true,true,\"Child\",\"Scripting an iframe\",\"/child.html\",\"function\"]"
-    - listitem [ref=e16]: "the child's document: [\"Child document\",\"Inside the child\",\"/child.html\",true,true]"
-    - listitem [ref=e17]: "after the parent called in: Called from the parent"
-    - listitem [ref=e18]: "timers: [\"timer of the iframe\"]"
-  - iframe [ref=e20]
-  - iframe [ref=e22]:
+    - listitem [ref=e14]: "after the iframe's window.focus(): [\"blank\",\"body\",true,true]"
+    - listitem [ref=e15]: "after this window's focus(): [\"body\",\"function\"]"
+    - listitem [ref=e16]: "a range over the iframe's nodes: [true,1,\"Written by the parent\",true,false]"
+    - listitem [ref=e17]: "is not added to this document's selection: 0"
+    - listitem [ref=e18]: "and comes back: [true,true,true]"
+    - listitem [ref=e19]: "before it has loaded: [\"object\",\"about:blank\"]"
+    - listitem [ref=e20]: "the child says: [true,true,true,\"Child\",\"Scripting an iframe\",\"/child.html\",\"function\"]"
+    - listitem [ref=e21]: "the child's document: [\"Child document\",\"Inside the child\",\"/child.html\",true,true]"
+    - listitem [ref=e22]: "after the parent called in: Called from the parent"
+    - listitem [ref=e23]: "timers: [\"timer of the iframe\"]"
+  - iframe [ref=e25]
+  - iframe [ref=e27]:
     - generic [ref=f2e1]:
       - heading "Inside the child" [level=2] [ref=f2e2]
       - paragraph [ref=f2e3]: Nothing yet

@@ -79,6 +79,19 @@ globalThis.done = new Promise((resolve) => {
     setTimeout(() => resolve(log("timers", timers)), 0);
   };
 });
+
+blank.contentWindow.focus();
+log("after the iframe's window.focus()", [document.activeElement.id, blank.contentDocument.activeElement.localName, blank.contentDocument.hasFocus?.(), document.hasFocus?.()]);
+window.focus();
+log("after this window's focus()", [document.activeElement.localName, typeof window.blur]);
+const crossed = document.createRange();
+crossed.selectNodeContents(doc.body);
+log("a range over the iframe's nodes", [crossed.startContainer === doc.body, crossed.endOffset, crossed.toString(), crossed.commonAncestorContainer.ownerDocument === doc, crossed.collapsed]);
+getSelection().removeAllRanges();
+getSelection().addRange(crossed);
+log("is not added to this document's selection", getSelection().rangeCount);
+crossed.setStart(document.body, 0);
+log("and comes back", [crossed.startContainer === document.body, crossed.endContainer === document.body, crossed.collapsed]);
 log("before it has loaded", [typeof child.contentWindow, child.contentWindow.location.href]);
 </script>
 </body>

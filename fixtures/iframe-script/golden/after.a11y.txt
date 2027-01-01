@@ -34,6 +34,21 @@ RootWebArea "Scripting an iframe" focused
       StaticText "removed: [null,null]"
     listitem level=1
       ListMarker "• "
+      StaticText "after the iframe's window.focus(): [\"blank\",\"body\",true,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "after this window's focus(): [\"body\",\"function\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "a range over the iframe's nodes: [true,1,\"Written by the parent\",true,false]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "is not added to this document's selection: 0"
+    listitem level=1
+      ListMarker "• "
+      StaticText "and comes back: [true,true,true]"
+    listitem level=1
+      ListMarker "• "
       StaticText "before it has loaded: [\"object\",\"about:blank\"]"
     listitem level=1
       ListMarker "• "
