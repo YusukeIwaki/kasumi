@@ -25,7 +25,21 @@ const PAGE = `<style>
 
   <div class="box" id="backdrop" style="left: 400px; top: 400px; width: 400px; height: 400px; z-index: 10"></div>
   <button class="box" id="dialog-button" style="left: 500px; top: 500px; width: 100px; height: 50px; z-index: 11">OK</button>
-  <button class="box" id="covered" style="left: 650px; top: 500px; width: 100px; height: 50px">Covered</button>`;
+  <button class="box" id="covered" style="left: 650px; top: 500px; width: 100px; height: 50px">Covered</button>
+
+  <div class="box" id="under" style="left: 1000px; top: 400px"></div>
+  <div class="box" id="clip" style="left: 1000px; top: 400px; width: 50px; height: 50px; overflow: hidden">
+    <div class="box" id="sprite" style="left: -100px; top: 0; width: 400px; height: 300px"></div>
+  </div>
+  <div class="box" style="left: 1000px; top: 700px; width: 0; height: 0">
+    <div id="static-clip" style="width: 50px; height: 50px; overflow: hidden">
+      <div class="box" id="escapes" style="left: 100px; top: 0; width: 50px; height: 50px"></div>
+    </div>
+  </div>
+
+  <div class="box" id="pressable" style="left: 0; top: 700px; width: 100px; height: 100px">
+    <span id="ripple" style="display: block; height: 100px"></span>
+  </div>`;
 
 let server: FixtureServer;
 beforeAll(async () => {
@@ -95,4 +109,23 @@ test("a negative z-index is behind what is in the flow", async () => {
 test("a button under an overlay cannot be clicked, one above it can", async () => {
   expect(await clickAt(700, 525)).toBe("backdrop");
   expect(await clickAt(550, 525)).toBe("dialog-button");
+});
+
+test("what overflow: hidden cuts off cannot be clicked", async () => {
+  expect(await clickAt(1020, 420)).toBe("sprite");
+  expect(await clickAt(1100, 500)).toBe("under");
+});
+
+test("a positioned box is not cut off by a box that does not contain it", async () => {
+  expect(await clickAt(1125, 725)).toBe("escapes");
+});
+
+test("no click comes when what was pressed is removed before the release", async () => {
+  await evaluate(`document.getElementById("ripple").addEventListener("mousedown", (event) => event.target.remove())`);
+  expect(await clickAt(50, 750)).toBeUndefined();
+});
+
+test("a box with pointer-events: none lets the click through", async () => {
+  await evaluate(`document.getElementById("sprite").style.pointerEvents = "none"`);
+  expect(await clickAt(1020, 420)).toBe("clip");
 });

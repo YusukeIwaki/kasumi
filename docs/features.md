@@ -168,7 +168,7 @@ kasumi が本当に作りたい部分。どの行もエンジンの機能とし�
 | 機能 | 状態 | メモ |
 | --- | --- | --- |
 | ブロックとインライン(余白の相殺、折り返し、`white-space`、`vertical-align`) | 🟡 | `line-height: normal` の行の高さの丸め(16px で 18.4px、Chromium は 18px。#182) |
-| float、`clear` | 🟡 | 簡易版 |
+| float、`clear` | 🟡 | 簡易版。別々の箱に入ったフロートも、同じ側に並ぶ |
 | 位置指定(`relative` / `absolute` / `fixed`)、`z-index` と重なりの順序 | ✅ | |
 | `position: sticky` | 🟡 | `relative` として扱う。スクロールしても張り付かない(#173) |
 | flex | 🟡 | 縦方向の `flex-shrink` / `flex-basis`(#108) |
@@ -177,7 +177,7 @@ kasumi が本当に作りたい部分。どの行もエンジンの機能とし�
 | フォーム部品の既定の寸法 | ✅ | |
 | 文字の幅 | ✅ | 文字種ごとの平均字幅(Chromium の実測)。フォントファイルは読まない |
 | 行の折り返しの規則 | 🟡 | 空白で折る、日本語は文字間で折る。禁則や UAX 14 は対象外 |
-| `overflow` による切り抜き | ⬜ | #67 |
+| `overflow` による切り抜き | 🟡 | `hidden` / `clip` で切り落とされた部分はクリックの対象にならない。塗るほうの切り抜きと、`auto` / `scroll` の扱いは #67 |
 | スクロール(ビューポートの移動) | ✅ | `scrollTo` / `scrollBy` / `scrollTop` / `scrollIntoView` / ホイール、`scroll` イベント。`position: fixed` はビューポートに付く。ビューポートの外も、スクロールせずにクリックできる。スムーズスクロールは無い(すぐ動く) |
 | 要素の中のスクロール(`overflow: auto` の箱) | ⬜ | #136(#67 のあと) |
 | 多段組(`columns`)、縦書き(`writing-mode`)、右から左(`direction`) | ➖ | 困るサイトが出たら見直す |
@@ -281,7 +281,7 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 
 | 機能 | 状態 | メモ |
 | --- | --- | --- |
-| クリック(`pointerdown` → `click` の列、当たり判定、既定の動作) | ✅ | ビューポートの外もクリックできる |
+| クリック(`pointerdown` → `click` の列、当たり判定、既定の動作) | ✅ | ビューポートの外もクリックできる。`pointer-events: none` の要素は通り抜ける |
 | チェックボックス、ラジオボタン、`label`、リンク、ボタン | ✅ | |
 | キー入力(イベントの列、文字の入力、カレット、Backspace / Delete / 矢印) | 🟡 | 記号キーの `keyCode` は 0。1 つのコマンドで続けて送ったキーは、間にタスクを挟まずに配る(#214) |
 | フォーカスと Tab の移動 | ✅ | 読み込み時の `autofocus` に対応 |

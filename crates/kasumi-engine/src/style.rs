@@ -280,6 +280,10 @@ pub(crate) struct Style {
     pub clear: bool,
     /// `overflow` is not `visible`: the box contains its floats.
     pub clips: bool,
+    /// `overflow` is `hidden` or `clip`: what reaches out of the box cannot
+    /// be seen or clicked. `auto` and `scroll` do not count: there is no
+    /// scrolling inside a box, so what they would hide could not be reached.
+    pub hides: bool,
     pub min_width: Size,
     pub min_height: Size,
     pub max_height: Size,
@@ -447,6 +451,7 @@ impl Style {
         float: Float::None,
         clear: false,
         clips: false,
+        hides: false,
         min_width: Size::Auto,
         min_height: Size::Auto,
         max_height: Size::Auto,
@@ -2036,7 +2041,10 @@ fn apply(style: &mut Style, declaration: &Declaration, inherited: &Style) {
             };
         }
         "clear" => style.clear = value != "none",
-        "overflow" | "overflow-x" | "overflow-y" => style.clips = !value.starts_with("visible"),
+        "overflow" | "overflow-x" | "overflow-y" => {
+            style.clips = !value.starts_with("visible");
+            style.hides = value.starts_with("hidden") || value.starts_with("clip");
+        }
         "flex-direction" => style.flex_column = value.starts_with("column"),
         "flex-wrap" => style.flex_wrap = value.starts_with("wrap"),
         "flex-flow" => {

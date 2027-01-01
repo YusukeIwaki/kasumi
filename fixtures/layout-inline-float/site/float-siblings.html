@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Floats in sibling blocks</title>
+<style>
+body { margin: 0; font-size: 28px }
+.bar { margin: 20px; background: #eee; overflow: hidden }
+.fr { float: right; width: 200px; height: 80px; background: #c04020; margin: 10px }
+.fl { float: left; width: 200px; height: 80px; background: #203060; margin: 10px }
+p { margin: 0 }
+</style>
+</head>
+<body>
+<!-- Each float is in a block of its own that has no height: they still line up. -->
+<div class="bar"><div><div class="fr"></div></div><div><div class="fr" style="background: #ffd040"></div></div></div>
+<div class="bar"><div><div class="fl"></div></div><div><div class="fl" style="background: #ffd040"></div></div><div><div class="fr"></div></div></div>
+<!-- A float in a block reaches below it, beside the lines of the next block. -->
+<div class="bar"><div><div class="fl" style="height: 160px"></div><p>Beside the float.</p></div><p>The next block is beside the float too, for as long as the float reaches down, and below it the lines have the whole width again, which shows here.</p></div>
+<!-- A block that contains its floats keeps them to itself. -->
+<div class="bar"><div style="overflow: hidden"><div class="fr"></div></div><div><div class="fr" style="background: #ffd040"></div></div></div>
+</body>
+</html>

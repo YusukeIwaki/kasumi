@@ -77,13 +77,58 @@ struct Layer {
 
 /// The element at a point of the viewport, which the document has been
 /// scrolled by `scroll` in: of those that occupy it, the one laid out last,
-/// which is the one painted on top.
-pub(crate) fn hit(rects: &[Rect], x: f32, y: f32, scroll: (f32, f32)) -> Option<NodeId> {
-    let inside = |rect: &&Rect| {
+/// which is the one painted on top. What a box with `overflow: hidden` cuts
+/// off is not there (CSS Overflow 3 §3).
+pub(crate) fn hit(
+    rects: &[Rect],
+    document: &Document,
+    styles: &Styles,
+    x: f32,
+    y: f32,
+    scroll: (f32, f32),
+) -> Option<NodeId> {
+    let inside = |rect: &Rect| {
         let (x, y) = if rect.fixed { (x, y) } else { (x + scroll.0, y + scroll.1) };
         x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height
     };
-    rects.iter().rev().filter(inside).find_map(|rect| rect.area)
+    // Whether the node is not there for the pointer, or a box around it cuts
+    // the point off. A box cuts off what
+    // it is the containing block of, or an ancestor of that: not an
+    // absolutely positioned box whose containing block is further out.
+    let cut_off = |node: NodeId| {
+        // `pointer-events: none`: the pointer goes through to what is under it.
+        if styles.get(node).is_some_and(|style| !style.pointer_events) {
+            return true;
+        }
+        let mut position = styles.get(node).map_or(Position::Static, |style| style.position);
+        let mut ancestor = document.parent_element(node);
+        while let Some(id) = ancestor {
+            let Some(style) = styles.get(id) else { break };
+            let contains = match position {
+                Position::Fixed => false,
+                Position::Absolute => style.position != Position::Static,
+                _ => true,
+            };
+            if contains {
+                if style.hides
+                    && style.display != Display::Inline
+                    && let Some(area) = rects.iter().find(|rect| rect.area == Some(id))
+                    && !inside(area)
+                {
+                    return true;
+                }
+                position = style.position;
+            }
+            ancestor = document.parent_element(id);
+        }
+        false
+    };
+    rects
+        .iter()
+        .rev()
+        .filter(|rect| inside(rect))
+        .filter_map(|rect| rect.area)
+        .find(|node| !cut_off(*node))
 }
 
 /// How far the document reaches: the right and bottom edges of what scrolls
@@ -214,6 +259,11 @@ struct Fragment {
     /// From the top of the border box to the baseline of the last line in
     /// it, if it has lines (CSS 2 §10.8.1).
     baseline: Option<f32>,
+    /// The floats placed in the box that it does not contain (CSS 2 §9.5: it
+    /// is not a formatting context of its own), for the flow around it:
+    /// their bottom edges are measured from the top of the border box, and
+    /// their widths from the edges of its containing block.
+    floats: Vec<FloatBox>,
 }
 
 impl Fragment {
@@ -734,6 +784,17 @@ impl Layout<'_> {
                     ambient,
                 );
                 fragment.baseline = flow.baseline.filter(|_| !style.clips);
+                let outside = |side: usize| {
+                    style.margin[side].resolve(available) + border[side] + padding[side]
+                };
+                fragment.floats = flow
+                    .floats
+                    .iter()
+                    .map(|float| {
+                        let side = if float.0 { LEFT } else { RIGHT };
+                        (float.0, 0.0, float.2 + outside(side), float.3 + top_edge)
+                    })
+                    .collect();
                 content = flow.rects;
                 content_height = flow.height;
                 max_content = flow.max_content;
@@ -1191,7 +1252,9 @@ impl Layout<'_> {
                     false => before.join(fragment.margin_top).px(),
                 };
                 let x = fragment.x + offset;
-                fragment.place(&mut flow.rects, x, cursor + before);
+                let top = cursor + before;
+                floats.extend(fragment.floats.iter().map(|f| (f.0, f.1, f.2, f.3 + top)));
+                fragment.place(&mut flow.rects, x, top);
                 continue;
             }
             // Adjoining vertical margins collapse into one.
@@ -1207,6 +1270,7 @@ impl Layout<'_> {
             if let Some(baseline) = fragment.baseline {
                 flow.baseline = Some(cursor + baseline);
             }
+            floats.extend(fragment.floats.iter().map(|f| (f.0, f.1, f.2, f.3 + cursor)));
             fragment.place(&mut flow.rects, x, cursor);
             cursor += height;
         }
@@ -1223,6 +1287,9 @@ impl Layout<'_> {
             || matches!(style.position, Position::Absolute | Position::Fixed);
         if contains_floats {
             cursor = floats[outer_count..].iter().map(|f| f.3).fold(cursor, f32::max);
+        } else {
+            // Those that reach below the box are beside what follows it.
+            flow.floats = floats[outer_count..].iter().filter(|f| f.3 > cursor).copied().collect();
         }
         flow.rects.append(&mut float_rects);
         flow.height = cursor;

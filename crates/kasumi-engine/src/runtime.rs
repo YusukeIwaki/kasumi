@@ -2883,7 +2883,14 @@ impl Runtime {
                     let author = request_stylesheets(context, &mut self.client, &mut self.fetches);
                     let target = {
                         let page = context.page.borrow();
-                        layout::hit(&lay_out(&page, &author), x as f32, y as f32, page.scroll)
+                        layout::hit(
+                            &lay_out(&page, &author),
+                            &page.document,
+                            &page.styles(&author),
+                            x as f32,
+                            y as f32,
+                            page.scroll,
+                        )
                     };
                     // Over nothing that is laid out, the wheel still turns for the document.
                     let target = target.map_or(-1, |node| node.index() as i64);
@@ -2925,7 +2932,14 @@ impl Runtime {
             let author = request_stylesheets(context, &mut self.client, &mut self.fetches);
             let target = {
                 let page = context.page.borrow();
-                layout::hit(&lay_out(&page, &author), x as f32, y as f32, page.scroll)
+                layout::hit(
+                    &lay_out(&page, &author),
+                    &page.document,
+                    &page.styles(&author),
+                    x as f32,
+                    y as f32,
+                    page.scroll,
+                )
             };
             // Nothing is laid out where the pointer is: nothing to tell.
             if let Some(target) = target {

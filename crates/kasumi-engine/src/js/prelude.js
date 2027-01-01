@@ -8033,6 +8033,8 @@
       // on the element that saw both the press and the release.
       pointerUp(id, x, y, button) {
         const target = wrap(id);
+        // Like Chromium: no click if what was pressed has been taken out of
+        // the document since.
         const from = pressed;
         pressed = null;
         const init = mouseInit(x, y, button, false);

@@ -1,0 +1,5 @@
+RootWebArea "Floats in sibling blocks" focused
+  paragraph
+    StaticText "Beside the float."
+  paragraph
+    StaticText "The next block is beside the float too, for as long as the float reaches down, and below it the lines have the whole width again, which shows here."

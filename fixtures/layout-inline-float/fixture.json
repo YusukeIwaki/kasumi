@@ -4,6 +4,7 @@
     { "name": "vertical-align", "path": "/vertical-align.html", "a11y": "pass", "image": "pass", "snapshot": "pass" },
     { "name": "rowspan", "path": "/rowspan.html", "a11y": "pass", "image": "pass", "snapshot": "pass" },
     { "name": "floats", "path": "/floats.html", "a11y": "pass", "image": "pass", "snapshot": "pass" },
+    { "name": "float-siblings", "path": "/float-siblings.html", "a11y": "pass", "image": "pass", "snapshot": "pass" },
     { "name": "white-space", "path": "/white-space.html", "a11y": "pass", "image": "pass", "snapshot": "pass" }
   ]
 }
