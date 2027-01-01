@@ -4,7 +4,10 @@
 //! Only the properties that something consumes are computed. Today that is the
 //! accessibility tree, which needs to know what is rendered and where lines break.
 
+use std::cell::OnceCell;
 use std::collections::HashMap;
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 use std::sync::OnceLock;
 
@@ -508,6 +511,8 @@ impl Style {
 pub(crate) struct AuthorStyles {
     pub rules: Vec<Rule>,
     pub layers: Layers,
+    /// Made when the styles are first computed: the rules are all in by then.
+    index: OnceCell<Index>,
 }
 
 /// The computed style of every element, indexed by [`NodeId::index`], and
@@ -603,30 +608,80 @@ enum Level {
     UserAgentImportant,
 }
 
-/// The rules of a style sheet, by what their selectors need of an element
-/// to match it, so that an element is only tested against rules that could.
-struct Index<'a> {
-    rules: &'a [Rule],
-    /// (rule, selector) pairs.
-    buckets: HashMap<Key<'a>, Vec<(u32, u32)>>,
-}
+/// A set of ids, classes and types that may say an element is in it when it
+/// is not, but never the other way round (a Bloom filter).
+#[derive(Clone, Copy, Default)]
+struct Features([u64; 8]);
 
-impl<'a> Index<'a> {
-    fn new(rules: &'a [Rule]) -> Self {
-        let mut buckets: HashMap<Key, Vec<(u32, u32)>> = HashMap::new();
-        for (rule_index, rule) in rules.iter().enumerate() {
-            for (selector_index, selector) in rule.selectors.iter().enumerate() {
-                let entry = (rule_index as u32, selector_index as u32);
-                buckets.entry(selector.key()).or_default().push(entry);
-            }
-        }
-        Index { rules, buckets }
+impl Features {
+    fn add(&mut self, key: Key) {
+        let hash = hash_of(key);
+        self.0[(hash >> 6) as usize % 8] |= 1 << (hash % 64);
     }
 
-    /// Calls `found` with each selector that could match the element, and its rule.
-    fn candidates(
+    fn has_all(&self, other: &Features) -> bool {
+        self.0.iter().zip(&other.0).all(|(have, need)| need & !have == 0)
+    }
+
+    /// With the features of the element itself: those its children inherit.
+    fn with(mut self, element: &Element) -> Features {
+        if let Some(id) = element.attribute("id") {
+            self.add(Key::Id(id));
+        }
+        for class in element.attribute("class").unwrap_or("").split_ascii_whitespace() {
+            self.add(Key::Class(class));
+        }
+        self.add(Key::Type(element.name.as_str()));
+        self
+    }
+}
+
+fn hash_of(key: Key) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    key.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// One selector of a rule, and what it needs of the ancestors of an element.
+struct Entry {
+    rule: u32,
+    selector: u32,
+    ancestors: Features,
+}
+
+/// The rules of a style sheet, by what their selectors need of an element
+/// to match it, so that an element is only tested against rules that could.
+/// The buckets are by the hash of a [`Key`]: the index borrows nothing, and
+/// is kept with the rules it is of.
+#[derive(Default)]
+pub(crate) struct Index {
+    buckets: HashMap<u64, Vec<Entry>>,
+}
+
+impl Index {
+    fn new(rules: &[Rule]) -> Self {
+        let mut buckets: HashMap<u64, Vec<Entry>> = HashMap::new();
+        for (rule_index, rule) in rules.iter().enumerate() {
+            for (selector_index, selector) in rule.selectors.iter().enumerate() {
+                let mut ancestors = Features::default();
+                selector.of_ancestors().for_each(|key| ancestors.add(key));
+                let entry =
+                    Entry { rule: rule_index as u32, selector: selector_index as u32, ancestors };
+                buckets.entry(hash_of(selector.key())).or_default().push(entry);
+            }
+        }
+        Index { buckets }
+    }
+
+    /// Calls `found` with each selector of `rules`, which the index is of,
+    /// that could match the element, and its rule. `above` has the features
+    /// of the element's ancestors: a selector that needs one they lack is
+    /// passed over without walking up to them.
+    fn candidates<'a>(
         &self,
+        rules: &'a [Rule],
         element: &Element,
+        above: &Features,
         mut found: impl FnMut(u32, &'a Rule, &'a css::Selector),
     ) {
         let id = element.attribute("id").map(Key::Id);
@@ -636,17 +691,23 @@ impl<'a> Index<'a> {
             .chain(classes.map(Key::Class))
             .chain([Key::Type(element.name.as_str()), Key::Any]);
         for key in keys {
-            for (rule, selector) in self.buckets.get(&key).map_or(&[][..], Vec::as_slice) {
-                let rule_ref = &self.rules[*rule as usize];
-                found(*rule, rule_ref, &rule_ref.selectors[*selector as usize]);
+            for entry in self.buckets.get(&hash_of(key)).map_or(&[][..], Vec::as_slice) {
+                if above.has_all(&entry.ancestors) {
+                    let rule = &rules[entry.rule as usize];
+                    found(entry.rule, rule, &rule.selectors[entry.selector as usize]);
+                }
             }
         }
     }
 }
 
-fn user_agent_rules() -> &'static [Rule] {
-    static RULES: OnceLock<Vec<Rule>> = OnceLock::new();
-    RULES.get_or_init(|| css::parse_stylesheet(UA_STYLE_SHEET, &mut Layers::default()).rules)
+fn user_agent_rules() -> &'static (Vec<Rule>, Index) {
+    static RULES: OnceLock<(Vec<Rule>, Index)> = OnceLock::new();
+    RULES.get_or_init(|| {
+        let rules = css::parse_stylesheet(UA_STYLE_SHEET, &mut Layers::default()).rules;
+        let index = Index::new(&rules);
+        (rules, index)
+    })
 }
 
 /// A declaration that applies, with what orders it in the cascade
@@ -699,8 +760,10 @@ pub(crate) fn compute(
     state: State,
     sizes: Option<&ContainerSizes>,
 ) -> Styles {
-    let user_agent = Index::new(user_agent_rules());
-    let author_index = Index::new(&author.rules);
+    let (user_agent_rules, user_agent) = user_agent_rules();
+    let author_index = author.index.get_or_init(|| Index::new(&author.rules));
+    // What the ancestors of each element are, by `NodeId::index`.
+    let mut above: Vec<Features> = vec![Features::default(); document.len()];
     let ranks = author.layers.ranks();
     // Unlayered rules are in a layer after all others (CSS Cascade 5 §6.4.3),
     // and for important declarations the order of the layers is reversed.
@@ -722,17 +785,25 @@ pub(crate) fn compute(
         };
         let mut matched: Vec<Matched> = Vec::new();
         let mut generated: [Vec<Matched>; 3] = Default::default();
+        let ancestors = match document.parent_element(node) {
+            Some(parent) => {
+                let parent_element = document.element(parent);
+                parent_element.map_or(above[parent.index()], |e| above[parent.index()].with(e))
+            }
+            None => Features::default(),
+        };
+        above[node.index()] = ancestors;
         let sheets = [
-            (&user_agent, Level::UserAgent, Level::UserAgentImportant),
-            (&author_index, Level::Author, Level::AuthorImportant),
+            (user_agent, &user_agent_rules[..], Level::UserAgent, Level::UserAgentImportant),
+            (author_index, &author.rules[..], Level::Author, Level::AuthorImportant),
         ];
-        for (index, normal, important) in sheets {
+        for (index, rules, normal, important) in sheets {
             // The UA style sheet is for HTML elements only (HTML §15.3 opens
             // with `@namespace "http://www.w3.org/1999/xhtml"`).
             if normal == Level::UserAgent && element.namespace != Namespace::Html {
                 continue;
             }
-            index.candidates(element, |order, rule, selector| {
+            index.candidates(rules, element, &ancestors, |order, rule, selector| {
                 let target = match selector.pseudo_element {
                     None => &mut matched,
                     Some(PseudoElement::Before) => &mut generated[0],

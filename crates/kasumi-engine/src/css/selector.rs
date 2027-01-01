@@ -182,6 +182,26 @@ impl Selector {
         .unwrap_or(Key::Any)
     }
 
+    /// The ids, classes and types the selector needs of ancestors of an
+    /// element to match it: those of the compounds that a child or descendant
+    /// combinator follows. (What such a compound matches is an ancestor of the
+    /// element, even where a sibling combinator comes further right: siblings
+    /// have the same ancestors.)
+    pub fn of_ancestors(&self) -> impl Iterator<Item = Key<'_>> {
+        let above = |index: &usize| {
+            let next = self.compounds.get(index + 1);
+            next.is_some_and(|(c, _)| matches!(c, Combinator::Child | Combinator::Descendant))
+        };
+        (0..self.compounds.len()).filter(above).flat_map(|index| {
+            self.compounds[index].1.iter().filter_map(|simple| match simple {
+                Simple::Id(id) => Some(Key::Id(id)),
+                Simple::Class(class) => Some(Key::Class(class)),
+                Simple::Type(name) => Some(Key::Type(name)),
+                _ => None,
+            })
+        })
+    }
+
     /// Whether `element` matches the compound at `index` and everything left of it.
     fn matches_from(&self, matching: &Matching, element: NodeId, index: usize) -> bool {
         let document = matching.document;

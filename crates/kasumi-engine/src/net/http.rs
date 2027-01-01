@@ -121,6 +121,10 @@ struct Exchange {
     deadline: Instant,
     /// The response is delivered in parts, as it arrives.
     streamed: bool,
+    /// Sending the request twice does no more than sending it once (RFC 9110 §9.2.2).
+    idempotent: bool,
+    /// The request was already sent again after a new connection failed it.
+    resent: bool,
 }
 
 struct Tunnel {
@@ -279,6 +283,8 @@ impl Client {
             parser: Parser { head: method == "HEAD", ..Parser::default() },
             deadline: Instant::now() + TIMEOUT,
             streamed,
+            idempotent: matches!(method, "GET" | "HEAD" | "OPTIONS" | "PUT" | "DELETE"),
+            resent: false,
         });
         id
     }
@@ -461,11 +467,19 @@ impl Client {
             }
 
             if let Some(reason) = error {
-                let retry = state.reused && !exchange.parser.started();
+                // The server closed a kept-alive connection just as it was
+                // reused (RFC 9112 §9.3.1): the request is sent again.
+                let stale = state.reused;
+                // A new connection can be lost too, when this thread was too
+                // busy to go on with it for longer than the other side waits.
+                // That is tried once more, if it cannot do anything twice.
+                let lost = !exchange.resent
+                    && state.tunnel.is_none()
+                    && (exchange.sent == 0 || exchange.idempotent);
+                let retry = !exchange.parser.started() && (stale || lost);
                 let Some(mut exchange) = self.discard(connection) else { return };
                 if retry {
-                    // The server closed a kept-alive connection just as it was
-                    // reused (RFC 9112 §9.3.1): the request is sent again.
+                    exchange.resent |= !stale;
                     exchange.sent = 0;
                     exchange.parser = Parser { head: exchange.parser.head, ..Parser::default() };
                     exchange.deadline = Instant::now() + TIMEOUT;

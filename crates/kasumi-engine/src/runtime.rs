@@ -2494,7 +2494,7 @@ impl Runtime {
 
     /// The author style sheets of the context's document, or `None` while
     /// some of them are still on their way.
-    fn styles(&mut self, id: &str) -> Result<Option<AuthorStyles>> {
+    fn styles(&mut self, id: &str) -> Result<Option<Rc<AuthorStyles>>> {
         let context = self
             .contexts
             .iter_mut()
@@ -2698,7 +2698,7 @@ fn request_stylesheets(
     context: &mut BrowsingContext,
     client: &mut Client,
     fetches: &mut HashMap<RequestId, Load>,
-) -> AuthorStyles {
+) -> Rc<AuthorStyles> {
     let page = &mut *context.page.borrow_mut();
     let mut missing = Vec::new();
     let styles = js::author_styles(page, &mut missing);

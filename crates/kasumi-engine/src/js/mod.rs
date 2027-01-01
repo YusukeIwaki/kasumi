@@ -11,7 +11,9 @@ pub(crate) mod form;
 pub(crate) mod history;
 pub(crate) mod storage;
 
+use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
+use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -108,6 +110,9 @@ pub(crate) struct Page {
     /// What the document was like, and where it was scrolled to, when those
     /// targets were last checked.
     pub observed: Option<(StylesKey, (f32, f32))>,
+    /// The author style sheets as parsed last, what they were parsed from,
+    /// and the external ones that were missing then.
+    pub authored: RefCell<Option<Authored>>,
     /// The styles computed last, and what they were computed from.
     pub computed: RefCell<Option<(StylesKey, Rc<Styles>)>>,
     /// The layout made last, and what it was made from.
@@ -378,14 +383,53 @@ impl Page {
 /// Collects the author style sheets of a document in cascade order: `style`
 /// elements and `<link rel="stylesheet">`, each preceded by what it imports.
 /// External style sheets the page has not asked for yet are added to `missing`.
-pub(crate) fn author_styles(page: &Page, missing: &mut Vec<Url>) -> AuthorStyles {
-    let mut styles = AuthorStyles::default();
+pub(crate) fn author_styles(page: &Page, missing: &mut Vec<Url>) -> Rc<AuthorStyles> {
+    // Scripts change the document far more often than its style sheets, and
+    // parsing those is most of the work: what was parsed last is kept for as
+    // long as the text of the sheets, and which of them have arrived, stay.
+    let mut hasher = DefaultHasher::new();
     let base = page.url.as_ref().map(|url| url.href.clone());
+    base.hash(&mut hasher);
+    page.stylesheets.len().hash(&mut hasher);
+    page.stylesheets
+        .values()
+        .filter(|s| matches!(s, Stylesheet::Loading))
+        .count()
+        .hash(&mut hasher);
+    let mut sources = Vec::new();
     for node in page.document.elements() {
         let Some(element) = page.document.element(node) else { continue };
-        if !css::media_matches(element.attribute("media").unwrap_or("")) {
+        let name = element.name.as_str();
+        if (name != "style" && name != "link")
+            || !css::media_matches(element.attribute("media").unwrap_or(""))
+        {
             continue;
         }
+        name.hash(&mut hasher);
+        if name == "style" {
+            for child in &page.document.node(node).children {
+                if let NodeData::Text(text) = &page.document.node(*child).data {
+                    text.hash(&mut hasher);
+                }
+            }
+        } else {
+            element.attribute("rel").hash(&mut hasher);
+            element.attribute("href").hash(&mut hasher);
+        }
+        sources.push(node);
+    }
+    let key = hasher.finish();
+    if let Some((known, styles, lacking)) = &*page.authored.borrow()
+        && *known == key
+    {
+        missing.extend(lacking.iter().cloned());
+        return styles.clone();
+    }
+
+    let mut styles = AuthorStyles::default();
+    let mut lacking = Vec::new();
+    for node in sources {
+        let Some(element) = page.document.element(node) else { continue };
         match element.name.as_str() {
             "style" => {
                 let text: String = page
@@ -398,23 +442,29 @@ pub(crate) fn author_styles(page: &Page, missing: &mut Vec<Url>) -> AuthorStyles
                         _ => None,
                     })
                     .collect();
-                add_stylesheet(&mut styles, page, missing, &text, base.as_deref(), 0);
+                add_stylesheet(&mut styles, page, &mut lacking, &text, base.as_deref(), 0);
             }
-            "link" => {
+            _ => {
                 let rel = element.attribute("rel").unwrap_or("").to_ascii_lowercase();
                 let is_stylesheet = rel.split_ascii_whitespace().any(|token| token == "stylesheet")
                     && !rel.split_ascii_whitespace().any(|token| token == "alternate");
                 if let (true, Some(href), Some(base)) =
                     (is_stylesheet, element.attribute("href"), base.as_deref())
                 {
-                    external_stylesheet(&mut styles, page, missing, base, href, 0);
+                    external_stylesheet(&mut styles, page, &mut lacking, base, href, 0);
                 }
             }
-            _ => {}
         }
     }
+    let styles = Rc::new(styles);
+    missing.extend(lacking.iter().cloned());
+    *page.authored.borrow_mut() = Some((key, styles.clone(), lacking));
     styles
 }
+
+/// A hash of what the author style sheets were parsed from, the sheets, and
+/// the external ones the page had not asked for.
+pub(crate) type Authored = (u64, Rc<AuthorStyles>, Vec<Url>);
 
 /// The address of the style sheet a `link` element names, if it names one
 /// that applies.
@@ -880,10 +930,10 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
         "query" => {
             let (root, all) = (node(0)?, flag(2));
             let selectors = parse_selectors(string(1)?)?;
+            // Looked up once: finding the target of the fragment walks the document.
+            let state = page.state();
             let matches = page.document.descendants(root).into_iter().skip(1).filter(|candidate| {
-                selectors
-                    .iter()
-                    .any(|selector| selector.matches(&page.document, page.state(), *candidate))
+                selectors.iter().any(|selector| selector.matches(&page.document, state, *candidate))
             });
             if all { node_list(matches) } else { node_list(matches.take(1)) }
         }
