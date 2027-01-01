@@ -1,0 +1,59 @@
+RootWebArea "Character data and editable state" focused
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "insertData: hello, world"
+    listitem level=1
+      ListMarker "• "
+      StaticText "deleteData: ello, world"
+    listitem level=1
+      ListMarker "• "
+      StaticText "replaceData: J, world"
+    listitem level=1
+      ListMarker "• "
+      StaticText "appendData: [\"J, world!\",9]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "substringData: [\", w\",\"!\",\"\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "count past the end: J,"
+    listitem level=1
+      ListMarker "• "
+      StaticText "offset past the end: [\"IndexSizeError\",\"IndexSizeError\",\"IndexSizeError\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "comment: notes"
+    listitem level=1
+      ListMarker "• "
+      StaticText "contentEditable: [\"true\",\"inherit\",\"false\",\"plaintext-only\",\"inherit\",\"inherit\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "isContentEditable: [true,true,false,true,false,false]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "set true: [\"true\",true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "set plaintext-only: plaintext-only"
+    listitem level=1
+      ListMarker "• "
+      StaticText "set inherit: false"
+    listitem level=1
+      ListMarker "• "
+      StaticText "set nonsense: SyntaxError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "an editing host takes the focus: host"
+    listitem level=1
+      ListMarker "• "
+      StaticText "what is inside it does not: host"
+    listitem level=1
+      ListMarker "• "
+      StaticText "InputEvent: [\"insertText\",\"a\",true,null,0]"
+  StaticText "in"
+  StaticText "off"
+  paragraph value="plain"
+    StaticText "plain"
+  paragraph
+    StaticText "odd"

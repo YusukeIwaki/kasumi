@@ -69,7 +69,7 @@ kasumi は、AI エージェントが大量のページを同時に読んで操�
 | --- | --- | --- |
 | 1. 開ける | 普通のサイトが、壊れずに最後まで読み込まれる。ここが無いと何も始まらない | #20(ES modules)、#22、#28、#129(Shadow DOM)、#103、#105、#190、#206、#148、#128、#124、#50、#96、#62、#101 ❓、#102 ❓、#123 ❓、#140 ❓、#141 ❓、#147 ❓ |
 | 2. 読める | エージェントが、少ないトークンで正しくページを読める | #191・#192・#193・#194(スナップショットの残り)、#196、#177(落ち着くまで待つ)、#53、#180 ❓(本文の取り出し)、#185 ❓(canvas に描かれた中身)、#85 ❓、#86、#139、#59、#54、#109 |
-| 3. 操作できる | エージェントが、利用者と同じことを ref でできる | #176(ref で操作)、#195(`autofocus`)、#149(`select`)、#60(ホバー)、#144(`dialog` など)、#132 ❓(トランジションの完了)、#145、#142、#150、#154、#155、#156、#159、#160、#151、#174、#67、#136、#152 ❓、#186(iframe の中へのキー入力)、#153 ❓、#170、#171、#172、#189、#40、#41 |
+| 3. 操作できる | エージェントが、利用者と同じことを ref でできる | #176(ref で操作)、#195(`autofocus`)、#149(`select`)、#60(ホバー)、#144(`dialog` など)、#132 ❓(トランジションの完了)、#145、#142、#150、#154、#155、#156、#159、#160、#151、#174、#67、#136、#186(iframe の中へのキー入力)、#153 ❓、#170、#171、#172、#189、#40、#41 |
 | 4. 多数を、状態を持って | 300 コンテキストを別々のログインで、止まらずに動かす | #157(ユーザーコンテキスト)、#158、#169、#125(HTTP キャッシュ)、#52、#69、#35、#126、#31、#32 |
 | 5. つなぐ | BiDi 以外の入口と、組み込み | #178(MCP)、#181 ❓(WebMCP)、#33、#3 ❓、#168 ❓ |
 | 6. 見た目 | スクリーンショットを撮られたときの絵を Chromium に近づける。スナップショットには現れないので後回し | #179 ❓(見られるまで読み込まない)、#15(画像)、#137、#138、#133 ❓、#131、#130、#135、#108、#173、#182、#65 ❓、#97、#64、#161 ❓ |
@@ -242,6 +242,7 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | --- | --- | --- |
 | ノードの木の操作(`Node` / `Element` / `Document` / `DocumentFragment` / `Text` / `Comment`) | ✅ | `compareDocumentPosition`、`getElementsByName`、`relList` に対応 |
 | 属性の名前空間(`setAttributeNS` / `getAttributeNS` / `hasAttributeNS` / `removeAttributeNS`、`attributes` の `namespaceURI`) | ✅ | |
+| `CharacterData` の `insertData` / `deleteData` / `replaceData` / `appendData` / `substringData` | ✅ | |
 | `meta` 要素のプロパティ(`name`、`content`、`httpEquiv`)、`String(node)` がインターフェース名を返すこと | ✅ | |
 | 属性ノード(`Attr`、`getAttributeNode`、`setAttributeNode`、`removeAttributeNode`、`createAttribute`、`attributes` の `NamedNodeMap`) | ✅ | Google のエディタが `getAttributeNode("tabindex").specified` を読む |
 | 検索(`querySelector(All)`、`getElementBy*`、`closest`、`matches`) | ✅ | |
@@ -262,7 +263,7 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | `document.cookie` | ✅ | |
 | `localStorage` / `sessionStorage` | ✅ | 「11. ストレージと状態」 |
 | Shadow DOM(`attachShadow`、スロット)、カスタム要素(`customElements`) | ⬜ | #129。Web Components で作られたサイトの前提 |
-| `Range`、`Selection`、`TreeWalker` / `NodeIterator` | ✅ | 選択は文書に 1 つで、スクリプトから作る・読む。キーやマウスで選ぶのは #151、`contenteditable` の編集は #152。一部だけ範囲に入ったテキストの箱は、字幅が同じとみなして行の箱を按分する |
+| `Range`、`Selection`、`TreeWalker` / `NodeIterator` | ✅ | 選択は文書に 1 つで、スクリプトから作る・読む。キーやマウスで選ぶのは #151。一部だけ範囲に入ったテキストの箱は、字幅が同じとみなして行の箱を按分する |
 | `window` の名前付きアクセス | ⬜ | #62 |
 | `dialog` の `showModal()`、`popover`、`details` の開閉 | ⬜ | #144。a11y のロールはあるが、開閉の API と既定の動作が無い |
 | `alert` / `confirm` / `prompt` | ⬜ | #145。BiDi の `browsingContext.userPromptOpened` / `handleUserPrompt` と一緒に |
@@ -287,7 +288,7 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | ホイール | ✅ | `wheel` イベントを送り、キャンセルされなければ文書をスクロールする。ビューポートの外の点でも受け付ける(クリックと同じ) |
 | ファイルの選択(`input.setFiles`) | ⬜ | #150 |
 | 範囲選択、コピーと貼り付け | ⬜ | #151 |
-| `contenteditable` への入力 | ❓ | #152。リッチテキストのエディタ。どこまで追うか |
+| `contenteditable` への入力 | 🟡 | `beforeinput` → 文字の挿入・削除、Enter での段落分け → `input`(仮決定: 書式と `execCommand` は持たない)。`contentEditable` / `isContentEditable`。ブロックの結合、上下の矢印、単語単位の操作は #212 |
 | ドラッグ&ドロップ | ❓ | #153 |
 | IME の変換、タッチ、ペン | ➖ | 文字は確定した形で入れる。タッチは Android の組み込みで必要になったら見直す |
 
@@ -322,7 +323,7 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | iframe を子コンテキストにする(中身は必要になるまで読み込まない) | ✅ | |
 | `srcdoc` | ✅ | |
 | 親と子のスクリプトのやり取り(`contentWindow`、`postMessage`、`parent` / `top`) | 🟡 | 同じオリジンの iframe は `contentWindow` / `contentDocument`、子からの `parent` / `top` / `frameElement` で互いのオブジェクトに触れる。残り(#159): 別オリジンの窓(`postMessage` だけが見える形)、Window 間の `postMessage`、`frames[i]`、ナビゲーションをまたいで同じ `contentWindow` を保つこと |
-| 親の座標でのクリックを iframe の中に届ける、iframe の大きさでのレイアウト | ⬜ | #138。タブに送ったキー入力を、iframe の中でフォーカスを持つ要素に届けるのは #186 |
+| 親の座標でのクリックを iframe の中に届ける、iframe の大きさでのレイアウト | 🟡 | タブに送ったキー入力は、iframe の中でフォーカスを持つ要素に届く(スクリプトから手が届く同一オリジンの iframe)。クリックと大きさは #138 |
 | iframe 要素の `load` イベント | ⬜ | #160 |
 | `iframe.sandbox`(トークンの読み書きと `supports`) | 🟡 | 属性は読み書きできる。制限そのもの(スクリプトの禁止など)は掛けない(#211) |
 | `sandbox`、Permissions Policy、CSP | ❓ | #161。守る相手(人間の利用者)がいないので、持たない案 |
@@ -392,7 +393,7 @@ Playwright や Puppeteer など既存のクライアントからそのまま繋�
 | 検索フォームに入力して、結果の一覧から選んで進む(サーバー側で描画するサイト) | ⬜ | #170 |
 | モーダル、ドロップダウン、タブなど、開閉する部品を操作する | ⬜ | #171 |
 | 無限スクロールや「もっと見る」で続きを読む | ⬜ | #172 |
-| canvas に描く表計算や文書のエディタ(Google スプレッドシート / ドキュメント風)で、中身を読んで編集する | ⬜ | #189(#152 ❓、#185 ❓ が前提) |
+| canvas に描く表計算や文書のエディタ(Google スプレッドシート / ドキュメント風)で、中身を読んで編集する | ⬜ | #189(#185 ❓ が前提) |
 
 ## 更新のしかた
 

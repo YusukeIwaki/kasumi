@@ -150,10 +150,18 @@
   Object.assign(KeyboardEvent.prototype, { getModifierState });
   Object.assign(MouseEvent.prototype, { getModifierState });
   class InputEvent extends UIEvent {
+    #ranges;
     constructor(type, init = {}) {
       super(type, init);
       this.data = init.data ?? null;
       this.inputType = init.inputType ?? "";
+      this.isComposing = Boolean(init.isComposing);
+      this.dataTransfer = init.dataTransfer ?? null;
+      this.#ranges = [...(init.targetRanges ?? [])];
+    }
+    // Input Events §4.1: what the input is about to change (none for a text control).
+    getTargetRanges() {
+      return [...this.#ranges];
     }
   }
   class FocusEvent extends UIEvent {
@@ -853,6 +861,30 @@
     get length() {
       return this.data.length;
     }
+    // DOM §4.10: the parts of the data, counted in UTF-16 code units.
+    substringData(offset, count) {
+      const data = this.data;
+      if (offset > data.length) throw new DOMException(`Failed to execute 'substringData' on 'CharacterData': The offset ${offset} is larger than the data's length (${data.length}).`, "IndexSizeError");
+      return data.substr(offset, count);
+    }
+    appendData(data) {
+      this.replaceData(this.length, 0, data);
+    }
+    insertData(offset, data) {
+      this.replaceData(offset, 0, data);
+    }
+    deleteData(offset, count) {
+      this.replaceData(offset, count, "");
+    }
+    replaceData(offset, count, data) {
+      const old = this.data;
+      offset >>>= 0;
+      count >>>= 0;
+      if (offset > old.length) throw new DOMException(`Failed to execute 'replaceData' on 'CharacterData': The offset ${offset} is larger than the data's length (${old.length}).`, "IndexSizeError");
+      count = Math.min(count, old.length - offset);
+      data = String(data);
+      setData(this, old.slice(0, offset) + data + old.slice(offset + count), [offset, count, data.length]);
+    }
   }
   class Text extends CharacterData {
     get wholeText() {
@@ -1464,6 +1496,39 @@
     }
   }
   reflect(HTMLElement, [["title"], ["lang"], ["dir"], ["hidden", "boolean"], ["tabIndex", "number"], ["accessKey"]]);
+  // HTML §6.8.1 contenteditable: the state of the attribute, and whether
+  // the element can be edited, which its ancestors decide when it says nothing.
+  const editableState = (element) => {
+    const value = element.getAttribute("contenteditable")?.toLowerCase();
+    if (value === "" || value === "true") return "true";
+    return value === "false" || value === "plaintext-only" ? value : "inherit";
+  };
+  Object.defineProperties(HTMLElement.prototype, {
+    contentEditable: {
+      configurable: true,
+      enumerable: true,
+      get() {
+        return editableState(this);
+      },
+      set(value) {
+        value = String(value).toLowerCase();
+        if (value === "inherit") this.removeAttribute("contenteditable");
+        else if (["true", "false", "plaintext-only"].includes(value)) this.setAttribute("contenteditable", value);
+        else throw new DOMException(`Failed to set the 'contentEditable' property on 'HTMLElement': The value provided ('${value}') is not one of 'true', 'false', 'plaintext-only', or 'inherit'.`, "SyntaxError");
+      },
+    },
+    isContentEditable: {
+      configurable: true,
+      enumerable: true,
+      get() {
+        for (let element = this; element instanceof Element; element = element.parentNode) {
+          const state = element instanceof HTMLElement ? editableState(element) : "inherit";
+          if (state !== "inherit") return state !== "false";
+        }
+        return false;
+      },
+    },
+  });
 
   // ---- Interfaces made on first use ----
   //
@@ -7004,6 +7069,8 @@
     const isFocusable = (element) => {
       if (!(element instanceof Element) || !element.isConnected || isDisabled(element)) return false;
       if (element.hasAttribute("tabindex")) return true;
+      // An editing host (HTML §6.8.1) takes the focus.
+      if (element instanceof HTMLElement && editableState(element) !== "inherit" && element.isContentEditable) return true;
       if (element.localName === "a") return element.hasAttribute("href");
       if (element.localName === "input") return element.getAttribute("type")?.toLowerCase() !== "hidden";
       return ["button", "select", "textarea"].includes(element.localName);
@@ -7022,10 +7089,15 @@
         old.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: element }));
       }
       if (element && focused() === element) {
+        // In the document around an iframe, the iframe is what has the focus.
+        embedder?.__kasumi.frameFocused(globalThis);
         element.dispatchEvent(new FocusEvent("focus", { relatedTarget: old }));
         element.dispatchEvent(new FocusEvent("focusin", { bubbles: true, relatedTarget: old }));
       }
     };
+    // The window the keys go to when this element has the focus: that of the
+    // document in it, for an iframe whose document scripts here can reach.
+    const innerWindow = (element) => (element?.localName === "iframe" ? call("frameWindow", element[ID]) : null);
 
     // ---- Activation behavior (DOM §2.7, HTML §6.4.4) ----
 
@@ -7257,6 +7329,211 @@
       }
     };
 
+    // What a key does in an editing host (`contenteditable`): beforeinput,
+    // the change to the document, input (Input Events §5.2). Only plain
+    // text is edited here: characters go in and come out at the caret, and
+    // Enter starts a new block. What Chromium does is in
+    // tests/bidi/contenteditable.test.ts; merging blocks, formatting and
+    // `execCommand` are not there (docs/engine.md, "キーボード").
+    const editContent = (target, key, typed) => {
+      let host = target;
+      while (host.parentNode instanceof HTMLElement && host.parentNode.isContentEditable) host = host.parentNode;
+      const selection = ranges().selection;
+      const inside = (node) => node && (node === host || host.contains(node));
+      // Without a caret in the host, the keys go to its start.
+      if (!selection.rangeCount || !inside(selection.anchorNode) || !inside(selection.focusNode)) selection.collapse(host, 0);
+      const range = selection.getRangeAt(0);
+      const plain = editableState(host) === "plaintext-only";
+      const inputType = typed ? "insertText" : { Enter: modifiers.shiftKey || plain ? "insertLineBreak" : "insertParagraph", Backspace: "deleteContentBackward", Delete: "deleteContentForward" }[key];
+      if (!inputType) return moveCaret(host, selection, key);
+      const data = typed ? key : null;
+      const targetRanges = [new (interfaceOf("StaticRange"))({ startContainer: range.startContainer, startOffset: range.startOffset, endContainer: range.endContainer, endOffset: range.endOffset })];
+      if (!fire(target, new InputEvent("beforeinput", { bubbles: true, cancelable: true, composed: true, inputType, data, targetRanges }))) return;
+      // A listener may have moved the caret, or taken the host away.
+      if (!host.isConnected || !selection.rangeCount || !inside(selection.anchorNode)) return;
+      const live = selection.getRangeAt(0);
+      const selected = !live.collapsed;
+      if (selected) live.deleteContents();
+      const keepsSpaces = /^(pre|pre-wrap|break-spaces)$/.test(resolvedStyle(host, "white-space"));
+      if (inputType === "insertText") insertText(host, selection, key, keepsSpaces);
+      else if (inputType === "insertLineBreak") plain ? insertText(host, selection, "\n", true) : insertBreak(host, selection);
+      else if (inputType === "insertParagraph") insertParagraph(host, selection);
+      else if (!selected && !deleteCharacter(host, selection, inputType === "deleteContentBackward")) return;
+      if (inputType.startsWith("delete")) tidy(host, selection);
+      fire(target, new InputEvent("input", { bubbles: true, composed: true, inputType, data }));
+    };
+    const isBreak = (node) => node instanceof Element && node.localName === "br";
+    const isText = (node) => node?.nodeType === 3;
+    // The text node and offset the caret is at, making a text node where
+    // there is none: the caret goes into the elements it is in front of.
+    const caretText = (host, selection) => {
+      let { anchorNode: node, anchorOffset: offset } = selection;
+      if (isText(node)) return [node, offset];
+      for (;;) {
+        const next = node.childNodes[offset];
+        if (!(next instanceof Element) || isBreak(next) || !next.isContentEditable || next.childNodes.length === 0) break;
+        node = next;
+        offset = 0;
+      }
+      const before = node.childNodes[offset - 1];
+      const after = node.childNodes[offset];
+      if (isText(after)) return [after, 0];
+      if (isText(before)) return [before, before.data.length];
+      // A lone br only keeps an empty block open: the text takes its place.
+      if (node.childNodes.length === 1 && isBreak(node.firstChild)) node.firstChild.remove();
+      const text = document.createTextNode("");
+      node.insertBefore(text, node.childNodes[offset] ?? null);
+      return [text, 0];
+    };
+    const SPACE = /[ \u00a0]/;
+    const insertText = (host, selection, text, keepsSpaces) => {
+      let [node, offset] = caretText(host, selection);
+      // Text that is only white space shows nothing: what is typed replaces it.
+      if (!keepsSpaces && /^[ \t\n]+$/.test(node.data)) {
+        node.data = "";
+        offset = 0;
+      }
+      node.insertData(offset, text);
+      offset += text.length;
+      // Spaces that would collapse are kept apart with no-break spaces, as
+      // Chromium does: each run next to what was typed alternates, and ends
+      // in a plain space, or in a no-break space where no text follows it.
+      if (!keepsSpaces) {
+        let from = offset - text.length;
+        let to = offset;
+        while (from > 0 && SPACE.test(node.data[from - 1])) from--;
+        while (to < node.data.length && SPACE.test(node.data[to])) to++;
+        const fixed = node.data.slice(from, to).replace(/[ \u00a0]+/g, (run, at) => {
+          const atEnd = from + at + run.length === node.data.length;
+          const atStart = from + at === 0 && !node.previousSibling;
+          return [...run].map((_, i) => (((run.length - 1 - i) % 2 === 0) === atEnd || (i === 0 && atStart) ? "\u00a0" : " ")).join("");
+        });
+        if (fixed !== node.data.slice(from, to)) node.replaceData(from, to - from, fixed);
+      }
+      selection.collapse(node, offset);
+    };
+    // Shift+Enter: a br at the caret, and one more where nothing follows it,
+    // so that the new line shows.
+    const insertBreak = (host, selection) => {
+      const range = selection.getRangeAt(0);
+      const br = document.createElement("br");
+      range.insertNode(br);
+      if (!br.nextSibling || (isText(br.nextSibling) && br.nextSibling.data === "" && !br.nextSibling.nextSibling)) br.after(document.createElement("br"));
+      selection.collapse(br.parentNode, [...br.parentNode.childNodes].indexOf(br) + 1);
+    };
+    const BLOCKS = ["p", "div", "li", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre"];
+    // Enter: what follows the caret in its block moves to a new block after
+    // it. Text right in the host has no block: what follows goes into a div.
+    const insertParagraph = (host, selection) => {
+      const range = selection.getRangeAt(0);
+      let block = range.startContainer;
+      while (block !== host && !(block instanceof Element && BLOCKS.includes(block.localName))) block = block.parentNode;
+      const rest = document.createRange();
+      rest.setStart(range.startContainer, range.startOffset);
+      rest.setEnd(block, block.childNodes.length);
+      const moved = rest.extractContents();
+      const made = document.createElement(block === host ? "div" : block.localName);
+      made.appendChild(moved);
+      // Splitting a text node at its end leaves empty text on either side.
+      while (isText(made.firstChild) && made.firstChild.data === "") made.firstChild.remove();
+      if (isText(range.startContainer) && range.startContainer.data === "") range.startContainer.remove();
+      const empty = (element) => element.textContent === "" && !element.querySelector("br, img, hr, input, canvas, iframe");
+      if (empty(made)) made.replaceChildren(document.createElement("br"));
+      if (block === host) host.appendChild(made);
+      else {
+        if (empty(block)) block.replaceChildren(document.createElement("br"));
+        block.after(made);
+      }
+      let first = made;
+      while (first.firstChild && !isBreak(first.firstChild)) first = first.firstChild;
+      selection.collapse(first, 0);
+    };
+    // The text nodes of the host, in tree order.
+    const textsOf = (host) => {
+      const walker = document.createTreeWalker(host, 4);
+      const texts = [];
+      while (walker.nextNode()) texts.push(walker.currentNode);
+      return texts;
+    };
+    // Backspace and Delete with nothing selected: one character, or the br
+    // next to the caret. Answers whether anything went.
+    const deleteCharacter = (host, selection, backward) => {
+      let { anchorNode: node, anchorOffset: offset } = selection;
+      if (!isText(node)) {
+        const next = node.childNodes[backward ? offset - 1 : offset];
+        if (isBreak(next) && node.childNodes.length > 1) {
+          next.remove();
+          selection.collapse(node, backward ? offset - 1 : offset);
+          return true;
+        }
+        if (!isText(next)) return false;
+        [node, offset] = [next, backward ? next.data.length : 0];
+      }
+      if (backward ? offset === 0 : offset === node.data.length) {
+        const beside = backward ? node.previousSibling : node.nextSibling;
+        if (isBreak(beside)) {
+          beside.remove();
+          return true;
+        }
+        // The neighbouring text of the same block; blocks are not merged.
+        const texts = textsOf(host);
+        const other = texts[texts.indexOf(node) + (backward ? -1 : 1)];
+        if (!other || other.parentNode !== node.parentNode || other.data === "") return false;
+        [node, offset] = [other, backward ? other.data.length : 0];
+      }
+      // A character outside the basic plane is two code units.
+      const pair = (at) => /[\ud800-\udbff]/.test(node.data[at] ?? "") && /[\udc00-\udfff]/.test(node.data[at + 1] ?? "");
+      const count = pair(backward ? offset - 2 : offset) ? 2 : 1;
+      const from = backward ? offset - count : offset;
+      node.deleteData(from, count);
+      selection.collapse(node, from);
+      return true;
+    };
+    // After a deletion: text nodes that are empty go, and a block that is
+    // left with nothing gets the br that keeps it open.
+    const tidy = (host, selection) => {
+      const { anchorNode: node } = selection;
+      if (isText(node) && node.data === "") {
+        const parent = node.parentNode;
+        const at = [...parent.childNodes].indexOf(node);
+        node.remove();
+        selection.collapse(parent, at);
+      }
+      const block = selection.anchorNode;
+      if (block instanceof Element && block.childNodes.length === 0) {
+        block.appendChild(document.createElement("br"));
+        selection.collapse(block, 0);
+      }
+    };
+    // The arrow keys, Home and End: the caret moves over the text of the host.
+    const moveCaret = (host, selection, key) => {
+      if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(key)) return;
+      const texts = textsOf(host);
+      if (texts.length === 0) return;
+      let { anchorNode: node, anchorOffset: offset } = selection;
+      if (!selection.isCollapsed && key.startsWith("Arrow")) {
+        const range = selection.getRangeAt(0);
+        return key === "ArrowLeft" ? selection.collapse(range.startContainer, range.startOffset) : selection.collapse(range.endContainer, range.endOffset);
+      }
+      if (!isText(node)) {
+        const next = node.childNodes[offset];
+        const from = texts.find((text) => next && (text === next || next.contains(text))) ?? null;
+        [node, offset] = from ? [from, 0] : [texts.at(-1), texts.at(-1).data.length];
+      }
+      const index = texts.indexOf(node);
+      if (key === "Home") return selection.collapse(node, 0);
+      if (key === "End") return selection.collapse(node, node.data.length);
+      if (key === "ArrowLeft") {
+        if (offset > 0) return selection.collapse(node, offset - 1);
+        const previous = texts[index - 1];
+        if (previous) selection.collapse(previous, previous.data.length);
+      } else {
+        if (offset < node.data.length) return selection.collapse(node, offset + 1);
+        const next = texts[index + 1];
+        if (next) selection.collapse(next, 0);
+      }
+    };
+
     // HTML §6.6.3 Sequential focus navigation: positive tabindex values first,
     // in their order, then everything else in tree order.
     const moveFocusByTab = (backwards) => {
@@ -7318,6 +7595,9 @@
       keyDown(key, code) {
         if (key in MODIFIERS) modifiers[MODIFIERS[key]] = true;
         const target = focused() ?? document.body ?? document.documentElement;
+        // The keys of a tab go to the document that has the focus.
+        const inner = innerWindow(target);
+        if (inner) return inner.__kasumi.keyDown(key, code);
         spaced = null;
         if (!fire(target, keyEvent("keydown", key, code))) return;
         if (key === "Tab") return moveFocusByTab(modifiers.shiftKey);
@@ -7326,12 +7606,15 @@
         // keypress is only for keys that produce characters; Chromium leaves it out for Enter on a link.
         if ((typed || (key === "Enter" && !link)) && !fire(target, keyEvent("keypress", key, code))) return;
         if (isTextControl(target)) return edit(target, key, typed);
+        if (target.isContentEditable) return editContent(target, key, typed);
         if (key === " ") spaced = target;
         else if (key === "Enter" && (link || isButton(target))) fire(target, new PointerEvent("click", { bubbles: true, cancelable: true, composed: true, view: globalThis, ...modifiers, ...POINTER }));
       },
       keyUp(key, code) {
         if (key in MODIFIERS) modifiers[MODIFIERS[key]] = false;
         const target = focused() ?? document.body ?? document.documentElement;
+        const inner = innerWindow(target);
+        if (inner) return inner.__kasumi.keyUp(key, code);
         fire(target, keyEvent("keyup", key, code));
         // The space bar clicks buttons and toggles when it is released.
         if (key === " " && spaced === target && (isButton(target) || isToggle(target))) {
@@ -7458,6 +7741,19 @@
     // What a script element's code threw, or the script of a worker.
     uncaught(error) {
       reportError(error);
+    },
+    // An element of the document in one of this document's iframes has taken
+    // the focus: here, the iframe has it now (HTML §6.6.4). The iframe
+    // itself is sent no focus event.
+    frameFocused(window) {
+      const iframe = engine.frameElement(window);
+      const old = focused();
+      if (!iframe || old === iframe) return;
+      call("focus", iframe[ID]);
+      embedder?.__kasumi.frameFocused(globalThis);
+      if (!old) return;
+      old.dispatchEvent(new FocusEvent("blur", { relatedTarget: null }));
+      old.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: null }));
     },
     // The iframe of this document that shows the document of `window`.
     frameElement(window) {

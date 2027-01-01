@@ -84,8 +84,15 @@ pub(crate) fn build(
 
     let mut root = AxNode::new("RootWebArea");
     root.name = title.filter(|title| !title.is_empty());
-    // Chromium marks the document as focused, also while an element in it has the focus.
-    root.set("focused");
+    // Chromium marks the document as focused, also while an element in it
+    // has the focus. While an iframe has it, the focus is in the document
+    // the iframe shows, and neither this document nor the iframe is marked.
+    let in_frame =
+        focused.and_then(|id| document.element(id)).is_some_and(|element| element.name == "iframe");
+    let focused = focused.filter(|_| !in_frame);
+    if !in_frame {
+        root.set("focused");
+    }
 
     if let Some(body) = html.and_then(|html| document.child_element(html, "body")) {
         let text = text::render(document, styles, body);

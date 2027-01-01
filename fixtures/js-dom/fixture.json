@@ -65,6 +65,13 @@
       "snapshot": "pass"
     },
     {
+      "name": "character-data",
+      "path": "/character-data.html",
+      "a11y": "pass",
+      "image": "pass",
+      "snapshot": "pass"
+    },
+    {
       "name": "idle",
       "path": "/idle.html",
       "a11y": "pass",

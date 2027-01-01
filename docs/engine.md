@@ -462,6 +462,8 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 - **Tab** は、`tabindex` が正のものを先に、残りを文書順に回る。無効な部品、`tabindex` が負のもの、表示されていないもの(`display: none` など。ホスト操作 `rendered`)は飛ばす。最後の次は Document の外(`body`)に出て、その次で先頭に戻る。起点は、最後にフォーカスかクリックされた要素。
 - **Enter**: 1 行の欄では、フォームの送信ボタンがあればそれをクリックし、無くて欄が 1 つだけならフォームを送信する。`textarea` では改行。ボタンとリンクではクリック。
 - **スペース**: キーを離したときに、ボタンをクリックし、チェックボックスとラジオボタンを切り替える。
+- **`contenteditable`**(編集ホスト)では、同じ順でイベントを起こし、`beforeinput` が取り消されなければエンジンが文書を書き換える(`editContent`)。持つのは素のテキストの編集だけ: 文字の挿入(選択範囲があれば置き換え)、Backspace / Delete の 1 文字、Enter での段落分け(`insertParagraph`。ブロックの外のテキストは `div` に入る)、Shift+Enter と `plaintext-only` の改行(`insertLineBreak`)、左右の矢印と Home / End。つぶれてしまう空白を `&nbsp;` と交互に置くこと、空になったブロックに `br` を残すことまで、Chromium の結果に合わせてある(`tests/bidi/contenteditable.test.ts` が記録)。キャレットは文書の `Selection`。`beforeinput` には `getTargetRanges()` が付く。書式、`execCommand`、ブロックの結合は持たない(#152 の仮決定。残りは #212)。エディタのライブラリの多くは `beforeinput` か `keypress` を取り消して自分で書き換えるので、この範囲で動く。
+- **iframe の中のフォーカス**: iframe の文書の要素がフォーカスを取ると、外の文書では iframe 要素がフォーカスを持つ(`__kasumi.frameFocused`。iframe 自身に `focus` イベントは起きない)。キーは、フォーカスが iframe にあればその文書の `keyDown` / `keyUp` に渡す(ホスト操作 `frameWindow` で手が届く同一オリジンの iframe)。a11y ツリーでは、iframe がフォーカスを持つ間、外の文書の `RootWebArea` にも iframe にも `focused` を付けない(Chromium と同じ)。
 - 記号キーの `keyCode` は 0 のまま(英数字、スペース、制御キーだけ正しい)。`select` 要素のキー操作はまだ無い(#149)。
 
 ## 自作するものと借りるもの

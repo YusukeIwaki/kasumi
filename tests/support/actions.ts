@@ -54,7 +54,13 @@ export async function clickAndWaitForLoad(
 }
 
 /** WebDriver's characters for the keys that produce none. */
-export const KEYS = { Enter: "\uE006" } as const;
+export const KEYS = {
+  Backspace: "\uE003",
+  Enter: "\uE006",
+  End: "\uE010",
+  ArrowLeft: "\uE012",
+  Delete: "\uE017",
+} as const;
 
 /** Presses and releases each key in turn, into whatever has focus. */
 export async function type(bidi: BidiClient, context: string, text: string): Promise<void> {

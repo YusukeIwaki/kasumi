@@ -31,15 +31,12 @@ afterAll(async () => {
   await server.stop();
 });
 
-// Fails until the page starts: it needs a 2D canvas context and the document
-// of its iframe, and keys sent to the tab have to reach the focused element
-// inside that iframe.
-test.failing("the down arrow moves the caret, and the line is announced", async () => {
+test("the down arrow moves the caret, and the line is announced", async () => {
   await type(kasumi.bidi, context, ARROW_DOWN);
   await expectA11yToMatchGolden(kasumi.bidi, context, "canvas-doc", "at-line-2");
 });
 
-test.failing("typed text goes into the line under the caret", async () => {
+test("typed text goes into the line under the caret", async () => {
   await type(kasumi.bidi, context, "Hi ");
   await expectA11yToMatchGolden(kasumi.bidi, context, "canvas-doc", "typed");
 });

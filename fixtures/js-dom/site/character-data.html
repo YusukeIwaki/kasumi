@@ -1,0 +1,52 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Character data and editable state</title>
+<ul id="log"></ul>
+<div id="host" contenteditable><span id="inside">in</span><span id="off" contenteditable="false">off</span></div>
+<p id="plain" contenteditable="plaintext-only">plain</p>
+<p id="odd" contenteditable="maybe">odd</p>
+<script src="/log.js"></script>
+<script>
+const tried = (run) => {
+  try {
+    return run();
+  } catch (error) {
+    return error.name;
+  }
+};
+const text = document.createTextNode("hello world");
+text.insertData(5, ",");
+log("insertData", text.data);
+text.deleteData(0, 1);
+log("deleteData", text.data);
+text.replaceData(0, 4, "J");
+log("replaceData", text.data);
+text.appendData("!");
+log("appendData", [text.data, text.length]);
+log("substringData", [text.substringData(1, 3), text.substringData(8, 100), text.substringData(text.length, 1)]);
+text.deleteData(3, 100);
+log("count past the end", text.data);
+log("offset past the end", [tried(() => text.insertData(9, "x")), tried(() => text.substringData(9, 1)), tried(() => text.deleteData(9, 1))]);
+const comment = document.createComment("note");
+comment.appendData("s");
+log("comment", comment.data);
+
+const id = (name) => document.getElementById(name);
+log("contentEditable", [id("host").contentEditable, id("inside").contentEditable, id("off").contentEditable, id("plain").contentEditable, id("odd").contentEditable, document.body.contentEditable]);
+log("isContentEditable", [id("host").isContentEditable, id("inside").isContentEditable, id("off").isContentEditable, id("plain").isContentEditable, id("odd").isContentEditable, document.body.isContentEditable]);
+const made = document.createElement("div");
+made.contentEditable = "true";
+log("set true", [made.getAttribute("contenteditable"), made.isContentEditable]);
+made.contentEditable = "PLAINTEXT-ONLY";
+log("set plaintext-only", made.getAttribute("contenteditable"));
+made.contentEditable = "inherit";
+log("set inherit", made.hasAttribute("contenteditable"));
+log("set nonsense", tried(() => { made.contentEditable = "nonsense"; }));
+id("host").focus();
+log("an editing host takes the focus", document.activeElement.id);
+id("inside").focus();
+log("what is inside it does not", document.activeElement.id);
+document.activeElement.blur();
+const event = new InputEvent("beforeinput", { inputType: "insertText", data: "a", isComposing: true });
+log("InputEvent", [event.inputType, event.data, event.isComposing, event.dataTransfer, event.getTargetRanges().length]);
+</script>
