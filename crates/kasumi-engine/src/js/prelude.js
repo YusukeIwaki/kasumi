@@ -958,6 +958,8 @@
     const madeBy = new WeakMap();
     const doctypes = new WeakMap();
     const contentTypes = new WeakMap();
+    // The address of a document DOMParser made: that of the document that asked.
+    const addresses = new WeakMap();
     const implementations = new WeakMap();
     class XMLDocument extends Document {}
     Object.defineProperty(XMLDocument.prototype, Symbol.toStringTag, { configurable: true, value: "XMLDocument" });
@@ -1010,7 +1012,7 @@
       if (!implementations.has(owner)) implementations.set(owner, new DOMImplementation(KEY2, owner));
       return implementations.get(owner);
     };
-    return { madeBy, doctypes, contentTypes, implementationOf, DOMImplementation, XMLDocument };
+    return { madeBy, doctypes, contentTypes, addresses, implementationOf, DOMImplementation, XMLDocument };
   };
   const others = () => (otherDocuments ??= makeOtherDocuments());
 
@@ -3138,6 +3140,82 @@
         return canvases()[name];
       case "CustomElementRegistry":
         return customElementsApi().CustomElementRegistry;
+      case "DOMParser":
+        // HTML §8.5.1 DOM parsing: only HTML is parsed here. There is no
+        // XML parser, and the XML types say so instead of answering with
+        // a document that is not what XML would have made (#128).
+        return class DOMParser {
+          parseFromString(string, type) {
+            if (arguments.length < 2) throw new TypeError(`Failed to execute 'parseFromString' on 'DOMParser': 2 arguments required, but only ${arguments.length} present.`);
+            type = String(type);
+            if (["text/xml", "application/xml", "application/xhtml+xml", "image/svg+xml"].includes(type)) {
+              throw new DOMException(`Failed to execute 'parseFromString' on 'DOMParser': parsing '${type}' is not supported.`, "NotSupportedError");
+            }
+            if (type !== "text/html") throw new TypeError(`Failed to execute 'parseFromString' on 'DOMParser': The provided value '${type}' is not a valid enum value of type SupportedType.`);
+            const { addresses } = others();
+            const parsed = wrap(call("parseDocument", String(string)));
+            addresses.set(parsed, document.URL);
+            return parsed;
+          }
+          get [Symbol.toStringTag]() {
+            return "DOMParser";
+          }
+        };
+      case "XMLSerializer": {
+        // DOM Parsing §3.2 XML serialization, as far as the nodes of an
+        // HTML page need it: elements say their namespace where it differs
+        // from that of what they are in, and elements without content
+        // close themselves.
+        const VOID = ["area", "base", "basefont", "bgsound", "br", "col", "embed", "frame", "hr", "img", "input", "keygen", "link", "meta", "param", "source", "track", "wbr"];
+        const XLINK = "http://www.w3.org/1999/xlink";
+        const text = (data) => data.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+        const value = (data) => text(data).replace(/"/g, "&quot;").replace(/\t/g, "&#9;").replace(/\n/g, "&#10;").replace(/\r/g, "&#13;");
+        const serialize = (node, inherited, declared) => {
+          switch (node.nodeType) {
+            case 1: {
+              const namespace = node.namespaceURI;
+              const name = node.tagName === node.localName.toUpperCase() && namespace === HTML_NAMESPACE ? node.localName : node.tagName;
+              let markup = `<${name}`;
+              if (namespace !== inherited && namespace !== null) markup += ` xmlns="${value(namespace)}"`;
+              for (const attribute of node.getAttributeNames()) {
+                if (attribute.startsWith("xlink:") && !declared.includes("xlink") && node.getAttributeNode(attribute)?.namespaceURI === XLINK) {
+                  markup += ` xmlns:xlink="${XLINK}"`;
+                  declared = [...declared, "xlink"];
+                }
+                markup += ` ${attribute}="${value(node.getAttribute(attribute))}"`;
+              }
+              const html = namespace === HTML_NAMESPACE;
+              const children = html && node.localName === "template" ? node.content.childNodes : node.childNodes;
+              if (children.length === 0 && (!html || VOID.includes(node.localName))) return `${markup}${html ? " " : ""}/>`;
+              return `${markup}>${[...children].map((child) => serialize(child, namespace, declared)).join("")}</${name}>`;
+            }
+            case 3:
+              return text(node.data);
+            case 4:
+              return `<![CDATA[${node.data}]]>`;
+            case 7:
+              return `<?${node.target} ${node.data}?>`;
+            case 8:
+              return `<!--${node.data}-->`;
+            case 9:
+            case 11:
+              return [...node.childNodes].map((child) => serialize(child, inherited, declared)).join("");
+            case 10:
+              return `<!DOCTYPE ${node.name}${node.publicId ? ` PUBLIC "${node.publicId}"` : node.systemId ? " SYSTEM" : ""}${node.systemId ? ` "${node.systemId}"` : ""}>`;
+            default:
+              return "";
+          }
+        };
+        return class XMLSerializer {
+          serializeToString(root) {
+            if (!(root instanceof Node)) throw new TypeError("Failed to execute 'serializeToString' on 'XMLSerializer': parameter 1 is not of type 'Node'.");
+            return serialize(root, null, []);
+          }
+          get [Symbol.toStringTag]() {
+            return "XMLSerializer";
+          }
+        };
+      }
       case "AbstractRange":
       case "Range":
       case "StaticRange":
@@ -3348,6 +3426,8 @@
     "Range",
     "StaticRange",
     "CustomElementRegistry",
+    "DOMParser",
+    "XMLSerializer",
     "Selection",
     "HashChangeEvent",
     "IdleDeadline",
@@ -3463,7 +3543,7 @@
       return shown(this) ? globalThis : null;
     }
     get URL() {
-      return shown(this) ? location().href : "about:blank";
+      return shown(this) ? location().href : (otherDocuments?.addresses.get(this) ?? "about:blank");
     }
     get documentURI() {
       return this.URL;
@@ -8013,6 +8093,19 @@
     customs = api;
     return api;
   };
+  // Secure Contexts §3.1: https, and this machine. A document without an
+  // address of its own (about:blank in an iframe) is what the document
+  // around it is.
+  Object.defineProperty(globalThis, "isSecureContext", {
+    configurable: true,
+    enumerable: true,
+    get() {
+      const { protocol, hostname } = location();
+      if (["https:", "wss:", "file:"].includes(protocol)) return true;
+      if (protocol === "about:" || protocol === "data:") return Boolean(embedder?.isSecureContext);
+      return hostname === "localhost" || hostname.endsWith(".localhost") || /^127(\.\d+){3}$/.test(hostname) || hostname === "[::1]";
+    },
+  });
   Object.defineProperty(globalThis, "customElements", {
     configurable: true,
     enumerable: true,

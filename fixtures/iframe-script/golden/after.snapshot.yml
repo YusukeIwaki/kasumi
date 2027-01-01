@@ -16,13 +16,14 @@
     - listitem [ref=e16]: "a range over the iframe's nodes: [true,1,\"Written by the parent\",true,false]"
     - listitem [ref=e17]: "is not added to this document's selection: 0"
     - listitem [ref=e18]: "and comes back: [true,true,true]"
-    - listitem [ref=e19]: "before it has loaded: [\"object\",\"about:blank\"]"
-    - listitem [ref=e20]: "the child says: [true,true,true,\"Child\",\"Scripting an iframe\",\"/child.html\",\"function\"]"
-    - listitem [ref=e21]: "the child's document: [\"Child document\",\"Inside the child\",\"/child.html\",true,true]"
-    - listitem [ref=e22]: "after the parent called in: Called from the parent"
-    - listitem [ref=e23]: "timers: [\"timer of the iframe\"]"
-  - iframe [ref=e25]
-  - iframe [ref=e27]:
+    - listitem [ref=e19]: "isSecureContext: [true,true,\"boolean\"]"
+    - listitem [ref=e20]: "before it has loaded: [\"object\",\"about:blank\"]"
+    - listitem [ref=e21]: "the child says: [true,true,true,\"Child\",\"Scripting an iframe\",\"/child.html\",\"function\"]"
+    - listitem [ref=e22]: "the child's document: [\"Child document\",\"Inside the child\",\"/child.html\",true,true]"
+    - listitem [ref=e23]: "after the parent called in: Called from the parent"
+    - listitem [ref=e24]: "timers: [\"timer of the iframe\"]"
+  - iframe [ref=e26]
+  - iframe [ref=e28]:
     - generic [ref=f2e1]:
       - heading "Inside the child" [level=2] [ref=f2e2]
       - paragraph [ref=f2e3]: Nothing yet

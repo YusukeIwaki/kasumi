@@ -1,0 +1,21 @@
+- generic [active] [ref=e1]:
+  - list [ref=e2]:
+    - listitem [ref=e3]: "a parsed document: [\"[object HTMLDocument]\",true,true,\"Parsed\",\"text/html\",true,null,\"complete\",\"CSS1Compat\"]"
+    - listitem [ref=e4]: "its tree: [\"html\",\"<html><head><title>Parsed</title></head><body><p id=\\\"p\\\" onclick=\\\"window.ran = 1\\\">One<script>window.ran = 2</script><img src=\\\"nothing.png\\\" onerror=\\\"window.ran = 3\\\"></p><p>Two</p></body></html>\"]"
+    - listitem [ref=e5]: "its nodes: [\"Onewindow.ran = 2\",2,2,1,true]"
+    - listitem [ref=e6]: "scripts do not run: undefined"
+    - listitem [ref=e7]: "text alone: [\"<html><head></head><body>just text</body></html>\",null,\"BackCompat\"]"
+    - listitem [ref=e8]: "an empty string: <html><head></head><body></body></html>"
+    - listitem [ref=e9]: "a node moved into this document: [true,1]"
+    - listitem [ref=e10]: "a type that is not supported: [\"TypeError\",\"TypeError\",\"TypeError\"]"
+    - listitem [ref=e11]: "an element: <div xmlns=\"http://www.w3.org/1999/xhtml\" id=\"sample\" class=\"a b\" data-note=\"say &quot;hi&quot; &amp; &lt;go&gt;\">Text &amp; <b>bold</b><br /><img alt=\"\" src=\"x.png\" /><!-- note --><input disabled=\"\" /><svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1 1\"><circle r=\"1\"/><a xmlns:xlink=\"http://www.w3.org/1999/xlink\" xlink:href=\"#x\"><title>t</title></a></svg><template><p>inside</p></template><textarea>a &lt; b</textarea></div>"
+    - listitem [ref=e12]: "a child: [\"<b xmlns=\\\"http://www.w3.org/1999/xhtml\\\">bold</b>\",\"<br xmlns=\\\"http://www.w3.org/1999/xhtml\\\" />\",\"<circle xmlns=\\\"http://www.w3.org/2000/svg\\\" r=\\\"1\\\"/>\"]"
+    - listitem [ref=e13]: "text and comments: [\"Text &amp; \",\"a &lt; b &gt; c &amp; \\\"d\\\"\",\"<!-- c -->\"]"
+    - listitem [ref=e14]: "a fragment: <hr xmlns=\"http://www.w3.org/1999/xhtml\" />x<span xmlns=\"http://www.w3.org/1999/xhtml\"></span>"
+    - listitem [ref=e15]: "a document: <!DOCTYPE html><html xmlns=\"http://www.w3.org/1999/xhtml\"><head></head><body><p class=\"x\">Hi</p></body></html>"
+    - listitem [ref=e16]: "a doctype: [\"<!DOCTYPE html>\",\"<!DOCTYPE svg PUBLIC \\\"-//W3C//DTD SVG 1.1//EN\\\" \\\"http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd\\\">\"]"
+    - listitem [ref=e17]: "attribute values: <p xmlns=\"http://www.w3.org/1999/xhtml\" title=\"tab&#9;here&#10;line &lt;&amp;&gt;&quot;'\"></p>"
+    - listitem [ref=e18]: "a detached svg element: <rect xmlns=\"http://www.w3.org/2000/svg\"/>"
+    - listitem [ref=e19]: "not a node: [\"TypeError\",\"TypeError\"]"
+    - listitem [ref=e20]: "interfaces: [\"function\",\"function\",\"[object DOMParser]\",\"[object XMLSerializer]\"]"
+  - paragraph [ref=e21]: One

@@ -92,6 +92,7 @@ getSelection().addRange(crossed);
 log("is not added to this document's selection", getSelection().rangeCount);
 crossed.setStart(document.body, 0);
 log("and comes back", [crossed.startContainer === document.body, crossed.endContainer === document.body, crossed.collapsed]);
+log("isSecureContext", [isSecureContext, inner.isSecureContext, typeof isSecureContext]);
 log("before it has loaded", [typeof child.contentWindow, child.contentWindow.location.href]);
 </script>
 </body>

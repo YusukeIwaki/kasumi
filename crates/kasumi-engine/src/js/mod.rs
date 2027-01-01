@@ -686,6 +686,19 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
         // DOM §4.5.1: the root of a document that is not shown, and a
         // doctype for one. They live in the same tree store as the page.
         "createDocumentNode" => optional_node(Some(page.document.create(NodeData::Document))),
+        // DOMParser: a document that is not shown, holding this markup parsed
+        // as a whole document. Its scripts do not run.
+        "parseDocument" => {
+            let mut parser = html::Parser::new(string(0)?);
+            while parser.run().is_some() {}
+            let parsed = parser.finish();
+            let made = page.document.create(NodeData::Document);
+            for child in &parsed.node(Document::ROOT).children {
+                let copy = page.document.import(&parsed, *child, true);
+                page.document.insert_before(made, copy, None);
+            }
+            optional_node(Some(made))
+        }
         "createDoctype" => optional_node(Some(page.document.create(NodeData::Doctype))),
         "insertBefore" => {
             let (parent, child, reference) = (node(0)?, node(1)?, optional(2)?);

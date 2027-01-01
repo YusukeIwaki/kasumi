@@ -49,6 +49,9 @@ RootWebArea "Scripting an iframe" focused
       StaticText "and comes back: [true,true,true]"
     listitem level=1
       ListMarker "• "
+      StaticText "isSecureContext: [true,true,\"boolean\"]"
+    listitem level=1
+      ListMarker "• "
       StaticText "before it has loaded: [\"object\",\"about:blank\"]"
     listitem level=1
       ListMarker "• "

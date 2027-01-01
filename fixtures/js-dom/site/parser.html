@@ -1,0 +1,45 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>DOMParser and XMLSerializer</title>
+<ul id="log"></ul>
+<div hidden><div id="sample" class="a b" data-note='say "hi" & <go>'>Text &amp; <b>bold</b><br><img alt="" src="x.png"><!-- note --><input disabled><svg viewBox="0 0 1 1"><circle r="1"/><a xlink:href="#x"><title>t</title></a></svg><template><p>inside</p></template><textarea>a &lt; b</textarea></div></div>
+<script src="/log.js"></script>
+<script>
+const tried = (run) => {
+  try {
+    return run();
+  } catch (error) {
+    return error.name;
+  }
+};
+const parser = new DOMParser();
+const parsed = parser.parseFromString('<!doctype html><title>Parsed</title><p id="p" onclick="window.ran = 1">One<script>window.ran = 2<\/script><img src="nothing.png" onerror="window.ran = 3"><p>Two', "text/html");
+log("a parsed document", [String(parsed), parsed instanceof Document, parsed !== document, parsed.title, parsed.contentType, parsed.URL === document.URL, parsed.defaultView, parsed.readyState, parsed.compatMode]);
+log("its tree", [parsed.doctype.name, parsed.documentElement.outerHTML]);
+log("its nodes", [parsed.getElementById("p").textContent, parsed.querySelectorAll("p").length, parsed.body.children.length, parsed.head.children.length, parsed.getElementById("p").ownerDocument === parsed]);
+log("scripts do not run", typeof window.ran);
+const bare = parser.parseFromString("just text", "text/html");
+log("text alone", [bare.documentElement.outerHTML, bare.doctype, bare.compatMode]);
+log("an empty string", parser.parseFromString("", "text/html").documentElement.outerHTML);
+const moved = document.adoptNode(parsed.querySelector("p"));
+document.body.append(moved);
+log("a node moved into this document", [moved.ownerDocument === document, parsed.querySelectorAll("p").length]);
+log("a type that is not supported", [tried(() => parser.parseFromString("<p>", "text/plain")), tried(() => parser.parseFromString("<p>")), tried(() => parser.parseFromString())]);
+
+const serializer = new XMLSerializer();
+const sample = document.getElementById("sample");
+log("an element", serializer.serializeToString(sample));
+log("a child", [serializer.serializeToString(sample.querySelector("b")), serializer.serializeToString(sample.querySelector("br")), serializer.serializeToString(sample.querySelector("circle"))]);
+log("text and comments", [serializer.serializeToString(sample.firstChild), serializer.serializeToString(document.createTextNode('a < b > c & "d"')), serializer.serializeToString(document.createComment(" c "))]);
+const fragment = document.createDocumentFragment();
+fragment.append(document.createElement("hr"), "x", document.createElement("span"));
+log("a fragment", serializer.serializeToString(fragment));
+log("a document", serializer.serializeToString(parser.parseFromString("<!doctype html><p class=x>Hi", "text/html")));
+log("a doctype", [serializer.serializeToString(document.doctype), serializer.serializeToString(document.implementation.createDocumentType("svg", "-//W3C//DTD SVG 1.1//EN", "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd"))]);
+const attributed = document.createElement("p");
+attributed.setAttribute("title", "tab\there\nline <&>\"'");
+log("attribute values", serializer.serializeToString(attributed));
+log("a detached svg element", serializer.serializeToString(document.createElementNS("http://www.w3.org/2000/svg", "rect")));
+log("not a node", [tried(() => serializer.serializeToString({})), tried(() => serializer.serializeToString())]);
+log("interfaces", [typeof DOMParser, typeof XMLSerializer, String(parser), String(serializer)]);
+</script>
