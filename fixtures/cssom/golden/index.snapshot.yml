@@ -22,4 +22,5 @@
     - listitem [ref=e23]: "constructed: [2,null,0,\"0px\"]"
     - listitem [ref=e24]: "adopted: [1,true,2]"
     - listitem [ref=e25]: "disabled: [\"none\",true,\"block\"]"
-    - listitem [ref=e26]: "computed: [\"80px\",\"20px\",\"none\",\"40px\",\"700\",\"80px\"]"
+    - listitem [ref=e26]: "another document: [1,\".shown { display: none; }\",1,true,3,\"block\"]"
+    - listitem [ref=e27]: "computed: [\"80px\",\"20px\",\"none\",\"40px\",\"700\",\"80px\"]"

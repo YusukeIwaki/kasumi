@@ -82,6 +82,13 @@ const during = getComputedStyle(one(".shown")).display;
 off.sheet.disabled = true;
 log("disabled", [during, off.sheet.disabled, getComputedStyle(one(".shown")).display]);
 
+// A document made by script has sheets too; they style nothing that is shown.
+const other = document.implementation.createHTMLDocument("");
+const apart = other.head.appendChild(other.createElement("style"));
+apart.sheet.insertRule(".shown { display: none; }", 0);
+log("another document", [apart.sheet.cssRules.length, apart.sheet.cssRules[0].cssText, other.styleSheets.length,
+  other.styleSheets[0] === apart.sheet, document.styleSheets.length, getComputedStyle(one(".shown")).display]);
+
 log("computed", [getComputedStyle(one(".box")).height, getComputedStyle(one(".box")).marginLeft, getComputedStyle(one(".hidden")).display,
   getComputedStyle(one(".late")).marginLeft, getComputedStyle(one(".late")).fontWeight, getComputedStyle(one(".adopted")).marginLeft]);
 </script>

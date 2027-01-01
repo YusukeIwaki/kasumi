@@ -367,6 +367,10 @@
   // ---- Nodes (DOM §4) ----
 
   class Node extends EventTarget {
+    // `String(node)` is "[object HTMLDivElement]": the name of its interface.
+    get [Symbol.toStringTag]() {
+      return this.constructor.name;
+    }
     constructor(key, id) {
       if (key !== KEY) throw new TypeError("Illegal constructor");
       super();
@@ -1531,6 +1535,8 @@
         return "HTMLHtmlElement";
       case "title":
         return "HTMLTitleElement";
+      case "meta":
+        return "HTMLMetaElement";
       case "template":
         return "HTMLTemplateElement";
       case "table":
@@ -2220,7 +2226,8 @@
     });
     // CSSOM §6.3: the sheet of a style or link element that is in the document.
     const sheetOf = (element) => {
-      if (!element.isConnected) return null;
+      // In a document, which may be one a script made (`createHTMLDocument`).
+      if (!(element.getRootNode() instanceof Document)) return null;
       let sheet = element[SHEET];
       if (element.localName === "style") {
         const text = element.textContent;
@@ -2237,32 +2244,34 @@
       if (!sheet || sheet[STATE].href !== href) sheet = element[SHEET] = new CSSStyleSheet(KEY, { owner: element, text: linked.slice(href.length + 1), href });
       return sheet;
     };
-    const sheets = () => {
+    const sheets = (of) => {
       const found = [];
-      for (const element of document.querySelectorAll("style, link")) {
+      for (const element of of.querySelectorAll("style, link")) {
         const sheet = sheetOf(element);
         if (sheet) found.push(sheet);
       }
       return found;
     };
     class StyleSheetList {
-      constructor(key) {
+      #of;
+      constructor(key, of) {
         if (key !== KEY) throw new TypeError("Illegal constructor");
+        this.#of = of;
       }
       get length() {
-        return sheets().length;
+        return sheets(this.#of).length;
       }
       item(index) {
-        return sheets()[index >>> 0] ?? null;
+        return sheets(this.#of)[index >>> 0] ?? null;
       }
       *[Symbol.iterator]() {
-        yield* sheets();
+        yield* sheets(this.#of);
       }
       get [Symbol.toStringTag]() {
         return "StyleSheetList";
       }
     }
-    const styleSheets = indexed(new StyleSheetList(KEY), sheets);
+    const styleSheets = (of) => indexed(new StyleSheetList(KEY, of), () => sheets(of));
     return { StyleSheet, CSSStyleSheet, StyleSheetList, CSSRuleList, CSSRule, CSSStyleRule, CSSGroupingRule, CSSConditionRule, CSSMediaRule, CSSSupportsRule, styleSheets, adopted, adopt, sheetOf };
   };
 
@@ -2882,6 +2891,8 @@
         });
         return type;
       }
+      case "HTMLMetaElement":
+        return htmlElement(name, [["name"], ["content"], ["httpEquiv", "string", "http-equiv"], ["media"], ["scheme"]]);
       case "HTMLLinkElement": {
         const type = htmlElement(name, [["href", "url"], ["rel"], ["media"], ["type"]]);
         Object.defineProperty(type.prototype, "sheet", { configurable: true, enumerable: true, get() { return (cssom ??= makeCssom()).sheetOf(this); } });
@@ -3182,6 +3193,7 @@
     "HTMLHeadElement",
     "HTMLHtmlElement",
     "HTMLTitleElement",
+    "HTMLMetaElement",
     "HTMLTemplateElement",
     "HTMLTableElement",
     "HTMLTableSectionElement",
@@ -3333,7 +3345,7 @@
     }
     // CSSOM §6.2: the sheets of the document's style and link elements.
     get styleSheets() {
-      return (cssom ??= makeCssom()).styleSheets;
+      return kept(this, "styleSheets", () => (cssom ??= makeCssom()).styleSheets(this));
     }
     get adoptedStyleSheets() {
       return (cssom ??= makeCssom()).adopted;

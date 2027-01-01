@@ -1,0 +1,23 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="Description" content="A page about meta elements">
+<meta http-equiv="content-language" content="en">
+<meta property="og:title" content="Open graph">
+<title>Meta elements</title>
+<ul id="log"></ul>
+<script src="/log.js"></script>
+<script>
+const metas = document.getElementsByTagName("meta");
+log("interface", [typeof HTMLMetaElement, metas[0] instanceof HTMLMetaElement, String(metas[0]), metas.length]);
+log("charset", [metas[0].name, metas[0].content, metas[0].httpEquiv, metas[0].getAttribute("charset")]);
+log("name", [metas[1].name, metas[1].content, metas[1].name.toLowerCase()]);
+log("http-equiv", [metas[2].httpEquiv, metas[2].content, metas[2].name]);
+log("property", [metas[3].name, metas[3].content, metas[3].getAttribute("property")]);
+const made = document.createElement("meta");
+made.name = "viewport";
+made.content = "width=device-width";
+made.httpEquiv = "refresh";
+made.media = "print";
+log("made", [made.outerHTML, made.media, made.scheme]);
+log("by name", [document.getElementsByName("Description").length, document.querySelector('meta[name="Description"]').content]);
+</script>

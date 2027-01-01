@@ -64,4 +64,7 @@ RootWebArea "Style sheets from script" focused
       StaticText "disabled: [\"none\",true,\"block\"]"
     listitem level=1
       ListMarker "• "
+      StaticText "another document: [1,\".shown { display: none; }\",1,true,3,\"block\"]"
+    listitem level=1
+      ListMarker "• "
       StaticText "computed: [\"80px\",\"20px\",\"none\",\"40px\",\"700\",\"80px\"]"

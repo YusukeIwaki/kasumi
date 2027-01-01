@@ -1,0 +1,23 @@
+RootWebArea "Meta elements" focused
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "interface: [\"function\",true,\"[object HTMLMetaElement]\",4]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "charset: [\"\",\"\",\"\",\"utf-8\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "name: [\"Description\",\"A page about meta elements\",\"description\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "http-equiv: [\"content-language\",\"en\",\"\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "property: [\"\",\"Open graph\",\"og:title\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "made: [\"<meta name=\\\"viewport\\\" content=\\\"width=device-width\\\" http-equiv=\\\"refresh\\\" media=\\\"print\\\">\",\"print\",\"\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "by name: [1,\"A page about meta elements\"]"

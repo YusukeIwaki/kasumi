@@ -242,6 +242,7 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | --- | --- | --- |
 | ノードの木の操作(`Node` / `Element` / `Document` / `DocumentFragment` / `Text` / `Comment`) | ✅ | `compareDocumentPosition`、`getElementsByName`、`relList` に対応 |
 | 属性の名前空間(`setAttributeNS` / `getAttributeNS` / `hasAttributeNS` / `removeAttributeNS`、`attributes` の `namespaceURI`) | ✅ | |
+| `meta` 要素のプロパティ(`name`、`content`、`httpEquiv`)、`String(node)` がインターフェース名を返すこと | ✅ | |
 | 属性ノード(`Attr`、`getAttributeNode`、`setAttributeNode`、`removeAttributeNode`、`createAttribute`、`attributes` の `NamedNodeMap`) | ✅ | Google のエディタが `getAttributeNode("tabindex").specified` を読む |
 | 検索(`querySelector(All)`、`getElementBy*`、`closest`、`matches`) | ✅ | |
 | ライブなコレクション(`NodeList` / `HTMLCollection`) | ✅ | |

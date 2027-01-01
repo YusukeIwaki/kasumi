@@ -58,6 +58,13 @@
       "snapshot": "pass"
     },
     {
+      "name": "meta",
+      "path": "/meta.html",
+      "a11y": "pass",
+      "image": "pass",
+      "snapshot": "pass"
+    },
+    {
       "name": "idle",
       "path": "/idle.html",
       "a11y": "pass",

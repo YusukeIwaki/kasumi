@@ -1,0 +1,8 @@
+- list [ref=e2]:
+  - listitem [ref=e3]: "interface: [\"function\",true,\"[object HTMLMetaElement]\",4]"
+  - listitem [ref=e4]: "charset: [\"\",\"\",\"\",\"utf-8\"]"
+  - listitem [ref=e5]: "name: [\"Description\",\"A page about meta elements\",\"description\"]"
+  - listitem [ref=e6]: "http-equiv: [\"content-language\",\"en\",\"\"]"
+  - listitem [ref=e7]: "property: [\"\",\"Open graph\",\"og:title\"]"
+  - listitem [ref=e8]: "made: [\"<meta name=\\\"viewport\\\" content=\\\"width=device-width\\\" http-equiv=\\\"refresh\\\" media=\\\"print\\\">\",\"print\",\"\"]"
+  - listitem [ref=e9]: "by name: [1,\"A page about meta elements\"]"
