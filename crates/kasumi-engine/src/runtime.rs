@@ -2681,15 +2681,24 @@ impl Runtime {
                 if !written.is_empty() {
                     parser.write(&written);
                 }
+                parser.define(&page.custom_names);
                 std::mem::swap(parser.document_mut(), &mut page.document);
                 let script = parser.run();
                 std::mem::swap(parser.document_mut(), &mut page.document);
                 script
             };
-            let Some((script, line)) = script else {
-                navigation.stage = Stage::Parsed;
-                context.fire("setReadyState", "\"interactive\"");
-                break;
+            let (script, line) = match script {
+                Some(html::Paused::Script(script, line)) => (script, line),
+                // Its constructor and callbacks run before what is in it is parsed.
+                Some(html::Paused::Custom(element)) => {
+                    context.fire("customParsed", &element.index().to_string());
+                    continue;
+                }
+                None => {
+                    navigation.stage = Stage::Parsed;
+                    context.fire("setReadyState", "\"interactive\"");
+                    break;
+                }
             };
             let prepared = prepare_script(&context.page.borrow(), script);
             match prepared {

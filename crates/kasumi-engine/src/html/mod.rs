@@ -10,4 +10,4 @@ mod tree_builder;
 
 pub(crate) mod serialize;
 
-pub(crate) use tree_builder::{Parser, parse_body_fragment};
+pub(crate) use tree_builder::{Parser, Paused, parse_body_fragment};

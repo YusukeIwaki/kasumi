@@ -1,0 +1,47 @@
+- generic [active] [ref=e1]:
+  - heading "Team" [level=1] [ref=e2]
+  - list [ref=e3]:
+    - listitem [ref=e4]: "before the definition: [\"[object HTMLElement]\",true,\"HTMLElement\",true,\"function\",true]"
+    - listitem [ref=e5]: "the element in the document is upgraded: [\"constructor(Aoi, true)\",\"attribute(name: null -> Aoi, null)\",\"attribute(duty: null -> Design, null)\",\"connected(Aoi)\"]"
+    - listitem [ref=e6]: "after the definition: [\"[object HTMLElement]\",true,\"MemberCard\",true,true,\"member-card\",null]"
+    - listitem [ref=e7]: "whenDefined: [true]"
+    - listitem [ref=e8]: "an element the parser made: [\"constructor(null, false)\",\"attribute(name: null -> Ren, null)\",\"attribute(duty: null -> Engineering, null)\",\"connected(Ren)\"]"
+    - listitem [ref=e9]: "createElement: [[\"constructor(null, false)\"],true,false,0]"
+    - listitem [ref=e10]: "setAttribute before it is connected: [\"attribute(name: null -> Mio, null)\"]"
+    - listitem [ref=e11]: "append: [[\"connected(Mio)\"],true]"
+    - listitem [ref=e12]: "attributes of a connected element: [\"attribute(duty: null -> Support, null)\",\"attribute(duty: Support -> null, null)\"]"
+    - listitem [ref=e13]: "new: [[\"constructor(null, false)\",\"attribute(name: null -> Kai, null)\"],\"member-card\",false,\"[object HTMLElement]\"]"
+    - listitem [ref=e14]: "moved: [\"connected(Kai)\",\"disconnected(Kai)\",\"connected(Kai)\"]"
+    - listitem [ref=e15]: "removed: [\"disconnected(Kai)\"]"
+    - listitem [ref=e16]: "innerHTML: [\"constructor(Yui, true)\",\"attribute(name: null -> Yui, null)\",\"attribute(duty: null -> Sales, null)\",\"connected(Yui)\"]"
+    - listitem [ref=e17]: "cloneNode: [[\"constructor(Mio, false)\",\"attribute(name: null -> Mio, null)\"],true,false]"
+    - listitem [ref=e18]: "markup outside the document: [[\"constructor(Loose, false)\",\"attribute(name: null -> Loose, null)\"],true]"
+    - listitem [ref=e19]: "upgrade: [[],true]"
+    - listitem [ref=e20]: "define again: [\"NotSupportedError\",\"NotSupportedError\"]"
+    - listitem [ref=e21]: "names: [\"SyntaxError\",\"SyntaxError\",\"SyntaxError\",null,null]"
+    - listitem [ref=e22]: "not a constructor: [\"TypeError\",\"TypeError\",\"TypeError\"]"
+    - listitem [ref=e23]: "unknown: [true,\"[object HTMLElement]\",\"HTMLElement\",\"HTMLUnknownElement\"]"
+    - listitem [ref=e24]: "no callbacks: [true,[]]"
+    - listitem [ref=e25]: "a constructor that throws: [[\"error(Uncaught Error: from the constructor)\"],false,true,\"HTMLUnknownElement\"]"
+    - listitem [ref=e26]: "whenDefined with a bad name: [true]"
+    - listitem [ref=e27]: "whenDefined afterwards: [true,[]]"
+    - listitem [ref=e28]: "rejects: SyntaxError"
+  - generic [ref=e29]:
+    - generic [ref=e30]:
+      - heading "Aoi" [level=2] [ref=e31]
+      - paragraph [ref=e32]: Design. Written before the definition
+      - button "Greet" [ref=e33]
+    - generic [ref=e34]:
+      - heading "Mio" [level=2] [ref=e35]
+      - paragraph
+      - button "Greet" [ref=e36]
+  - generic [ref=e37]:
+    - generic [ref=e38]:
+      - heading "Ren" [level=2] [ref=e39]
+      - paragraph [ref=e40]: Engineering
+      - button "Greet" [ref=e41]
+      - text: Parsed after the definition
+    - generic [ref=e42]:
+      - heading "Yui" [level=2] [ref=e43]
+      - paragraph [ref=e44]: Sales. From markup
+      - button "Greet" [ref=e45]

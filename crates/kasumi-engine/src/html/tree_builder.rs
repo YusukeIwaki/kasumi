@@ -6,6 +6,7 @@
 use super::foreign;
 use super::tokenizer::{Token, Tokenizer};
 use crate::dom::{Document, Element, Namespace, NodeData, NodeId};
+use std::collections::HashSet;
 
 /// §13.1.2 Void elements: never have content or an end tag.
 const VOID: &[&str] = &[
@@ -173,6 +174,19 @@ struct Builder {
     skip_newline: bool,
     /// A script element whose end tag was just seen: the parser pauses to run it.
     script_ready: Option<NodeId>,
+    /// The names scripts have defined as custom elements.
+    custom: HashSet<String>,
+    /// A custom element that was just inserted: the parser pauses for its
+    /// constructor and callbacks to run before what is in it is parsed.
+    custom_ready: Option<NodeId>,
+}
+
+/// Why the parser stopped before the end of its input.
+pub(crate) enum Paused {
+    /// A script element is complete, and started on this line.
+    Script(NodeId, i32),
+    /// A custom element was inserted (HTML §13.2.6.1 "create an element for the token").
+    Custom(NodeId),
 }
 
 /// An HTML parser that pauses at every `</script>`, so that the script can run
@@ -211,6 +225,8 @@ impl Parser {
             open_in_head: None,
             skip_newline: false,
             script_ready: None,
+            custom: HashSet::new(),
+            custom_ready: None,
         };
         if in_body {
             builder.body();
@@ -218,9 +234,16 @@ impl Parser {
         Parser { tokens, peeked, builder }
     }
 
-    /// Parses until a script element is complete and returns it, or until the
-    /// end of the input and returns `None`.
-    pub fn run(&mut self) -> Option<(NodeId, i32)> {
+    /// The names of the custom elements scripts have defined so far.
+    pub fn define(&mut self, names: &HashSet<String>) {
+        if self.builder.custom.len() != names.len() {
+            self.builder.custom = names.clone();
+        }
+    }
+
+    /// Parses until a script element is complete or a custom element was
+    /// inserted and returns it, or until the end of the input and returns `None`.
+    pub fn run(&mut self) -> Option<Paused> {
         let mut line = 1;
         loop {
             // The tokenizer reads markup differently inside SVG and MathML.
@@ -231,7 +254,10 @@ impl Parser {
             }
             self.builder.process(token);
             if let Some(script) = self.builder.script_ready.take() {
-                return Some((script, line));
+                return Some(Paused::Script(script, line));
+            }
+            if let Some(element) = self.builder.custom_ready.take() {
+                return Some(Paused::Custom(element));
             }
         }
         self.builder.body();
@@ -372,6 +398,9 @@ impl Builder {
         let node = self.document.insert_new(parent, before, element(name, attributes));
         if !VOID.contains(&name) {
             self.open.push(node);
+        }
+        if self.custom.contains(name) {
+            self.custom_ready = Some(node);
         }
         node
     }

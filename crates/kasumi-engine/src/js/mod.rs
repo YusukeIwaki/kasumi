@@ -106,6 +106,9 @@ pub(crate) struct Page {
     pub sheet_rules: HashMap<NodeId, String>,
     /// The rules of the sheets the document has adopted (`adoptedStyleSheets`).
     pub adopted_rules: String,
+    /// The names scripts have defined as custom elements: the parser pauses
+    /// when it inserts one, for its constructor and callbacks to run.
+    pub custom_names: HashSet<String>,
     /// The windows of the document's iframes that its scripts may reach
     /// (`contentWindow`: those of its origin), by the iframe element.
     pub frame_windows: HashMap<NodeId, JsGlobal>,
@@ -1020,6 +1023,10 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
                 _ => page.sheet_rules.remove(&id),
             };
             page.document.touch();
+            JsValue::Undefined
+        }
+        "customDefined" => {
+            page.custom_names.insert(string(0)?.to_owned());
             JsValue::Undefined
         }
         "adoptSheets" => {

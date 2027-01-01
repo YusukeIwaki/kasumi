@@ -377,7 +377,7 @@
   class Node extends EventTarget {
     // `String(node)` is "[object HTMLDivElement]": the name of its interface.
     get [Symbol.toStringTag]() {
-      return this.constructor.name;
+      return customs?.is(this) ? "HTMLElement" : this.constructor.name;
     }
     constructor(key, id) {
       if (key !== KEY) throw new TypeError("Illegal constructor");
@@ -498,7 +498,9 @@
       return old;
     }
     cloneNode(deep = false) {
-      return wrap(call("clone", this[ID], Boolean(deep)));
+      const clone = wrap(call("clone", this[ID], Boolean(deep)));
+      customs?.upgradeTree(clone);
+      return clone;
     }
     isSameNode(other) {
       return this === other;
@@ -781,7 +783,10 @@
     return { registrations, queueRecord, keepObserving, MutationObserver };
   };
 
+  // Custom elements, once a script has asked for `customElements`.
+  let customs = null;
   const attributeChanged = (element, name, oldValue) => {
+    customs?.attribute(element, name, oldValue);
     if (element[ATTR_NODES]) attributeNodes.changed(element, oldValue);
     if (name.startsWith("on")) handlerAttributeChanged(element, name.slice(2));
     // A script in the document that gets its address is prepared then.
@@ -798,6 +803,11 @@
   };
   // Takes `node` out of its parent.
   const detach = (node) => {
+    const left = customs?.leaving([node]);
+    detachNow(node);
+    if (left) customs.left(left);
+  };
+  const detachNow = (node) => {
     rangeApi?.removing(node);
     beforeRemoval?.(node);
     if (!observing()) return void call("remove", node[ID]);
@@ -810,6 +820,14 @@
   };
   // DOM §4.2.3 insert `node` (or the children of a fragment) into `parent` before `reference`.
   const insert = (parent, node, reference) => {
+    if (!customs) return insertNow(parent, node, reference);
+    const added = node instanceof DocumentFragment ? childrenOf(node) : [node];
+    const left = customs.leaving(added);
+    insertNow(parent, node, reference);
+    customs.left(left);
+    customs.connected(added);
+  };
+  const insertNow = (parent, node, reference) => {
     const [parentId, nodeId, referenceId] = [parent[ID], idOf(node), reference === null ? null : idOf(reference)];
     const added = node instanceof DocumentFragment ? childrenOf(node) : [node];
     if (beforeRemoval && (node instanceof DocumentFragment || (!observing() && node !== reference && node.parentNode))) {
@@ -826,7 +844,7 @@
     if (node instanceof DocumentFragment) {
       if (added.length) queueRecord(node, { type: "childList", removedNodes: added });
     } else if (node.parentNode && node !== reference) {
-      detach(node);
+      detachNow(node);
     }
     call("insertBefore", parentId, nodeId, referenceId);
     if (added.length === 0) return;
@@ -836,6 +854,14 @@
   };
   // DOM §4.2.3 replace all the children of `parent` with `node` (null: with nothing).
   const replaceAll = (parent, node) => {
+    if (!customs) return replaceAllNow(parent, node);
+    const added = node === null ? [] : node instanceof DocumentFragment ? childrenOf(node) : [node];
+    const left = customs.leaving([...childrenOf(parent), ...added]);
+    replaceAllNow(parent, node);
+    customs.left(left);
+    customs.connected(added);
+  };
+  const replaceAllNow = (parent, node) => {
     const removed = childrenOf(parent);
     for (const child of removed) {
       rangeApi?.removing(child);
@@ -1084,7 +1110,7 @@
     }
     setAttribute(name, value) {
       name = String(name);
-      const old = observing() ? this.getAttribute(name) : null;
+      const old = observing() || customs ? this.getAttribute(name) : null;
       call("setAttribute", this[ID], name, String(value));
       attributeChanged(this, name, old);
     }
@@ -1139,7 +1165,7 @@
     setAttributeNS(namespace, qualifiedName, value) {
       // A mutation record names the attribute by its local name.
       const localName = String(qualifiedName).split(":").pop();
-      const old = observing() ? this.getAttributeNS(namespace, localName) : null;
+      const old = observing() || customs ? this.getAttributeNS(namespace, localName) : null;
       call("setAttributeNS", this[ID], String(namespace ?? ""), String(qualifiedName), String(value));
       attributeChanged(this, localName, old);
     }
@@ -1159,10 +1185,15 @@
     }
     set innerHTML(markup) {
       markup = String(markup ?? "");
-      const removed = observing() || beforeRemoval || rangeApi ? childrenOf(this) : [];
+      const removed = observing() || beforeRemoval || rangeApi || customs ? childrenOf(this) : [];
       if (rangeApi) for (const child of removed) rangeApi.removing(child);
       if (beforeRemoval) for (const child of removed) beforeRemoval(child);
+      const left = customs?.leaving(removed);
       call("setInnerHTML", this[ID], markup);
+      if (customs) {
+        customs.left(left);
+        for (const child of childrenOf(this)) customs.upgradeTree(child);
+      }
       if (observing() && (removed.length || this.hasChildNodes())) {
         queueRecord(this, { type: "childList", addedNodes: childrenOf(this), removedNodes: removed });
         for (const node of removed) keepObserving(this, node);
@@ -1173,7 +1204,14 @@
     }
     insertAdjacentHTML(position, markup) {
       const container = document.createElement("div");
-      container.innerHTML = markup;
+      // Custom elements in the markup are upgraded where they end up.
+      const held = customs;
+      customs = null;
+      try {
+        container.innerHTML = markup;
+      } finally {
+        customs = held;
+      }
       this.insertAdjacentElement(position, toFragment(childrenOf(container)));
     }
     insertAdjacentElement(position, node) {
@@ -1488,6 +1526,12 @@
   reflect(Element, [["id"], ["className", "string", "class"], ["slot"], ["role"]]);
 
   class HTMLElement extends Element {
+    constructor(key, id) {
+      // HTML §3.2.3 HTML element constructors: `new` on the class of a
+      // custom element, or `super()` in its constructor.
+      if (key !== KEY) return customElementsApi().construct(new.target);
+      super(key, id);
+    }
     get innerText() {
       return this.textContent;
     }
@@ -1616,9 +1660,22 @@
       case "th":
         return "HTMLTableCellElement";
       default:
-        return null;
+        // HTML §4.13.3, §3.2.2: a name that HTML does not know and that
+        // could not be a custom element's is an unknown element.
+        return PLAIN_ELEMENTS.has(tag) || tag.includes("-") ? null : "HTMLUnknownElement";
     }
   };
+  // The elements of HTML whose interface is HTMLElement itself, and those
+  // with an interface of their own that is not made here: they are plain
+  // HTMLElement objects too.
+  const PLAIN_ELEMENTS = new Set(
+    ("abbr acronym address area article aside audio b base basefont bdi bdo big blockquote body br caption center cite code col colgroup data datalist dd del " +
+      "details dfn dialog dir div dl dt em embed fieldset figcaption figure font footer frame frameset h1 h2 h3 h4 h5 h6 head header hgroup hr html i ins kbd " +
+      "legend li listing main map mark marquee menu meter nav nobr noembed noframes noscript object ol optgroup output p param picture plaintext pre progress " +
+      "q rb rp rt rtc ruby s samp search section selectedcontent slot small source span strike strong sub summary sup template time track tt u ul var video " +
+      "wbr xmp").split(" "),
+  );
+
 
   const sandboxTokens = new Set("allow-downloads allow-forms allow-modals allow-orientation-lock allow-pointer-lock allow-popups allow-popups-to-escape-sandbox allow-presentation allow-same-origin allow-scripts allow-storage-access-by-user-activation allow-top-navigation allow-top-navigation-by-user-activation".split(" "));
   const htmlElement = (name, properties = []) => {
@@ -3079,6 +3136,8 @@
       case "TextMetrics":
       case "ImageData":
         return canvases()[name];
+      case "CustomElementRegistry":
+        return customElementsApi().CustomElementRegistry;
       case "AbstractRange":
       case "Range":
       case "StaticRange":
@@ -3288,6 +3347,7 @@
     "AbstractRange",
     "Range",
     "StaticRange",
+    "CustomElementRegistry",
     "Selection",
     "HashChangeEvent",
     "IdleDeadline",
@@ -3456,7 +3516,8 @@
       return queryAll(this, "[id]").find((element) => element.id === String(id)) ?? null;
     }
     createElement(name) {
-      return made(this, wrap(call("createElement", String(name))));
+      const element = made(this, wrap(call("createElement", String(name))));
+      return customs ? customs.created(element) : element;
     }
     createElementNS(namespace, name) {
       return made(this, wrap(call("createElement", String(name), String(namespace))));
@@ -7743,6 +7804,221 @@
     }
   };
 
+  // ---- Custom elements (HTML §4.13) ----
+  //
+  // Autonomous custom elements: a page's class becomes the interface of
+  // the elements with its name. Made when a script first asks for
+  // `customElements`; a page that never does pays nothing on its DOM
+  // operations. Customized built-in elements (`extends`), form-associated
+  // ones and `adoptedCallback` are not here (#129).
+  let customElementsMade = null;
+  const customElementsApi = () => (customElementsMade ??= makeCustomElements());
+  const makeCustomElements = () => {
+    const byName = new Map();
+    const byConstructor = new Map();
+    // The promises of whenDefined for names not defined yet.
+    const waiting = new Map();
+    // What each element is: its definition, or "failed" when its constructor threw.
+    const states = new WeakMap();
+    let selector = "";
+    // HTML §4.13.3 valid custom element name.
+    const VALID = /^[a-z][-.0-9_a-z\u00b7\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u037d\u037f-\u1fff\u200c\u200d\u203f\u2040\u2070-\u218f\u2c00-\u2fef\u3001-\ud7ff\uf900-\ufdcf\ufdf0-\ufffd]*-[-.0-9_a-z\u00b7\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u037d\u037f-\u1fff\u200c\u200d\u203f\u2040\u2070-\u218f\u2c00-\u2fef\u3001-\ud7ff\uf900-\ufdcf\ufdf0-\ufffd]*$/;
+    const RESERVED = ["annotation-xml", "color-profile", "font-face", "font-face-src", "font-face-uri", "font-face-format", "font-face-name", "missing-glyph"];
+    const isValid = (name) => VALID.test(name) && !RESERVED.includes(name);
+    const fail = (method, message, name) => new DOMException(`Failed to execute '${method}' on 'CustomElementRegistry': ${message}`, name);
+    const definitionOf = (element) => (element instanceof HTMLElement && element.namespaceURI === HTML_NAMESPACE ? byName.get(element.localName) : undefined);
+    const react = (element, definition, name, args) => {
+      const callback = definition.callbacks[name];
+      if (!callback) return;
+      try {
+        callback.apply(element, args);
+      } catch (error) {
+        reportError(error);
+      }
+    };
+    // Runs the constructor on an element that exists (HTML §4.13.5
+    // upgrades): `super()` in it answers with this element.
+    const construct = (element, definition) => {
+      states.set(element, definition);
+      definition.stack.push(element);
+      try {
+        const made = Reflect.construct(definition.constructor, []);
+        if (made !== element) throw new TypeError("The custom element constructor returned a different element.");
+        return true;
+      } catch (error) {
+        states.set(element, "failed");
+        Object.setPrototypeOf(element, HTMLElement.prototype);
+        reportError(error);
+        return false;
+      } finally {
+        definition.stack.pop();
+      }
+    };
+    const upgrade = (element, definition) => {
+      if (states.has(element) || !construct(element, definition)) return;
+      for (const name of element.getAttributeNames()) {
+        if (definition.observed.has(name)) react(element, definition, "attributeChangedCallback", [name, null, element.getAttribute(name), null]);
+      }
+      if (element.isConnected) react(element, definition, "connectedCallback", []);
+    };
+    // The elements with a defined name among `nodes` and what is in them.
+    const candidates = (nodes, connectedOnly) => {
+      const found = [];
+      if (selector === "") return found;
+      for (const node of nodes) {
+        if (!(node instanceof Element) || (connectedOnly && !node.isConnected)) continue;
+        if (byName.has(node.localName)) found.push(node);
+        found.push(...node.querySelectorAll(selector));
+      }
+      return found;
+    };
+    class CustomElementRegistry {
+      constructor(key) {
+        if (key !== KEY) throw new TypeError("Illegal constructor");
+      }
+      define(name, constructor, options) {
+        if (typeof constructor !== "function") throw new TypeError("Failed to execute 'define' on 'CustomElementRegistry': parameter 2 is not of type 'Function'.");
+        try {
+          Reflect.construct(Object, [], constructor);
+        } catch {
+          throw new TypeError("Failed to execute 'define' on 'CustomElementRegistry': The callback provided as parameter 2 is not a constructor.");
+        }
+        name = String(name);
+        if (!isValid(name)) throw fail("define", `"${name}" is not a valid custom element name`, "SyntaxError");
+        if (byName.has(name)) throw fail("define", `the name "${name}" has already been used with this registry`, "NotSupportedError");
+        if (byConstructor.has(constructor)) throw fail("define", "this constructor has already been used with this registry", "NotSupportedError");
+        // Customized built-in elements are not supported (#129): saying so
+        // is better than elements that silently stay what they were.
+        if (options?.extends !== undefined) throw fail("define", "customized built-in elements are not supported", "NotSupportedError");
+        const prototype = constructor.prototype;
+        if (prototype === null || typeof prototype !== "object") throw new TypeError("Failed to execute 'define' on 'CustomElementRegistry': constructor prototype is not an object");
+        const callbacks = {};
+        for (const callback of ["connectedCallback", "disconnectedCallback", "adoptedCallback", "attributeChangedCallback"]) {
+          const value = prototype[callback];
+          if (value === undefined) continue;
+          if (typeof value !== "function") throw new TypeError(`Failed to execute 'define' on 'CustomElementRegistry': The provided value for '${callback}' is not a function.`);
+          callbacks[callback] = value;
+        }
+        const observed = new Set(callbacks.attributeChangedCallback ? [...(constructor.observedAttributes ?? [])].map(String) : []);
+        const definition = { name, constructor, callbacks, observed, stack: [] };
+        byName.set(name, definition);
+        byConstructor.set(constructor, definition);
+        selector = [...byName.keys()].map((defined) => defined.replace(/[^-_a-z0-9]/g, (character) => `\\${character}`)).join(",");
+        // The parser stops at elements with this name from now on.
+        call("customDefined", name);
+        // The elements that are in the document already, in tree order.
+        for (const element of document.querySelectorAll(name)) if (definitionOf(element)) upgrade(element, definition);
+        waiting.get(name)?.resolve(constructor);
+        waiting.delete(name);
+      }
+      get(name) {
+        return byName.get(String(name))?.constructor;
+      }
+      getName(constructor) {
+        return byConstructor.get(constructor)?.name ?? null;
+      }
+      whenDefined(name) {
+        name = String(name);
+        if (!isValid(name)) return Promise.reject(fail("whenDefined", `"${name}" is not a valid custom element name`, "SyntaxError"));
+        if (byName.has(name)) return Promise.resolve(byName.get(name).constructor);
+        if (!waiting.has(name)) {
+          const entry = {};
+          entry.promise = new Promise((resolve) => (entry.resolve = resolve));
+          waiting.set(name, entry);
+        }
+        return waiting.get(name).promise;
+      }
+      upgrade(root) {
+        if (!(root instanceof Node)) throw new TypeError("Failed to execute 'upgrade' on 'CustomElementRegistry': parameter 1 is not of type 'Node'.");
+        api.upgradeTree(root);
+      }
+      get [Symbol.toStringTag]() {
+        return "CustomElementRegistry";
+      }
+    }
+    const api = {
+      CustomElementRegistry,
+      registry: new CustomElementRegistry(KEY),
+      is: (element) => typeof states.get(element) === "object",
+      // `new` on a class that extends HTMLElement, and `super()` in the
+      // constructor of an element that is being upgraded.
+      construct(target) {
+        const definition = byConstructor.get(target);
+        if (!definition) throw new TypeError("Illegal constructor");
+        let element;
+        if (definition.stack.length) {
+          element = definition.stack.at(-1);
+          if (element === null) throw new TypeError("Illegal constructor: this element is already constructed");
+          definition.stack[definition.stack.length - 1] = null;
+        } else {
+          element = wrap(call("createElement", definition.name));
+          states.set(element, definition);
+        }
+        Object.setPrototypeOf(element, target.prototype);
+        return element;
+      },
+      // document.createElement: the constructor runs at once; when it
+      // throws, the element is an unknown one.
+      created(element) {
+        const definition = definitionOf(element);
+        if (!definition) return element;
+        if (!construct(element, definition)) Object.setPrototypeOf(element, interfaceOf("HTMLUnknownElement").prototype);
+        return element;
+      },
+      upgradeTree(root) {
+        for (const element of candidates([root], false)) {
+          const definition = definitionOf(element);
+          if (definition) upgrade(element, definition);
+        }
+      },
+      // The parser put `element` into the tree with its attributes, and
+      // waits before it goes on to what is in it. In HTML §13.2.6.1 the
+      // constructor runs first, on an element without attributes that is
+      // not in the tree yet, so both are taken back for as long as it runs.
+      parsed(element) {
+        const definition = definitionOf(element);
+        if (!definition || states.has(element)) return;
+        const id = element[ID];
+        const attributes = element.getAttributeNames().map((name) => [name, call("attributeValue", id, name)]);
+        const [parent, next] = [element.parentNode, element.nextSibling];
+        call("remove", id);
+        for (const [name] of attributes) call("removeAttributeExact", id, name);
+        const constructed = construct(element, definition);
+        for (const [name, value] of attributes) {
+          call("setAttribute", id, name, value);
+          if (constructed && definition.observed.has(name)) react(element, definition, "attributeChangedCallback", [name, null, value, null]);
+        }
+        call("insertBefore", parent[ID], id, next === null ? null : next[ID]);
+        if (constructed) react(element, definition, "connectedCallback", []);
+      },
+      attribute(element, name, oldValue) {
+        const definition = states.get(element);
+        if (typeof definition !== "object" || !definition.observed.has(name)) return;
+        react(element, definition, "attributeChangedCallback", [name, oldValue, element.getAttribute(name), null]);
+      },
+      // The custom elements that are about to leave the document with `nodes`.
+      leaving: (nodes) => candidates(nodes, true).filter((element) => typeof states.get(element) === "object"),
+      left(elements) {
+        for (const element of elements) react(element, states.get(element), "disconnectedCallback", []);
+      },
+      // `nodes` were inserted: what is in the document now is told, or upgraded.
+      connected(nodes) {
+        for (const element of candidates(nodes, true)) {
+          const state = states.get(element);
+          if (typeof state === "object") react(element, state, "connectedCallback", []);
+          else if (state === undefined && definitionOf(element)) upgrade(element, definitionOf(element));
+        }
+      },
+    };
+    customs = api;
+    return api;
+  };
+  Object.defineProperty(globalThis, "customElements", {
+    configurable: true,
+    enumerable: true,
+    get: () => customElementsApi().registry,
+  });
+
   const engine = {
     // An external script has run (`ok`), or could not be fetched.
     scriptLoaded(id, ok) {
@@ -7751,6 +8027,11 @@
     // The style sheet of an inserted link is in (`ok`), or could not be fetched.
     sheetLoaded(id, ok) {
       wrap(id).dispatchEvent(new Event(ok ? "load" : "error"));
+    },
+    // The parser has put a custom element into the tree and waits: its
+    // children come after its reactions have run.
+    customParsed(id) {
+      customs?.parsed(wrap(id));
     },
     setCurrentScript(id) {
       internals.currentScript = id === null ? null : wrap(id);

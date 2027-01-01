@@ -369,6 +369,7 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 - `select` は現行の仕様と Chromium に合わせ、専用の挿入モードを持たない。中の `option` / `optgroup` / `hr` が前の `option` や `optgroup` を閉じ、`select` と `input` の開始タグが `select` を閉じる。それ以外のタグは中に入る。
 - `template` の中身は、要素の子ではなく `Element::content` が指すフラグメントに入る。スクリプトからは `content`、直列化(`innerHTML`)もそちらを見る。
 - SVG と MathML の要素は `Element::namespace` で区別する。名前が同じでも HTML の要素としては扱わない(`a`、`title`、`script` など)。SVG の中の `script` は実行しない。MathML は a11y のロールが未対応で、中身だけが出る。
+- **カスタム要素**(HTML §4.13。`fixtures/custom-elements`)は、プレリュードが持つ(最初に `customElements` が触られたときに作る `makeCustomElements`。触らないページは、DOM の操作のたびの確認を払わない)。定義された名前は `Page::custom_names` に入り(ホスト操作 `customDefined`)、パーサはその名前の要素を挿入したところで止まって(`Paused::Custom`)、`__kasumi.customParsed` がコンストラクタとコールバックを走らせてから、中身のパースに進む。仕様ではコンストラクタは属性も置き場所も無い要素に対して走るので、その間だけ属性とツリーの中の位置を外しておく(ツリービルダーは先に全部済ませてしまっているため)。挿入・取り外し・属性の変更の通知は、`insert` / `detach` / `replaceAll` / `attributeChanged` から出す。コールバックは、仕様の「反応のキュー」を持たずに、その操作の終わりにすぐ呼ぶ(1 つの操作が複数の要素に反応を起こすときも、順序は Chromium と同じになる)。`new` と `super()` は `HTMLElement` のコンストラクタが受け、昇格中の要素があればそれを返す。`extends`(組み込み要素の拡張)、フォームに関わる要素(`ElementInternals`)、`adoptedCallback`、`:defined` は無い(#129)。
 - `document.write` は、パース中に限り対応する。書かれた文字列は、書いたスクリプトが終わってからパーサの入力の現在位置に差し込む(`html::Parser::write`)。**呼び出しの最中にはパースされない**ので、同じスクリプトの続きからは、書いた要素がまだ見えない(Chromium では見える。ホスト操作の中からスクリプトを評価できないための制限)。読み込みが終わったあとの `document.write` は何もしない。
 - 未対応: `frameset`。
 

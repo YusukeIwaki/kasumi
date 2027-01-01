@@ -1,0 +1,102 @@
+RootWebArea "Custom elements" focused
+  heading "Team" level=1
+    StaticText "Team"
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "before the definition: [\"[object HTMLElement]\",true,\"HTMLElement\",true,\"function\",true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "the element in the document is upgraded: [\"constructor(Aoi, true)\",\"attribute(name: null -> Aoi, null)\",\"attribute(duty: null -> Design, null)\",\"connected(Aoi)\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "after the definition: [\"[object HTMLElement]\",true,\"MemberCard\",true,true,\"member-card\",null]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "whenDefined: [true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "an element the parser made: [\"constructor(null, false)\",\"attribute(name: null -> Ren, null)\",\"attribute(duty: null -> Engineering, null)\",\"connected(Ren)\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "createElement: [[\"constructor(null, false)\"],true,false,0]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "setAttribute before it is connected: [\"attribute(name: null -> Mio, null)\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "append: [[\"connected(Mio)\"],true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "attributes of a connected element: [\"attribute(duty: null -> Support, null)\",\"attribute(duty: Support -> null, null)\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "new: [[\"constructor(null, false)\",\"attribute(name: null -> Kai, null)\"],\"member-card\",false,\"[object HTMLElement]\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "moved: [\"connected(Kai)\",\"disconnected(Kai)\",\"connected(Kai)\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "removed: [\"disconnected(Kai)\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "innerHTML: [\"constructor(Yui, true)\",\"attribute(name: null -> Yui, null)\",\"attribute(duty: null -> Sales, null)\",\"connected(Yui)\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "cloneNode: [[\"constructor(Mio, false)\",\"attribute(name: null -> Mio, null)\"],true,false]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "markup outside the document: [[\"constructor(Loose, false)\",\"attribute(name: null -> Loose, null)\"],true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "upgrade: [[],true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "define again: [\"NotSupportedError\",\"NotSupportedError\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "names: [\"SyntaxError\",\"SyntaxError\",\"SyntaxError\",null,null]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "not a constructor: [\"TypeError\",\"TypeError\",\"TypeError\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "unknown: [true,\"[object HTMLElement]\",\"HTMLElement\",\"HTMLUnknownElement\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "no callbacks: [true,[]]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "a constructor that throws: [[\"error(Uncaught Error: from the constructor)\"],false,true,\"HTMLUnknownElement\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "whenDefined with a bad name: [true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "whenDefined afterwards: [true,[]]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "rejects: SyntaxError"
+  heading "Aoi" level=2
+    StaticText "Aoi"
+  paragraph
+    StaticText "Design. Written before the definition"
+  button "Greet"
+    StaticText "Greet"
+  heading "Mio" level=2
+    StaticText "Mio"
+  button "Greet"
+    StaticText "Greet"
+  heading "Ren" level=2
+    StaticText "Ren"
+  paragraph
+    StaticText "Engineering"
+  button "Greet"
+    StaticText "Greet"
+  StaticText "Parsed after the definition"
+  heading "Yui" level=2
+    StaticText "Yui"
+  paragraph
+    StaticText "Sales. From markup"
+  button "Greet"
+    StaticText "Greet"

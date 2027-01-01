@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Custom elements</title>
+<style>
+  body { font: 16px sans-serif; margin: 16px; }
+  member-card { display: block; border: 1px solid #888; padding: 8px; margin: 8px 0; width: 300px; }
+  member-card h2 { font-size: 18px; margin: 0 0 4px; }
+  member-card p { margin: 0; }
+  #log { font-size: 12px; }
+</style>
+<h1>Team</h1>
+<ul id="log"></ul>
+<div id="cards">
+  <member-card name="Aoi" duty="Design">Written before the definition</member-card>
+</div>
+<script>
+  const log = (label, value) => {
+    const item = document.createElement("li");
+    item.textContent = `${label}: ${typeof value === "string" ? value : JSON.stringify(value)}`;
+    document.getElementById("log").appendChild(item);
+  };
+  const tried = (run) => {
+    try {
+      return run();
+    } catch (error) {
+      return error.name;
+    }
+  };
+  const calls = [];
+  const first = document.querySelector("member-card");
+  log("before the definition", [String(first), first instanceof HTMLElement, first.constructor.name, customElements.get("member-card") === undefined, typeof CustomElementRegistry, customElements instanceof CustomElementRegistry]);
+  const pending = customElements.whenDefined("member-card");
+
+  class MemberCard extends HTMLElement {
+    static observedAttributes = ["name", "duty"];
+    #built = false;
+    constructor() {
+      super();
+      calls.push(`constructor(${this.getAttribute("name")}, ${this.isConnected})`);
+    }
+    connectedCallback() {
+      calls.push(`connected(${this.getAttribute("name")})`);
+      if (this.#built) return;
+      this.#built = true;
+      const note = this.textContent.trim();
+      this.replaceChildren();
+      const heading = document.createElement("h2");
+      const line = document.createElement("p");
+      const button = document.createElement("button");
+      button.textContent = "Greet";
+      button.addEventListener("click", () => {
+        line.textContent = `${this.getAttribute("name")} says hello`;
+      });
+      this.append(heading, line, button);
+      this.note = note;
+      this.render();
+    }
+    disconnectedCallback() {
+      calls.push(`disconnected(${this.getAttribute("name")})`);
+    }
+    attributeChangedCallback(name, old, value, namespace) {
+      calls.push(`attribute(${name}: ${old} -> ${value}, ${namespace})`);
+      if (this.#built) this.render();
+    }
+    render() {
+      this.querySelector("h2").textContent = this.getAttribute("name") ?? "Nobody";
+      this.querySelector("p").textContent = [this.getAttribute("duty"), this.note].filter(Boolean).join(". ");
+    }
+    get built() {
+      return this.#built;
+    }
+  }
+  customElements.define("member-card", MemberCard);
+  log("the element in the document is upgraded", calls.splice(0));
+  log("after the definition", [String(first), first instanceof MemberCard, first.constructor.name, first.built, customElements.get("member-card") === MemberCard, customElements.getName(MemberCard), customElements.getName(HTMLElement)]);
+  pending.then((constructor) => log("whenDefined", [constructor === MemberCard]));
+</script>
+<div id="later">
+  <member-card name="Ren" duty="Engineering">Parsed after the definition</member-card>
+</div>
+<script>
+  log("an element the parser made", calls.splice(0));
+
+  const made = document.createElement("member-card");
+  log("createElement", [calls.splice(0), made instanceof MemberCard, made.built, made.childNodes.length]);
+  made.setAttribute("name", "Mio");
+  made.setAttribute("data-note", "not observed");
+  log("setAttribute before it is connected", calls.splice(0));
+  document.getElementById("cards").append(made);
+  log("append", [calls.splice(0), made.built]);
+  made.setAttribute("duty", "Support");
+  made.removeAttribute("duty");
+  log("attributes of a connected element", calls.splice(0));
+
+  const direct = new MemberCard();
+  direct.setAttribute("name", "Kai");
+  log("new", [calls.splice(0), direct.localName, direct.isConnected, String(direct)]);
+  document.getElementById("cards").prepend(direct);
+  document.getElementById("later").append(direct);
+  log("moved", calls.splice(0));
+  direct.remove();
+  log("removed", calls.splice(0));
+
+  document.getElementById("later").insertAdjacentHTML("beforeend", '<member-card name="Yui" duty="Sales">From markup</member-card>');
+  log("innerHTML", calls.splice(0));
+  const copy = made.cloneNode(false);
+  log("cloneNode", [calls.splice(0), copy instanceof MemberCard, copy.built]);
+  const loose = document.createElement("div");
+  loose.innerHTML = '<member-card name="Loose"></member-card>';
+  log("markup outside the document", [calls.splice(0), loose.firstChild instanceof MemberCard]);
+  customElements.upgrade(loose);
+  log("upgrade", [calls.splice(0), loose.firstChild instanceof MemberCard]);
+
+  log("define again", [tried(() => customElements.define("member-card", class extends HTMLElement {})), tried(() => customElements.define("other-card", MemberCard))]);
+  log("names", ["card", "Member-card", "font-face", "member-card2", "x-"].map((name) => tried(() => customElements.define(name, class extends HTMLElement {}))));
+  log("not a constructor", [tried(() => customElements.define("no-class", {})), tried(() => new HTMLElement()), tried(() => new (class extends HTMLElement {})())]);
+  log("unknown", [customElements.get("never-defined") === undefined, String(document.createElement("never-defined")), document.createElement("never-defined").constructor.name, document.createElement("nodash").constructor.name]);
+
+  class Plain extends HTMLElement {}
+  customElements.define("plain-thing", Plain);
+  const plain = document.createElement("plain-thing");
+  plain.setAttribute("name", "x");
+  document.body.append(plain);
+  plain.remove();
+  log("no callbacks", [plain instanceof Plain, calls.splice(0)]);
+
+  class Throws extends HTMLElement {
+    constructor() {
+      super();
+      throw new Error("from the constructor");
+    }
+  }
+  customElements.define("throws-thing", Throws);
+  window.addEventListener("error", (event) => calls.push(`error(${event.message})`));
+  const broken = document.createElement("throws-thing");
+  log("a constructor that throws", [calls.splice(0), broken instanceof Throws, broken instanceof HTMLElement, broken.constructor.name]);
+  customElements.whenDefined("member-card").then((constructor) => log("whenDefined afterwards", [constructor === MemberCard, calls.splice(0)]));
+  log("whenDefined with a bad name", [customElements.whenDefined("bad") instanceof Promise]);
+  customElements.whenDefined("bad").catch((error) => log("rejects", error.name));
+</script>

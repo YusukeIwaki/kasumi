@@ -243,6 +243,8 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | ノードの木の操作(`Node` / `Element` / `Document` / `DocumentFragment` / `Text` / `Comment`) | ✅ | `compareDocumentPosition`、`getElementsByName`、`relList` に対応 |
 | 属性の名前空間(`setAttributeNS` / `getAttributeNS` / `hasAttributeNS` / `removeAttributeNS`、`attributes` の `namespaceURI`) | ✅ | |
 | `CharacterData` の `insertData` / `deleteData` / `replaceData` / `appendData` / `substringData` | ✅ | |
+| `document.execCommand` / `queryCommandSupported` など | 🟡 | 関数はあるが、どのコマンドもサポートしないと答える(書式の編集は持たない。#212) |
+| `window.focus()`、別の Window の文書のノードにまたがる `Range` | ✅ | 同一オリジンの iframe との間 |
 | `meta` 要素のプロパティ(`name`、`content`、`httpEquiv`)、`String(node)` がインターフェース名を返すこと | ✅ | |
 | 属性ノード(`Attr`、`getAttributeNode`、`setAttributeNode`、`removeAttributeNode`、`createAttribute`、`attributes` の `NamedNodeMap`) | ✅ | Google のエディタが `getAttributeNode("tabindex").specified` を読む |
 | 検索(`querySelector(All)`、`getElementBy*`、`closest`、`matches`) | ✅ | |
@@ -262,7 +264,7 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | `navigator`、`screen`、`matchMedia`、`innerWidth` など | 🟡 | 固定値。User-Agent は、その OS の Chromium の(削減された)文字列の末尾に `kasumi/<版>` を足したもの。User-Agent Client Hints は、`navigator.userAgentData` と、求められなくても送る 3 つのヘッダ(`Sec-CH-UA` / `-Mobile` / `-Platform`)。`Accept-CH` で求められたヒントのヘッダは #206。`matchMedia` の変化の通知は無い(環境が変わらないため) |
 | `document.cookie` | ✅ | |
 | `localStorage` / `sessionStorage` | ✅ | 「11. ストレージと状態」 |
-| Shadow DOM(`attachShadow`、スロット)、カスタム要素(`customElements`) | ⬜ | #129。Web Components で作られたサイトの前提 |
+| Shadow DOM(`attachShadow`、スロット)、カスタム要素(`customElements`) | 🟡 | カスタム要素はある(`define` / `get` / `getName` / `whenDefined` / `upgrade`、`connectedCallback` / `disconnectedCallback` / `attributeChangedCallback`、パーサ・`createElement`・`new`・マークアップの挿入での昇格)。Shadow DOM、`extends`、`ElementInternals`、`adoptedCallback`、`:defined` は #129 |
 | `Range`、`Selection`、`TreeWalker` / `NodeIterator` | ✅ | 選択は文書に 1 つで、スクリプトから作る・読む。キーやマウスで選ぶのは #151。一部だけ範囲に入ったテキストの箱は、字幅が同じとみなして行の箱を按分する |
 | `window` の名前付きアクセス | ⬜ | #62 |
 | `dialog` の `showModal()`、`popover`、`details` の開閉 | ⬜ | #144。a11y のロールはあるが、開閉の API と既定の動作が無い |

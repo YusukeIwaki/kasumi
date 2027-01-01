@@ -1,0 +1,6 @@
+{
+  "description": "カスタム要素(Web Components のうち Shadow DOM を使わない部分): customElements.define で、書いてあった要素が昇格し、あとからパーサが作る要素・createElement・new・マークアップの挿入で作る要素にも同じクラスが付く。connectedCallback で中身(見出し、段落、ボタン)を組み立て、属性の変化で書き直す。コールバックの呼ばれる順は Chromium で記録したもの。",
+  "pages": [
+    { "name": "index", "path": "/", "a11y": "pass", "image": "pass", "snapshot": "pass" }
+  ]
+}
