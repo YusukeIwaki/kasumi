@@ -67,9 +67,9 @@ kasumi は、AI エージェントが大量のページを同時に読んで操�
 
 | 段 | ねらい | issue |
 | --- | --- | --- |
-| 1. 開ける | 普通のサイトが、壊れずに最後まで読み込まれる。ここが無いと何も始まらない | #20(ES modules)、#22、#28、#129(Shadow DOM)、#148、#128、#124、#50、#96、#101 ❓、#102 ❓、#123 ❓、#140 ❓、#141 ❓、#147 ❓ |
+| 1. 開ける | 普通のサイトが、壊れずに最後まで読み込まれる。ここが無いと何も始まらない | #20(ES modules)、#22、#28、#129(Shadow DOM)、#148、#128、#124、#50、#101 ❓、#102 ❓、#123 ❓、#140 ❓、#141 ❓、#147 ❓ |
 | 2. 読める | エージェントが、少ないトークンで正しくページを読める | #191・#192・#193・#194(スナップショットの残り)、#196、#177(落ち着くまで待つ)、#53、#180 ❓(本文の取り出し)、#85 ❓、#86、#54、#109 |
-| 3. 操作できる | エージェントが、利用者と同じことを ref でできる | #176(ref で操作)、#149(`select`)、#60(ホバー)、#144(`dialog` など)、#132 ❓(トランジションの完了)、#145、#150、#154、#159、#160、#67、#136、#152 ❓、#153 ❓、#170、#171、#172、#40、#41 |
+| 3. 操作できる | エージェントが、利用者と同じことを ref でできる | #176(ref で操作)、#149(`select`)、#144(`dialog` など)、#132 ❓(トランジションの完了)、#145、#150、#154、#159、#160、#67、#136、#152 ❓、#153 ❓、#170、#171、#172、#40、#41 |
 | 4. 多数を、状態を持って | 300 コンテキストを別々のログインで、止まらずに動かす | #157(ユーザーコンテキスト)、#169、#125(HTTP キャッシュ)、#52、#69、#35、#126、#31、#32 |
 | 5. つなぐ | BiDi 以外の入口と、組み込み | #178(MCP)、#181 ❓(WebMCP)、#33、#3 ❓、#168 ❓ |
 | 6. 見た目 | スクリーンショットを撮られたときの絵を Chromium に近づける。スナップショットには現れないので後回し | #179 ❓(見られるまで読み込まない)、#15(画像)、#137、#138、#133 ❓、#131、#130、#135、#108、#173、#182、#65 ❓、#97、#64、#161 ❓ |
@@ -117,7 +117,7 @@ kasumi が本当に作りたい部分。どの行もエンジンの機能とし�
 | HTTP 認証(Basic)、プロキシ | 🟡 | HTTP プロキシと HTTPS の `CONNECT` に対応。認証は #126 |
 | クライアント証明書 | ⬜ | #31 |
 | WebSocket(ページから使うもの) | ⬜ | #50 |
-| Server-Sent Events(`EventSource`) | ⬜ | #96 |
+| Server-Sent Events(`EventSource`) | ✅ | UTF-8 の行を届いた分から処理し、切断後は `retry` と `Last-Event-ID` を使って再接続する |
 | HTTP/2、HTTP/3 | ➖ | HTTP/1.1 で足りる。HTTP/2 を強制するサイトが問題になったら見直す |
 | Service Worker、プッシュ通知、バックグラウンド同期 | ➖ | |
 | ダウンロード、`file:` のページ | ➖ | |
@@ -145,7 +145,7 @@ kasumi が本当に作りたい部分。どの行もエンジンの機能とし�
 | カスケード(オリジン、重要度、`@layer`、詳細度、順序)、継承、UA スタイルシート | ✅ | |
 | セレクタ(結合子、属性、構造の疑似クラス、`:is()` / `:where()` / `:not()` / `:has()`) | ✅ | |
 | 状態の疑似クラス(`:checked` / `:disabled` / `:focus` / `:focus-visible` / `:focus-within` / `:target`) | ✅ | |
-| `:hover` / `:active` | ⬜ | #60。今は常に一致しない |
+| `:hover` / `:active` | ✅ | ポインタが指す要素、主ボタンを押した要素と、それぞれの祖先 |
 | カスタムプロパティ(`var()`) | 🟡 | `@property`、`getPropertyValue("--x")`(#130) |
 | `@media` | ✅ | 環境は固定: 1280x1024、1 dppx、ライト、ホバーなし、動きの抑制なし |
 | `@supports` | 🟡 | 他のエンジンのプレフィックスだけを非対応とみなす近似 |
@@ -252,7 +252,7 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | フォームの API(`value`、`checked`、`select` の状態、`FormData`、`requestSubmit`) | ✅ | `validity`、`checkValidity` / `reportValidity`、`setCustomValidity`、送信前の検証と `invalid` イベント。`:valid` / `:invalid` / `:required` / `:optional` にも対応 |
 | `fetch`(CORS、ストリーミング)、`Headers` / `Request` / `Response`、`AbortController` | ✅ | |
 | `XMLHttpRequest` | 🟡 | 同期と `responseXML` は無い |
-| Streams | 🟡 | 読む側だけ。書く側と変換は #96 |
+| Streams | ✅ | `ReadableStream` / `WritableStream` / `TransformStream`、`pipeTo` / `pipeThrough`、UTF-8 の `TextEncoderStream` / `TextDecoderStream` |
 | `URL` / `URLSearchParams`、`TextEncoder` / `TextDecoder`、`Blob` / `File` | ✅ | `TextDecoder` は UTF-8 だけ |
 | `btoa` / `atob`、`performance.mark` など | ✅ | `now`、`mark`、`measure`、`getEntriesByName`、`clearMarks`、`clearMeasures` |
 | `location`、`history` | ✅ | 「10. ナビゲーションと履歴」 |
@@ -281,7 +281,7 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | フォーカスと Tab の移動 | ✅ | 読み込み時の `autofocus` に対応 |
 | Enter / スペースの既定の動作、暗黙のフォーム送信 | 🟡 | 一部の暗黙の送信が無い |
 | `select` の操作(クリックで開く、キーで選ぶ) | ⬜ | #149。今はスクリプトで選ぶしかない |
-| ポインタの移動、ホバー、右クリック、ダブルクリック | ⬜ | #60。ホバーで開くメニューの前提 |
+| ポインタの移動、ホバー、右・中クリック、ダブルクリック | ✅ | 要素の出入り、`contextmenu`、`auxclick`、`dblclick` |
 | ホイール | ✅ | `wheel` イベントを送り、キャンセルされなければ文書をスクロールする。ビューポートの外の点でも受け付ける(クリックと同じ) |
 | ファイルの選択(`input.setFiles`) | ⬜ | #150 |
 | 範囲選択、コピーと貼り付け | ✅ | テキスト入力欄の Shift + 左右、Ctrl / Cmd + A・C・X・V。プレーンテキストをセッション内で共有 |
@@ -344,7 +344,7 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | `script` | `evaluate` / `callFunction` / `disown` / `getRealms` | ✅ | `awaitPromise`、RemoteValue / LocalValue。サンドボックスは無い |
 | `script` | `addPreloadScript` / `removePreloadScript` | ⬜ | #163。Playwright や Puppeteer が起動時に使う |
 | `script` | イベント: `realmCreated` / `realmDestroyed` / `message` | ⬜ | #164 |
-| `input` | `performActions` / `releaseActions` | 🟡 | マウス、ホイール、キーボード、`scrollIntoView`。移動のイベント(#60) |
+| `input` | `performActions` / `releaseActions` | ✅ | マウスの移動とボタン、ホイール、キーボード、`scrollIntoView` |
 | `input` | `setFiles` | ⬜ | #150 |
 | `storage` | `getCookies` / `setCookie` / `deleteCookies` | ✅ | |
 | `network` | イベント: `beforeRequestSent` / `responseStarted` / `responseCompleted` / `fetchError` | ⬜ | #53。クライアントの「通信が落ち着くまで待つ」の前提 |

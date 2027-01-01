@@ -665,4 +665,97 @@ export const CASES: Record<string, string> = {
     request.send();
     const event = new ProgressEvent("progress", { loaded: 3, total: 10, lengthComputable: true });
     return [await loaded, log, [event.loaded, event.total, event.lengthComputable, new ProgressEvent("x").lengthComputable]];`,
+  "writable streams serialize writes and release the lock": `
+    const log = [];
+    const sink = new WritableStream({
+      start() { log.push("start"); },
+      async write(value) { log.push(value); await Promise.resolve(); log.push("done"); },
+      close() { log.push("close"); },
+    });
+    const writer = sink.getWriter();
+    log.push(sink.locked, writer.desiredSize);
+    const one = writer.write(1);
+    const two = writer.write(2);
+    log.push(writer.desiredSize);
+    await Promise.all([one, two, writer.ready]);
+    await writer.close();
+    await writer.closed;
+    log.push(writer.desiredSize);
+    writer.releaseLock();
+    log.push(sink.locked);
+    return log;`,
+  "pipeThrough transforms and flushes into pipeTo": `
+    const out = [];
+    const source = new ReadableStream({ start(c) { c.enqueue(2); c.enqueue(3); c.close(); } });
+    const transform = new TransformStream({
+      transform(value, c) { c.enqueue(value * 2); },
+      flush(c) { c.enqueue("end"); },
+    });
+    const sink = new WritableStream({ write(v) { out.push(v); }, close() { out.push("closed"); } });
+    await source.pipeThrough(transform).pipeTo(sink);
+    return [out, source.locked, sink.locked];`,
+  "pipeTo propagates failures in both directions": `
+    const out = [];
+    const bad = new ReadableStream({ start(c) { c.error("source"); } });
+    await bad.pipeTo(new WritableStream({abort(e) { out.push(e); }})).catch(e => out.push(e));
+    const input = new ReadableStream({start(c) { c.enqueue(1); }, cancel(e) { out.push(e); }});
+    await input.pipeTo(new WritableStream({write() { throw "sink"; }})).catch(e => out.push(e));
+    const dest = new WritableStream({close() { out.push("closed"); }});
+    await new Response("ok").body.pipeTo(dest, {preventClose:true});
+    out.push(dest.locked);
+    await dest.close();
+    return out;`,
+  "text streams handle split characters and fetch bodies": `
+    const parts = new ReadableStream({start(c) { c.enqueue("a\\ud83d"); c.enqueue("\\ude00"); c.close(); }});
+    const text = await new Response(parts.pipeThrough(new TextEncoderStream())).text();
+    const bytes = new ReadableStream({start(c) { c.enqueue(new Uint8Array([0xe3])); c.enqueue(new Uint8Array([0x81,0x82])); c.close(); }});
+    const values = [];
+    for await (const value of bytes.pipeThrough(new TextDecoderStream())) values.push(value);
+    const response = await fetch(stream("text", ["hello"]));
+    for await (const value of response.body.pipeThrough(new TextDecoderStream())) values.push(value);
+    return [text, values];`,
+  "EventSource reconnects with the last event ID and dispatches named events": `
+    return new Promise(resolve => {
+      const log = [];
+      const source = new EventSource("/events");
+      log.push(source.readyState, source.withCredentials);
+      source.onopen = () => log.push("open", source.readyState);
+      source.onerror = () => log.push("error", source.readyState);
+      source.onmessage = e => log.push(e.data, e.lastEventId, e.origin === A);
+      source.addEventListener("resume", e => {
+        source.close();
+        resolve([...log, e.type, e.data, e.lastEventId, source.readyState]);
+      });
+    });`,
+  "EventSource stops on HTTP 204": `
+    return new Promise(resolve => {
+      const source = new EventSource("/stop");
+      source.onerror = () => { const state = source.readyState; source.close(); resolve(state); };
+    });`,
+  "EventSource delivers a message before EOF and joins lines split at CRLF": `
+    return new Promise(resolve => {
+      const messages = [];
+      const source = new EventSource(stream("sse", ["data: first\\r\\n\\r\\nda", "ta: second\\r", "\\ndata: line\\r\\n\\r\\n"]));
+      source.onmessage = async event => {
+        messages.push(event.data);
+        if (messages.length === 1) { await release("sse"); await release("sse"); }
+        else { source.close(); resolve(messages); }
+      };
+    });`,
+  "pipeTo aborts pending reads and unlocks both streams": `
+    const out = [];
+    const source = new ReadableStream({cancel(reason) { out.push("source " + reason); }});
+    const sink = new WritableStream({abort(reason) { out.push("sink " + reason); }});
+    const controller = new AbortController();
+    const done = source.pipeTo(sink, {signal: controller.signal});
+    await Promise.resolve();
+    controller.abort("stop");
+    try { await done; } catch (error) { out.push(error); }
+    return [out.sort(), source.locked, sink.locked];`,
+  "a failed transform rejects the writable and readable sides": `
+    const source = new ReadableStream({start(c) { c.enqueue(1); c.close(); }});
+    const transform = new TransformStream({transform() { throw "transform"; }});
+    const failed = source.pipeTo(transform.writable).catch(e => e);
+    const read = transform.readable.getReader().read().catch(e => e);
+    return Promise.all([failed, read]);`,
 };

@@ -346,7 +346,8 @@
   // One accessor for each type on the prototype costs every realm memory:
   // these are the types pages use, not all that HTML defines.
   const HANDLER_TYPES = [
-    "click", "dblclick", "mousedown", "mouseup", "mousemove", "mouseover", "mouseout", "contextmenu",
+    "click", "dblclick", "mousedown", "mouseup", "mousemove", "mouseover", "mouseout", "mouseenter", "mouseleave", "contextmenu", "auxclick",
+    "pointerover", "pointerout", "pointerenter", "pointerleave", "pointermove", "pointerdown", "pointerup",
     "keydown", "keyup", "keypress", "input", "change", "invalid", "visibilitychange", "submit", "reset", "focus", "blur", "load", "error", "scroll",
   ];
   for (const type of HANDLER_TYPES) {
@@ -4265,9 +4266,7 @@
 
     // ---- Streams ----
     //
-    // Streams §4 ReadableStream, as far as reading goes: default readers,
-    // tee() and async iteration. Not here: byte streams with BYOB readers,
-    // pipeTo() and pipeThrough() (there are no writable or transform streams).
+    // Streams §4: default readers, piping, tee and async iteration.
     class ReadableStreamDefaultController {
       #stream;
       constructor(stream) {
@@ -4394,6 +4393,61 @@
         if (options?.mode !== undefined) throw new TypeError("Failed to execute 'getReader' on 'ReadableStream': BYOB readers are not supported");
         return new ReadableStreamDefaultReader(this);
       }
+      pipeThrough(pair, options = {}) {
+        if (!(pair?.readable instanceof ReadableStream) || !(pair.writable instanceof WritableStream)
+            || this.locked || pair.writable.locked) throw new TypeError("Invalid or locked stream");
+        this.pipeTo(pair.writable, options).catch(() => {});
+        return pair.readable;
+      }
+      async pipeTo(destination, options = {}) {
+        if (!(destination instanceof WritableStream) || this.locked || destination.locked)
+          throw new TypeError("Expected unlocked streams");
+        const { preventClose, preventAbort, preventCancel, signal } = options;
+        if (signal !== undefined && !(signal instanceof AbortSignal)) throw new TypeError("Invalid signal");
+        const reader = this.getReader();
+        const writer = destination.getWriter();
+        // Keep only the current wait. Racing every chunk against the same
+        // unresolved promise would retain a callback for every past read.
+        let interrupt, stopped = NONE;
+        const stop = reason => {
+          stopped = reason;
+          interrupt?.(reason);
+        };
+        const abort = () => stop(signal.reason);
+        const wait = operation => new Promise((resolve, reject) => {
+          interrupt = reject;
+          operation.then(resolve, reject);
+          if (stopped !== NONE) reject(stopped);
+        });
+        signal?.addEventListener("abort", abort);
+        writer.closed.then(() => stop(new TypeError("Destination closed")), stop);
+        let reading = true;
+        try {
+          if (signal?.aborted) throw signal.reason;
+          while (true) {
+            reading = false;
+            await wait(writer.ready);
+            reading = true;
+            const { value, done } = await wait(reader.read());
+            if (done) break;
+            reading = false;
+            await wait(writer.write(value));
+          }
+          if (!preventClose) await writer.close();
+        } catch (error) {
+          const shutdown = [];
+          if (!preventCancel && (signal?.aborted || !reading || stopped !== NONE))
+            shutdown.push(reader.cancel(error));
+          if (!preventAbort && (signal?.aborted || (reading && stopped === NONE))) shutdown.push(writer.abort(error));
+          await Promise.all(shutdown);
+          throw error;
+        } finally {
+          interrupt = null;
+          signal?.removeEventListener("abort", abort);
+          reader.releaseLock();
+          writer.releaseLock();
+        }
+      }
       tee() {
         const reader = this.getReader();
         const controllers = [];
@@ -4515,6 +4569,202 @@
       }
     }
 
+    // Streams §5. A write counts against the high water mark until its
+    // promise settles. The sink sees at most one operation at a time.
+    const deferred = () => {
+      let resolve, reject;
+      const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
+      promise.catch(() => {});
+      return { promise, resolve, reject };
+    };
+    class WritableStreamDefaultController {
+      #abort = new AbortController();
+      #fail;
+      constructor(fail) { this.#fail = fail; }
+      get signal() { return this.#abort.signal; }
+      error(reason) { this.#fail(reason); }
+      [INTERNAL](reason) { this.#abort.abort(reason); }
+    }
+    class WritableStream {
+      constructor(sink = {}, strategy = {}) {
+        if (sink.type !== undefined) throw new RangeError("Unsupported sink type");
+        const mark = Number(strategy.highWaterMark ?? 1);
+        if (!(mark >= 0)) throw new RangeError("Invalid high water mark");
+        const state = this[INTERNAL] = {
+          writer: null, size: 0, mark, closed: deferred(), ready: deferred(),
+          error: NONE, closing: false, done: false,
+        };
+        if (mark > 0) state.ready.resolve();
+        const fail = reason => {
+          if (state.error !== NONE || state.done) return;
+          state.error = reason;
+          state.closed.reject(reason);
+          state.ready.reject(reason);
+          state.ready = deferred();
+          state.ready.reject(reason);
+        };
+        const controller = new WritableStreamDefaultController(fail);
+        let tail = Promise.resolve(sink.start?.(controller));
+        tail.catch(fail);
+        const enqueue = operation => {
+          tail = tail.then(async () => {
+            if (state.error !== NONE) throw state.error;
+            await operation();
+          });
+          tail.catch(fail);
+          return tail;
+        };
+        state.write = chunk => {
+          if (state.error !== NONE) return Promise.reject(state.error);
+          if (state.closing) return Promise.reject(new TypeError("Stream is closing"));
+          let size;
+          try {
+            size = strategy.size ? Number(strategy.size(chunk)) : 1;
+            if (!Number.isFinite(size) || size < 0) throw new RangeError("Invalid chunk size");
+          } catch (error) {
+            fail(error);
+            return Promise.reject(error);
+          }
+          if (state.size < mark && state.size + size >= mark) state.ready = deferred();
+          state.size += size;
+          return enqueue(async () => {
+            await sink.write?.(chunk, controller);
+            state.size -= size;
+            if (state.size < mark) state.ready.resolve();
+          });
+        };
+        state.close = () => {
+          if (state.error !== NONE) return Promise.reject(state.error);
+          if (state.closing) return Promise.reject(new TypeError("Stream is closing"));
+          state.closing = true;
+          state.ready.resolve();
+          return enqueue(async () => {
+            await sink.close?.();
+            state.done = true;
+            state.closed.resolve();
+          });
+        };
+        state.abort = async reason => {
+          if (state.done || state.error !== NONE) return;
+          controller[INTERNAL](reason);
+          fail(reason);
+          await tail.catch(() => {});
+          await sink.abort?.(reason);
+        };
+      }
+      get locked() { return this[INTERNAL].writer !== null; }
+      getWriter() { return new WritableStreamDefaultWriter(this); }
+      close() { return this.locked ? Promise.reject(new TypeError("Locked stream")) : this[INTERNAL].close(); }
+      abort(reason) { return this.locked ? Promise.reject(new TypeError("Locked stream")) : this[INTERNAL].abort(reason); }
+    }
+    class WritableStreamDefaultWriter {
+      #state;
+      constructor(stream) {
+        if (!(stream instanceof WritableStream) || stream.locked) throw new TypeError("Expected an unlocked writable stream");
+        this.#state = stream[INTERNAL];
+        this.#state.writer = this;
+      }
+      get desiredSize() {
+        const s = this.#state;
+        if (!s) throw new TypeError("Writer released");
+        return s.error !== NONE ? null : s.done ? 0 : s.mark - s.size;
+      }
+      get ready() { return this.#state?.ready.promise ?? Promise.reject(new TypeError("Writer released")); }
+      get closed() { return this.#state?.closed.promise ?? Promise.reject(new TypeError("Writer released")); }
+      write(chunk) { return this.#state?.write(chunk) ?? Promise.reject(new TypeError("Writer released")); }
+      close() { return this.#state?.close() ?? Promise.reject(new TypeError("Writer released")); }
+      abort(reason) { return this.#state?.abort(reason) ?? Promise.reject(new TypeError("Writer released")); }
+      releaseLock() {
+        if (this.#state) this.#state.writer = this.#state = null;
+      }
+    }
+
+    // Streams §6: backpressure from the readable side delays the next write.
+    class TransformStreamDefaultController {
+      #read;
+      #write;
+      #pressure;
+      constructor(read, write, pressure) {
+        this.#read = read;
+        this.#write = write;
+        this.#pressure = pressure;
+      }
+      get desiredSize() { return this.#read.desiredSize; }
+      enqueue(value) {
+        this.#read.enqueue(value);
+        if (this.desiredSize <= 0) this.#pressure();
+      }
+      error(reason) { this.#read.error(reason); this.#write.error(reason); this.#pressure(false); }
+      terminate() { this.#read.close(); this.#write.error(new TypeError("Transform terminated")); this.#pressure(false); }
+    }
+    class TransformStream {
+      constructor(transformer = {}, writableStrategy = {}, readableStrategy = {}) {
+        if (transformer.readableType !== undefined || transformer.writableType !== undefined)
+          throw new RangeError("Unsupported transform type");
+        let read, controller, pressure = deferred();
+        const resume = () => { pressure?.resolve(); pressure = null; };
+        this.readable = new ReadableStream({
+          start(c) { read = c; },
+          pull: resume,
+          cancel(reason) { controller.error(reason); return transformer.cancel?.(reason); },
+        }, { highWaterMark: 0, ...readableStrategy });
+        const run = async operation => {
+          try { await operation(); }
+          catch (error) { controller.error(error); throw error; }
+        };
+        this.writable = new WritableStream({
+          start(write) {
+            controller = new TransformStreamDefaultController(read, write, (block = true) => {
+              if (block) pressure ??= deferred();
+              else resume();
+            });
+            write.signal.addEventListener("abort", resume);
+            return run(() => transformer.start?.(controller));
+          },
+          write: chunk => run(async () => {
+            if (pressure) await pressure.promise;
+            if (transformer.transform) await transformer.transform(chunk, controller);
+            else controller.enqueue(chunk);
+          }),
+          close: () => run(async () => { await transformer.flush?.(controller); read.close(); }),
+          abort(reason) { read.error(reason); return transformer.cancel?.(reason); },
+        }, writableStrategy);
+      }
+    }
+    // Encoding §7: keep incomplete UTF-8 sequences and surrogate pairs
+    // between chunks, flushing the last one when the stream closes.
+    class TextDecoderStream {
+      constructor(label, options) {
+        const decoder = new TextDecoder(label, options);
+        const emit = (text, c) => { if (text) c.enqueue(text); };
+        const stream = new TransformStream({
+          transform(chunk, c) {
+            if (binaryOf(chunk) === null) throw new TypeError("Expected a buffer");
+            emit(decoder.decode(chunk, { stream: true }), c);
+          },
+          flush(c) { emit(decoder.decode(), c); },
+        });
+        Object.assign(this, { readable: stream.readable, writable: stream.writable,
+          encoding: decoder.encoding, fatal: decoder.fatal, ignoreBOM: decoder.ignoreBOM });
+      }
+    }
+    class TextEncoderStream {
+      constructor() {
+        let held = "";
+        const encoder = new TextEncoder();
+        const stream = new TransformStream({
+          transform(value, c) {
+            let text = held + String(value);
+            held = /[\ud800-\udbff]$/.test(text) ? text.slice(-1) : "";
+            if (held) text = text.slice(0, -1);
+            if (text) c.enqueue(encoder.encode(text));
+          },
+          flush(c) { if (held) c.enqueue(encoder.encode("\ufffd")); },
+        });
+        Object.assign(this, { readable: stream.readable, writable: stream.writable, encoding: encoder.encoding });
+      }
+    }
+
     // The bytes of a body, which may still be arriving: the pieces so far,
     // as binary strings, and whoever waits for more. Copies of a body share
     // it, each reading from the start.
@@ -4557,14 +4807,21 @@
         return this.pieces.join("");
       }
       // A stream of Uint8Arrays that reads this.
-      stream() {
+      stream(exclusive = false) {
         let seen = 0;
         return new ReadableStream(
           {
             pull: async (controller) => {
               await this.more(seen);
-              if (seen < this.pieces.length) controller.enqueue(fromBinary(this.pieces[seen++]));
-              else if (this.error !== NONE) controller.error(this.error);
+              if (seen < this.pieces.length) {
+                controller.enqueue(fromBinary(this.pieces[seen++]));
+                // EventSource owns its response. No clone will need the
+                // bytes already consumed on a long-lived connection.
+                if (exclusive && seen === this.pieces.length) {
+                  this.pieces.length = 0;
+                  seen = 0;
+                }
+              } else if (this.error !== NONE) controller.error(this.error);
               else controller.close();
             },
           },
@@ -5046,6 +5303,99 @@
         });
       });
 
+    // HTML §9.2: parse an event stream as it arrives. A blank line
+    // commits the ID even when there is no message to dispatch.
+    class EventSource extends EventTarget {
+      #url;
+      #credentials;
+      #state = 0;
+      #retry = 3000;
+      #last = "";
+      #request;
+      #timer;
+      constructor(url, options = {}) {
+        super();
+        try { this.#url = new URL(url, locationObject.href).href; }
+        catch { throw new DOMException("Invalid event source URL", "SyntaxError"); }
+        this.#credentials = Boolean(options.withCredentials);
+        this.#connect();
+      }
+      get url() { return this.#url; }
+      get readyState() { return this.#state; }
+      get withCredentials() { return this.#credentials; }
+      close() {
+        this.#state = 2;
+        clearTimeout(this.#timer);
+        this.#request?.abort();
+      }
+      async #connect() {
+        this.#request = new AbortController();
+        const headers = { Accept: "text/event-stream" };
+        if (this.#last) headers["Last-Event-ID"] = this.#last;
+        try {
+          const response = await fetch(this.#url, {
+            headers, signal: this.#request.signal, credentials: this.#credentials ? "include" : "same-origin",
+          });
+          if (this.#state === 2) return;
+          const mime = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+          if (response.status !== 200 || mime !== "text/event-stream") {
+            this.close();
+            this.dispatchEvent(new Event("error"));
+            return;
+          }
+          this.#state = 1;
+          this.dispatchEvent(new Event("open"));
+          if (this.#state === 2) return;
+          const origin = new URL(response.url).origin;
+          let id = this.#last, type = "", data = "", pending = "", cr = false;
+          const line = text => {
+            if (!text) {
+              this.#last = id;
+              if (data) this.dispatchEvent(new (interfaceOf("MessageEvent"))(type || "message", {
+                data: data.slice(0, -1), origin, lastEventId: id,
+              }));
+              data = type = "";
+              return;
+            }
+            const colon = text.indexOf(":");
+            const field = colon < 0 ? text : text.slice(0, colon);
+            const value = colon < 0 ? "" : text.slice(colon + 1).replace(/^ /, "");
+            if (field === "data") data += value + "\n";
+            else if (field === "event") type = value;
+            else if (field === "id" && !value.includes("\0")) id = value;
+            else if (field === "retry" && /^\d+$/.test(value)) this.#retry = Math.min(Number(value), 2147483647);
+          };
+          const bytes = response[INTERNAL]().stream(true);
+          for await (const chunk of bytes.pipeThrough(new TextDecoderStream())) {
+            for (const c of chunk) {
+              if (this.#state === 2) return;
+              if (c === "\r" || c === "\n") {
+                if (!cr || c !== "\n") line(pending);
+                pending = "";
+              } else pending += c;
+              cr = c === "\r";
+            }
+          }
+        } catch {
+          // Fetch failures and interrupted responses reconnect just like EOF.
+        }
+        if (this.#state === 2) return;
+        this.#state = 0;
+        this.dispatchEvent(new Event("error"));
+        if (this.#state !== 2) this.#timer = setTimeout(() => this.#connect(), this.#retry);
+      }
+    }
+    for (const target of [EventSource, EventSource.prototype]) {
+      Object.assign(target, { CONNECTING: 0, OPEN: 1, CLOSED: 2 });
+    }
+    for (const type of ["open", "message"]) {
+      Object.defineProperty(EventSource.prototype, "on" + type, {
+        configurable: true,
+        get() { return currentHandler(this, type); },
+        set(value) { handlerSlot(this, type, false).handler = typeof value === "function" ? value : null; },
+      });
+    }
+
     // The engine reports the outcome of a request.
     // The bodies of responses that are still arriving, by the same number.
     const arriving = new Map();
@@ -5321,7 +5671,7 @@
       for (const target of [XMLHttpRequest, XMLHttpRequest.prototype]) Object.defineProperty(target, name, { value, enumerable: true });
     }
 
-    return { XMLHttpRequest, XMLHttpRequestUpload, XMLHttpRequestEventTarget, Headers, Request, Response, AbortController, AbortSignal, TextEncoder, TextDecoder, Blob, File, FormData, ReadableStream, ReadableStreamDefaultReader, ReadableStreamDefaultController, fetch, fetched, fetchedBody, fetchedEnd };
+    return { XMLHttpRequest, XMLHttpRequestUpload, XMLHttpRequestEventTarget, Headers, Request, Response, AbortController, AbortSignal, TextEncoder, TextDecoder, Blob, File, FormData, ReadableStream, ReadableStreamDefaultReader, ReadableStreamDefaultController, WritableStream, WritableStreamDefaultController, WritableStreamDefaultWriter, TransformStream, TransformStreamDefaultController, TextEncoderStream, TextDecoderStream, EventSource, fetch, fetched, fetchedBody, fetchedEnd };
   };
 
   Object.defineProperty(globalThis, "fetch", {
@@ -5329,7 +5679,7 @@
     writable: true,
     value: (input, init = undefined) => fetching().fetch(input, init),
   });
-  for (const name of ["Headers", "Request", "Response", "AbortController", "AbortSignal", "TextEncoder", "TextDecoder", "Blob", "File", "FormData", "ReadableStream", "ReadableStreamDefaultReader", "ReadableStreamDefaultController", "XMLHttpRequest", "XMLHttpRequestUpload", "XMLHttpRequestEventTarget"]) {
+  for (const name of ["Headers", "Request", "Response", "AbortController", "AbortSignal", "TextEncoder", "TextDecoder", "Blob", "File", "FormData", "ReadableStream", "ReadableStreamDefaultReader", "ReadableStreamDefaultController", "WritableStream", "WritableStreamDefaultController", "WritableStreamDefaultWriter", "TransformStream", "TransformStreamDefaultController", "TextEncoderStream", "TextDecoderStream", "EventSource", "XMLHttpRequest", "XMLHttpRequestUpload", "XMLHttpRequestEventTarget"]) {
     Object.defineProperty(globalThis, name, {
       configurable: true,
       get() {
@@ -5495,8 +5845,10 @@
     // ---- Pointer input ----
 
     const POINTER = { pointerId: 1, pointerType: "mouse", isPrimary: true };
-    // The element the primary button went down on, and whether that press was
-    // mirrored by mouse events.
+    // Track the boundary path separately from the click target.
+    let hovered = null;
+    let lastClick = null;
+    let detail = 1;
     let pressed = null;
     let mirrored = true;
     const mouseInit = (x, y, button, down) => ({
@@ -5687,16 +6039,54 @@
         const init = { ...mouseInit(x, y, 0, false), detail: 0, deltaX, deltaY };
         if (fire(target, new (interfaceOf("WheelEvent"))("wheel", init))) scrollDocument([deltaX, deltaY], true);
       },
+      // Pointer Events §4.2 and UI Events §3.5. The non-bubbling boundary
+      // events visit only the part of each path outside the common ancestor.
+      pointerMove(id, x, y, buttons) {
+        const target = id < 0 ? null : wrap(id);
+        const from = hovered;
+        hovered = target;
+        const path = (node, other) => {
+          const result = [];
+          for (; node && !node.contains(other); node = node.parentElement) result.push(node);
+          return result;
+        };
+        const send = (pointer, element, suffix, relatedTarget = null) => {
+          if (!element || (!pointer && buttons && !mirrored)) return;
+          const bubbles = suffix !== "enter" && suffix !== "leave";
+          const init = { ...mouseInit(x, y, pointer ? -1 : 0, false), buttons, detail: 0,
+            bubbles, cancelable: bubbles, composed: bubbles, relatedTarget };
+          fire(element, pointer
+            ? new PointerEvent("pointer" + suffix, { ...init, ...POINTER, pressure: buttons ? 0.5 : 0 })
+            : new MouseEvent("mouse" + suffix, init));
+        };
+        if (target !== from) {
+          const oldPath = path(from, target);
+          const newPath = path(target, from).reverse();
+          for (const pointer of [true, false]) {
+            send(pointer, from, "out", target);
+            for (const element of oldPath) send(pointer, element, "leave", target);
+            send(pointer, target, "over", from);
+            for (const element of newPath) send(pointer, element, "enter", from);
+          }
+        }
+        send(true, target, "move");
+        send(false, target, "move");
+      },
       // A mouse button went down over the element with this id (HTML §6.6.4
       // Focus, UI Events §3.5 Mouse events, Pointer Events §4.2).
       pointerDown(id, x, y, button) {
         const target = wrap(id);
         pressed = target;
-        const init = mouseInit(x, y, button, true);
+        detail = button === 0 && lastClick?.target === target && Date.now() - lastClick.time < 500
+          && Math.abs(x - lastClick.x) <= 2 && Math.abs(y - lastClick.y) <= 2 ? lastClick.detail + 1 : 1;
+        lastClick = null;
+        const init = { ...mouseInit(x, y, button, true), detail };
         // Cancelling pointerdown suppresses the mouse events that mirror the
         // pointer. A disabled control gets the pointer events and nothing else.
-        mirrored = fire(target, new PointerEvent("pointerdown", { ...init, ...POINTER, pressure: 0.5 }));
-        if (!mirrored || isDisabled(target) || !fire(target, new MouseEvent("mousedown", init))) return;
+        mirrored = fire(target, new PointerEvent("pointerdown", { ...init, ...POINTER, detail: 0, pressure: 0.5 }));
+        const focus = mirrored && !isDisabled(target) && fire(target, new MouseEvent("mousedown", init));
+        if (button === 2) fire(target, new PointerEvent("contextmenu", { ...init, ...POINTER, detail: 0 }));
+        if (!focus) return;
         // By default, the press moves the focus to what was pressed, or away.
         let receiver = target;
         while (receiver && !isFocusable(receiver)) receiver = receiver.parentNode;
@@ -5739,13 +6129,17 @@
         const target = wrap(id);
         const from = pressed;
         pressed = null;
-        const init = mouseInit(x, y, button, false);
-        fire(target, new PointerEvent("pointerup", { ...init, ...POINTER }));
+        const init = { ...mouseInit(x, y, button, false), detail };
+        fire(target, new PointerEvent("pointerup", { ...init, ...POINTER, detail: 0 }));
         if (mirrored && !isDisabled(target)) fire(target, new MouseEvent("mouseup", init));
-        if (button !== 0 || !from) return;
+        if (!from) return;
         let common = from;
         while (common && !common.contains(target)) common = common.parentNode;
-        if (common instanceof Element && !isDisabled(common)) fire(common, new PointerEvent("click", { ...init, ...POINTER }));
+        if (!(common instanceof Element) || isDisabled(common)) return;
+        if (button !== 0) return fire(common, new PointerEvent("auxclick", { ...init, ...POINTER }));
+        lastClick = { target: common, time: Date.now(), x, y, detail };
+        fire(common, new PointerEvent("click", { ...init, ...POINTER }));
+        if (detail === 2) fire(common, new MouseEvent("dblclick", init));
       },
     };
   };
@@ -5920,6 +6314,7 @@
       const storageArea = session ? globalThis.sessionStorage : globalThis.localStorage;
       windowTarget.dispatchEvent(new (interfaceOf("StorageEvent"))("storage", { key, oldValue, newValue, url, storageArea }));
     },
+    pointerMove: (...args) => user().pointerMove(...args),
     pointerDown: (...args) => user().pointerDown(...args),
     pointerUp: (...args) => user().pointerUp(...args),
     wheel: (...args) => user().wheel(...args),

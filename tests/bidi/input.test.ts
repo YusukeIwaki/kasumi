@@ -354,3 +354,55 @@ test("getModifierState tracks Shift through keyboard and pointer events", async 
   await clickOn("#plain");
   expect(await evaluate("states.join(' ')")).toBe("keydown:true pointerdown:true click:true keyup:false");
 });
+
+// Recorded in Chromium with the same BiDi actions. Only the two children
+// and their common ancestor have ids, so document boundaries are omitted.
+const moveTo = (x: number) => ({ type: "pointerMove", x, y: 50 });
+const pressButton = (button: number) => [{ type: "pointerDown", button }, { type: "pointerUp", button }];
+
+test("moving between siblings leaves and enters only the changed part of the path", async () => {
+  await evaluate(`document.body.innerHTML = '<style>body{margin:0}#group{display:flex}#left,#right{width:100px;height:90px}#tip{display:none}#left:hover #tip{display:block}</style><div id="group"><div id="left"><span id="tip">Help</span></div><div id="right"></div></div>';
+    window.moves = [];
+    for (const type of "pointerover pointerenter pointermove pointerout pointerleave mouseover mouseenter mousemove mouseout mouseleave".split(" ")) {
+      document.addEventListener(type, e => {
+        if (e.target.id) moves.push([e.type, e.target.id, e.relatedTarget?.id, e.button, Number(e.bubbles)].join(":"));
+      }, true);
+    }`);
+  expect(await treeLines('StaticText "Help"')).toEqual([]);
+  await pointer([moveTo(50)]);
+  expect(await treeLines('StaticText "Help"')).toEqual(['StaticText "Help"']);
+  expect(await evaluate('group.matches(":hover")')).toBe(true);
+  await pointer([moveTo(150)]);
+  expect(await treeLines('StaticText "Help"')).toEqual([]);
+  expect(await evaluate("moves.join(' ')")).toBe([
+    "pointerover:left::-1:1 pointerenter:group::-1:0 pointerenter:left::-1:0",
+    "mouseover:left::0:1 mouseenter:group::0:0 mouseenter:left::0:0",
+    "pointermove:left::-1:1 mousemove:left::0:1",
+    "pointerout:left:right:-1:1 pointerleave:left:right:-1:0",
+    "pointerover:right:left:-1:1 pointerenter:right:left:-1:0",
+    "mouseout:left:right:0:1 mouseleave:left:right:0:0",
+    "mouseover:right:left:0:1 mouseenter:right:left:0:0",
+    "pointermove:right::-1:1 mousemove:right::0:1",
+  ].join(" "));
+});
+
+test("right and middle buttons, active state and double clicks", async () => {
+  await evaluate(`window.buttonsSeen = [];
+    for (const type of "pointerdown mousedown contextmenu pointerup mouseup auxclick click dblclick".split(" ")) {
+      plain.addEventListener(type, e => {
+        buttonsSeen.push([e.type,e.button,e.buttons,e.detail].join(":"));
+        if (type === "contextmenu") e.preventDefault();
+      });
+    }`);
+  const move = { type: "pointerMove", x: 0, y: 0, origin: { type: "element", element: await node("#plain") } };
+  await pointer([move, ...pressButton(2), ...pressButton(1), { type: "pointerDown", button: 0 }]);
+  expect(await evaluate('plain.matches(":active") && outer.matches(":active")')).toBe(true);
+  await pointer([{ type: "pointerUp", button: 0 }, ...pressButton(0)]);
+  expect(await evaluate('plain.matches(":active")')).toBe(false);
+  expect(await evaluate("buttonsSeen.join(' ')")).toBe([
+    "pointerdown:2:2:0 mousedown:2:2:1 contextmenu:2:2:0 pointerup:2:0:0 mouseup:2:0:1 auxclick:2:0:1",
+    "pointerdown:1:4:0 mousedown:1:4:1 pointerup:1:0:0 mouseup:1:0:1 auxclick:1:0:1",
+    "pointerdown:0:1:0 mousedown:0:1:1 pointerup:0:0:0 mouseup:0:0:1 click:0:0:1",
+    "pointerdown:0:1:0 mousedown:0:1:2 pointerup:0:0:0 mouseup:0:0:2 click:0:0:2 dblclick:0:0:2",
+  ].join(" "));
+});

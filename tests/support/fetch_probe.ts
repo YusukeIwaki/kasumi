@@ -177,6 +177,14 @@ export class FetchProbe {
         headers: { "Content-Type": "text/html; charset=utf-8" },
       });
     }
+    if (url.pathname === "/stop") return new Response(null, { status: 204 });
+    if (url.pathname === "/events") {
+      const last = request.headers.get("last-event-id");
+      const body = last === null
+        ? ": comment\r\nretry: 25\r\nid: 42\r\ndata: line one\r\ndata: line two\r\n\r\n"
+        : `event: resume\ndata: received ${last}\n\n`;
+      return new Response(body, { headers: { "Content-Type": "text/event-stream; charset=utf-8" } });
+    }
     if (url.pathname === "/stream") {
       const id = url.searchParams.get("id")!;
       const parts = url.searchParams.get("parts")!.split(",");

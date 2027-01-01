@@ -24,8 +24,10 @@ pub(crate) enum PseudoElement {
 }
 
 /// What selectors can see of the document's state besides its tree.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) struct State {
+    pub hovered: Option<NodeId>,
+    pub active: Option<NodeId>,
     /// The element that has the focus.
     pub focused: Option<NodeId>,
     /// The element the fragment of the document's URL points to (HTML §7.4.6.3).
@@ -86,7 +88,9 @@ enum Simple {
     Valid(bool),
     Disabled,
     Enabled,
-    /// Valid selectors that match nothing here: `:hover`, `:active`, `:visited`.
+    Hover,
+    Active,
+    /// Valid but never exposed: `:visited`.
     Never,
 }
 
@@ -340,6 +344,12 @@ impl Simple {
                 .state
                 .focused
                 .is_some_and(|focused| document.is_inclusive_ancestor(node, focused)),
+            Simple::Hover => {
+                matching.state.hovered.is_some_and(|id| document.is_inclusive_ancestor(node, id))
+            }
+            Simple::Active => {
+                matching.state.active.is_some_and(|id| document.is_inclusive_ancestor(node, id))
+            }
             Simple::Target => matching.state.target == Some(node),
             Simple::Nth { a, b, of_type, from_end } => {
                 let mut siblings = document.element_siblings(node);
@@ -600,7 +610,9 @@ impl Parser {
             "focus-visible" => Some(Simple::FocusVisible),
             "focus-within" => Some(Simple::FocusWithin),
             "target" => Some(Simple::Target),
-            "hover" | "active" | "visited" => Some(Simple::Never),
+            "hover" => Some(Simple::Hover),
+            "active" => Some(Simple::Active),
+            "visited" => Some(Simple::Never),
             _ => None,
         }
     }
