@@ -1,5 +1,5 @@
 {
-  "chromium": "Chrome/159.0.8154.112/@320e043c27115e490236803d38a3bac84239eff5",
+  "chromium": "Chrome/156.0.8078.79/@a21ce95c24ce3964416f09ae1862f53f319eb4d0",
   "cases": [
     {
       "name": "same origin: GET",
@@ -5742,6 +5742,115 @@
           "body": ""
         }
       ]
+    },
+    {
+      "name": "writable streams serialize writes and release the lock",
+      "result": [
+        "start",
+        true,
+        1,
+        -1,
+        1,
+        "done",
+        2,
+        "done",
+        "close",
+        0,
+        false
+      ],
+      "requests": []
+    },
+    {
+      "name": "pipeThrough transforms and flushes into pipeTo",
+      "result": [
+        [
+          4,
+          6,
+          "end",
+          "closed"
+        ],
+        false,
+        false
+      ],
+      "requests": []
+    },
+    {
+      "name": "pipeTo propagates failures in both directions",
+      "result": [
+        "source",
+        "source",
+        "sink",
+        "sink",
+        false,
+        "closed"
+      ],
+      "requests": []
+    },
+    {
+      "name": "text streams handle split characters and fetch bodies",
+      "result": [
+        "a😀",
+        [
+          "あ",
+          "hello"
+        ]
+      ],
+      "requests": []
+    },
+    {
+      "name": "EventSource reconnects with the last event ID and dispatches named events",
+      "result": [
+        0,
+        false,
+        "open",
+        1,
+        "line one\nline two",
+        "42",
+        true,
+        "error",
+        0,
+        "open",
+        1,
+        "resume",
+        "received 42",
+        "42",
+        2
+      ],
+      "requests": []
+    },
+    {
+      "name": "EventSource stops on HTTP 204",
+      "result": 2,
+      "requests": []
+    },
+    {
+      "name": "EventSource delivers a message before EOF and joins lines split at CRLF",
+      "result": [
+        "first",
+        "second\nline"
+      ],
+      "requests": []
+    },
+    {
+      "name": "pipeTo aborts pending reads and unlocks both streams",
+      "result": [
+        [
+          "sink stop",
+          "source stop",
+          "stop"
+        ],
+        false,
+        false
+      ],
+      "requests": []
+    },
+    {
+      "name": "a failed transform rejects the writable and readable sides",
+      "result": [
+        "transform",
+        "transform"
+      ],
+      "requests": []
     }
   ]
 }

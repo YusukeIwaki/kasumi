@@ -24,12 +24,12 @@ pub(crate) enum PseudoElement {
 }
 
 /// What selectors can see of the document's state besides its tree.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) struct State {
+    pub hovered: Option<NodeId>,
+    pub active: Option<NodeId>,
     /// The element that has the focus.
     pub focused: Option<NodeId>,
-    /// The element the pointer is over.
-    pub hovered: Option<NodeId>,
     /// The element the fragment of the document's URL points to (HTML §7.4.6.3).
     pub target: Option<NodeId>,
 }
@@ -71,8 +71,6 @@ enum Simple {
     Focus,
     FocusVisible,
     FocusWithin,
-    /// `:hover`: the element the pointer is over, and what that is in.
-    Hover,
     Target,
     /// `:nth-child(an+b)` and its relatives.
     Nth {
@@ -90,7 +88,9 @@ enum Simple {
     Valid(bool),
     Disabled,
     Enabled,
-    /// Valid selectors that match nothing here: `:active`, `:visited`.
+    Hover,
+    Active,
+    /// Valid but never exposed: `:visited`.
     Never,
 }
 
@@ -336,10 +336,6 @@ impl Simple {
             }
             Simple::Scope => matching.scope == Some(node),
             Simple::Focus => matching.state.focused == Some(node),
-            Simple::Hover => matching
-                .state
-                .hovered
-                .is_some_and(|hovered| matching.document.is_inclusive_ancestor(node, hovered)),
             // Chromium shows the focus of what takes keyboard input, however it
             // was focused; elsewhere only after the keyboard was used, which
             // kasumi does not track.
@@ -368,6 +364,12 @@ impl Simple {
                 .state
                 .focused
                 .is_some_and(|focused| document.is_inclusive_ancestor(node, focused)),
+            Simple::Hover => {
+                matching.state.hovered.is_some_and(|id| document.is_inclusive_ancestor(node, id))
+            }
+            Simple::Active => {
+                matching.state.active.is_some_and(|id| document.is_inclusive_ancestor(node, id))
+            }
             Simple::Target => matching.state.target == Some(node),
             Simple::Nth { a, b, of_type, from_end } => {
                 let mut siblings = document.element_siblings(node);
@@ -629,7 +631,8 @@ impl Parser {
             "focus-within" => Some(Simple::FocusWithin),
             "target" => Some(Simple::Target),
             "hover" => Some(Simple::Hover),
-            "active" | "visited" => Some(Simple::Never),
+            "active" => Some(Simple::Active),
+            "visited" => Some(Simple::Never),
             _ => None,
         }
     }
