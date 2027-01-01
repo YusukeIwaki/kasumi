@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<title>Worker</title>
+</head>
+<body>
+<h1>Worker</h1>
+<ol id="log"><li>typeof: ["function","function","function"]</li><li>without a URL: TypeError</li><li>from another origin: SecurityError</li><li>worker: [true,true,null,null,"[object Worker]"]</li><li>event: [true,"message",true,"",null,0,false,false]</li><li>hello: ["hello from the worker","object"]</li><li>scope: {"window":"undefined","document":"undefined","self":true,"tag":"[object DedicatedWorkerGlobalScope]","scopes":["function","function",true,true],"functions":["function","function","function","function","function","function","function"],"location":["/worker.js","",true,true],"navigator":["WorkerNavigator","string",true],"noDom":["undefined","undefined","undefined","undefined","undefined","undefined","undefined"],"name":"","handler":null}</li><li>the same user agent: true</li><li>echo: {"text":"hello","list":[1,2,{"deep":true}],"when":"1970-01-02T00:00:00.000Z","map":{},"set":{},"bytes":{"0":1,"1":2,"2":3}}</li><li>echo is a copy: [true,true,86400000,true,true,1,true,true,true,[1,2,3]]</li><li>what the worker saw: {"kinds":["text: String","list: Array","when: Date","none: Undefined","map: Map","set: Set","bytes: Uint8Array"],"none":true,"map":[["k",1]],"bytes":[1,2,3]}</li><li>order: ["message 1","microtask 1","message 2","microtask 2","message 3","microtask 3"]</li><li>a timer in the worker: fired</li><li>fetch in the worker: ["worker data","/data.txt"]</li><li>XMLHttpRequest in the worker: [200,"worker data"]</li><li>a channel in the worker: through a channel</li><li>a function cannot be sent: DataCloneError</li><li>without a message: TypeError</li><li>error: [true,"error","Uncaught Error: boom","worker.js",true,false,true]</li><li>still answers: after the error</li><li>after terminate: []</li><li>after close: ["closing","posted after close"]</li><li>missing script: [false,"error",true]</li><li>broken script: [true,"Uncaught Error: broken from the start","broken.js",3]</li><li>name: helper</li></ol>
+
+
+
+</body></html>

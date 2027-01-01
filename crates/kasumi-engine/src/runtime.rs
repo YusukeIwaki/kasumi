@@ -5,7 +5,7 @@
 //! slow server never holds up another context.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 use std::sync::mpsc::{self, Sender, TryRecvError};
 use std::thread;
@@ -90,6 +90,7 @@ enum Dest {
     Iframe,
     Script,
     Style,
+    Worker,
     /// A request of a script.
     Empty,
 }
@@ -203,6 +204,7 @@ impl Asker {
                     Dest::Iframe => "iframe",
                     Dest::Script => "script",
                     Dest::Style => "style",
+                    Dest::Worker => "worker",
                     Dest::Empty => "empty",
                 },
             );
@@ -367,6 +369,25 @@ struct BrowsingContext {
     /// Until when the document counts as attended: a request for it came
     /// recently, or it has just loaded. After that its timers are thinned out.
     attended_until: Instant,
+    /// Set when this is not a browsing context but the realm of a worker
+    /// (see [`Worker`]).
+    worker: Option<Worker>,
+}
+
+/// A dedicated worker (HTML §10.2): a realm without a document, on the
+/// engine thread like the realm that made it. It is kept among the browsing
+/// contexts for what it shares with them (requests, timers), and is never
+/// shown as one.
+struct Worker {
+    /// The context whose document made the worker, and the realm of that
+    /// document: the worker ends with it.
+    owner: ContextId,
+    owner_realm: Option<u64>,
+    /// What the owner knows the worker by.
+    number: u32,
+    /// The script has not arrived yet. Messages wait in `inbox` until it has run.
+    loading: bool,
+    inbox: VecDeque<String>,
 }
 
 /// The context of an iframe whose document has not been needed yet. It costs
@@ -498,7 +519,7 @@ impl BrowsingContext {
     /// element): while it runs, it is the document's current script.
     fn run_script(&mut self, script: NodeId, code: &str, url: &str, line: i32) {
         self.fire("setCurrentScript", &script.index().to_string());
-        if let Err(exception) = self.js.evaluate_at(code, Some(url), line) {
+        if let Err(exception) = self.js.evaluate_reporting(code, Some(url), line, REPORTER) {
             js::report(&exception);
         }
         self.fire("setCurrentScript", "null");
@@ -509,6 +530,9 @@ impl BrowsingContext {
         self.evaluate(&format!("__kasumi.{function}({arguments})"));
     }
 }
+
+/// HTML §8.1.4.6: what a script throws is reported to its global object.
+const REPORTER: &str = "(error) => __kasumi.uncaught(error)";
 
 /// Creates a realm whose scripts see `page`.
 fn realm(page: &Rc<RefCell<Page>>) -> JsContext {
@@ -597,6 +621,8 @@ enum Purpose {
     Preflight(u64, Box<Fetch>),
     /// A request of a script.
     Script(u64, Box<Fetch>),
+    /// The script of the worker that the context of the request is.
+    WorkerScript,
 }
 
 struct Runtime {
@@ -692,6 +718,7 @@ pub(crate) fn spawn() -> (Sender<Request>, Waker) {
                 }
                 runtime.run_timers();
                 runtime.follow_links();
+                runtime.run_workers();
                 runtime.start_requests();
                 runtime.check_observers();
                 runtime.broadcast_storage();
@@ -711,6 +738,7 @@ pub(crate) fn spawn() -> (Sender<Request>, Waker) {
                     runtime.receive(request, response);
                 }
                 runtime.follow_links();
+                runtime.run_workers();
                 runtime.start_requests();
                 runtime.check_observers();
                 runtime.broadcast_storage();
@@ -1325,6 +1353,7 @@ impl Runtime {
             element: None,
             waking: false,
             attended_until: Instant::now() + self.attention,
+            worker: None,
         });
         self.emit(Event::ContextCreated(info.clone()));
         info
@@ -1374,7 +1403,9 @@ impl Runtime {
             }
         }
         let mut tree = Vec::new();
-        for context in self.contexts.iter().filter(|context| context.info.parent.is_none()) {
+        let shown =
+            |context: &&BrowsingContext| context.info.parent.is_none() && context.worker.is_none();
+        for context in self.contexts.iter().filter(shown) {
             visit(context, &children, &loaded, &mut tree);
         }
         tree
@@ -1382,7 +1413,7 @@ impl Runtime {
 
     /// One context, by its id or by its realm.
     fn lookup(&self, by: &Lookup) -> Result<ContextInfo> {
-        let loaded = self.contexts.iter().find(|context| match by {
+        let loaded = self.contexts.iter().filter(|c| c.worker.is_none()).find(|context| match by {
             Lookup::Id(id) => context.info.id == *id,
             Lookup::Realm(realm) => context.info.realm == Some(*realm),
         });
@@ -1501,8 +1532,206 @@ impl Runtime {
         self.emit(Event::ContextDestroyed(closed.info));
     }
 
+    /// Starts the workers scripts have made, ends the ones they have
+    /// terminated or that closed themselves, and carries the messages between
+    /// workers and their owners: each is a task of its own on the other side.
+    fn run_workers(&mut self) {
+        // New workers. A worker may make workers too.
+        let mut started = Vec::new();
+        for context in &self.contexts {
+            let mut page = context.page.borrow_mut();
+            let realm = context.info.realm;
+            for (number, url, name) in std::mem::take(&mut page.workers.started) {
+                started.push((context.info.id.clone(), realm, number, url, name));
+            }
+        }
+        for (owner, owner_realm, number, url, name) in started {
+            self.start_worker(&owner, owner_realm, number, &url, &name);
+        }
+
+        // `terminate()` ends a worker at once: what was posted to it before, and
+        // what it has posted and has not been delivered, is dropped.
+        let mut ended = Vec::new();
+        for context in &self.contexts {
+            let mut page = context.page.borrow_mut();
+            for number in std::mem::take(&mut page.workers.ended) {
+                page.workers.posted.retain(|(to, _)| *to != number);
+                ended.push((context.info.id.clone(), number));
+            }
+        }
+        for (owner, number) in ended {
+            if let Some(index) = self.worker_index(&owner, number) {
+                self.end_worker(index);
+            }
+        }
+
+        // From the owners to the workers.
+        let mut posted = Vec::new();
+        for context in &self.contexts {
+            let mut page = context.page.borrow_mut();
+            for (number, message) in std::mem::take(&mut page.workers.posted) {
+                posted.push((context.info.id.clone(), number, message));
+            }
+        }
+        for (owner, number, message) in posted {
+            if let Some(index) = self.worker_index(&owner, number)
+                && let Some(worker) = &mut self.contexts[index].worker
+            {
+                worker.inbox.push_back(message);
+            }
+        }
+        for index in 0..self.contexts.len() {
+            loop {
+                let context = &mut self.contexts[index];
+                // A worker that has closed itself runs no more tasks.
+                if context.page.borrow().workers.closed {
+                    break;
+                }
+                let Some(worker) = context.worker.as_mut().filter(|worker| !worker.loading) else {
+                    break;
+                };
+                let Some(message) = worker.inbox.pop_front() else { break };
+                context.fire("workerMessage", &js_string(&message));
+            }
+        }
+
+        // From the workers to their owners, and the end of those that closed.
+        let mut said = Vec::new();
+        let mut closed = Vec::new();
+        for context in &self.contexts {
+            let Some(worker) = &context.worker else { continue };
+            let mut page = context.page.borrow_mut();
+            for (message, text) in std::mem::take(&mut page.workers.said) {
+                said.push((worker.owner.clone(), worker.owner_realm, worker.number, message, text));
+            }
+            if page.workers.closed {
+                closed.push(context.info.id.clone());
+            }
+        }
+        for (owner, realm, number, message, text) in said {
+            let Some(owner) = self.contexts.iter_mut().find(|c| c.info.id == owner) else {
+                continue;
+            };
+            if owner.info.realm == realm {
+                let kind = if message { "message" } else { "error" };
+                owner.fire("workerSaid", &format!("{number}, \"{kind}\", {}", js_string(&text)));
+            }
+        }
+        for id in closed {
+            if let Some(index) = self.contexts.iter().position(|context| context.info.id == id) {
+                self.end_worker(index);
+            }
+        }
+    }
+
+    /// Gives a new worker its realm and asks for its script.
+    fn start_worker(
+        &mut self,
+        owner: &str,
+        owner_realm: Option<u64>,
+        number: u32,
+        url: &str,
+        name: &str,
+    ) {
+        let Some(owning) = self.contexts.iter().find(|context| context.info.id == owner) else {
+            return;
+        };
+        let Ok(target) = url::parse_fetchable(url, None) else {
+            if let Some(owning) = self.contexts.iter_mut().find(|c| c.info.id == owner) {
+                owning.fire("workerSaid", &format!("{number}, \"failed\", \"\""));
+            }
+            return;
+        };
+        self.next_context += 1;
+        self.next_realm += 1;
+        let id = format!("worker-{}", self.next_context);
+        let (jar, storage) = (self.jar.clone(), self.storage.clone());
+        let (top_site, tab) = {
+            let page = owning.page.borrow();
+            (Some(page.top_site()), page.tab.clone())
+        };
+        let mut asker = Asker::resource(&owning.page.borrow(), Dest::Worker, "same-origin");
+        let attended_until = owning.attended_until;
+        let page = Page {
+            document: parse_without_scripts(""),
+            url: Some(target.clone()),
+            jar,
+            storage,
+            tab,
+            realm: self.next_realm,
+            top_site,
+            ..Page::default()
+        };
+        let page = Rc::new(RefCell::new(page));
+        let js = realm(&page);
+        let info = ContextInfo {
+            id: id.clone(),
+            url: url.to_owned(),
+            realm: Some(self.next_realm),
+            parent: None,
+        };
+        let mut context = BrowsingContext {
+            info,
+            js,
+            page,
+            navigation: None,
+            history: History {
+                entries: vec![Entry { url: None, state: None, document: self.next_realm }],
+                index: 0,
+            },
+            pointer: (0.0, 0.0),
+            buttons: Vec::new(),
+            keys: Vec::new(),
+            element: None,
+            waking: false,
+            attended_until,
+            worker: Some(Worker {
+                owner: owner.to_owned(),
+                owner_realm,
+                number,
+                loading: true,
+                inbox: VecDeque::new(),
+            }),
+        };
+        context.fire("becomeWorker", &js_string(name));
+        self.contexts.push(context);
+        let request =
+            dispatch(&mut self.client, &self.jar, &mut asker, "GET", &target, plain(), &[]);
+        self.fetches.insert(request, Load::new(id, Purpose::WorkerScript, target, "GET", asker));
+    }
+
+    /// Where the worker that `owner` knows by `number` is among the contexts.
+    fn worker_index(&self, owner: &str, number: u32) -> Option<usize> {
+        self.contexts.iter().position(|context| {
+            let worker = context.worker.as_ref();
+            worker.is_some_and(|worker| worker.owner == owner && worker.number == number)
+        })
+    }
+
+    /// Ends the worker at `index`, and the workers it made.
+    fn end_worker(&mut self, index: usize) {
+        let id = self.contexts[index].info.id.clone();
+        self.end_workers_of(&id);
+        let Some(index) = self.contexts.iter().position(|context| context.info.id == id) else {
+            return;
+        };
+        self.cancel_fetches(&id);
+        self.contexts.remove(index);
+    }
+
+    /// Ends the workers that the document of a context has made.
+    fn end_workers_of(&mut self, id: &str) {
+        let owned = |context: &BrowsingContext| {
+            context.worker.as_ref().is_some_and(|worker| worker.owner == id)
+        };
+        while let Some(index) = self.contexts.iter().position(owned) {
+            self.end_worker(index);
+        }
+    }
+
     /// Destroys the contexts of the iframes of a context's document.
     fn destroy_children(&mut self, id: &str) {
+        self.end_workers_of(id);
         let urls: HashMap<NodeId, String> = match self.contexts.iter().find(|c| c.info.id == id) {
             Some(context) => {
                 let page = context.page.borrow();
@@ -1576,6 +1805,7 @@ impl Runtime {
             element: Some(frame.element),
             waking: false,
             attended_until: Instant::now() + self.attention,
+            worker: None,
         });
         let target = match source {
             _ if !load => return,
@@ -2116,6 +2346,35 @@ impl Runtime {
                 context.fire("scriptLoaded", &format!("{}, {}", script.index(), code.is_some()));
                 self.advance(&id);
             }
+            Purpose::WorkerScript => {
+                let Some(worker) = &mut context.worker else { return };
+                match text(response) {
+                    Some(code) => {
+                        worker.loading = false;
+                        let url = Some(load.url.href.as_str());
+                        if let Err(exception) =
+                            context.js.evaluate_reporting(&code, url, 1, REPORTER)
+                        {
+                            js::report(&exception);
+                        }
+                        // The messages that were posted meanwhile are due.
+                        context.page.borrow_mut().wake_at(Instant::now());
+                    }
+                    None => {
+                        // HTML §10.2.5: a script that cannot be fetched is an
+                        // error event at the Worker object.
+                        let (owner, realm, number) =
+                            (worker.owner.clone(), worker.owner_realm, worker.number);
+                        if let Some(index) = self.worker_index(&owner, number) {
+                            self.end_worker(index);
+                        }
+                        let owner = self.contexts.iter_mut().find(|c| c.info.id == owner);
+                        if let Some(owner) = owner.filter(|owner| owner.info.realm == realm) {
+                            owner.fire("workerSaid", &format!("{number}, \"failed\", \"\""));
+                        }
+                    }
+                }
+            }
             Purpose::DeferredScript(index) => {
                 if let Some(slot) = self.deferred.get_mut(&id).and_then(|list| list.get_mut(index))
                     && let Deferred::Loading(script) = *slot
@@ -2554,6 +2813,14 @@ impl Runtime {
 
     /// Whether the context's document gets its timers as they are due.
     fn is_attended(&self, context: &BrowsingContext, now: Instant) -> bool {
+        // A worker is looked at when the document that made it is.
+        let context = match &context.worker {
+            Some(worker) => {
+                let owner = self.contexts.iter().find(|c| c.info.id == worker.owner);
+                owner.unwrap_or(context)
+            }
+            None => context,
+        };
         context.navigation.is_some() || now < context.attended_until
     }
 

@@ -1,0 +1,79 @@
+RootWebArea "Worker" focused
+  heading "Worker" level=1
+    StaticText "Worker"
+  list
+    listitem level=1
+      ListMarker "1. "
+      StaticText "typeof: [\"function\",\"function\",\"function\"]"
+    listitem level=1
+      ListMarker "2. "
+      StaticText "without a URL: TypeError"
+    listitem level=1
+      ListMarker "3. "
+      StaticText "from another origin: SecurityError"
+    listitem level=1
+      ListMarker "4. "
+      StaticText "worker: [true,true,null,null,\"[object Worker]\"]"
+    listitem level=1
+      ListMarker "5. "
+      StaticText "event: [true,\"message\",true,\"\",null,0,false,false]"
+    listitem level=1
+      ListMarker "6. "
+      StaticText "hello: [\"hello from the worker\",\"object\"]"
+    listitem level=1
+      ListMarker "7. "
+      StaticText "scope: {\"window\":\"undefined\",\"document\":\"undefined\",\"self\":true,\"tag\":\"[object DedicatedWorkerGlobalScope]\",\"scopes\":[\"function\",\"function\",true,true],\"functions\":[\"function\",\"function\",\"function\",\"function\",\"function\",\"function\",\"function\"],\"location\":[\"/worker.js\",\"\",true,true],\"navigator\":[\"WorkerNavigator\",\"string\",true],\"noDom\":[\"undefined\",\"undefined\",\"undefined\",\"undefined\",\"undefined\",\"undefined\",\"undefined\"],\"name\":\"\",\"handler\":null}"
+    listitem level=1
+      ListMarker "8. "
+      StaticText "the same user agent: true"
+    listitem level=1
+      ListMarker "9. "
+      StaticText "echo: {\"text\":\"hello\",\"list\":[1,2,{\"deep\":true}],\"when\":\"1970-01-02T00:00:00.000Z\",\"map\":{},\"set\":{},\"bytes\":{\"0\":1,\"1\":2,\"2\":3}}"
+    listitem level=1
+      ListMarker "10. "
+      StaticText "echo is a copy: [true,true,86400000,true,true,1,true,true,true,[1,2,3]]"
+    listitem level=1
+      ListMarker "11. "
+      StaticText "what the worker saw: {\"kinds\":[\"text: String\",\"list: Array\",\"when: Date\",\"none: Undefined\",\"map: Map\",\"set: Set\",\"bytes: Uint8Array\"],\"none\":true,\"map\":[[\"k\",1]],\"bytes\":[1,2,3]}"
+    listitem level=1
+      ListMarker "12. "
+      StaticText "order: [\"message 1\",\"microtask 1\",\"message 2\",\"microtask 2\",\"message 3\",\"microtask 3\"]"
+    listitem level=1
+      ListMarker "13. "
+      StaticText "a timer in the worker: fired"
+    listitem level=1
+      ListMarker "14. "
+      StaticText "fetch in the worker: [\"worker data\",\"/data.txt\"]"
+    listitem level=1
+      ListMarker "15. "
+      StaticText "XMLHttpRequest in the worker: [200,\"worker data\"]"
+    listitem level=1
+      ListMarker "16. "
+      StaticText "a channel in the worker: through a channel"
+    listitem level=1
+      ListMarker "17. "
+      StaticText "a function cannot be sent: DataCloneError"
+    listitem level=1
+      ListMarker "18. "
+      StaticText "without a message: TypeError"
+    listitem level=1
+      ListMarker "19. "
+      StaticText "error: [true,\"error\",\"Uncaught Error: boom\",\"worker.js\",true,false,true]"
+    listitem level=1
+      ListMarker "20. "
+      StaticText "still answers: after the error"
+    listitem level=1
+      ListMarker "21. "
+      StaticText "after terminate: []"
+    listitem level=1
+      ListMarker "22. "
+      StaticText "after close: [\"closing\",\"posted after close\"]"
+    listitem level=1
+      ListMarker "23. "
+      StaticText "missing script: [false,\"error\",true]"
+    listitem level=1
+      ListMarker "24. "
+      StaticText "broken script: [true,\"Uncaught Error: broken from the start\",\"broken.js\",3]"
+    listitem level=1
+      ListMarker "25. "
+      StaticText "name: helper"

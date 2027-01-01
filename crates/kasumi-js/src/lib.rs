@@ -113,6 +113,38 @@ impl Context {
         }
     }
 
+    /// Evaluates a classic script like [`Context::evaluate_at`], and gives
+    /// what it throws to a function inside this context: the exception is an
+    /// object there, with its stack. `reporter` is a script whose completion
+    /// value is that function, as for [`Context::call_helper`].
+    pub fn evaluate_reporting(
+        &mut self,
+        source: &str,
+        url: Option<&str>,
+        line: i32,
+        reporter: &'static str,
+    ) -> Result<(), Exception> {
+        let Err(thrown) = self.run(source, url, line) else { return Ok(()) };
+        let function = self.helper(reporter)?;
+        let mut exception: ffi::JSValueRef = ptr::null();
+        // SAFETY: `function` is a function of this context and `thrown` a
+        // live value of it, which the C stack refers to.
+        let result = unsafe {
+            ffi::JSObjectCallAsFunction(
+                self.raw,
+                function,
+                ptr::null_mut(),
+                1,
+                &thrown,
+                &mut exception,
+            )
+        };
+        if result.is_null() {
+            return Err(Exception { text: self.stringify(exception) });
+        }
+        Ok(())
+    }
+
     /// Calls a function of the embedder's inside this context, where it can
     /// work with values that cannot leave: objects, and what a script produced.
     ///

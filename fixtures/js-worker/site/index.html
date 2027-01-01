@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Worker</title>
+</head>
+<body>
+<h1>Worker</h1>
+<ol id="log"></ol>
+<script>
+const log = (label, value) => {
+  const item = document.createElement("li");
+  item.textContent = `${label}: ${typeof value === "string" ? value : JSON.stringify(value)}`;
+  document.getElementById("log").appendChild(item);
+};
+const attempt = (label, action) => {
+  try {
+    log(label, action());
+  } catch (error) {
+    log(label, error.name);
+  }
+};
+const pause = () => new Promise((resolve) => setTimeout(resolve, 150));
+// The next event of that type at a worker.
+const next = (worker, type = "message") =>
+  new Promise((resolve) => worker.addEventListener(type, resolve, { once: true }));
+// Sends a request to the worker and resolves with its answer.
+const ask = (worker, ...request) => {
+  const answer = next(worker);
+  worker.postMessage(request);
+  return answer.then((event) => event.data);
+};
+
+globalThis.done = (async () => {
+  log("typeof", [typeof Worker, typeof MessageEvent, typeof ErrorEvent]);
+  attempt("without a URL", () => new Worker());
+  attempt("from another origin", () => new Worker("https://other.test/worker.js"));
+
+  const worker = new Worker("worker.js");
+  log("worker", [worker instanceof Worker, worker instanceof EventTarget, worker.onmessage, worker.onerror, String(worker)]);
+
+  // The worker says hello by itself once its script has run.
+  let event = await next(worker);
+  log("event", [event instanceof MessageEvent, event.type, event.target === worker, event.origin, event.source, event.ports.length, event.bubbles, event.cancelable]);
+  log("hello", event.data);
+
+  log("scope", await ask(worker, "scope"));
+  log("the same user agent", (await ask(worker, "agent")) === navigator.userAgent);
+
+  // A message arrives as a copy, in a later task.
+  const sent = { text: "hello", list: [1, 2, { deep: true }], when: new Date(86400000), none: undefined, map: new Map([["k", 1]]), set: new Set([2]), bytes: new Uint8Array([1, 2, 3]) };
+  const echoed = await ask(worker, "echo", sent);
+  log("echo", echoed);
+  log("echo is a copy", [echoed !== sent, echoed.when instanceof Date, echoed.when.getTime(), "none" in echoed, echoed.map instanceof Map, echoed.map.get("k"), echoed.set instanceof Set, echoed.set.has(2), echoed.bytes instanceof Uint8Array, Array.from(echoed.bytes)]);
+  log("what the worker saw", await ask(worker, "describe", sent));
+
+  // Messages keep their order, each in a task of its own.
+  const order = [];
+  const ordered = new Promise((resolve) => {
+    worker.onmessage = ({ data }) => {
+      order.push(`message ${data}`);
+      queueMicrotask(() => order.push(`microtask ${data}`));
+      if (data === 3) setTimeout(resolve, 0);
+    };
+  });
+  for (const number of [1, 2, 3]) worker.postMessage(["number", number]);
+  await ordered;
+  worker.onmessage = null;
+  log("order", order);
+
+  log("a timer in the worker", await ask(worker, "timer"));
+  log("fetch in the worker", await ask(worker, "fetch", "data.txt"));
+  log("XMLHttpRequest in the worker", await ask(worker, "xhr", "data.txt"));
+  log("a channel in the worker", await ask(worker, "channel"));
+
+  attempt("a function cannot be sent", () => worker.postMessage(() => {}));
+  attempt("without a message", () => worker.postMessage());
+
+  // What the worker throws is reported to the page.
+  const failed = next(worker, "error");
+  worker.postMessage(["throw"]);
+  event = await failed;
+  log("error", [event instanceof ErrorEvent, event.type, event.message, event.filename.split("/").pop(), event.lineno > 0, event.bubbles, event.cancelable]);
+  log("still answers", await ask(worker, "echo", "after the error"));
+
+  // A terminated worker hears nothing and says nothing.
+  const heard = [];
+  worker.onmessage = ({ data }) => heard.push(data);
+  worker.postMessage(["echo", "before terminate"]);
+  worker.terminate();
+  worker.postMessage(["echo", "after terminate"]);
+  await pause();
+  log("after terminate", heard);
+
+  // A worker can close itself: what it had already posted still arrives.
+  const closing = new Worker("worker.js");
+  await next(closing);
+  const last = [];
+  closing.onmessage = ({ data }) => last.push(data);
+  closing.postMessage(["close"]);
+  closing.postMessage(["echo", "after close"]);
+  await pause();
+  log("after close", last);
+
+  // A script that is not there.
+  const missing = new Worker("missing.js");
+  event = await next(missing, "error");
+  log("missing script", [event instanceof ErrorEvent, event.type, event.target === missing]);
+
+  // A script that throws when it starts.
+  const broken = new Worker("broken.js");
+  event = await next(broken, "error");
+  log("broken script", [event instanceof ErrorEvent, event.message, event.filename.split("/").pop(), event.lineno]);
+
+  const named = new Worker("worker.js?named", { name: "helper" });
+  await next(named);
+  log("name", await ask(named, "name"));
+  named.terminate();
+  return document.getElementById("log").children.length;
+})();
+</script>
+</body>
+</html>

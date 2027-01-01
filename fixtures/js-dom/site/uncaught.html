@@ -1,0 +1,24 @@
+<!doctype html>
+<title>Uncaught exceptions</title>
+<ul id="log"></ul>
+<script src="/log.js"></script>
+<script>
+const seen = [];
+window.addEventListener("error", (event) => {
+  seen.push(event.message);
+  log("event", [event instanceof ErrorEvent, event.message, event.filename.endsWith("/uncaught.html"),
+    event.lineno > 0, event.error instanceof Error, event.cancelable]);
+  event.preventDefault();
+});
+</script>
+<script>
+log("before the throw", true);
+throw new RangeError("from a script element");
+log("after the throw", true);
+</script>
+<script>
+log("the next script runs", seen.length);
+document.addEventListener("click", () => { throw new TypeError("from a listener"); });
+document.dispatchEvent(new Event("click"));
+log("after the listener", seen.length);
+</script>

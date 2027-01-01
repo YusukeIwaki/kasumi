@@ -37,6 +37,13 @@
       "snapshot": "pass"
     },
     {
+      "name": "uncaught",
+      "path": "/uncaught.html",
+      "a11y": "pass",
+      "image": "pass",
+      "snapshot": "pass"
+    },
+    {
       "name": "idle",
       "path": "/idle.html",
       "a11y": "pass",

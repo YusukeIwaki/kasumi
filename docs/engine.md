@@ -318,6 +318,14 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 - `MessageChannel` は同じ realm の 2 つの `MessagePort` をつなぐ。`postMessage` は呼び出し時にデータを複製する。受信側が `start()` を呼ぶか `onmessage` を設定するまでメッセージを保留する。配信にはタイマーと同じ起床の仕組みを使い、マイクロタスクが間に入れるようにイベントループの 1 周で 1 件ずつ送る。転送できるのは ArrayBuffer で、ポート自体の転送には対応しない。
 - `requestIdleCallback` は最初の予約で Window ごとの待ち行列を作る。`runTimers` が期限の来たタイマーを処理した後、1 回に 1 件を呼び出す。空き時間の目安は次のタイマーまで、最長 50 ms。予約の期限を過ぎたものを優先し、その場合は `didTimeout` が真で残り時間は 0 になる。Chromium の描画スケジュールは再現しない。
 - `reportError` は Window に `ErrorEvent` を同期的に送り、キャンセルされなければ標準エラーに出す。`window.onerror` にはメッセージ、URL、行、桁、元の値を渡す。このハンドラは真を返すと通知をキャンセルする。位置は JavaScriptCore のスタックから取るため、取得できない場合は空の URL と 0 を返す。
+- **`Worker`(専用ワーカー)は、作った Document と同じエンジンスレッドの別 realm**(#140 の仮決め)。並列には動かない: ワーカーの長い計算は、ページのスクリプトと同じく、そのスレッドの他の realm を待たせる。
+  - 持ち物: `Runtime::contexts` の中の、`worker` を持つ要素(`runtime.rs` の `Worker`)。要求とタイマーの仕組みを BrowsingContext と共有するためにそこに置くだけで、BrowsingContext としては見せない(一覧にも `Event` にも出ない)。空の Document を持つが、スクリプトからは見えない。cookie と Web Storage の入れ物、トップレベルのサイトは作った Document と同じ。注目(タイマーの間引き)は作った Document に従う。
+  - realm はプレリュードを評価したあと `__kasumi.becomeWorker` で Window のもの(`window`、`document`、DOM のインターフェース、`alert` など)を消し、`WorkerGlobalScope` のもの(`postMessage`、`close`、`name`、`WorkerNavigator`)を足す。JavaScriptCore ではグローバルオブジェクトのプロトタイプを替えられないので、`self instanceof WorkerGlobalScope` は `Symbol.hasInstance` で答える。
+  - メッセージは履歴の state と同じ直列化でテキストにして渡す(`Page::workers`)。イベントループの `run_workers` が運び、届け先では 1 件が 1 つのタスクになる。スクリプトが届いて実行されるまでのメッセージは待たせる。テキストにするので、`ArrayBuffer` や `MessagePort` の転送はできない(#207)。
+  - ワーカーの中で誰も処理しなかった例外は、作った側の `Worker` に `error`(`ErrorEvent`)として届く。スクリプトを取得できなければ、ただの `error` イベント。
+  - 終わるとき: `terminate()`(届いていないメッセージは捨てる)、ワーカー自身の `close()`(その時点までに送ったメッセージは届ける)、作った Document が替わる・BrowsingContext が閉じる。ワーカーが作ったワーカーも一緒に終わる。
+  - `importScripts` は、取得して実行し終えるまで戻らない API で、エンジンスレッドでは待てない。URL を渡すと `NetworkError` を投げる(#207)。
+- スクリプト要素のコード、イベントリスナー、タイマーのコールバックが投げた例外は、その realm のグローバルオブジェクトに `error` イベント(`ErrorEvent`)として報告する(HTML §8.1.4.6)。スクリプト要素のものは `kasumi-js` の `evaluate_reporting` が、投げられた値をそのままプレリュードに渡す。誰も `preventDefault` しなければ標準エラーに出す。
 - `structuredClone` は同じ realm 内で複製元と複製先を対応付け、循環参照や複数のビューが共有するバッファを保つ。対象は通常のオブジェクト、配列、Map、Set、Date、RegExp、Error、ArrayBuffer とそのビューなど。転送は ArrayBuffer に限り、複製が成功してから元のバッファを切り離す。JavaScriptCore に `ArrayBuffer.prototype.transfer` がない場合は転送を `DataCloneError` とする。
 - `btoa` と `atob` は 1 文字が 1 バイトを表す文字列を扱う。`atob` は ASCII の空白を取り除き、末尾の `=` が省略された入力も受け付ける。
 - `performance` は最初の参照時に作る。計測点と区間は realm ごとに保持し、同名の計測点が複数あれば `measure` は最後に記録したものを使う。`getEntriesByName` は開始時刻順に返す。時刻は `Date.now()` から realm の開始時刻を引いたミリ秒で、`navigationStart` を 0 とする。高精度の単調時計ではない。`detail` のコピーには履歴と同じ直列化を使うため、循環参照などに制限がある。

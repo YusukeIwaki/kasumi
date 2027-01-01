@@ -100,6 +100,9 @@ pub(crate) struct Page {
     /// The inserted `link` elements whose style sheet is on its way, with
     /// the address it was requested at.
     pub awaited_sheets: Vec<(NodeId, String)>,
+    /// What the scripts have done with workers since the event loop last
+    /// looked (`Runtime::run_workers`).
+    pub workers: Workers,
     /// How far the document is scrolled: where the top left of the viewport
     /// is in it.
     pub scroll: (f32, f32),
@@ -460,6 +463,25 @@ pub(crate) fn author_styles(page: &Page, missing: &mut Vec<Url>) -> Rc<AuthorSty
     missing.extend(lacking.iter().cloned());
     *page.authored.borrow_mut() = Some((key, styles.clone(), lacking));
     styles
+}
+
+/// What the scripts of a realm have asked of workers, until the event loop
+/// carries it out. A worker is known to its owner by a number.
+#[derive(Default)]
+pub(crate) struct Workers {
+    /// The number of the worker made last.
+    pub made: u32,
+    /// Workers to start: number, the URL of the script, name.
+    pub started: Vec<(u32, String, String)>,
+    /// Messages for workers: number, the message as text.
+    pub posted: Vec<(u32, String)>,
+    /// Workers to end (`terminate()`).
+    pub ended: Vec<u32>,
+    /// In the realm of a worker: what it says to its owner. `true`: a message.
+    /// `false`: an exception nothing in the worker handled, as JSON.
+    pub said: Vec<(bool, String)>,
+    /// In the realm of a worker: it has closed itself (`close()`).
+    pub closed: bool,
 }
 
 /// A hash of what the author style sheets were parsed from, the sheets, and
@@ -958,6 +980,37 @@ pub(crate) fn call(page: &mut Page, arguments: &[JsValue]) -> HostResult {
                 let copy = page.document.import(&fragment, *child, true);
                 page.document.insert_before(id, copy, None);
             }
+            JsValue::Undefined
+        }
+        // HTML §10.2.6.3 `new Worker(url)`: the number the page knows it by.
+        "workerCreate" => {
+            page.workers.made += 1;
+            let worker = (page.workers.made, string(0)?.to_owned(), string(1)?.to_owned());
+            page.workers.started.push(worker);
+            page.wake_at(Instant::now());
+            JsValue::Number(f64::from(page.workers.made))
+        }
+        "workerPost" | "workerEnd" => {
+            let number = match arguments.first() {
+                Some(JsValue::Number(number)) => *number as u32,
+                _ => return Err(format!("host {operation}: argument 0 must be a number")),
+            };
+            match operation.as_str() {
+                "workerPost" => page.workers.posted.push((number, string(1)?.to_owned())),
+                _ => page.workers.ended.push(number),
+            }
+            page.wake_at(Instant::now());
+            JsValue::Undefined
+        }
+        // In a worker: a message for its owner, or an exception to report there.
+        "workerSay" => {
+            page.workers.said.push((flag(0), string(1)?.to_owned()));
+            page.wake_at(Instant::now());
+            JsValue::Undefined
+        }
+        "workerClose" => {
+            page.workers.closed = true;
+            page.wake_at(Instant::now());
             JsValue::Undefined
         }
         "setTimer" => {

@@ -230,9 +230,9 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | イベントループ(タスク、マイクロタスク、Promise) | 🟡 | 利用者の操作などから届くイベントで、リスナーの間にマイクロタスクが走らない(#190) |
 | タイマー(`setTimeout` / `setInterval` / `requestAnimationFrame`) | ✅ | 実時間。注目していない文書は 1 秒に 1 回に間引く(#69) |
 | `requestIdleCallback`、`MessageChannel`、`queueMicrotask`、`structuredClone`、`reportError` | ✅ | `MessageChannel` は同じ realm 内の非同期通信に対応。ポート自体の転送は未対応。`structuredClone` は一般的な JS の値と ArrayBuffer の転送に対応。空き時間の処理は `cancelIdleCallback` で取り消せる |
-| 例外の報告(`error` イベント、`unhandledrejection`、スタックトレース) | 🟡 | 外部・インラインの `Error.stack` に URL・行・桁が出る。`reportError` は Window に `error` を送る。未捕捉の例外全般と `unhandledrejection` の自動通知には未対応。BiDi への通知は #166 |
+| 例外の報告(`error` イベント、`unhandledrejection`、スタックトレース) | 🟡 | 外部・インラインの `Error.stack` に URL・行・桁が出る。スクリプト要素・イベントリスナー・タイマーが投げた例外と `reportError` は、Window に `error` を送る。`unhandledrejection` は #208。BiDi への通知は #166 |
 | `console` | 🟡 | 標準エラーに出す。BiDi の `log.entryAdded` は「13. BiDi」 |
-| Web Workers(`Worker`、`SharedWorker`) | ❓ | #140。同じスレッドの別レルムで動かす案。対象外にする案もある |
+| Web Workers(`Worker`、`SharedWorker`) | 🟡 | `Worker`(専用ワーカー)は、同じエンジンスレッドの別 realm で動く(並列ではない)。#140 ❓ の仮決めで、確定は人間の判断。`importScripts`、転送、module ワーカーは #207。`SharedWorker` は作らない |
 | WebAssembly | ❓ | #141。JavaScriptCore が持っていればそのまま使える。OS ごとの差を確かめる |
 | `eval`、`new Function`、`Intl`、最新の ECMAScript | ✅ | JavaScriptCore に従う(OS のバージョンで差が出うる。#3 ❓) |
 

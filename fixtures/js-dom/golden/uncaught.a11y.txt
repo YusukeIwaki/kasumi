@@ -1,0 +1,17 @@
+RootWebArea "Uncaught exceptions" focused
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "before the throw: true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "event: [true,\"Uncaught RangeError: from a script element\",true,true,true,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "the next script runs: 1"
+    listitem level=1
+      ListMarker "• "
+      StaticText "event: [true,\"Uncaught TypeError: from a listener\",true,true,true,true]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "after the listener: 2"

@@ -1,0 +1,6 @@
+{
+  "description": "Worker: ページが専用ワーカーを作り、複製されたメッセージをやり取りする。ワーカーのグローバルスコープには window も document も無く、タイマー・fetch・XMLHttpRequest・MessageChannel が使える。ワーカーが投げた例外はページの Worker に error イベントとして届き、terminate() と close() のあとは何も届かない。/ はメッセージを受けるたびに結果を書き足すページで、/after.html は書き終えた状態(Chromium で / を開いて書き出したもの)。ゴールデンは後者だけで、tests/bidi/worker.test.ts が / の終わった状態を after のゴールデンと比べる。",
+  "pages": [
+    { "name": "after", "path": "/after.html", "a11y": "pass", "image": "pass", "snapshot": "pass" }
+  ]
+}

@@ -192,7 +192,7 @@
           if (direct.call(globalThis, event.message, event.filename, event.lineno, event.colno, event.error) === true) event.preventDefault();
         } else if (direct.call(globalThis, event) === false) event.preventDefault();
       } catch (error) {
-        console.error(error?.stack ? `${error}\n${error.stack}` : String(error));
+        reportError(error);
       }
       currentEvent = outer;
     }
@@ -212,7 +212,7 @@
         if (typeof listener.callback === "function") listener.callback.call(event.currentTarget, event);
         else listener.callback.handleEvent(event);
       } catch (error) {
-        console.error(error?.stack ? `${error}\n${error.stack}` : String(error));
+        reportError(error);
       }
       event[EVENT].passive = false;
       currentEvent = outer;
@@ -1818,6 +1818,137 @@
     };
   };
 
+  // HTML §10.2 Workers. A worker is another realm on the engine's thread
+  // (docs/engine.md, "Worker"), known here by a number. Messages cross as
+  // text, so a port or another transferable cannot be sent along.
+  let workers;
+  const makeWorkers = () => {
+    const live = new Map();
+    const fail = (message) => {
+      throw new TypeError(`Failed to execute 'postMessage' on 'Worker': ${message}`);
+    };
+    class Worker extends EventTarget {
+      #number;
+      constructor(url, options) {
+        if (!arguments.length) throw new TypeError("Failed to construct 'Worker': 1 argument required, but only 0 present.");
+        super();
+        let target;
+        try {
+          target = new URL(String(url), document.baseURI ?? locationObject.href);
+        } catch {
+          throw new DOMException(`Failed to construct 'Worker': '${url}' is not a valid URL.`, "SyntaxError");
+        }
+        // HTML §10.2.6.3: the script is of the same origin as the document.
+        if (target.origin !== locationObject.origin) throw new DOMException(`Failed to construct 'Worker': Script at '${target.href}' cannot be accessed from origin '${locationObject.origin}'.`, "SecurityError");
+        // A module worker is not told apart: its script runs as a classic one.
+        this.#number = call("workerCreate", target.href, String(options?.name ?? ""));
+        live.set(this.#number, this);
+      }
+      postMessage(message, options) {
+        if (!arguments.length) fail("1 argument required, but only 0 present.");
+        const transfer = Array.isArray(options) ? options : options?.transfer;
+        if (transfer?.length) throw new DOMException("Failed to execute 'postMessage' on 'Worker': Transferring is not supported.", "DataCloneError");
+        const text = serializeState(message) ?? "null";
+        if (live.has(this.#number)) call("workerPost", this.#number, text);
+      }
+      terminate() {
+        if (live.delete(this.#number)) call("workerEnd", this.#number);
+      }
+      get [Symbol.toStringTag]() {
+        return "Worker";
+      }
+    }
+    for (const type of ["message", "messageerror", "error"]) {
+      Object.defineProperty(Worker.prototype, `on${type}`, {
+        configurable: true,
+        enumerable: true,
+        get() {
+          return currentHandler(this, type);
+        },
+        set(value) {
+          handlerSlot(this, type, false).handler = typeof value === "function" ? value : null;
+        },
+      });
+    }
+    // What a worker says: a message, an exception nothing in it handled, or
+    // that its script could not be fetched.
+    const said = (number, kind, text) => {
+      const worker = live.get(number);
+      if (!worker) return;
+      let event;
+      if (kind === "message") {
+        event = new (interfaceOf("MessageEvent"))("message");
+        event.data = deserializeState(text);
+      } else if (kind === "error") {
+        event = new (interfaceOf("ErrorEvent"))("error", { ...JSON.parse(text), cancelable: true });
+      } else {
+        live.delete(number);
+        event = new Event("error");
+      }
+      event.isTrusted = true;
+      // HTML §10.2.5: unless the page handles it, the exception is reported here too.
+      if (worker.dispatchEvent(event) && kind === "error") call("log", "error", event.message);
+    };
+    return { Worker, said };
+  };
+
+  // The global scope of a dedicated worker (HTML §10.2.1): this realm minus
+  // what belongs to a window, plus what a worker has for its owner.
+  const becomeWorker = (name) => {
+    inWorker = true;
+    // The interfaces and objects of documents and windows.
+    const ofWindows = /^(HTML\w*|SVG\w*|Node|NodeList|NodeFilter|NodeIterator|TreeWalker|Element|Document|DocumentFragment|DocumentType|DOMImplementation|XMLDocument|Text|Comment|CDATASection|ProcessingInstruction|CharacterData|Attr|NamedNodeMap|DOMTokenList|DOMStringMap|Window|History|Location|Storage|Range|StaticRange|Selection|Image|Option|Audio|MutationObserver|MutationRecord|ResizeObserver\w*|IntersectionObserver\w*|CanvasRenderingContext2D|CanvasGradient|CanvasPattern|Path2D|TextMetrics|UIEvent|MouseEvent|PointerEvent|KeyboardEvent|FocusEvent|InputEvent|WheelEvent|CompositionEvent|SubmitEvent|PopStateEvent|HashChangeEvent|PageTransitionEvent|StorageEvent|ClipboardEvent|DragEvent|TouchEvent|CSS\w*|StyleSheet|MediaQueryList\w*|Screen|ShadowRoot|CustomElementRegistry|DataTransfer\w*|window|document|parent|top|frames|frameElement|opener|history|localStorage|sessionStorage|screen|customElements|visualViewport|alert|confirm|prompt|print|open|focus|blur|getComputedStyle|getSelection|matchMedia|scroll|scrollTo|scrollBy|scrollX|scrollY|pageXOffset|pageYOffset|innerWidth|innerHeight|outerWidth|outerHeight|devicePixelRatio|requestAnimationFrame|cancelAnimationFrame|requestIdleCallback|cancelIdleCallback|event|length|closed|status|on(?!message|messageerror|error|unhandledrejection|rejectionhandled|online|offline|languagechange)\w+)$/;
+    for (const key of Object.getOwnPropertyNames(globalThis)) if (ofWindows.test(key)) delete globalThis[key];
+    class WorkerGlobalScope extends EventTarget {
+      constructor() {
+        throw new TypeError("Illegal constructor");
+      }
+    }
+    class DedicatedWorkerGlobalScope extends WorkerGlobalScope {}
+    // The prototype of the global object cannot be replaced, so the scopes
+    // (and what they extend) recognise it.
+    const scopes = [EventTarget, WorkerGlobalScope, DedicatedWorkerGlobalScope];
+    Object.defineProperty(EventTarget, Symbol.hasInstance, {
+      // Inherited by every interface that extends EventTarget.
+      value(value) {
+        return (value === globalThis && scopes.includes(this)) || Function.prototype[Symbol.hasInstance].call(this, value);
+      },
+    });
+    class WorkerNavigator {
+      get [Symbol.toStringTag]() {
+        return "WorkerNavigator";
+      }
+    }
+    const scopeNavigator = new WorkerNavigator();
+    for (const key of ["userAgent", "appCodeName", "appName", "appVersion", "platform", "product", "language", "languages", "onLine", "hardwareConcurrency", "userAgentData"]) {
+      if (key in navigator) Object.defineProperty(scopeNavigator, key, { enumerable: true, get: () => navigator[key] });
+    }
+    const handlers = {};
+    for (const type of ["message", "messageerror", "error", "unhandledrejection", "rejectionhandled", "online", "offline", "languagechange"]) handlers[`on${type}`] = globalThis[`on${type}`] ?? null;
+    Object.assign(globalThis, handlers, {
+      WorkerGlobalScope,
+      DedicatedWorkerGlobalScope,
+      WorkerNavigator,
+      navigator: scopeNavigator,
+      name,
+      postMessage(message, options) {
+        if (!arguments.length) throw new TypeError("Failed to execute 'postMessage' on 'DedicatedWorkerGlobalScope': 1 argument required, but only 0 present.");
+        const transfer = Array.isArray(options) ? options : options?.transfer;
+        if (transfer?.length) throw new DOMException("Failed to execute 'postMessage' on 'DedicatedWorkerGlobalScope': Transferring is not supported.", "DataCloneError");
+        call("workerSay", true, serializeState(message) ?? "null");
+      },
+      close() {
+        call("workerClose");
+      },
+      // HTML §10.3.1: scripts are fetched and run before this returns, which
+      // the engine's thread cannot wait for (docs/engine.md, "Worker").
+      importScripts(...urls) {
+        if (urls.length) throw new DOMException(`Failed to execute 'importScripts' on 'WorkerGlobalScope': The script at '${urls[0]}' failed to load.`, "NetworkError");
+      },
+    });
+    Object.defineProperty(globalThis, Symbol.toStringTag, { configurable: true, value: "DedicatedWorkerGlobalScope" });
+  };
+
   // HTML §9.4 Channel messaging. Ports share a realm here. Each delivery
   // gets its own event loop turn so promises can run between messages.
   let messaging;
@@ -2099,6 +2230,8 @@
       case "MessagePort":
       case "MessageEvent":
         return (messaging ??= makeMessaging())[name];
+      case "Worker":
+        return (workers ??= makeWorkers()).Worker;
       case "DOMTokenList":
         return makeTokenList();
       case "HTMLAreaElement":
@@ -2381,6 +2514,7 @@
     "MessageChannel",
     "MessagePort",
     "MessageEvent",
+    "Worker",
     "DOMTokenList",
     "HTMLAreaElement",
     "HTMLAnchorElement",
@@ -3124,6 +3258,8 @@
 
   // HTML §8.1.4: reporting an exception fires a cancelable error event.
   let reporting = false;
+  // Whether this realm is the global scope of a worker (`becomeWorker`).
+  let inWorker = false;
   function reportError(error) {
     if (!arguments.length) throw new TypeError("Expected an error");
     let message = "Uncaught";
@@ -3142,6 +3278,9 @@
         const event = new (interfaceOf("ErrorEvent"))("error", init);
         event.isTrusted = true;
         if (!windowTarget.dispatchEvent(event)) return;
+        // HTML §10.2.5: what nothing in a worker handles is reported at the
+        // Worker object of its owner.
+        if (inWorker) return call("workerSay", false, JSON.stringify({ message, filename: init.filename, lineno: init.lineno, colno: init.colno }));
       } finally {
         reporting = false;
       }
@@ -3150,11 +3289,12 @@
   }
   Object.assign(globalThis, { structuredClone, reportError });
 
-  // What pushState stores has to outlive the document, so it is kept as
-  // text: JSON, with ["tag", ...] for what JSON cannot say. Functions, symbols
-  // and nodes cannot be stored, as the structured clone algorithm has it; a
-  // cycle cannot either, and objects of other classes (RegExp, typed arrays,
-  // errors) come back as plain objects, which is less than it does.
+  // What pushState stores has to outlive the document, and what is posted
+  // to a worker has to reach another realm, so both are kept as text: JSON,
+  // with ["tag", ...] for what JSON cannot say. Functions, symbols and nodes
+  // cannot be stored, as the structured clone algorithm has it; a cycle
+  // cannot either, and objects of classes other than the ones below come
+  // back as plain objects, which is less than it does.
   const serializeState = (state) => {
     if (state === null) return null;
     const open = new Set();
@@ -3181,6 +3321,12 @@
       open.add(value);
       let encoded;
       if (value instanceof Date) encoded = ["d", value.getTime()];
+      else if (value instanceof RegExp) encoded = ["r", [value.source, value.flags]];
+      else if (value instanceof ArrayBuffer) encoded = ["B", Array.from(new Uint8Array(value))];
+      else if (ArrayBuffer.isView(value)) {
+        const bytes = new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+        encoded = ["v", [value.constructor.name, Array.from(bytes)]];
+      } else if (value instanceof Error) encoded = ["e", [value.name, value.message, value.stack]];
       else if (Array.isArray(value)) encoded = ["a", Array.from(value, encode)];
       else if (value instanceof Map) encoded = ["m", [...value].map(([key, item]) => [encode(key), encode(item)])];
       else if (value instanceof Set) encoded = ["s", [...value].map(encode)];
@@ -3204,6 +3350,21 @@
           return BigInt(content);
         case "d":
           return new Date(content);
+        case "r":
+          return new RegExp(content[0], content[1]);
+        case "B":
+          return new Uint8Array(content).buffer;
+        case "v": {
+          const View = { Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array, Int32Array, Uint32Array, Float32Array, Float64Array, BigInt64Array, BigUint64Array, DataView }[content[0]] ?? Uint8Array;
+          const { buffer } = new Uint8Array(content[1]);
+          return View === DataView ? new DataView(buffer) : new View(buffer);
+        }
+        case "e": {
+          const Type = { EvalError, RangeError, ReferenceError, SyntaxError, TypeError, URIError }[content[0]] ?? Error;
+          const error = new Type(content[1]);
+          if (content[2] !== undefined) error.stack = content[2];
+          return error;
+        }
         case "a":
           return content.map(decode);
         case "m":
@@ -6546,7 +6707,7 @@
         try {
           (0, eval)(script.textContent);
         } catch (error) {
-          console.error(error?.stack ? `${error}\n${error.stack}` : String(error));
+          reportError(error);
         }
         internals.currentScript = outer;
       }
@@ -6600,7 +6761,7 @@
           if (typeof timer.callback === "function") timer.callback(...timer.args);
           else (0, eval)(String(timer.callback));
         } catch (error) {
-          console.error(error?.stack ? `${error}\n${error.stack}` : String(error));
+          reportError(error);
         }
         break;
       }
@@ -6617,6 +6778,22 @@
     },
     fire(target, type, bubbles) {
       (target === "window" ? windowTarget : document).dispatchEvent(new Event(type, { bubbles }));
+    },
+    // What a script element's code threw, or the script of a worker.
+    uncaught(error) {
+      reportError(error);
+    },
+    becomeWorker,
+    // In a worker: a message from its owner.
+    workerMessage(text) {
+      const event = new (interfaceOf("MessageEvent"))("message");
+      event.data = deserializeState(text);
+      event.isTrusted = true;
+      windowTarget.dispatchEvent(event);
+    },
+    // A worker of this realm has said something (see `makeWorkers`).
+    workerSaid(number, kind, text) {
+      workers?.said(number, kind, text);
     },
     // The document is shown for another entry of the history now: after a
     // navigation to a fragment, or going back or forward within the

@@ -1,0 +1,6 @@
+- list [ref=e2]:
+  - listitem [ref=e3]: "before the throw: true"
+  - listitem [ref=e4]: "event: [true,\"Uncaught RangeError: from a script element\",true,true,true,true]"
+  - listitem [ref=e5]: "the next script runs: 1"
+  - listitem [ref=e6]: "event: [true,\"Uncaught TypeError: from a listener\",true,true,true,true]"
+  - listitem [ref=e7]: "after the listener: 2"
