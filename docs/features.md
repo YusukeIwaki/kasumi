@@ -68,11 +68,11 @@ kasumi は、AI エージェントが大量のページを同時に読んで操�
 | 段 | ねらい | issue |
 | --- | --- | --- |
 | 1. 開ける | 普通のサイトが、壊れずに最後まで読み込まれる。ここが無いと何も始まらない | #20(ES modules)、#22、#28、#129(Shadow DOM)、#190、#206、#148、#124、#50、#101 ❓、#102 ❓、#123 ❓、#140 ❓、#141 ❓、#147 ❓ |
-| 2. 読める | エージェントが、少ないトークンで正しくページを読める | #191・#192・#193・#194(スナップショットの残り)、#196、#177(落ち着くまで待つ)、#53、#180 ❓(本文の取り出し)、#85 ❓、#86、#54、#109 |
+| 2. 読める | エージェントが、少ないトークンで正しくページを読める | #191・#192・#193・#194(スナップショットの残り)、#196、#177(落ち着くまで待つ)、#53、#180 ❓(本文の取り出し)、#85 ❓、#86、#54 |
 | 3. 操作できる | エージェントが、利用者と同じことを ref でできる | #176(ref で操作)、#149(`select`)、#144(`dialog` など)、#132 ❓(トランジションの完了)、#145、#150、#154、#159、#160、#67、#136、#212(`contenteditable` の残り)、#153 ❓、#170、#171、#172、#189、#215、#40、#41 |
 | 4. 多数を、状態を持って | 300 コンテキストを別々のログインで、止まらずに動かす | #157(ユーザーコンテキスト)、#169、#125(HTTP キャッシュ)、#52、#69、#35、#126、#31、#32 |
 | 5. つなぐ | BiDi 以外の入口と、組み込み | #178(MCP)、#181 ❓(WebMCP)、#33、#3 ❓、#168 ❓ |
-| 6. 見た目 | スクリーンショットを撮られたときの絵を Chromium に近づける。スナップショットには現れないので後回し | #179 ❓(見られるまで読み込まない)、#15(画像)、#137、#138、#133 ❓、#131、#130、#135、#108、#173、#182、#65 ❓、#97、#64、#161 ❓ |
+| 6. 見た目 | スクリーンショットを撮られたときの絵を Chromium に近づける。スナップショットには現れないので後回し | #179 ❓(見られるまで読み込まない)、#15(画像)、#137、#138、#133 ❓、#131、#130、#135、#108、#173、#182、#97、#64、#161 ❓ |
 | 7. 既存のクライアント | Playwright や Puppeteer が BiDi でそのまま繋がる。エージェントとは別の入口を作るので急がない | #167、#163、#164、#165、#166、#162、#34、#39、#46 |
 
 段を決めた考え方:
@@ -192,7 +192,7 @@ kasumi が本当に作りたい部分。どの行もエンジンの機能とし�
 | PNG の出力、範囲の指定(ビューポート / 文書 / 矩形 / 要素) | ✅ | |
 | 画像(`img`、`background-image`) | ⬜ | #15。撮るときに取得する(#179 ❓) |
 | グラデーション | ⬜ | #137。代表色 1 色で塗る案 |
-| インラインの SVG | ❓ | #65 |
+| インラインの SVG | ⬜ | #15 と一緒に。大きさだけをレイアウトに反映し、中身は描かない |
 | iframe の中身 | ⬜ | #138。今は空白 |
 | Canvas 2D | 🟡 | 描かない。`getContext("2d")` は、呼び出しを受け取って捨てるコンテキストを返す(canvas に描くアプリを起動させるため)。状態は読み返せ、`measureText` はレイアウトと同じ字幅の近似で答える。読み出したピクセルは透明。`Path2D`、`ImageData` あり。スクリーンショットに絵は出ない。`toDataURL` / `toBlob`、`OffscreenCanvas`、WebGL は無い |
 | WebGL / WebGPU | ➖ | #46 は「オプションの外付け」の検討で、本体には入れない |
@@ -209,7 +209,7 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | CSS の表(`display: table` など)のロール(`LayoutTable` / `LayoutTableRow` / `LayoutTableCell`) | ✅ | |
 | フォーム部品のロール・名前・値・状態(`input` の各 type、`select`、`textarea`、検証) | ✅ | |
 | ARIA のロールと属性(`role`、`aria-*` の状態と関係、`aria-owns`) | ✅ | |
-| アクセシブルネームの計算(AccName) | 🟡 | `title` だけを持つ paragraph などに名前を付けてしまう(#209) |
+| アクセシブルネームの計算(AccName) | 🟡 | `title` だけを持つ paragraph に名前を付け、generic の名前は落としてしまう(#209) |
 | `display` / `visibility` / `hidden` / `aria-hidden` の反映 | ✅ | |
 | 生成内容、テキストの行と空白の扱い | ✅ | |
 | フォーカスの状態 | ✅ | `label` が包む見えない入力は #196 |
@@ -228,12 +228,12 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | クラシックスクリプト(インライン、外部、`defer`、`async`、スクリプトが挿入したもの) | ✅ | |
 | ES modules(`type="module"`、`import`、動的 `import()`、`modulepreload`) | ⬜ | #20。Vite の SPA(#22)と Next.js の App Router(#28)の前提 |
 | イベントループ(タスク、マイクロタスク、Promise) | 🟡 | 利用者の操作などから届くイベントで、リスナーの間にマイクロタスクが走らない(#190) |
-| タイマー(`setTimeout` / `setInterval` / `requestAnimationFrame`) | ✅ | 実時間。`requestAnimationFrame` は 1 秒に 1 回と、入力の直後。注目していない文書は 1 秒に 1 回に間引く(#69)。別の Window に掛けたタイマーの順が、混んでいるとまれに入れ替わる(#217) |
+| タイマー(`setTimeout` / `setInterval` / `requestAnimationFrame`) | ✅ | 実時間。`requestAnimationFrame` は 1 秒に 1 回と、入力の直後。注目していない文書は 1 秒に 1 回に間引く(`MessageChannel` のメッセージまで間引かれるのは不具合。#69)。別の Window に掛けたタイマーの順が、混んでいるとまれに入れ替わる(#217) |
 | `requestIdleCallback`、`MessageChannel`、`queueMicrotask`、`structuredClone`、`reportError` | ✅ | `MessageChannel` は同じ realm 内の非同期通信に対応。ポート自体の転送は未対応。`structuredClone` は一般的な JS の値と ArrayBuffer の転送に対応。空き時間の処理は `cancelIdleCallback` で取り消せる |
 | 例外の報告(`error` イベント、`unhandledrejection`、スタックトレース) | 🟡 | 外部・インラインの `Error.stack` に URL・行・桁が出る。スクリプト要素・イベントリスナー・タイマーが投げた例外と `reportError` は、Window に `error` を送る。`unhandledrejection` は #208。BiDi への通知は #166 |
 | `console` | 🟡 | 標準エラーに出す。BiDi の `log.entryAdded` は「13. BiDi」 |
 | Web Workers(`Worker`、`SharedWorker`) | 🟡 | `Worker`(専用ワーカー)は、同じエンジンスレッドの別 realm で動く(並列ではない)。#140 ❓ の仮決めで、確定は人間の判断。`importScripts`、転送、module ワーカーは #207。`SharedWorker` は作らない |
-| WebAssembly | ❓ | #141。JavaScriptCore が持っていればそのまま使える。OS ごとの差を確かめる |
+| WebAssembly | ❓ | #141。JavaScriptCore が持っていればそのまま見える。Linux では同期の API は動くが、`WebAssembly.instantiate` の Promise が解決しない。ほかの OS は確かめていない |
 | `eval`、`new Function`、`Intl`、最新の ECMAScript | ✅ | JavaScriptCore に従う(OS のバージョンで差が出うる。#3 ❓) |
 
 ## 8. DOM と Web API
@@ -300,7 +300,7 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | 機能 | 状態 | メモ |
 | --- | --- | --- |
 | リンク、`location` への代入、`location.replace` | ✅ | |
-| フォームの送信(GET / POST、3 つの符号化、`formaction` など) | 🟡 | ファイル、送信前の検証、`target` は無い |
+| フォームの送信(GET / POST、3 つの符号化、`formaction` など) | 🟡 | ファイル(#150)と `target`(#154)は無い |
 | セッション履歴(`pushState` / `replaceState`、`popstate`、`hashchange`、戻る・進む・再読み込み) | ✅ | 戻る・進むは取り直す(bfcache は持たない) |
 | フラグメントへの移動、`:target` | ✅ | 初回の表示・リンク・`location.hash` で対象へスクロール。戻る・進むときは履歴ごとの `history.scrollRestoration` に従う |
 | `target="_blank"`、`window.open` | ⬜ | #154。新しいコンテキストを作って `contextCreated` を送る |
@@ -328,7 +328,7 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | 親と子のスクリプトのやり取り(`contentWindow`、`postMessage`、`parent` / `top`) | 🟡 | 同じオリジンの iframe は `contentWindow` / `contentDocument`、子からの `parent` / `top` / `frameElement` で互いのオブジェクトに触れる。残り(#159): 別オリジンの窓(`postMessage` だけが見える形)、Window 間の `postMessage`、`frames[i]`、ナビゲーションをまたいで同じ `contentWindow` を保つこと |
 | 親の座標でのクリックを iframe の中に届ける、iframe の大きさでのレイアウト | 🟡 | タブに送ったキー入力は、iframe の中でフォーカスを持つ要素に届く(スクリプトから手が届く同一オリジンの iframe)。クリックと大きさは #138 |
 | iframe 要素の `load` イベント | ⬜ | #160 |
-| `iframe.sandbox`(トークンの読み書きと `supports`) | 🟡 | 属性は読み書きできる。制限そのもの(スクリプトの禁止など)は掛けない(#211) |
+| `iframe.sandbox`(トークンの読み書きと `supports`) | 🟡 | 属性は読み書きできる。制限そのもの(スクリプトの禁止など)は掛けない。掛けるかどうかは #161 ❓ |
 | `sandbox`、Permissions Policy、CSP | ❓ | #161。守る相手(人間の利用者)がいないので、持たない案 |
 
 ## 13. WebDriver BiDi
@@ -389,7 +389,7 @@ Playwright や Puppeteer など既存のクライアントからそのまま繋�
 | ポータルのトップからニュースの記事へ進んで画面を取る | 🟡 | #40 |
 | 天気予報のページで雨雲の動きを追う | 🟡 | #41 |
 | カンファレンスのプロポーザル一覧を読む | 🟡 | #54 |
-| Next.js(Pages Router)の記事サイトで検索して、記事を 2 つ読む | 🟡 | #109 |
+| Next.js(Pages Router)の記事サイトで検索して、記事を 2 つ読む | ✅ | `fixtures/next-pages-router`。実サイト(zenn.dev)でも、検索して記事を 2 つ読めることを確かめた |
 | React(Vite)の SPA を操作する | ⬜ | #22(#20 が前提) |
 | Next.js(App Router)のサイトを操作する | ⬜ | #28 |
 | ログインが要るサイトに入り、状態を保ったまま操作する | ⬜ | #169 |
