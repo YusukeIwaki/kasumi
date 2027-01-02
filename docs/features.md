@@ -247,12 +247,12 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | `window.focus()`、別の Window の文書のノードにまたがる `Range` | ✅ | 同一オリジンの iframe との間 |
 | `new Text()` などのコンストラクタ、`elementFromPoint`、切り離された文書の `isConnected` | ⬜ | #213 |
 | `a` / `area` の URL を分解するプロパティ(`protocol`、`host`、`hostname`、`port`、`pathname`、`search`、`hash`、`origin`、`username`、`password`)、`toString()` | ✅ | `href` が無い・解析できないときは空文字列(`protocol` は `":"`) |
-| `HTMLMediaElement` のスタブ(`play()` / `pause()` / `load()` / `canPlayType()` など。メディアは読み込まず、再生もしない) | ⬜ | #242。呼ぶページが例外で壊れないようにするためのもの |
+| `HTMLMediaElement` のスタブ(`HTMLVideoElement` / `HTMLAudioElement` / `new Audio()`、`play()` / `pause()` / `load()` / `canPlayType()`、状態と反映属性、空の `TimeRanges`、`textTracks` / `addTextTrack`。メディアは読み込まず、再生もしない) | ✅ | 呼ぶページが例外で壊れないようにするためのもの。何も読み込んでいない Chromium の要素と同じ値を返す。`play()` は解決し、`paused` は true のまま、イベントは発火せず、`canPlayType()` は常に空文字列([engine.md](engine.md) の「スクリプトと DOM」) |
 | `meta` 要素のプロパティ(`name`、`content`、`httpEquiv`)、`String(node)` がインターフェース名を返すこと | ✅ | |
 | 属性ノード(`Attr`、`getAttributeNode`、`setAttributeNode`、`removeAttributeNode`、`createAttribute`、`attributes` の `NamedNodeMap`) | ✅ | Google のエディタが `getAttributeNode("tabindex").specified` を読む |
 | 検索(`querySelector(All)`、`getElementBy*`、`closest`、`matches`) | ✅ | |
 | ライブなコレクション(`NodeList` / `HTMLCollection`) | ✅ | |
-| `classList`、`dataset`、`style`、反映属性、要素ごとのインターフェース | ✅ | 使われたときに作る。`new Image()` あり(画像は取得しない)。`document.implementation` が作る文書は、表示されない文書(スクリプトは走らず、何も読み込まない)。`adoptNode` / `importNode` あり |
+| `classList`、`dataset`、`style`、反映属性、要素ごとのインターフェース | 🟡 | URL を映す属性(`img.src` など)は、`about:blank` のように解決できない文書で読むと例外になる(#267)。使われたときに作る。`new Image()` あり(画像は取得しない)。`document.implementation` が作る文書は、表示されない文書(スクリプトは走らず、何も読み込まない)。`adoptNode` / `importNode` あり |
 | イベント(`addEventListener`、伝播、`CustomEvent`、`on*` 属性) | ✅ | キーボード・マウス・ポインタの `getModifierState` に対応。`passive` オプションあり(`window`・`document`・ルート要素・`body` の `wheel` / `touchstart` / `touchmove` は既定で passive)。スタイルシートの `link` は HTML、動的挿入、`href` / `rel` の変更で `load` / `error` を送る |
 | `MutationObserver` | ✅ | 読み込み中にパーサが追加したノードも通知する |
 | `IntersectionObserver`、`ResizeObserver` | ✅ | 監視している対象がある文書だけ、変わったときにレイアウトして調べる |

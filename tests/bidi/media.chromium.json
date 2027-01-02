@@ -1,0 +1,153 @@
+{
+  "chromium": "Chrome/159.0.8154.113/@d5259508ce2741a8a95a777bc5322901f84ffbf2",
+  "cases": [
+    {
+      "expression": "[String(video()), String(audio()), String(new Audio())]",
+      "result": "[\"[object HTMLVideoElement]\",\"[object HTMLAudioElement]\",\"[object HTMLAudioElement]\"]"
+    },
+    {
+      "expression": "[video() instanceof HTMLVideoElement, video() instanceof HTMLMediaElement, video() instanceof HTMLElement, audio() instanceof HTMLAudioElement, audio() instanceof HTMLVideoElement]",
+      "result": "[true,true,true,true,false]"
+    },
+    {
+      "expression": "[Object.getPrototypeOf(HTMLVideoElement) === HTMLMediaElement, Object.getPrototypeOf(HTMLAudioElement) === HTMLMediaElement, Audio.prototype === HTMLAudioElement.prototype]",
+      "result": "[true,true,true]"
+    },
+    {
+      "expression": "[typeof HTMLMediaElement, typeof TimeRanges, typeof TextTrack, typeof TextTrackList, typeof TextTrackCueList]",
+      "result": "[\"function\",\"function\",\"function\",\"function\",\"function\"]"
+    },
+    {
+      "expression": "thrown(() => new HTMLVideoElement())",
+      "result": "\"TypeError\""
+    },
+    {
+      "expression": "thrown(() => new TimeRanges())",
+      "result": "\"TypeError\""
+    },
+    {
+      "expression": "thrown(() => Audio())",
+      "result": "\"TypeError\""
+    },
+    {
+      "expression": "[Audio.name, Audio.length, new Audio().outerHTML, new Audio(\"a.mp3\").outerHTML]",
+      "result": "[\"Audio\",0,\"<audio preload=\\\"auto\\\"></audio>\",\"<audio preload=\\\"auto\\\" src=\\\"a.mp3\\\"></audio>\"]"
+    },
+    {
+      "expression": "[\"NETWORK_EMPTY\", \"NETWORK_IDLE\", \"NETWORK_LOADING\", \"NETWORK_NO_SOURCE\", \"HAVE_NOTHING\", \"HAVE_METADATA\", \"HAVE_CURRENT_DATA\", \"HAVE_FUTURE_DATA\", \"HAVE_ENOUGH_DATA\"].map((name) => [HTMLMediaElement[name], video()[name]])",
+      "result": "[[0,0],[1,1],[2,2],[3,3],[0,0],[1,1],[2,2],[3,3],[4,4]]"
+    },
+    {
+      "expression": "read(video(), [\"paused\", \"ended\", \"seeking\", \"readyState\", \"networkState\", \"currentTime\", \"duration\", \"error\", \"currentSrc\", \"srcObject\"])",
+      "result": "[true,false,false,0,0,0,\"NaN\",null,\"\",null]"
+    },
+    {
+      "expression": "read(audio(), [\"paused\", \"ended\", \"seeking\", \"readyState\", \"networkState\", \"currentTime\", \"duration\", \"error\", \"currentSrc\", \"srcObject\"])",
+      "result": "[true,false,false,0,0,0,\"NaN\",null,\"\",null]"
+    },
+    {
+      "expression": "read(video(), [\"volume\", \"muted\", \"defaultMuted\", \"playbackRate\", \"defaultPlaybackRate\", \"preservesPitch\"])",
+      "result": "[1,false,false,1,1,true]"
+    },
+    {
+      "expression": "read(video(), [\"src\", \"autoplay\", \"loop\", \"controls\", \"preload\", \"crossOrigin\", \"disableRemotePlayback\"])",
+      "result": "[\"\",false,false,false,\"metadata\",null,false]"
+    },
+    {
+      "expression": "read(video(), [\"poster\", \"playsInline\", \"width\", \"height\", \"videoWidth\", \"videoHeight\"])",
+      "result": "[\"\",false,0,0,0,0]"
+    },
+    {
+      "expression": "[\"buffered\", \"played\", \"seekable\"].map((name) => { const ranges = video()[name]; return [String(ranges), ranges.length, thrown(() => ranges.start(0)), thrown(() => ranges.end(0))]; })",
+      "result": "[[\"[object TimeRanges]\",0,\"IndexSizeError\",\"IndexSizeError\"],[\"[object TimeRanges]\",0,\"IndexSizeError\",\"IndexSizeError\"],[\"[object TimeRanges]\",0,\"IndexSizeError\",\"IndexSizeError\"]]"
+    },
+    {
+      "expression": "[video().pause(), video().load()]",
+      "result": "[\"undefined\",\"undefined\"]"
+    },
+    {
+      "expression": "[video().canPlayType(\"video/x-unknown\"), video().canPlayType(\"\"), audio().canPlayType(\"text/plain\")]",
+      "result": "[\"\",\"\",\"\"]"
+    },
+    {
+      "expression": "video().play() instanceof Promise",
+      "result": "true"
+    },
+    {
+      "expression": "(() => { const v = video(); v.currentTime = 5; v.volume = 0.25; v.muted = true; v.playbackRate = 2; v.defaultPlaybackRate = 0.5; v.preservesPitch = false; return read(v, [\"currentTime\", ...[\"volume\", \"muted\", \"defaultMuted\", \"playbackRate\", \"defaultPlaybackRate\", \"preservesPitch\"]]); })()",
+      "result": "[5,0.25,true,false,2,0.5,false]"
+    },
+    {
+      "expression": "[thrown(() => { video().volume = 2; }), thrown(() => { video().volume = -0.1; }), thrown(() => { video().volume = NaN; }), thrown(() => { video().currentTime = Infinity; }), thrown(() => { video().playbackRate = \"fast\"; })]",
+      "result": "[\"IndexSizeError\",\"IndexSizeError\",\"TypeError\",\"TypeError\",\"TypeError\"]"
+    },
+    {
+      "expression": "(() => { const v = video(); v.muted = true; return [v.muted, v.defaultMuted, v.hasAttribute(\"muted\")]; })()",
+      "result": "[true,false,false]"
+    },
+    {
+      "expression": "(() => { const v = from(\"<video muted></video>\"); return [v.muted, v.defaultMuted]; })()",
+      "result": "[true,true]"
+    },
+    {
+      "expression": "(() => { const v = video(); v.defaultMuted = true; return [v.defaultMuted, v.outerHTML]; })()",
+      "result": "[true,\"<video muted=\\\"\\\"></video>\"]"
+    },
+    {
+      "expression": "read(from('<video src=\"http://media.test/a.mp4\" autoplay loop controls preload=\"none\" crossorigin poster=\"http://media.test/p.png\" playsinline width=\"320\" height=\"180\"></video>'), [...[\"src\", \"autoplay\", \"loop\", \"controls\", \"preload\", \"crossOrigin\", \"disableRemotePlayback\"], ...[\"poster\", \"playsInline\", \"width\", \"height\", \"videoWidth\", \"videoHeight\"]])",
+      "result": "[\"http://media.test/a.mp4\",true,true,true,\"none\",\"anonymous\",false,\"http://media.test/p.png\",true,320,180,0,0]"
+    },
+    {
+      "expression": "(() => { const v = video(); v.autoplay = v.loop = v.controls = v.playsInline = true; v.width = 64; v.height = 48; v.preload = \"auto\"; v.crossOrigin = \"use-credentials\"; return v.outerHTML; })()",
+      "result": "\"<video playsinline=\\\"\\\" controls=\\\"\\\" loop=\\\"\\\" autoplay=\\\"\\\" width=\\\"64\\\" height=\\\"48\\\" preload=\\\"auto\\\" crossorigin=\\\"use-credentials\\\"></video>\""
+    },
+    {
+      "expression": "[\"none\", \"metadata\", \"auto\", \"AUTO\", \"\", \"bogus\"].map((value) => { const v = video(); v.preload = value; return v.preload; })",
+      "result": "[\"none\",\"metadata\",\"auto\",\"auto\",\"auto\",\"metadata\"]"
+    },
+    {
+      "expression": "[null, \"\", \"anonymous\", \"use-credentials\", \"bogus\"].map((value) => { const v = video(); v.crossOrigin = value; return [v.crossOrigin, v.getAttribute(\"crossorigin\")]; })",
+      "result": "[[null,null],[\"anonymous\",\"\"],[\"anonymous\",\"anonymous\"],[\"use-credentials\",\"use-credentials\"],[\"anonymous\",\"bogus\"]]"
+    },
+    {
+      "expression": "(() => { const v = from('<video controlslist=\"nodownload nofullscreen\"></video>'); v.controlsList.add(\"noremoteplayback\"); return [String(v.controlsList), v.controlsList.length, v.getAttribute(\"controlslist\")]; })()",
+      "result": "[\"nodownload nofullscreen noremoteplayback\",3,\"nodownload nofullscreen noremoteplayback\"]"
+    },
+    {
+      "expression": "(() => { const v = video(); v.srcObject = null; return v.srcObject; })()",
+      "result": "null"
+    },
+    {
+      "expression": "(() => { const v = video(); return [String(v.textTracks), v.textTracks.length, v.textTracks === v.textTracks, v.textTracks.getTrackById(\"x\")]; })()",
+      "result": "[\"[object TextTrackList]\",0,true,null]"
+    },
+    {
+      "expression": "(() => { const v = video(); const t = v.addTextTrack(\"subtitles\", \"English\", \"en\"); return [String(t), t.kind, t.label, t.language, t.id, t.mode, String(t.cues), t.cues.length, String(t.activeCues), t.activeCues.length, v.textTracks.length, v.textTracks[0] === t, [...v.textTracks].length]; })()",
+      "result": "[\"[object TextTrack]\",\"subtitles\",\"English\",\"en\",\"\",\"hidden\",\"[object TextTrackCueList]\",0,\"[object TextTrackCueList]\",0,1,true,1]"
+    },
+    {
+      "expression": "(() => { const t = video().addTextTrack(\"captions\"); return [t.label, t.language]; })()",
+      "result": "[\"\",\"\"]"
+    },
+    {
+      "expression": "(() => { const t = video().addTextTrack(\"metadata\"); const modes = [t.mode]; for (const mode of [\"showing\", \"bogus\", \"disabled\"]) { t.mode = mode; modes.push(t.mode); } return [modes, t.cues, t.activeCues]; })()",
+      "result": "[[\"hidden\",\"showing\",\"showing\",\"disabled\"],null,null]"
+    },
+    {
+      "expression": "thrown(() => video().addTextTrack(\"bogus\"))",
+      "result": "\"TypeError\""
+    },
+    {
+      "expression": "(() => { const t = video().addTextTrack(\"metadata\"); let called = 0; t.addEventListener(\"cuechange\", () => called++); t.dispatchEvent(new Event(\"cuechange\")); return called; })()",
+      "result": "1"
+    },
+    {
+      "expression": "(() => { document.body.innerHTML = '<video id=\"v\"><source src=\"/a.mp4\">fallback</video><audio id=\"a\" controls></audio>'; const v = document.getElementById(\"v\"); const a = document.querySelector(\"audio\"); return [String(v), String(a), v.children.length, v.textContent, a.controls, v.paused]; })()",
+      "result": "[\"[object HTMLVideoElement]\",\"[object HTMLAudioElement]\",1,\"fallback\",true,true]"
+    },
+    {
+      "expression": "(() => { const v = video(); let clicked = 0; v.addEventListener(\"click\", () => clicked++); v.click(); v.className = \"player\"; v.dataset.state = \"idle\"; return [clicked, v.outerHTML]; })()",
+      "result": "[1,\"<video class=\\\"player\\\" data-state=\\\"idle\\\"></video>\"]"
+    }
+  ]
+}

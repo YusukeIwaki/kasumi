@@ -118,6 +118,7 @@ Engine (ブラウザ)
   | ユーザーの操作(フォーカス、クリックの既定動作、ポインタとキーボード、テキストの編集、Tab の移動) | 最初の入力、`click()`、`focus()` / `blur()`、テキストの選択範囲の API |
   | フォームのコントロールのインターフェース(5 つ) | その要素のラッパーを最初に作ったとき、スクリプトが名前を読んだとき |
   | `dialog` の開閉(`HTMLDialogElement`、モーダルの積み重ね) | 同上、または `method="dialog"` のフォームが送信されたとき |
+  | メディア要素のスタブ(`HTMLMediaElement` / `HTMLVideoElement` / `HTMLAudioElement`、`Audio`、`TimeRanges`、`TextTrack` など) | 同上 |
   | 表のインターフェース(4 つ) | 同上 |
   | プロパティを持つ要素のインターフェース(`a`、`img` など 7 つ) | 同上 |
   | プロパティを持たない要素のインターフェース(`div` など 14 個) | 同上 |
@@ -327,6 +328,15 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
   - `toggle` と `close` はタスクで届く(タイマーと同じ待ち行列)。続けて開閉したときの `toggle` は 1 つにまとまり、`oldState` は最初の状態になる。**Chromium は `close` を次のフレームで、`toggle` をタスクで発火するので、2 つの順序は Chromium でも時機による。** kasumi は `toggle`、`close` の順(仕様の順)。
   - モーダルの `dialog` を文書から外すと、モーダルでなくなる(`open` 属性は残る)。木の変更の関数が呼ぶ `beforeRemoval` に、モーダルが開いている間だけ相乗りする。
   - Chromium と違う点: スクリプトが開いているモーダルの `open` 属性を外したら、外側を元に戻す(Chromium では未確認)。`cancel` を続けて取り消すことへの制限(close watcher)は無い。最前面の層、`:modal`、`closedby`、`commandfor` は未実装(#253)。
+- **メディア要素**(`video` / `audio`、HTML §4.8.8〜§4.8.11)は、プレリュードだけで持つスタブ(最初に使われたときに作る `makeMedia`)。メディアは取得せず、再生もしない(非ゴール)。目的は、`play()` などを呼ぶページのスクリプトが例外で止まらないこと。ホスト操作は足していない。
+  - 返す値は「何も読み込んでいない Chromium の要素」に合わせる(`tests/bidi/media.cases.ts` の式を Chromium で採った `media.chromium.json` と比べる): `paused` は true、`readyState` / `networkState` は 0、`duration` は NaN、`error` は null、`buffered` / `played` / `seekable` は空の `TimeRanges`、`videoWidth` / `videoHeight` は 0。`currentTime`、`volume`、`muted`、`playbackRate`、`defaultPlaybackRate`、`preservesPitch`、`srcObject` は、スクリプトが書いた値を要素ごとに覚えて返すだけ。`src`、`autoplay`、`loop`、`controls`、`preload`、`crossOrigin`、`poster`、`playsInline`、`width` / `height`、`controlsList` などは属性を映す。`addTextTrack()` が作った `TextTrack` は `textTracks` に並び、キューは足せるが有効にはならない。
+  - Chromium と違う点(`tests/bidi/media.test.ts` の後半が、Chromium の値をコメントに書いて確かめる):
+    - `play()` は常に解決する。Chromium は、ソースが無ければ Promise を保留のままにし、読み込めなければ `NotSupportedError` で拒否する。どちらも、`await video.play()` の先へ進めないか、捕まえられない拒否になる(#242 の判断)。
+    - `play()` のあとも `paused` は true のままで、イベントは 1 つも発火しない。Chromium はソースが無くても `play()` で `paused` を false にして `play` / `waiting` を、`pause()` で `pause` を、`load()` で `emptied` を、音量と速度の変更で `volumechange` / `ratechange` を発火する。何も再生していないのに「再生中」の表示へ切り替わるページを作らないため。
+    - `canPlayType()` は常に空文字列(Chromium は `video/mp4` に `"maybe"`)。再生できないので、ページが持つ代わりの表示に進ませる。
+    - `src` があっても `networkState` は 0、`error` は null のままで、`error` イベントも無い(Chromium は `networkState` がすぐ 3 になり、読み込みに失敗すると `error.code` が 4)。
+    - `muted` は、スクリプトが書くまで `muted` 属性に従う(Chromium は要素を作ったときの属性だけを見る)。`textTracks` に `track` 要素は現れない。`source` / `track` は専用のインターフェースを持たない。
+  - 無いもの: `fastSeek`、`captureStream`、`setSinkId`、`requestPictureInPicture`、`requestVideoFrameCallback`、`getVideoPlaybackQuality`、`MediaSource`、`MediaError` / `VTTCue` のグローバル。a11y ツリーでのロールとコントロールは #86。
 - **Window の名前付きアクセス**では、JavaScriptCore で空のクラスを使い、realm ごとにグローバルオブジェクト専用のプロトタイプを作る。そこにアクセサを置くので、同名のグローバル変数や Window 自身のプロパティが優先される。スクリプト実行前とパース終了時、名前に関わる DOM の変更時に、文書内の `id` と `embed` / `form` / `iframe` / `img` / `object` の `name` を同期する。参照時に文書順で検索し、複数あればライブな `HTMLCollection` を返す。`iframe` は子の Window を公開するまでは要素を返す(#159)。
 - `MessageChannel` は同じ realm の 2 つの `MessagePort` をつなぐ。`postMessage` は呼び出し時にデータを複製する。受信側が `start()` を呼ぶか `onmessage` を設定するまでメッセージを保留する。配送待ちの有無を `Window::message_pending` に記録し、タイマーの期限とは独立に配送する。マイクロタスクが間に入れるように、イベントループの 1 周で realm ごとに 1 件ずつ送る。転送できるのは ArrayBuffer で、ポート自体の転送には対応しない。
 - `requestIdleCallback` は最初の予約で Window ごとの待ち行列を作る。`runTimers` が期限の来たタイマーを処理した後、1 回に 1 件を呼び出す。空き時間の目安は次のタイマーまで、最長 50 ms。予約の期限を過ぎたものを優先し、その場合は `didTimeout` が真で残り時間は 0 になる。Chromium の描画スケジュールは再現しない。
