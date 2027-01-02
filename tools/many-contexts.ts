@@ -1,6 +1,6 @@
 // Measures memory and time with many browsing contexts open at once.
 //
-//   cargo build --release && bun tools/many-contexts.ts [count] [fixture]
+//   cargo build --release && bun tools/many-contexts.ts [count] [fixture] [path]
 //
 // The binary is KASUMI_BIN, or target/release/kasumi. On macOS, sign it first
 // (tools/sign-macos.sh): JavaScriptCore does not compile scripts otherwise.
@@ -12,6 +12,7 @@ import { serveFixture } from "../tests/support/server";
 
 const count = Number(process.argv[2] ?? 300);
 const fixture = process.argv[3] ?? "portal-news";
+const page = process.argv[4] ?? "/";
 const binary = process.env.KASUMI_BIN ?? "target/release/kasumi";
 const child = Bun.spawn([binary, "--port", "0"], {
   stdout: "pipe",
@@ -54,7 +55,7 @@ for (let i = 0; i < count; i++) {
 await report(`${count} empty contexts`, started);
 for (let round = 1; round <= 3; round++) {
   started = performance.now();
-  const path = round % 2 || fixture !== "portal-news" ? "/" : "/news/2";
+  const path = round % 2 || fixture !== "portal-news" ? page : "/news/2";
   for (const context of contexts) {
     await bidi.send("browsingContext.navigate", {
       context,
