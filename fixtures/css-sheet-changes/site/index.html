@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Style sheets that change one at a time</title>
+<link rel="stylesheet" href="/base.css">
+<link rel="stylesheet" href="/fixed.css">
+<style id="first">
+@layer theme { .layered { margin-left: 3px; } }
+.plain { margin-left: 1px; }
+</style>
+<style id="second">
+.plain { margin-left: 2px; }
+.second { margin-left: 2px; }
+</style>
+</head>
+<body>
+<h1>Style sheets that change one at a time</h1>
+<p class="plain">Plain</p>
+<p class="second">Second</p>
+<p class="layered">Layered</p>
+<p class="imported">Imported</p>
+<p class="fixed f500">Fixed</p>
+<p class="added">Added</p>
+<p class="grown">Grown</p>
+<p class="toggle">Toggle</p>
+<ul id="log"></ul>
+<script>
+// Scripts of a page run before its external sheets are in, in some engines.
+addEventListener("load", () => {
+function log(label, value) {
+  const item = document.createElement("li");
+  item.textContent = `${label}: ${typeof value === "string" ? value : JSON.stringify(value)}`;
+  document.getElementById("log").appendChild(item);
+}
+const computed = (name) => {
+  const style = getComputedStyle(document.querySelector("." + name));
+  return [style.marginLeft, style.paddingTop, style.display].join(" ");
+};
+const all = () => ["plain", "second", "layered", "imported", "fixed", "added", "grown", "toggle"].map(computed);
+// How many times to add a rule: /?rounds=80.
+const rounds = Number(new URLSearchParams(location.search).get("rounds") ?? 20);
+const first = document.getElementById("first");
+const second = document.getElementById("second");
+log("at first", all());
+
+// One more style element: the sheets before it stay as they are. Its layer
+// is named after those of the other sheets, so it wins over them.
+const added = document.createElement("style");
+added.textContent = ".added { margin-left: 11px; } @layer late { .layered { padding-top: 6px; } } @layer reset { .layered { margin-left: 12px; } }";
+document.head.appendChild(added);
+log("style added", all());
+
+// Rules at the end of a sheet in the middle, one at a time.
+const grown = [];
+for (let i = 0; i < rounds; i++) {
+  first.sheet.insertRule(`.grown { margin-left: ${i + 1}px; }`, first.sheet.cssRules.length);
+  grown.push(computed("grown"));
+}
+log("rules added", [first.sheet.cssRules.length === rounds + 2, grown[0], grown[rounds - 1] === `${rounds}px 0px block`, computed("plain")]);
+
+// A rule that comes and goes.
+const toggled = [];
+for (let i = 0; i < rounds; i++) {
+  second.sheet.insertRule(".toggle { display: none; }", second.sheet.cssRules.length);
+  toggled.push(computed("toggle"));
+  second.sheet.deleteRule(second.sheet.cssRules.length - 1);
+  toggled.push(computed("toggle"));
+}
+log("rule added and deleted", [toggled[0], toggled[1], toggled.every((value, i) => value === toggled[i % 2]), second.sheet.cssRules.length]);
+
+// One sheet is written anew.
+second.textContent = ".second { margin-left: 22px; }";
+log("style rewritten", [second.sheet.cssRules.length].concat(all()));
+
+// One sheet goes.
+added.remove();
+log("style removed", all());
+
+// Sheets that are there, and do not apply.
+first.sheet.disabled = true;
+log("disabled", all());
+first.sheet.disabled = false;
+log("enabled", all());
+second.media = "print";
+log("media print", all());
+second.media = "screen";
+log("media screen", all());
+});
+</script>
+</body>
+</html>
