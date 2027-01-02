@@ -20,7 +20,7 @@ export async function locateByRole(
 }
 
 /** Clicks the centre of a node with the mouse. */
-export async function click(bidi: BidiClient, context: string, node: Json): Promise<void> {
+export async function click(bidi: BidiClient, context: string, node: Json, signal?: AbortSignal): Promise<void> {
   const origin = { type: "element", element: { sharedId: node.sharedId } };
   await bidi.send("input.performActions", {
     context,
@@ -36,8 +36,8 @@ export async function click(bidi: BidiClient, context: string, node: Json): Prom
         ],
       },
     ],
-  });
-  await bidi.send("input.releaseActions", { context });
+  }, signal);
+  await bidi.send("input.releaseActions", { context }, signal);
 }
 
 /** Clicks a node that navigates, and resolves once the new document has loaded. */
@@ -45,11 +45,23 @@ export async function clickAndWaitForLoad(
   bidi: BidiClient,
   context: string,
   node: Json,
+  timeout = 5000,
 ): Promise<void> {
-  const loads = bidi.events.filter((event) => event.method === "browsingContext.load").length;
-  await click(bidi, context, node);
-  while (bidi.events.filter((event) => event.method === "browsingContext.load").length === loads) {
-    await Bun.sleep(10);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(new Error(`click in ${context} timed out`)), timeout);
+  // performActions has no navigation id. If the session also subscribed to
+  // navigationStarted, use the id it supplies to reject stale loads.
+  let navigation: string | undefined;
+  const loaded = bidi.waitForNextEvent(({ method, params }) => {
+    if (params.context !== context) return false;
+    if (method === "browsingContext.navigationStarted") navigation ??= params.navigation;
+    return method === "browsingContext.load" && (navigation == null || navigation === params.navigation);
+  }, controller.signal);
+  try {
+    await Promise.all([loaded, click(bidi, context, node, controller.signal)]);
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
   }
 }
 

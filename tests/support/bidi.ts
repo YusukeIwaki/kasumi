@@ -20,13 +20,17 @@ export interface BidiEvent {
 export class BidiClient {
   private nextId = 1;
   private pending = new Map<number, { resolve(result: Json): void; reject(error: Error): void }>();
-  private waiters: { method: string; resolve(event: BidiEvent): void }[] = [];
+  private waiters = new Set<{
+    matches(event: BidiEvent): boolean;
+    resolve(event: BidiEvent): void;
+    reject(error: Error): void;
+  }>();
   /** Every event received so far, oldest first. */
   readonly events: BidiEvent[] = [];
 
   onReceive?: (data: string) => void;
 
-  private constructor(private socket: WebSocket) {
+  constructor(private socket: WebSocket) {
     socket.addEventListener("message", (message) => {
       const data = String(message.data);
       this.onReceive?.(data);
@@ -35,6 +39,8 @@ export class BidiClient {
     socket.addEventListener("close", () => {
       for (const { reject } of this.pending.values()) reject(new Error("connection closed"));
       this.pending.clear();
+      for (const waiter of this.waiters) waiter.reject(new Error("connection closed"));
+      this.waiters.clear();
     });
   }
 
@@ -47,12 +53,19 @@ export class BidiClient {
   }
 
   /** Sends a command and resolves with its result, or rejects with a BidiError. */
-  send(method: string, params: Json = {}): Promise<Json> {
+  send(method: string, params: Json = {}, signal?: AbortSignal): Promise<Json> {
     const id = this.nextId++;
-    return new Promise((resolve, reject) => {
+    const abort = () => this.pending.get(id)?.reject(signal!.reason);
+    const result = new Promise<Json>((resolve, reject) => {
+      signal?.throwIfAborted();
       this.pending.set(id, { resolve, reject });
+      signal?.addEventListener("abort", abort);
       this.socket.send(JSON.stringify({ id, method, params }));
     });
+    return signal ? result.finally(() => {
+      this.pending.delete(id);
+      signal.removeEventListener("abort", abort);
+    }) : result;
   }
 
   /** Sends raw text and resolves with the next message that has no known id. */
@@ -68,7 +81,26 @@ export class BidiClient {
   waitForEvent(method: string): Promise<BidiEvent> {
     const seen = this.events.find((event) => event.method === method);
     if (seen) return Promise.resolve(seen);
-    return new Promise((resolve) => this.waiters.push({ method, resolve }));
+    return this.waitForNextEvent(event => event.method === method);
+  }
+
+  /** Observe only events delivered after registration. */
+  waitForNextEvent(matches: (event: BidiEvent) => boolean, signal?: AbortSignal): Promise<BidiEvent> {
+    return new Promise((resolve, reject) => {
+      signal?.throwIfAborted();
+      const remove = () => {
+        this.waiters.delete(waiter);
+        signal?.removeEventListener("abort", abort);
+      };
+      const abort = () => { remove(); reject(signal!.reason); };
+      const waiter = {
+        matches,
+        resolve(event: BidiEvent) { remove(); resolve(event); },
+        reject(error: Error) { remove(); reject(error); },
+      };
+      this.waiters.add(waiter);
+      signal?.addEventListener("abort", abort);
+    });
   }
 
   close(): void {
@@ -79,11 +111,9 @@ export class BidiClient {
     if (message.type === "event") {
       const event = { method: message.method, params: message.params };
       this.events.push(event);
-      this.waiters = this.waiters.filter((waiter) => {
-        if (waiter.method !== event.method) return true;
-        waiter.resolve(event);
-        return false;
-      });
+      for (const waiter of this.waiters) {
+        if (waiter.matches(event)) waiter.resolve(event);
+      }
       return;
     }
     const pending = this.pending.get(message.id);

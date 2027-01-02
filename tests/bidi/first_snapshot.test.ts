@@ -11,7 +11,7 @@ test("a pointer navigation reuses the first snapshot layout and computes a new o
     const { context } = await bidi.send("browsingContext.create", { type: "tab" });
     await bidi.send("session.subscribe", { events: ["browsingContext.load"] });
     await bidi.send("browsingContext.navigate", {
-      context, url: server.origin + "/forecast/list", wait: "complete",
+      context, url: server.origin + "/forecast/list?click", wait: "complete",
     });
     const take = async () => (await bidi.send("kasumi:agent.snapshot", { context })).snapshot as string;
     const list = await take();
@@ -27,6 +27,9 @@ test("a pointer navigation reuses the first snapshot layout and computes a new o
     expect(table.match(/- link /g)).toHaveLength(150);
     await bidi.send("browsingContext.close", { context });
     await app.waitForStderr(/^style drop /);
+    expect(app.stderrLines().filter(line => line.startsWith("style compute "))).toHaveLength(2);
+    expect(app.stderrLines()).toContainEqual(expect.stringMatching(/^style update .*changed=1 elements=2 /));
+    expect(app.stderrLines()).toContainEqual(expect.stringMatching(/^style update .*changed=0 elements=0 /));
     expect(app.stderrLines().filter(line => line.startsWith("style layout "))).toHaveLength(2);
   } finally {
     await app.close();

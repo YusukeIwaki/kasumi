@@ -102,6 +102,7 @@ enum Simple {
 pub(crate) struct Dependencies {
     focus: Focus,
     focus_visible: bool,
+    pub nonlocal: bool,
     hover: bool,
     active: bool,
 }
@@ -115,8 +116,11 @@ enum Focus {
 }
 
 impl Dependencies {
-    pub fn include(&mut self, selector: &Selector) {
-        for (_, compound) in &selector.compounds {
+    /// Whether this selector depends on input. Only a direct state test in
+    /// the subject compound can be checked on the two input paths alone.
+    pub fn include(&mut self, selector: &Selector) -> bool {
+        let mut depends = false;
+        for (index, (_, compound)) in selector.compounds.iter().enumerate() {
             for simple in compound {
                 match simple {
                     Simple::Hover => self.hover = true,
@@ -136,13 +140,20 @@ impl Dependencies {
                     }
                     Simple::Any(nested, _) | Simple::Has(nested) => {
                         for selector in nested {
-                            self.include(selector);
+                            if self.include(selector) {
+                                depends = true;
+                                self.nonlocal = true;
+                            }
                         }
+                        continue;
                     }
-                    _ => {}
+                    _ => continue,
                 }
+                depends = true;
+                self.nonlocal |= index + 1 != selector.compounds.len();
             }
         }
+        depends
     }
 
     pub fn key(&self, document: &Document, mut state: State) -> State {

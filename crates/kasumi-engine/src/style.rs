@@ -518,7 +518,15 @@ pub(crate) struct AuthorStyles {
     pub layers: Layers,
     /// Made when the styles are first computed: the rules are all in by then.
     index: OnceCell<Index>,
-    dependencies: OnceCell<css::Dependencies>,
+    dependencies: OnceCell<InputRules>,
+}
+
+#[derive(Default)]
+struct InputRules {
+    dependencies: css::Dependencies,
+    /// Indices into the author sheet, not copies of its selectors.
+    selectors: Vec<(usize, usize)>,
+    containers: bool,
 }
 
 /// The computed style of every element, indexed by [`NodeId::index`], and
@@ -769,21 +777,109 @@ impl AuthorStyles {
         if trace_mode() == "full-state" {
             return State { keyboard: state.keyboard && state.focused.is_some(), ..state };
         }
-        let dependencies = self.dependencies.get_or_init(|| {
-            let mut dependencies = css::Dependencies::default();
-            for rule in user_agent_rules().0.iter().chain(&self.rules) {
-                for selector in &rule.selectors {
-                    dependencies.include(selector);
+        self.input_rules().dependencies.key(document, state)
+    }
+
+    fn input_rules(&self) -> &InputRules {
+        self.dependencies.get_or_init(|| {
+            let mut input = InputRules::default();
+            for selector in user_agent_rules().0.iter().flat_map(|r| &r.selectors) {
+                if input.dependencies.include(selector) {
+                    // The incremental check below indexes only author rules.
+                    input.dependencies.nonlocal = true;
                 }
             }
-            dependencies
-        });
-        dependencies.key(document, state)
+            for (i, rule) in self.rules.iter().enumerate() {
+                input.containers |= !rule.container.is_empty();
+                for (j, selector) in rule.selectors.iter().enumerate() {
+                    if input.dependencies.include(selector) {
+                        input.selectors.push((i, j));
+                    }
+                }
+            }
+            input
+        })
     }
 
     /// Whether any rule is in an `@container` rule.
     pub fn queries_containers(&self) -> bool {
-        self.rules.iter().any(|rule| !rule.container.is_empty())
+        self.input_rules().containers
+    }
+
+    /// If the changed matches only set color, recascade their subtrees in
+    /// tree order. A different property can affect boxes, counters or even
+    /// other elements through container queries, so take the full path.
+    pub fn update_colors(
+        &self,
+        document: &Document,
+        old: State,
+        new: State,
+        styles: &mut Styles,
+    ) -> bool {
+        let started = trace().then(std::time::Instant::now);
+        let input = self.input_rules();
+        if input.dependencies.nonlocal
+            || input.containers
+            || old.target != new.target
+            || trace_mode() == "full-state"
+        {
+            return false;
+        }
+        let mut candidates = Vec::new();
+        for (before, after, changed) in [
+            (old.hovered, new.hovered, old.hovered != new.hovered),
+            (old.active, new.active, old.active != new.active),
+            (old.focused, new.focused, old.focused != new.focused || old.keyboard != new.keyboard),
+        ] {
+            if changed {
+                for node in [before, after].into_iter().flatten() {
+                    let mut current = Some(node);
+                    while let Some(id) = current {
+                        if candidates.contains(&id) {
+                            break;
+                        }
+                        candidates.push(id);
+                        current = document.parent_element(id);
+                    }
+                }
+            }
+        }
+        let mut changed = 0;
+        let mut roots = Vec::new();
+        for node in candidates {
+            for &(i, j) in &input.selectors {
+                let rule = &self.rules[i];
+                let selector = &rule.selectors[j];
+                if selector.matches(document, old, node) == selector.matches(document, new, node) {
+                    continue;
+                }
+                if rule.declarations.iter().any(|d| d.name != "color") {
+                    return false;
+                }
+                changed += 1;
+                if !roots.iter().any(|&root| document.is_inclusive_ancestor(root, node)) {
+                    roots.retain(|&root| !document.is_inclusive_ancestor(node, root));
+                    roots.push(node);
+                }
+            }
+        }
+        let nodes: Vec<_> = roots
+            .into_iter()
+            .flat_map(|root| document.descendants(root))
+            .filter(|&id| document.element(id).is_some())
+            .collect();
+        let count = nodes.len();
+        if count > 0 && !compute_elements(document, self, new, None, styles, Some(nodes)) {
+            return false;
+        }
+        if let Some(start) = started {
+            eprintln!(
+                "style update revision={} changed={changed} elements={count} total_us={}",
+                document.revision(),
+                start.elapsed().as_micros()
+            );
+        }
+        true
     }
 }
 
@@ -795,6 +891,37 @@ pub(crate) fn compute(
     state: State,
     sizes: Option<&ContainerSizes>,
 ) -> Styles {
+    let mut styles = Styles {
+        containers: HashMap::new(),
+        grids: HashMap::new(),
+        elements: vec![None; document.len()],
+        custom: HashMap::new(),
+        generated: HashMap::new(),
+    };
+    compute_elements(document, author, state, sizes, &mut styles, None);
+    styles
+}
+
+// currentColor can affect whether a background or shadow produces a box.
+// A change in coverage requires a fresh layout even for a color rule.
+fn same_coverage(old: &Style, new: &Style) -> bool {
+    old.color.a == new.color.a
+        && old.background.a == new.background.a
+        && old.shadow.map(|s| s.color.a) == new.shadow.map(|s| s.color.a)
+}
+
+/// A subset is only supplied when the changed rules set color alone.
+/// Custom properties, grids and generated text then remain valid.
+/// On false the caller must discard the partial result and compute afresh.
+fn compute_elements(
+    document: &Document,
+    author: &AuthorStyles,
+    state: State,
+    sizes: Option<&ContainerSizes>,
+    styles: &mut Styles,
+    subset: Option<Vec<NodeId>>,
+) -> bool {
+    let partial = subset.is_some();
     let started = trace().then(std::time::Instant::now);
     let mut counts = Counts { unfiltered: trace_mode() == "unfiltered", ..Counts::default() };
     let (mut elements, mut tested, mut matched_count) = (0usize, 0usize, 0usize);
@@ -805,36 +932,43 @@ pub(crate) fn compute(
     let author_index = author.index.get_or_init(|| Index::new(&author.rules));
     let index_us = indexing.map_or(0, |start| start.elapsed().as_micros());
     // What the ancestors of each element are, by `NodeId::index`.
-    let mut above: Vec<Features> = vec![Features::default(); document.len()];
+    let mut above: Vec<Features> =
+        vec![Features::default(); if partial { 0 } else { document.len() }];
     let ranks = author.layers.ranks();
     // Unlayered rules are in a layer after all others (CSS Cascade 5 §6.4.3),
     // and for important declarations the order of the layers is reversed.
     const UNLAYERED: u32 = u32::MAX / 2;
-    let mut styles = Styles {
-        containers: HashMap::new(),
-        grids: HashMap::new(),
-        elements: vec![None; document.len()],
-        custom: HashMap::new(),
-        generated: HashMap::new(),
-    };
     let mut counters: HashMap<usize, Counters> = HashMap::new();
     let mut contents: Vec<Pending> = Vec::new();
     let mut quotes: HashMap<usize, Quotes> = HashMap::new();
     // Tree order guarantees that a parent is computed before its children.
-    for node in document.elements() {
+    for node in subset.unwrap_or_else(|| document.elements()) {
         let Some(element) = document.element(node) else {
             continue;
         };
         let mut matched: Vec<Matched> = Vec::new();
         let mut generated: [Vec<Matched>; 3] = Default::default();
-        let ancestors = match document.parent_element(node) {
-            Some(parent) => {
-                let parent_element = document.element(parent);
-                parent_element.map_or(above[parent.index()], |e| above[parent.index()].with(e))
+        let ancestors = if partial {
+            let mut parent = document.parent_element(node);
+            let mut features = Features::default();
+            while let Some(id) = parent {
+                if let Some(e) = document.element(id) {
+                    features = features.with(e);
+                }
+                parent = document.parent_element(id);
             }
-            None => Features::default(),
+            features
+        } else {
+            let ancestors = match document.parent_element(node) {
+                Some(parent) => {
+                    let parent_element = document.element(parent);
+                    parent_element.map_or(above[parent.index()], |e| above[parent.index()].with(e))
+                }
+                None => Features::default(),
+            };
+            above[node.index()] = ancestors;
+            ancestors
         };
-        above[node.index()] = ancestors;
         let sheets = [
             (user_agent, &user_agent_rules[..], Level::UserAgent, Level::UserAgentImportant),
             (author_index, &author.rules[..], Level::Author, Level::AuthorImportant),
@@ -907,7 +1041,9 @@ pub(crate) fn compute(
         // Stable order also breaks ties between declarations in the same rule.
         // Custom properties and the ordinary cascade use the same order.
         matched.sort_by_key(|(key, _)| *key);
-        let custom = {
+        let custom = if partial {
+            styles.custom.get(&node.index()).cloned()
+        } else {
             let inherited = parent.and_then(|parent| styles.custom.get(&parent.index()));
             custom_properties(&matched, inherited)
         };
@@ -915,92 +1051,98 @@ pub(crate) fn compute(
         for (index, declaration) in &substituted {
             matched[*index].1 = declaration;
         }
-        if let Some(custom) = &custom {
+        if !partial && let Some(custom) = &custom {
             styles.custom.insert(node.index(), Rc::clone(custom));
         }
 
         let inherited = parent.and_then(|parent| styles.get(parent)).unwrap_or(&Style::INITIAL);
         let style = cascade(&matched, inherited);
+        if partial && !styles.get(node).is_some_and(|old| same_coverage(old, &style)) {
+            return false;
+        }
         styles.elements[node.index()] = Some(style);
 
-        let mut container = Container { names: Vec::new(), both_axes: false };
-        let mut is_container = false;
-        for (_, declaration) in &matched {
-            let value = declaration.value.trim();
-            let kind = |kind: &str| match kind.trim().to_ascii_lowercase().as_str() {
-                "size" => Some((true, true)),
-                "inline-size" => Some((true, false)),
-                "normal" => Some((false, false)),
-                _ => None,
-            };
-            let names = |names: &str| -> Vec<String> {
-                names
-                    .split_ascii_whitespace()
-                    .filter(|name| *name != "none")
-                    .map(str::to_owned)
-                    .collect()
-            };
-            match declaration.name.as_str() {
-                "container-type" => {
-                    if let Some(kind) = kind(value) {
-                        (is_container, container.both_axes) = kind;
-                    }
-                }
-                "container-name" => container.names = names(value),
-                // The shorthand: `name / type`.
-                "container" => {
-                    let (name, type_) = value.split_once('/').unwrap_or((value, "normal"));
-                    container.names = names(name);
-                    (is_container, container.both_axes) = kind(type_).unwrap_or((false, false));
-                }
-                _ => {}
-            }
-        }
-        if is_container {
-            styles.containers.insert(node.index(), container);
-        }
-
-        if style.inner == Inner::Grid {
-            let mut grid = Grid {
-                columns: Vec::new(),
-                auto_repeat: false,
-                rows: Vec::new(),
-                auto_rows: Vec::new(),
-                auto_columns: Vec::new(),
-                flow_column: false,
-                dense: false,
-                names: [Vec::new(), Vec::new()],
-            };
-            let mut areas = Vec::new();
+        if !partial {
+            let mut container = Container { names: Vec::new(), both_axes: false };
+            let mut is_container = false;
             for (_, declaration) in &matched {
-                // Names keep their case.
-                let value = declaration.value.as_str();
-                let font_size = style.font_size;
+                let value = declaration.value.trim();
+                let kind = |kind: &str| match kind.trim().to_ascii_lowercase().as_str() {
+                    "size" => Some((true, true)),
+                    "inline-size" => Some((true, false)),
+                    "normal" => Some((false, false)),
+                    _ => None,
+                };
+                let names = |names: &str| -> Vec<String> {
+                    names
+                        .split_ascii_whitespace()
+                        .filter(|name| *name != "none")
+                        .map(str::to_owned)
+                        .collect()
+                };
                 match declaration.name.as_str() {
-                    "grid-template-columns" => {
-                        (grid.columns, grid.auto_repeat, grid.names[0]) = tracks(value, font_size);
+                    "container-type" => {
+                        if let Some(kind) = kind(value) {
+                            (is_container, container.both_axes) = kind;
+                        }
                     }
-                    "grid-template-rows" => {
-                        (grid.rows, _, grid.names[1]) = tracks(value, font_size);
+                    "container-name" => container.names = names(value),
+                    // The shorthand: `name / type`.
+                    "container" => {
+                        let (name, type_) = value.split_once('/').unwrap_or((value, "normal"));
+                        container.names = names(name);
+                        (is_container, container.both_axes) = kind(type_).unwrap_or((false, false));
                     }
-                    "grid-auto-rows" => grid.auto_rows = tracks(value, font_size).0,
-                    "grid-auto-columns" => grid.auto_columns = tracks(value, font_size).0,
-                    "grid-auto-flow" => {
-                        let value = value.to_ascii_lowercase();
-                        grid.flow_column = value.contains("column");
-                        grid.dense = value.contains("dense");
-                    }
-                    "grid-template-areas" => areas = grid_areas(value),
                     _ => {}
                 }
             }
-            for (name, [row, column, row_end, column_end]) in areas {
-                grid.names[0].push((format!("{name}-start"), column));
-                grid.names[0].push((format!("{name}-end"), column_end));
-                grid.names[1].push((format!("{name}-start"), row));
-                grid.names[1].push((format!("{name}-end"), row_end));
+            if is_container {
+                styles.containers.insert(node.index(), container);
             }
-            styles.grids.insert(node.index(), grid);
+
+            if style.inner == Inner::Grid {
+                let mut grid = Grid {
+                    columns: Vec::new(),
+                    auto_repeat: false,
+                    rows: Vec::new(),
+                    auto_rows: Vec::new(),
+                    auto_columns: Vec::new(),
+                    flow_column: false,
+                    dense: false,
+                    names: [Vec::new(), Vec::new()],
+                };
+                let mut areas = Vec::new();
+                for (_, declaration) in &matched {
+                    // Names keep their case.
+                    let value = declaration.value.as_str();
+                    let font_size = style.font_size;
+                    match declaration.name.as_str() {
+                        "grid-template-columns" => {
+                            (grid.columns, grid.auto_repeat, grid.names[0]) =
+                                tracks(value, font_size);
+                        }
+                        "grid-template-rows" => {
+                            (grid.rows, _, grid.names[1]) = tracks(value, font_size);
+                        }
+                        "grid-auto-rows" => grid.auto_rows = tracks(value, font_size).0,
+                        "grid-auto-columns" => grid.auto_columns = tracks(value, font_size).0,
+                        "grid-auto-flow" => {
+                            let value = value.to_ascii_lowercase();
+                            grid.flow_column = value.contains("column");
+                            grid.dense = value.contains("dense");
+                        }
+                        "grid-template-areas" => areas = grid_areas(value),
+                        _ => {}
+                    }
+                }
+                for (name, [row, column, row_end, column_end]) in areas {
+                    grid.names[0].push((format!("{name}-start"), column));
+                    grid.names[0].push((format!("{name}-end"), column_end));
+                    grid.names[1].push((format!("{name}-start"), row));
+                    grid.names[1].push((format!("{name}-end"), row_end));
+                }
+                styles.grids.insert(node.index(), grid);
+            }
         }
         // An item of a grid may be placed by the names of its container.
         let mut container = document.parent_element(node);
@@ -1016,18 +1158,19 @@ pub(crate) fn compute(
             }
         }
 
-        let own = Counters::declared(&matched);
-        for (_, declaration) in matched.iter().filter(|(_, d)| d.name == "quotes") {
-            match quotes_of(&declaration.value) {
-                Some(declared) => drop(quotes.insert(node.index(), declared)),
-                // `auto`, or not valid: the language decides.
-                None => drop(quotes.remove(&node.index())),
+        if !partial {
+            let own = Counters::declared(&matched);
+            for (_, declaration) in matched.iter().filter(|(_, d)| d.name == "quotes") {
+                match quotes_of(&declaration.value) {
+                    Some(declared) => drop(quotes.insert(node.index(), declared)),
+                    // `auto`, or not valid: the language decides.
+                    None => drop(quotes.remove(&node.index())),
+                }
+            }
+            if !own.reset.is_empty() || !own.increment.is_empty() {
+                counters.insert(node.index(), own);
             }
         }
-        if !own.reset.is_empty() || !own.increment.is_empty() {
-            counters.insert(node.index(), own);
-        }
-
         let pseudos = [PseudoElement::Before, PseudoElement::After, PseudoElement::Marker];
         for (pseudo, mut matched) in pseudos.into_iter().zip(generated) {
             // Replaced elements and controls generate no content (CSS Content §2).
@@ -1048,6 +1191,15 @@ pub(crate) fn compute(
             }
             matched.sort_by_key(|(key, _)| *key);
             let pseudo_style = cascade(&matched, &style);
+            if partial {
+                if let Some(existing) = styles.generated.get_mut(&(node.index(), pseudo)) {
+                    if !same_coverage(&existing.style, &pseudo_style) {
+                        return false;
+                    }
+                    existing.style = pseudo_style;
+                }
+                continue;
+            }
             // The winning declaration is the last valid one.
             let content = matched
                 .iter()
@@ -1062,7 +1214,10 @@ pub(crate) fn compute(
         }
     }
 
-    styles.generated = resolve_generated(document, &styles, &counters, &quotes, contents);
+    if partial {
+        return true;
+    }
+    styles.generated = resolve_generated(document, styles, &counters, &quotes, contents);
     if let Some(start) = started {
         eprintln!(
             "style compute elements={elements} candidates={} excluded={} tested={tested} matched={matched_count} index_us={index_us} match_us={} total_us={}",
@@ -1072,7 +1227,7 @@ pub(crate) fn compute(
             start.elapsed().as_micros()
         );
     }
-    styles
+    true
 }
 
 /// The content of a pseudo-element, until its counters and quotes are resolved.
