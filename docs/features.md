@@ -376,7 +376,7 @@ Playwright や Puppeteer など既存のクライアントからそのまま繋�
 | 重いスクリプトを動かすコンテキストが他を止めない(エンジンスレッドの複数化) | ⬜ | #52 |
 | 注目していない文書のタイマーの間引き | ✅ | `MessageChannel` のメッセージと通信の応答は間引かない |
 | バイナリサイズ・メモリ・起動時間を CI で記録する、予算を決める | ⬜ | #35 |
-| nightly ビルド(Linux gnu / musl、macOS) | 🟡 | [install.md](install.md)。macOS のバイナリは JavaScriptCore の JIT のために署名してある([計測](profiling_notes.md#jit))。release ビルドでテストが落ち、更新が止まっている(#248) |
+| nightly ビルド(Linux gnu / musl、macOS) | ✅ | [install.md](install.md)。macOS のバイナリは JavaScriptCore の JIT のために署名してある([計測](profiling_notes.md#jit)) |
 | インプロセス API、C ABI、JNI(Android) | ⬜ | #33。JavaScriptCore の入手は #3 ❓ |
 | Windows | ❓ | #168。JavaScriptCore の入手が要る |
 

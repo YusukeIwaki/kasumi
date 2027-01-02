@@ -6,10 +6,11 @@ import { expect, test } from "bun:test";
 import { waitFor } from "../support/actions";
 import { launchWithSession } from "../support/kasumi";
 import { serveFixture } from "../support/server";
+import { launchTraced, traceTest } from "../support/trace";
 
-test("items of nested flex rows are laid out once for each set of conditions", async () => {
+traceTest("items of nested flex rows are laid out once for each set of conditions", async () => {
   const server = await serveFixture("layout-flex-nested");
-  const app = await launchWithSession({}, { KASUMI_STYLE_TRACE: "on" });
+  const app = await launchTraced();
   const { bidi } = app;
   try {
     const { context } = await bidi.send("browsingContext.create", { type: "tab" });

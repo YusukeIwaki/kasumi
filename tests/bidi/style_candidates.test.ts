@@ -1,11 +1,11 @@
-import { expect, test } from "bun:test";
-import { launchWithSession } from "../support/kasumi";
+import { expect } from "bun:test";
 import { serveFixture } from "../support/server";
+import { launchTraced, traceTest } from "../support/trace";
 
-test("ancestor pruning preserves matches across mutations and sibling combinators", async () => {
+traceTest("ancestor pruning preserves matches across mutations and sibling combinators", async () => {
   const server = await serveFixture("css-large-sheet");
   async function sample(mode: string) {
-    const app = await launchWithSession({}, { KASUMI_STYLE_TRACE: mode });
+    const app = await launchTraced(mode);
     const { bidi } = app;
     try {
       const { context } = await bidi.send("browsingContext.create", { type: "tab" });

@@ -23,6 +23,7 @@ description: kind:capability の issue(HTML パース、CSS、レイアウト、
 
 - 新しい外部クレートは入れない。圧縮の展開、文字コード、画像のデコード、Unicode データも自作する(`docs/engine.md` の「自作するものと借りるもの」)。どうしても必要なら、release バイナリの増分を添えて `needs-human`。
 - ホットパスでの不要なアロケーションやコピーを避けるが、計測なしの最適化で読みにくくしない。
+- 「何回計算したか」を `KASUMI_STYLE_TRACE` の計測ログ(標準エラーの `style …` の行)で確かめるテストは、`tests/support/trace.ts` の `traceTest` と `launchTraced` で書く。release ビルドはこの行を出さず、nightly は release ビルドでテストを走らせる(`docs/development.md` の「計測ログを読むテスト」)。
 - 60fps 用の仕組み(差分レイアウト、レイヤー合成、タイル)は作らない。スクリーンショットは要求されたときに全体を描けばよい。
 
 ## 完了

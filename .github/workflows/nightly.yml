@@ -106,9 +106,12 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
       - run: bun tools/jit-check.ts --require target/x86_64-apple-darwin/release/kasumi
+      # A release build does not write the style trace: the tests that read it
+      # are skipped, and Bun counts them (tests/support/trace.ts).
       - run: bun test
         env:
           KASUMI_BIN: ${{ github.workspace }}/target/x86_64-apple-darwin/release/kasumi
+          KASUMI_NO_TRACE: "1"
       - name: Check the arm64 binary, which cannot run here
         run: |
           lipo -archs target/aarch64-apple-darwin/release/kasumi | grep -x arm64
