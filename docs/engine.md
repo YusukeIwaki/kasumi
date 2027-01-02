@@ -126,6 +126,7 @@ Engine (ブラウザ)
   - `fetch` まわり(`Headers` / `Request` / `Response` / `Blob` / `FormData` / `TextEncoder` など)、`Storage`、`crypto` も同じく最初に使われたときに作る。
   - 試して採らなかったもの: イベントのサブクラス 5 つの遅延(約 5 KB)、`onclick` などのハンドラ属性 11 個(約 8 KB)、`Element` と `HTMLElement` の反映属性 10 個(約 3 KB)。どれも多くのページが使い、減る量が小さい。
 - **全 realm が評価するスクリプト(プレリュード、アダプタのヘルパー)は、スレッドごとに 1 回だけパースして共有する**(`kasumi-js` の `evaluate_shared`、JavaScriptCore の `JSScript`)。`JSEvaluateScript` は評価のたびにソースの文字列を複製し、realm がそれを持ち続ける(1 文字 2 バイト。60 KB のプレリュードで、realm ごとに約 120 KB)。
+- Fetch、ストリーム、XHR などはグローバルの入口だけをプレリュードに置く。いずれかが最初に使われると、ホスト操作 `fetchFactory` が `js/fetch.js` の関数を返す。コンパイル済みのスクリプトはスレッドで共有し、評価と API の生成は realm ごとに行う。プレリュードが保持するイベントなどの実装を引数で渡すので、ページが同名のグローバルを上書きしていても影響を受けない。
 - **解放した realm は、まとめて回収する。** JSC のタイマー駆動の GC はランループが無いと動かないので、解放した realm の数が生きている数の 1/4 を超えたら同期的に回収する(`kasumi-js` の `Drop`)。毎回回収すると、300 の BrowsingContext ではナビゲーションごとに 60 ms かかる。
 
 ### 計測

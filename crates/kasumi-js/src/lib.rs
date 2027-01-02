@@ -52,6 +52,9 @@ pub enum Returned {
     Value(Value),
     /// The global object of a context of this thread.
     Global(Global),
+    /// Evaluate a static script in the caller's realm and return its value
+    /// directly, so a lazy factory need not cross the primitive value bridge.
+    Shared(&'static str),
 }
 
 impl From<Value> for Returned {
@@ -293,38 +296,7 @@ impl Context {
     }
 
     fn run_shared(&mut self, source: &'static str) -> Result<ffi::JSValueRef, Exception> {
-        let script = SHARED_SCRIPTS.with(|scripts| {
-            let mut scripts = scripts.borrow_mut();
-            if let Some(script) = scripts.get(&(source.as_ptr() as usize)) {
-                return Ok(*script);
-            }
-            let text = JsString::new(source);
-            let mut message: ffi::JSStringRef = ptr::null_mut();
-            // SAFETY: the group and `text` are valid, a null URL is allowed, and
-            // `message` is a valid out-pointer. The script is kept for as long
-            // as the thread lives, like the group it belongs to.
-            let script = GROUP.with(|group| unsafe {
-                ffi::JSScriptCreateFromString(
-                    *group,
-                    ptr::null_mut(),
-                    1,
-                    text.raw,
-                    &mut message,
-                    ptr::null_mut(),
-                )
-            });
-            if script.is_null() {
-                // A script that does not parse comes with the reason.
-                let text = if message.is_null() {
-                    "the script does not parse".to_owned()
-                } else {
-                    JsString { raw: message }.to_string()
-                };
-                return Err(Exception { text });
-            }
-            scripts.insert(source.as_ptr() as usize, script);
-            Ok(script)
-        })?;
+        let script = shared_script(source)?;
         let mut exception: ffi::JSValueRef = ptr::null();
         // SAFETY: `script` belongs to this context's group; a null `this` means the global object.
         let result =
@@ -363,6 +335,43 @@ impl Context {
         // SAFETY: `value` is null or belongs to this context.
         unsafe { stringify(self.raw, value) }
     }
+}
+
+/// The compiled script belongs to the thread's context group. The result
+/// of evaluating it (including any JS objects) belongs to the calling realm.
+fn shared_script(source: &'static str) -> Result<ffi::JSScriptRef, Exception> {
+    SHARED_SCRIPTS.with(|scripts| {
+        let mut scripts = scripts.borrow_mut();
+        if let Some(script) = scripts.get(&(source.as_ptr() as usize)) {
+            return Ok(*script);
+        }
+        let text = JsString::new(source);
+        let mut message: ffi::JSStringRef = ptr::null_mut();
+        // SAFETY: the group and `text` are valid, a null URL is allowed, and
+        // `message` is a valid out-pointer. The script is kept for as long
+        // as the thread lives, like the group it belongs to.
+        let script = GROUP.with(|group| unsafe {
+            ffi::JSScriptCreateFromString(
+                *group,
+                ptr::null_mut(),
+                1,
+                text.raw,
+                &mut message,
+                ptr::null_mut(),
+            )
+        });
+        if script.is_null() {
+            // A script that does not parse comes with the reason.
+            let text = if message.is_null() {
+                "the script does not parse".to_owned()
+            } else {
+                JsString { raw: message }.to_string()
+            };
+            return Err(Exception { text });
+        }
+        scripts.insert(source.as_ptr() as usize, script);
+        Ok(script)
+    })
 }
 
 /// Copies a JS value into a [`Value`].
@@ -442,6 +451,18 @@ unsafe extern "C" fn call_host_function(
         };
         match result {
             Ok(Returned::Value(value)) => copy_in(ctx, &value),
+            Ok(Returned::Shared(source)) => match shared_script(source) {
+                Ok(script) => {
+                    // The callback's context belongs to this thread's group.
+                    // Forward exceptions through JSC's callback out-pointer.
+                    let value = ffi::JSScriptEvaluate(ctx, script, ptr::null(), exception);
+                    if value.is_null() { ffi::JSValueMakeUndefined(ctx) } else { value }
+                }
+                Err(error) => {
+                    *exception = copy_in(ctx, &Value::String(error.text));
+                    ffi::JSValueMakeUndefined(ctx)
+                }
+            },
             // An object of the shared heap: valid in any context of the group.
             Ok(Returned::Global(global)) => {
                 ffi::JSContextGetGlobalObject(global.raw) as ffi::JSValueRef

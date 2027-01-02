@@ -205,6 +205,9 @@ pub(crate) fn realm(window: &Rc<RefCell<Window>>) -> JsContext {
     js.set_host_function(
         js::HOST_FUNCTION,
         Box::new(move |arguments| {
+            if matches!(arguments.first(), Some(JsValue::String(op)) if op == "fetchFactory") {
+                return Ok(JsReturned::Shared(include_str!("js/fetch.js")));
+            }
             if let Some(answer) = frame_operation(&shared, &own, arguments) {
                 return answer;
             }

@@ -126,3 +126,28 @@ test("each load precedes its navigate response on a subscribed connection", asyn
     await server.stop();
   }
 });
+
+test("fetch interfaces are available in each fresh tab and keep their identity", async () => {
+  const { bidi } = kasumi;
+  for (let i = 0; i < 2; i++) {
+    const { context } = await bidi.send("browsingContext.create", { type: "tab" });
+    const { result } = await bidi.send("script.evaluate", {
+      target: { context }, awaitPromise: false,
+      expression: `(() => {
+        if (!("Headers" in window) || Object.keys(window).includes("Headers")) return false;
+        const NativeEvent = Event;
+        window.Event = class {};
+        const controller = new AbortController();
+        let aborted = false;
+        controller.signal.onabort = event => { aborted = event instanceof NativeEvent; };
+        controller.abort();
+        if (!aborted) return false;
+        const H = Headers;
+        if (H.marker || H !== Headers || !(new Response().headers instanceof H)) return false;
+        H.marker = true;
+        return typeof fetch === "function" && Object.getOwnPropertyNames(window).includes("Request");
+      })()`,
+    });
+    expect(result.value).toBe(true);
+  }
+});
