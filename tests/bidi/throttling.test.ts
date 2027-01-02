@@ -74,6 +74,34 @@ test("a single timer of an unattended document waits for the next whole second",
   expect(late).toBeLessThan(ATTENTION + 1200);
 });
 
+test("MessageChannel and fetch stay prompt while timers are throttled", async () => {
+  await kasumi.bidi.send("browsingContext.navigate", {
+    context,
+    url: `${basics.origin}/length`,
+    wait: "complete",
+  });
+  // Start both operations from a throttled timer. A command would restore attention.
+  await evaluate(`
+    globalThis.times = {};
+    setTimeout(() => {
+      const { port1, port2 } = new MessageChannel();
+      const start = Date.now();
+      setTimeout(() => { times.timer = Date.now() - start; }, 0);
+      port2.onmessage = () => port2.postMessage("pong");
+      port1.onmessage = () => { times.reply = Date.now() - start; };
+      port1.postMessage("ping");
+      fetch("/length").then(r => r.text()).then(() => { times.fetch = Date.now() - start; });
+    }, ${ATTENTION + 50});
+    0
+  `);
+  await Bun.sleep(ATTENTION + 1600);
+  const times = JSON.parse((await evaluate("JSON.stringify(times)")) as string);
+  expect(times.reply).toBeLessThan(500);
+  expect(times.fetch).toBeLessThan(500);
+  // Waking for a message must not also run the zero-delay timer early.
+  expect(times.timer ?? Infinity).toBeGreaterThanOrEqual(500);
+});
+
 test("animation frames stop while a document is unattended, and resume", async () => {
   await evaluate(
     "globalThis.frames = 0; const frame = () => { frames++; requestAnimationFrame(frame); }; requestAnimationFrame(frame); 0",

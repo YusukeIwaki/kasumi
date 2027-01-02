@@ -2832,7 +2832,7 @@
           event.isTrusted = true;
           this.dispatchEvent(event);
         });
-        call("setTimer", 0);
+        if (postedMessages.length === 1) call("messagePending");
       }
       start() {
         if (this.#enabled || !this.#pending) return;
@@ -8794,6 +8794,11 @@
       const element = focused();
       if (element?.localName === "iframe") innerWindow(element)?.__kasumi.produceFrame();
     },
+    runPostedMessage() {
+      const deliver = postedMessages.shift();
+      if (postedMessages.length) call("messagePending");
+      deliver();
+    },
     // Runs one of the timers that are due and returns the milliseconds until
     // the next one, -1 if none is pending, or -2 if more of those that were
     // due together wait: the engine then calls again at once. A timer is a
@@ -8802,11 +8807,6 @@
     // `frames`: whether animation frames are produced. Without, their
     // callbacks stay pending, as in a tab that is not shown.
     runTimers(frames) {
-      // A posted message is a task of its own too.
-      if (postedMessages?.length && dueTimers.length === 0) {
-        postedMessages.shift()();
-        return 0;
-      }
       const runs = (timer) => frames || !timer.frame;
       if (dueTimers.length === 0) {
         const now = Date.now();
@@ -8832,7 +8832,6 @@
       dueTimers = [];
       let next = Infinity;
       for (const timer of timers.values()) if (runs(timer)) next = Math.min(next, timer.time);
-      if (postedMessages?.length) return 0;
       if (idleCallbacks?.size) {
         runIdle(next);
         if (idleCallbacks.size) return 0;

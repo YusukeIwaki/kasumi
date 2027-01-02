@@ -58,6 +58,8 @@ pub(crate) struct Window {
     pub stylesheets: HashMap<String, Stylesheet>,
     /// When the earliest timer of the page's scripts is due.
     pub timer: Option<Instant>,
+    /// The realm has a MessagePort task ready, independent of timers.
+    pub message_pending: bool,
     /// The element that has the focus, if one has.
     pub focused: Option<NodeId>,
     pub keyboard_focus: bool,
@@ -1248,6 +1250,10 @@ pub(crate) fn call(window: &mut Window, arguments: &[JsValue]) -> HostResult {
         "workerClose" => {
             window.workers.closed = true;
             window.wake_at(Instant::now());
+            JsValue::Undefined
+        }
+        "messagePending" => {
+            window.message_pending = true;
             JsValue::Undefined
         }
         "setTimer" => {

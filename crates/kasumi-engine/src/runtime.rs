@@ -308,6 +308,7 @@ pub(crate) fn spawn() -> (Sender<Request>, Waker) {
                         Err(TryRecvError::Disconnected) => return,
                     }
                 }
+                runtime.run_posted_messages();
                 runtime.run_timers();
                 runtime.follow_links();
                 runtime.adopt_frames();
@@ -317,12 +318,17 @@ pub(crate) fn spawn() -> (Sender<Request>, Waker) {
                 runtime.broadcast_storage();
                 runtime.deliver_answers();
                 let now = Instant::now();
-                let timer = runtime
+                let wake = runtime
                     .contexts
                     .iter()
-                    .filter_map(|context| runtime.timer_due(context, now))
+                    .filter_map(|context| {
+                        if context.window.as_ref()?.borrow().message_pending {
+                            return Some(now);
+                        }
+                        runtime.timer_due(context, now)
+                    })
                     .min();
-                let timeout = timer.map(|due| due.saturating_duration_since(Instant::now()));
+                let timeout = wake.map(|due| due.saturating_duration_since(Instant::now()));
                 runtime.client.wait(timeout, &mut responses);
                 for (request, part) in runtime.client.take_parts() {
                     runtime.part(request, part);
@@ -1184,6 +1190,16 @@ impl Runtime {
         let interval = UNATTENDED_INTERVAL.as_nanos();
         let ticks = due.saturating_duration_since(self.epoch).as_nanos().div_ceil(interval);
         Some(self.epoch + Duration::from_nanos((ticks * interval) as u64))
+    }
+
+    /// Deliver one message per realm per turn, even when timers are throttled.
+    fn run_posted_messages(&mut self) {
+        for context in &mut self.contexts {
+            let Some(window) = &context.window else { continue };
+            if std::mem::take(&mut window.borrow_mut().message_pending) {
+                context.evaluate("__kasumi.runPostedMessage()");
+            }
+        }
     }
 
     /// Runs the timers that are due in every context.
