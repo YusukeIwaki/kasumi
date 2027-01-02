@@ -88,6 +88,7 @@ traceTest("the sheet is parsed once", async () => {
 - `traceTest` は、テストを走らせる側が `KASUMI_NO_TRACE=1` を渡したときだけ skip する。渡すのは nightly(`nightly.yml` と `.github/scripts/test-linux.sh`)だけで、`bun run test` と CI では必ず走る。skip した件数は `bun test` の最後の `n skip` に出る。
 - バイナリを調べて自動で skip することはしない。計測ビルドが行を出さなくなったときに、テストが黙って消えるため。代わりに `tests/bidi/trace_build.test.ts` が、`KASUMI_NO_TRACE` の有無とバイナリの実際(行を出すか)が合っていることをどのビルドでも確かめる。
 - 計測ビルドに `KASUMI_STYLE_CHECK=<ファイル>`(または `stderr`)を渡すと、DOM の変更のあとのスタイルの部分計算を、そのたびに全体の計算と比べて `style check same` / `style check differs …` を書く。スタイルの部分計算に触ったら、`KASUMI_STYLE_CHECK=/path/to/log bun test` で全テストを走らせ、`differs` が無いことを確かめる([engine.md](engine.md) の「DOM の変更とスタイルの部分計算」)。
+- 同じく `KASUMI_LAYOUT_CHECK=<ファイル>`(または `stderr`)を渡すと、DOM の変更のあとに前のレイアウトを使い続けるたびに、全体をレイアウトして比べ、`layout check same` / `layout check differs …` を書く。変更の記録(`dom::Change`)、`style::Damage` の判定、レイアウトが読む属性(`dom::SHOWN_ATTRIBUTES`)に触ったら、`KASUMI_LAYOUT_CHECK=/path/to/log bun test` で全テストを走らせ、`differs` が無いことを確かめる。
 - 手元で release ビルドをテストするとき:
 
   ```sh

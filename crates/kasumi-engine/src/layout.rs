@@ -13,10 +13,10 @@ use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 
 use crate::css::PseudoElement;
-use crate::dom::{Document, Element, NodeData, NodeId};
+use crate::dom::{Document, Element, NodeData, NodeId, SHOWN_ATTRIBUTES};
 use crate::style::{
-    Align, BOTTOM, Color, Display, Float, Inner, LEFT, ListStyle, Position, RIGHT, Size, Style,
-    Styles, TOP, TextAlign, Track, VerticalAlign,
+    Align, BOTTOM, Color, Damage, Display, Float, Inner, LEFT, ListStyle, Position, RIGHT, Size,
+    Style, Styles, TOP, TextAlign, Track, VerticalAlign,
 };
 
 #[derive(Clone)]
@@ -664,6 +664,62 @@ pub(crate) fn layout(
     (rects, background)
 }
 
+/// An attribute of an element, for the layout to make its box from. Only
+/// the ones a change of which is recorded as one the layout sees
+/// ([`SHOWN_ATTRIBUTES`]): a layout is kept while none of them changes.
+fn shown_attribute<'a>(element: &'a Element, name: &str) -> Option<&'a str> {
+    debug_assert!(SHOWN_ATTRIBUTES.contains(&name), "{name} is not among SHOWN_ATTRIBUTES");
+    element.attribute(name)
+}
+
+/// In a measuring build with `KASUMI_LAYOUT_CHECK`, compares a layout that
+/// was kept over a change to the document with the one `whole` makes of the
+/// document as it is now, says whether they are the same, and gives the
+/// latter if not. The same: every rectangle, in order, but for the hue of
+/// its color, which a kept layout does not follow ([`Damage::Paint`]) and
+/// nothing reads from it. The variable names a file to add the verdicts to,
+/// or `stderr`.
+pub(crate) fn check(
+    kept: &DisplayList,
+    damage: Damage,
+    whole: impl FnOnce() -> Vec<Rect>,
+) -> Option<DisplayList> {
+    static WHERE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    if !cfg!(any(debug_assertions, feature = "style-trace")) {
+        return None;
+    }
+    let target = WHERE.get_or_init(|| std::env::var("KASUMI_LAYOUT_CHECK").unwrap_or_default());
+    if target.is_empty() {
+        return None;
+    }
+    let whole = whole();
+    let same = |a: &Rect, b: &Rect| {
+        let bits = |rect: &Rect| {
+            [rect.x, rect.y, rect.width, rect.height, rect.ring]
+                .into_iter()
+                .chain(rect.radius)
+                .map(f32::to_bits)
+                .collect::<Vec<u32>>()
+        };
+        bits(a) == bits(b)
+            && (a.area, a.text, a.fixed, a.color.a) == (b.area, b.text, b.fixed, b.color.a)
+    };
+    let difference = match kept.len() == whole.len() {
+        false => Some(format!("{} rectangles, not {}", kept.len(), whole.len())),
+        true => kept
+            .iter()
+            .zip(&whole)
+            .position(|(kept, whole)| !same(kept, whole))
+            .map(|at| format!("rectangle {at} of {:?}", whole[at].area)),
+    };
+    let verdict = match &difference {
+        Some(difference) => format!("layout check differs after {damage:?}: {difference}\n"),
+        None => "layout check same\n".to_owned(),
+    };
+    crate::style::report(target, &verdict);
+    difference.map(|_| DisplayList::new(whole))
+}
+
 /// An approximation of the advance width of `text`, in pixels. The per-class
 /// averages were measured in Chromium with its default fonts.
 fn text_width(text: &str, style: &Style) -> f32 {
@@ -1063,7 +1119,7 @@ impl Layout<'_> {
         let text_control = matches!(name, "input" | "select" | "textarea")
             && !matches!(
                 element
-                    .and_then(|e| e.attribute("type"))
+                    .and_then(|e| shown_attribute(e, "type"))
                     .unwrap_or("")
                     .to_ascii_lowercase()
                     .as_str(),
@@ -2102,21 +2158,21 @@ impl Layout<'_> {
 
     /// The text a form control shows, and whether it is a placeholder.
     fn control_text(&self, element: &Element) -> Option<(String, bool)> {
-        let kind = element.attribute("type").map(str::to_ascii_lowercase);
+        let kind = shown_attribute(element, "type").map(str::to_ascii_lowercase);
         match (element.name.as_str(), kind.as_deref()) {
             ("input", Some("submit")) => {
-                Some((element.attribute("value").unwrap_or("Submit").to_owned(), false))
+                Some((shown_attribute(element, "value").unwrap_or("Submit").to_owned(), false))
             }
             ("input", Some("reset")) => {
-                Some((element.attribute("value").unwrap_or("Reset").to_owned(), false))
+                Some((shown_attribute(element, "value").unwrap_or("Reset").to_owned(), false))
             }
             ("input", Some("button")) => {
-                Some((element.attribute("value").unwrap_or("").to_owned(), false))
+                Some((shown_attribute(element, "value").unwrap_or("").to_owned(), false))
             }
             ("input", Some("checkbox" | "radio" | "range" | "hidden")) => None,
             ("input", _) => match element.current_value().filter(|value| !value.is_empty()) {
                 Some(value) => Some((value.to_owned(), false)),
-                None => element.attribute("placeholder").map(|text| (text.to_owned(), true)),
+                None => shown_attribute(element, "placeholder").map(|text| (text.to_owned(), true)),
             },
             _ => None,
         }
@@ -2125,9 +2181,10 @@ impl Layout<'_> {
     /// The content-box size of a replaced element or form control, if it has
     /// one of its own. Sizes are Chromium's defaults.
     fn intrinsic_size(&self, id: NodeId, element: &Element, style: &Style) -> Option<(f32, f32)> {
-        let attribute =
-            |name: &str| element.attribute(name).and_then(|value| value.trim().parse::<f32>().ok());
-        let kind = element.attribute("type").map(str::to_ascii_lowercase);
+        let attribute = |name: &str| {
+            shown_attribute(element, name).and_then(|value| value.trim().parse::<f32>().ok())
+        };
+        let kind = shown_attribute(element, "type").map(str::to_ascii_lowercase);
         let line = style.font_size * 1.125;
         Some(match (element.name.as_str(), kind.as_deref()) {
             ("img", _) => (attribute("width").unwrap_or(0.0), attribute("height").unwrap_or(0.0)),
@@ -2161,7 +2218,7 @@ impl Layout<'_> {
                 let widest = options.iter().copied().fold(0.0, f32::max);
                 let rows = attribute("size")
                     .filter(|rows| *rows > 1.0)
-                    .or(element.attribute("multiple").map(|_| 4.0));
+                    .or(shown_attribute(element, "multiple").map(|_| 4.0));
                 match rows {
                     Some(rows) => (widest + 22.0, rows * 17.0),
                     None => (widest + 24.0, 17.0),
@@ -2188,10 +2245,12 @@ impl Layout<'_> {
         height: f32,
         rects: &mut Vec<Rect>,
     ) {
-        let kind = element.attribute("type").map(str::to_ascii_lowercase);
+        let kind = shown_attribute(element, "type").map(str::to_ascii_lowercase);
         let fraction = |default: f32| {
             let number = |name: &str, default: f32| {
-                element.attribute(name).and_then(|v| v.parse::<f32>().ok()).unwrap_or(default)
+                shown_attribute(element, name)
+                    .and_then(|v| v.parse::<f32>().ok())
+                    .unwrap_or(default)
             };
             let (min, max) = (number("min", 0.0), number("max", default));
             let value = element
@@ -2220,7 +2279,7 @@ impl Layout<'_> {
             }
             ("progress", _) => {
                 fill(0.0, 0.0, width, height, TRACK);
-                if element.attribute("value").is_some() {
+                if shown_attribute(element, "value").is_some() {
                     fill(0.0, 0.0, width * fraction(1.0), height, ACCENT);
                 }
             }
@@ -2234,7 +2293,7 @@ impl Layout<'_> {
                     Color { r: 16, g: 124, b: 16, a: 255 },
                 );
             }
-            ("select", _) if element.attribute("multiple").is_none() => {
+            ("select", _) if shown_attribute(element, "multiple").is_none() => {
                 // The drop-down arrow.
                 fill(width - 14.0, height / 2.0 - 2.0, 8.0, 4.0, CONTROL_GRAY);
             }
@@ -3067,7 +3126,7 @@ impl Layout<'_> {
         }
         let span = |cell: NodeId, attribute: &str| {
             self.element(cell)
-                .and_then(|e| e.attribute(attribute))
+                .and_then(|e| shown_attribute(e, attribute))
                 .and_then(|v| v.trim().parse::<usize>().ok())
                 .unwrap_or(1)
                 .max(1)

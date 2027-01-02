@@ -1062,6 +1062,76 @@ pub(crate) fn compute(
     styles
 }
 
+/// What an update of the styles means for a layout that was made before it.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub(crate) enum Damage {
+    /// Nothing a layout reads is different.
+    None,
+    /// Only the colors the boxes are painted with: every box, and every
+    /// rectangle of it, is where it was.
+    Paint,
+    /// Boxes may be elsewhere, or be other boxes.
+    Layout,
+}
+
+impl Damage {
+    /// What the step from one style of an element to another means.
+    fn of(old: Option<&Style>, new: Option<&Style>) -> Damage {
+        // What a layout does not read, and the hue of what it paints: a
+        // color that is not there at all has no rectangle (`same_coverage`).
+        let plain = |style: &Style| {
+            let hue = |color: Color| Color { a: color.a, ..Color::TRANSPARENT };
+            let mut style = *style;
+            style.border_color =
+                style.border_color.map(|side| Some(hue(side.unwrap_or(style.color))));
+            style.color = hue(style.color);
+            style.background = hue(style.background);
+            style.shadow = style.shadow.map(|shadow| Shadow { color: hue(shadow.color), ..shadow });
+            (style.cursor_pointer, style.pointer_events) = (false, true);
+            style
+        };
+        match (old, new) {
+            (None, None) => Damage::None,
+            (Some(old), Some(new)) if old == new => Damage::None,
+            (Some(old), Some(new)) if plain(old) == plain(new) => Damage::Paint,
+            _ => Damage::Layout,
+        }
+    }
+}
+
+impl Damage {
+    /// What the step from one content of a pseudo-element to another means.
+    fn of_generated(old: Option<&Generated>, new: Option<&Generated>) -> Damage {
+        match (old, new) {
+            (None, None) => Damage::None,
+            (Some(old), Some(new)) if (&old.pieces, old.plain) == (&new.pieces, new.plain) => {
+                Damage::of(Some(&old.style), Some(&new.style))
+            }
+            _ => Damage::Layout,
+        }
+    }
+}
+
+/// Whether a layout does not get to see a node: something around it has no
+/// box. `from`: the node, or its parent if the node may have no box itself.
+/// A `select` is sized by the texts of its options, whatever their styles.
+fn unseen(document: &Document, styles: &Styles, from: Option<NodeId>) -> bool {
+    let mut unseen = false;
+    let mut current = from;
+    while let Some(id) = current {
+        if let Some(element) = document.element(id) {
+            match styles.get(id) {
+                Some(style) if style.display != Display::None => {
+                    unseen &= element.name != "select";
+                }
+                _ => unseen = true,
+            }
+        }
+        current = document.node(id).parent;
+    }
+    unseen
+}
+
 // currentColor can affect whether a background or shadow produces a box.
 // A change in coverage requires a fresh layout even for a color rule.
 fn same_coverage(old: &Style, new: &Style) -> bool {
@@ -1665,8 +1735,9 @@ impl AuthorStyles {
     /// `new`: the state the cache keys of then and now have (what of the
     /// input state the sheets depend on). `state`: the state as it is.
     ///
-    /// False: it cannot be told what the changes reach, and the styles are
-    /// to be computed afresh.
+    /// `None`: it cannot be told what the changes reach, and the styles are
+    /// to be computed afresh. Else, what the changes mean for a layout of
+    /// the document as it was before them.
     pub fn update(
         &self,
         document: &Document,
@@ -1674,7 +1745,7 @@ impl AuthorStyles {
         (old, new): (State, State),
         state: State,
         styles: &mut Styles,
-    ) -> bool {
+    ) -> Option<Damage> {
         let started = trace().then(std::time::Instant::now);
         let input = self.input_rules();
         let structure = &input.structure;
@@ -1685,7 +1756,7 @@ impl AuthorStyles {
             || structure.has_unbounded
             || old.target != new.target
         {
-            return false;
+            return None;
         }
         let connected = |node: NodeId| document.is_inclusive_ancestor(Document::ROOT, node);
         let is_element = |node: NodeId| document.element(node).is_some();
@@ -1712,6 +1783,8 @@ impl AuthorStyles {
                         marking.touch(parent);
                     }
                 }
+                // Nothing a selector asks about.
+                Change::Shown(_) => {}
                 Change::Inserted(parent, child) | Change::Removed(parent, child) => {
                     let removal = matches!(change, Change::Removed(..));
                     if removal && !connected(child) {
@@ -1722,7 +1795,7 @@ impl AuthorStyles {
                     }
                     // The root element: `:root`, and what everything inherits.
                     if !is_element(parent) {
-                        return false;
+                        return None;
                     }
                     if !removal && connected(child) {
                         marking.add(child, true);
@@ -1763,7 +1836,7 @@ impl AuthorStyles {
                 marked += inside.iter().filter(|node| document.element(**node).is_some()).count();
             }
             if marked > most {
-                return false;
+                return None;
             }
         }
 
@@ -1781,6 +1854,7 @@ impl AuthorStyles {
                 }
             }
         }
+        let mut damage = Damage::None;
         let mut cascade = Cascade::new(document, self, state, None);
         let mut above = HashMap::new();
         let mut restyled = Vec::new();
@@ -1813,6 +1887,17 @@ impl AuthorStyles {
                 _ => false,
             };
             changed += usize::from(old_style != style);
+            if damage < Damage::Layout {
+                let new_grid = styles.grids.get(&index);
+                let own = match old_grid.as_ref() == new_grid {
+                    true => Damage::of(old_style.as_ref(), style.as_ref()),
+                    false => Damage::Layout,
+                };
+                // The ancestors come first: their styles are the new ones.
+                if own > damage && !unseen(document, styles, document.node(node).parent) {
+                    damage = own;
+                }
+            }
             // What the children inherit.
             if subtree || old_style != style || !same_custom {
                 for child in &document.node(node).children {
@@ -1826,7 +1911,14 @@ impl AuthorStyles {
         let moved = !parents.is_empty();
         let walked = shown || (styles.flowing > 0 && (moved || !restyled.is_empty()));
         if walked {
-            styles.generated = resolve_generated(document, styles);
+            let generated = resolve_generated(document, styles);
+            let old = std::mem::replace(&mut styles.generated, generated);
+            if old.len() != styles.generated.len() {
+                damage = Damage::Layout;
+            }
+            for (key, old) in &old {
+                damage = damage.max(Damage::of_generated(Some(old), styles.generated.get(key)));
+            }
         } else if !styles.pending.is_empty() || !styles.generated.is_empty() {
             // Whether an element and all its ancestors have a box. The
             // elements come parents first, so mostly the parent is known.
@@ -1849,23 +1941,46 @@ impl AuthorStyles {
                     boxes.insert(element.index(), rendered);
                 }
                 for pseudo in PSEUDOS {
+                    let key = (node.index(), pseudo);
+                    let old = styles.generated.get(&key).cloned();
                     match rendered {
                         true => styles.settle(*node, pseudo),
-                        false => drop(styles.generated.remove(&(node.index(), pseudo))),
+                        false => drop(styles.generated.remove(&key)),
                     }
+                    let new = styles.generated.get(&key);
+                    damage = damage.max(Damage::of_generated(old.as_ref(), new));
                 }
+            }
+        }
+        // What a layout reads of the document besides the styles: the nodes
+        // that have boxes, the texts, and some attributes of the elements.
+        for change in changes {
+            if damage == Damage::Layout {
+                break;
+            }
+            let seen = match *change {
+                Change::Element(_) | Change::Emptiness(_) => false,
+                Change::Shown(node) => connected(node) && !unseen(document, styles, Some(node)),
+                Change::Inserted(parent, child) | Change::Removed(parent, child) => {
+                    !matches!(document.node(child).data, NodeData::Comment(_))
+                        && connected(parent)
+                        && !unseen(document, styles, Some(parent))
+                }
+            };
+            if seen {
+                damage = Damage::Layout;
             }
         }
         if let Some(start) = started {
             eprintln!(
-                "style partial revision={} changes={} restyled={} changed={changed} walked={walked} total_us={}",
+                "style partial revision={} changes={} restyled={} changed={changed} walked={walked} damage={damage:?} total_us={}",
                 document.revision(),
                 changes.len(),
                 restyled.len(),
                 start.elapsed().as_micros()
             );
         }
-        true
+        Some(damage)
     }
 }
 
@@ -3624,23 +3739,33 @@ pub(crate) fn trace() -> bool {
 /// computes for the whole document, says whether they are the same, and
 /// goes on with the latter if not. The variable names a file to add the
 /// verdicts to, or `stderr`.
-pub(crate) fn check(styles: &mut Styles, whole: impl FnOnce() -> Styles) {
+///
+/// False if they were not the same.
+pub(crate) fn check(styles: &mut Styles, whole: impl FnOnce() -> Styles) -> bool {
     static WHERE: OnceLock<String> = OnceLock::new();
     if !cfg!(any(debug_assertions, feature = "style-trace")) {
-        return;
+        return true;
     }
     let target = WHERE.get_or_init(|| std::env::var("KASUMI_STYLE_CHECK").unwrap_or_default());
     if target.is_empty() {
-        return;
+        return true;
     }
     let whole = whole();
-    let verdict = match styles.difference(&whole) {
-        Some(difference) => {
-            *styles = whole;
-            format!("style check differs: {difference}\n")
-        }
+    let difference = styles.difference(&whole);
+    let verdict = match &difference {
+        Some(difference) => format!("style check differs: {difference}\n"),
         None => "style check same\n".to_owned(),
     };
+    if difference.is_some() {
+        *styles = whole;
+    }
+    report(target, &verdict);
+    difference.is_none()
+}
+
+/// Adds a verdict of a check to the file the variable of the check names,
+/// or writes it to standard error for `stderr`.
+pub(crate) fn report(target: &str, verdict: &str) {
     if target == "stderr" {
         eprint!("{verdict}");
     } else if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(target)

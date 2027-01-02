@@ -179,7 +179,31 @@ pub(crate) enum Change {
     /// This node got its first child that is not a comment, or lost its
     /// last (`:empty`).
     Emptiness(NodeId),
+    /// What this node shows by itself may be different: the data of a text,
+    /// or an attribute or the state of an element that its box is made from
+    /// ([`SHOWN_ATTRIBUTES`]). The styles do not depend on it; a layout does.
+    Shown(NodeId),
 }
+
+/// The attributes of an element that a layout reads: the ones a box is made
+/// from besides its style (the size of an image, the value of a control, the
+/// span of a cell). A change to any other attribute reaches a layout through
+/// the styles only. `layout.rs` reads attributes through `shown_attribute`,
+/// which holds it to this list.
+pub(crate) const SHOWN_ATTRIBUTES: [&str; 12] = [
+    "type",
+    "value",
+    "placeholder",
+    "width",
+    "height",
+    "size",
+    "multiple",
+    "min",
+    "max",
+    "checked",
+    "colspan",
+    "rowspan",
+];
 
 /// What has changed in a document since [`Document::take_changes`] was last
 /// called.
@@ -249,8 +273,9 @@ impl Document {
     fn record(&mut self, change: Change) {
         let changes = self.changes.get_mut();
         let Some(list) = &mut changes.list else { return };
-        // Scripts set several attributes of an element in a row.
-        if list.last() == Some(&change) {
+        // Scripts set several attributes of an element in a row, each of
+        // which may be recorded as two changes.
+        if list.iter().rev().take(2).any(|last| *last == change) {
             return;
         }
         if list.len() == MOST_CHANGES {
@@ -316,9 +341,25 @@ impl Document {
         }
     }
 
+    /// The element, to change anything of it.
     pub fn element_mut(&mut self, id: NodeId) -> Option<&mut Element> {
         self.revision = next_revision();
         self.record(Change::Element(id));
+        self.record(Change::Shown(id));
+        match &mut self.nodes[id.0].data {
+            NodeData::Element(element) => Some(element),
+            _ => None,
+        }
+    }
+
+    /// The element, to change its attribute with this qualified name and
+    /// nothing else of it.
+    pub fn attribute_mut(&mut self, id: NodeId, name: &str) -> Option<&mut Element> {
+        self.revision = next_revision();
+        self.record(Change::Element(id));
+        if SHOWN_ATTRIBUTES.contains(&name) {
+            self.record(Change::Shown(id));
+        }
         match &mut self.nodes[id.0].data {
             NodeData::Element(element) => Some(element),
             _ => None,
@@ -354,6 +395,7 @@ impl Document {
             && let NodeData::Text(existing) = &mut self.nodes[last.0].data
         {
             existing.push_str(text);
+            self.record(Change::Shown(last));
             return;
         }
         self.append(parent, NodeData::Text(text.to_owned()));
@@ -389,6 +431,7 @@ impl Document {
             && let NodeData::Text(existing) = &mut self.nodes[previous.0].data
         {
             existing.push_str(text);
+            self.record(Change::Shown(previous));
             return;
         }
         self.insert_new(parent, Some(reference), NodeData::Text(text.to_owned()));
@@ -468,8 +511,13 @@ impl Document {
     /// look at depends on it.
     pub fn set_data(&mut self, id: NodeId, text: String) {
         self.revision = next_revision();
-        if let NodeData::Text(data) | NodeData::Comment(data) = &mut self.nodes[id.0].data {
-            *data = text;
+        match &mut self.nodes[id.0].data {
+            NodeData::Text(data) => {
+                *data = text;
+                self.record(Change::Shown(id));
+            }
+            NodeData::Comment(data) => *data = text,
+            _ => {}
         }
     }
 

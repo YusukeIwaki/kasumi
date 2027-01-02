@@ -1,0 +1,175 @@
+// After a change to the document that leaves every box where it is, the
+// layout of before is kept (#241, second stage): a change to a node that is
+// not in the document or has no box, an attribute the layout does not read,
+// a change of colors. The trace says which (`style layout kept damage=...`,
+// or `style layout us=... passes=n` with the boxes that were laid out), and
+// with KASUMI_LAYOUT_CHECK every kept layout is compared with a layout of
+// the document as it is.
+
+import { expect } from "bun:test";
+import type { Kasumi } from "../support/kasumi";
+import { serveFixture } from "../support/server";
+import { launchTraced, traceTest } from "../support/trace";
+
+const CHECKS = { KASUMI_STYLE_CHECK: "stderr", KASUMI_LAYOUT_CHECK: "stderr" };
+
+/** What the layout did since `from` lines of the trace. */
+function layouts(app: Kasumi, from = 0) {
+  const lines = app.stderrLines().slice(from);
+  // The layout the check makes to compare with comes right before its verdict.
+  const made = lines.filter(
+    (line, at) => line.startsWith("style layout us=") && !lines[at + 1]?.startsWith("layout check "),
+  );
+  return {
+    /** How many boxes each layout laid out. */
+    boxes: made.map((line) => Number(/ passes=(\d+) /.exec(line)![1])),
+    /** Why each layout that was kept could be. */
+    kept: lines.filter((line) => line.startsWith("style layout kept ")).map((line) => line.split("damage=")[1]),
+    checks: lines.filter((line) => line.startsWith("layout check ")),
+  };
+}
+
+async function open(path: string) {
+  const server = await serveFixture("css-dom-changes");
+  const app = await launchTraced("on", CHECKS);
+  const { bidi } = app;
+  const { context } = await bidi.send("browsingContext.create", { type: "tab" });
+  await bidi.send("browsingContext.navigate", { context, url: `${server.origin}${path}`, wait: "complete" });
+  const evaluate = async (expression: string) =>
+    (await bidi.send("script.evaluate", { target: { context }, expression, awaitPromise: false })).result.value;
+  let steps = 0;
+  // Runs a script that changes the document and reads boxes, and says what
+  // the layout did for it.
+  const step = async (script: string) => {
+    const from = app.stderrLines().length;
+    const mark = `step ${++steps} done`;
+    const value = JSON.parse(await evaluate(`JSON.stringify((() => { ${script} })(), console.error("${mark}"))`));
+    await app.waitForStderr(new RegExp(`${mark}$`));
+    return { value, ...layouts(app, from) };
+  };
+  const close = async () => {
+    await step("return 0");
+    // Every layout that was kept is what laying the document out gives.
+    const { kept, checks } = layouts(app);
+    expect(checks.filter((line) => line !== "layout check same")).toEqual([]);
+    expect(checks).toHaveLength(kept.length);
+    const styles = app.stderrLines().filter((line) => line.startsWith("style check "));
+    expect(styles.filter((line) => line !== "style check same")).toEqual([]);
+    await app.close();
+    await server.stop();
+  };
+  return { app, bidi, context, evaluate, step, close };
+}
+
+const box = (selector: string) =>
+  `(({ x, y, width, height }) => [x, y, width, height])(document.querySelector("${selector}").getBoundingClientRect())`;
+
+// Changes that leave every box where it is, each followed by a read of a box.
+const KEPT: Record<string, [script: string, damage: string]> = {
+  // An attribute no rule and no box depends on.
+  attribute: [`document.querySelector("#list-3-1 .label").setAttribute("data-seen", "1");`, "None"],
+  // A class that turns the title of the next card red.
+  color: [`document.getElementById("card-3").classList.add("open");`, "Paint"],
+  // A tree that is made, and not put into the document.
+  detached: [
+    `const made = document.createElement("div"); made.className = "list"; made.append(makeRow(), makeRow());
+     made.firstChild.firstChild.textContent = "Not shown"; made.firstChild.remove();`,
+    "None",
+  ],
+  // Elements and texts where nothing has a box.
+  head: [
+    `const meta = document.createElement("meta"); meta.setAttribute("content", "1"); document.head.append(meta);
+     document.title = "Another title";`,
+    "None",
+  ],
+  // A comment among boxes.
+  comment: [`document.getElementById("list-3-0").prepend(document.createComment("here"));`, "None"],
+  // Nothing at all.
+  nothing: [``, "None"],
+};
+
+// Changes that move boxes, or may.
+const LAID_OUT: Record<string, string> = {
+  text: `document.querySelector("#list-3-1 .label").firstChild.data = "Renamed to something longer";`,
+  append: `document.getElementById("list-3-0").append(makeRow());`,
+  remove: `document.getElementById("list-3-0").lastChild.remove();`,
+  // `.tag:empty` takes the box away.
+  empty: `document.querySelector("#list-3-1 .tag").firstChild.remove();`,
+  // An attribute a box may be made from.
+  width: `document.querySelector("#list-3-1 .label").setAttribute("width", "10");`,
+  // What a pseudo-element generates.
+  generated: `document.head.append(Object.assign(document.createElement("style"), { textContent: ".title::after { content: '!' }" }));`,
+};
+
+traceTest("a change that moves no box keeps the layout", async () => {
+  const page = await open("/?cards=100");
+  try {
+    const whole = (await page.step(`return ${box("body")}`)).boxes;
+    expect(whole).toHaveLength(1);
+    expect(whole[0]).toBeGreaterThan(1900);
+    const read = `return [${box("#card-4 .title")}, ${box("#list-3-1 .label")}, ${box("#list-3-0")}, ${box("body")}];`;
+    let before = (await page.step(read)).value;
+    for (const [name, [script, damage]] of Object.entries(KEPT)) {
+      const step = await page.step(`${script} ${read}`);
+      expect([name, step.boxes, step.kept]).toEqual([name, [], name === "nothing" ? [] : [damage]]);
+      expect([name, step.value]).toEqual([name, before]);
+    }
+    for (const [name, script] of Object.entries(LAID_OUT)) {
+      const step = await page.step(`${script} ${read}`);
+      expect([name, step.boxes.length, step.kept]).toEqual([name, 1, []]);
+      expect(step.boxes[0]).toBeGreaterThan(1900);
+      if (["text", "append", "empty"].includes(name)) expect([name, step.value]).not.toEqual([name, before]);
+      before = step.value;
+    }
+    // A select is as wide as the texts of its options, shown or not.
+    await page.step(`const select = document.createElement("select"); select.id = "pick";
+      const option = document.createElement("option"); option.textContent = "One";
+      option.setAttribute("style", "display: none"); select.append(option);
+      document.querySelector(".side").append(select); return 0;`);
+    const narrow = (await page.step(`return ${box("#pick")}`)).value;
+    const wider = await page.step(
+      `document.querySelector("#pick option").firstChild.data = "A much longer option"; return ${box("#pick")}`,
+    );
+    expect([wider.boxes.length, wider.kept]).toEqual([1, []]);
+    expect(wider.value[2]).toBeGreaterThan(narrow[2]);
+    // The color that changed is what a script is told.
+    const color = await page.step(`return getComputedStyle(document.querySelector("#card-4 .title")).color`);
+    expect(color.value).toBe("rgb(170, 0, 0)");
+  } finally {
+    await page.close();
+  }
+});
+
+// Changes picked at random, with the pointer moving in between, and a box
+// read after each: whenever the layout is kept, it is the layout of the
+// document as it is then.
+for (const query of ["", "?plain"]) {
+  traceTest(`layouts kept over mixed changes are the same as new ones ${query}`, async () => {
+    const page = await open(`/mixed.html${query}`);
+    try {
+      for (let round = 0; round < 40; round++) {
+        await page.evaluate(`for (let i = 0; i < 8; i++) {
+          mutate(${round * 8} + i + 1, 1 + i % 3, 1);
+          document.getElementById("pool").getBoundingClientRect();
+        }`);
+        const point = { x: 20 + ((round * 37) % 400), y: 5 + ((round * 53) % 300) };
+        const actions = [
+          { type: "pointerMove", ...point },
+          ...(round % 4 === 0 ? [{ type: "pointerDown", button: 0 }, { type: "pointerUp", button: 0 }] : []),
+        ];
+        await page.bidi.send("input.performActions", {
+          context: page.context,
+          actions: [{ type: "pointer", id: "mouse", actions }],
+        });
+        await page.evaluate(`document.body.getBoundingClientRect().height`);
+      }
+      await page.step("return 0");
+      const { kept, boxes } = layouts(page.app);
+      // Some of the changes are to what has no box, or to colors.
+      expect(kept.length).toBeGreaterThan(20);
+      expect(boxes.length).toBeGreaterThan(100);
+    } finally {
+      await page.close();
+    }
+  }, 60000);
+}
