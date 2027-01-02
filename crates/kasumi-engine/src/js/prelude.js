@@ -2082,9 +2082,10 @@
   // CSSOM: style sheets as objects. The engine styles the document from the
   // text of its sheets, so a sheet a script has changed is handed back to it
   // as text (`setSheetRules`), which then takes the place of what the
-  // element says. Rules are parsed here only as far as scripts look at them:
-  // selectors and declarations are kept as they were written, not in the
-  // canonical form browsers serialize them to.
+  // element says; a rule added at the end goes alone (`appendSheetRules`).
+  // Rules are parsed here only as far as scripts look at them: selectors and
+  // declarations are kept as they were written, not in the canonical form
+  // browsers serialize them to.
   let cssom;
   const makeCssom = () => {
     const STATE = Symbol("state");
@@ -2157,6 +2158,21 @@
       return declarations;
     };
     const serialize = (declarations) => [...declarations].map(([name, value]) => `${name}: ${value};`).join(" ");
+    // How many rules have been parsed and serialized since the engine was
+    // last told of a sheet: it says so in a measuring build.
+    let tidied = 0;
+    // The block of a rule as its `cssText` has it. It is made once and kept in
+    // place of what was written, until a script changes the declarations:
+    // scripts add rules one at a time, and each addition must not cost a
+    // parse of the rules before it (#237).
+    const tidy = (state, declared) => {
+      if (!state.tidy) {
+        state.body = declared ? serialize(state.declarations ?? declarationsOf(state.body)) : clean(state.body);
+        state.tidy = true;
+        tidied++;
+      }
+      return state.body;
+    };
     // CSSOM §6.6.1 CSSStyleDeclaration over the declarations `read` gives; `write` keeps a changed set.
     const block = (read, write) => {
       const important = /\s*!\s*important$/i;
@@ -2213,8 +2229,8 @@
         return { "@import": 3, "@font-face": 5, "@page": 6, "@keyframes": 7, "@namespace": 10 }[this[STATE].prelude.split(" ")[0]] ?? 0;
       }
       get cssText() {
-        const { prelude, body } = this[STATE];
-        return body === null ? `${prelude};` : `${prelude} { ${clean(body)} }`;
+        const state = this[STATE];
+        return state.body === null ? `${state.prelude};` : `${state.prelude} { ${tidy(state, false)} }`;
       }
       set cssText(_) {}
       get [Symbol.toStringTag]() {
@@ -2239,6 +2255,7 @@
           () => (state.declarations ??= declarationsOf(state.body)),
           (declarations) => {
             state.declarations = declarations;
+            state.tidy = false;
             sync(this.parentStyleSheet);
           },
         ));
@@ -2247,9 +2264,9 @@
         this.style.cssText = value;
       }
       get cssText() {
-        const { prelude, body, declarations } = this[STATE];
-        const inside = serialize(declarations ?? declarationsOf(body));
-        return `${prelude} { ${inside === "" ? "" : `${inside} `}}`;
+        const state = this[STATE];
+        const inside = tidy(state, true);
+        return `${state.prelude} { ${inside === "" ? "" : `${inside} `}}`;
       }
     }
     // CSSOM §6.4.2 insert a CSS rule, §6.4.3 remove a CSS rule.
@@ -2365,6 +2382,7 @@
       constructor(options, made) {
         super(KEY);
         // owner: the element of the sheet. text: what the rules are parsed from.
+        // told: the engine has the rules of the sheet as they are now.
         this[STATE] = options === KEY ? { ...made, disabled: false, rules: null } : { owner: null, text: "", href: null, constructed: true, media: String(options?.media ?? ""), disabled: Boolean(options?.disabled), rules: null };
       }
       get ownerNode() {
@@ -2404,8 +2422,12 @@
       }
       insertRule(text, index = 0) {
         if (opaque(this)) throw new DOMException("Failed to execute 'insertRule' on 'CSSStyleSheet': Cannot access StyleSheet to insertRule", "SecurityError");
-        index = insert(this, rulesOf(this), text, index, "CSSStyleSheet");
-        sync(this);
+        const rules = rulesOf(this);
+        index = insert(this, rules, text, index, "CSSStyleSheet");
+        const { owner, told, disabled } = this[STATE];
+        // The engine has the rules before this one: it takes the new one alone.
+        if (told && !disabled && index === rules.length - 1) tell("appendSheetRules", owner[ID], rules[index].cssText);
+        else sync(this);
         return index;
       }
       deleteRule(index) {
@@ -2447,12 +2469,18 @@
     const textOf = (sheet) => (sheet[STATE].disabled ? "" : rulesOf(sheet).map((rule) => rule.cssText).join("\n"));
     // The sheets the document has adopted (CSSOM §6.2 adoptedStyleSheets).
     const adoptedSheets = [];
+    const tell = (operation, id, text) => {
+      call(operation, id, text, tidied);
+      tidied = 0;
+    };
     // Tells the engine what the rules of a sheet are now.
     const sync = (sheet) => {
       if (!sheet) return;
-      const { owner } = sheet[STATE];
-      if (owner) call("setSheetRules", owner[ID], textOf(sheet));
-      else if (adoptedSheets.includes(sheet)) call("adoptSheets", adoptedSheets.map(textOf).join("\n"));
+      const state = sheet[STATE];
+      if (state.owner) {
+        tell("setSheetRules", state.owner[ID], textOf(sheet));
+        state.told = true;
+      } else if (adoptedSheets.includes(sheet)) call("adoptSheets", adoptedSheets.map(textOf).join("\n"));
     };
     const adopt = (sheets) => {
       for (const sheet of sheets) {

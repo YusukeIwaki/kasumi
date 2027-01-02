@@ -1,0 +1,24 @@
+- generic [active] [ref=e1]:
+  - heading "Many rules added one at a time" [level=1] [ref=e2]
+  - paragraph [ref=e3]: First rule
+  - paragraph [ref=e4]: Fourth rule
+  - paragraph [ref=e5]: Fifth rule
+  - paragraph [ref=e6]: Seventh rule, in a media rule
+  - paragraph [ref=e7]: Ninth rule
+  - paragraph [ref=e8]: Last rule
+  - list [ref=e9]:
+    - listitem [ref=e10]: "added: [true,\".r0 { margin-left: 10px; padding-top: 2px; }\",\".r1:hover { margin-left: 1px; }\",\"@media (min-width: 100px) {\\n .r2 { margin-left: 12px; }\\n}\",\".r3 { margin-left: 13px; }\"]"
+    - listitem [ref=e11]: "computed: [\"block 10px 2px\",\"block 13px 0px\",\"block 14px 2px\",\"block 16px 0px\",\"block 18px 2px\"]"
+    - listitem [ref=e12]: "selectorText: [\".other { margin-left: 18px; padding-top: 2px; }\",\".other\",\"block 18px 2px\"]"
+    - listitem [ref=e13]: "selectorText back: [\".r8 { margin-left: 18px; padding-top: 2px; }\",\"block 18px 2px\"]"
+    - listitem [ref=e14]: "setProperty: [\".r4 { margin-left: 44px; padding-top: 2px; }\",\"block 44px 2px\"]"
+    - listitem [ref=e15]: "removeProperty: [\".r4 { margin-left: 44px; }\",\"block 44px 0px\"]"
+    - listitem [ref=e16]: "style.cssText: [\".r4 { padding-top: 7px; margin-left: 3px; }\",2,\"block 3px 7px\"]"
+    - listitem [ref=e17]: "in a media rule: [\"@media (min-width: 100px) {\\n .r6 { margin-left: 66px; }\\n}\",\"block 66px 0px\"]"
+    - listitem [ref=e18]: "inserted in a media rule: [2,\"block 66px 6px\"]"
+    - listitem [ref=e19]: "deleted from a media rule: [\"@media (min-width: 100px) {\\n .r6 { padding-top: 6px; }\\n}\",\"block 0px 6px\"]"
+    - listitem [ref=e20]: "deleteRule: [true,\".r4 { padding-top: 7px; margin-left: 3px; }\",\"block 0px 0px\",\"block 3px 7px\"]"
+    - listitem [ref=e21]: "disabled: [true,true,\"block 0px 0px\",\"block 0px 0px\"]"
+    - listitem [ref=e22]: "enabled: [\"block 10px 2px\",\"block 3px 7px\",\"block 0px 6px\"]"
+    - listitem [ref=e23]: "inserted first: [\".r0 { padding-top: 9px; }\",\".r0 { margin-left: 10px; padding-top: 2px; }\",\"block 10px 2px\"]"
+    - listitem [ref=e24]: "all: [true,\".last { margin-left: 5px; padding-top: 5px; }\",true,\"block 5px 5px\",\"block 10px 2px\",\"block 3px 7px\"]"

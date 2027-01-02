@@ -1,0 +1,61 @@
+RootWebArea "Many rules added one at a time" focused
+  heading "Many rules added one at a time" level=1
+    StaticText "Many rules added one at a time"
+  paragraph
+    StaticText "First rule"
+  paragraph
+    StaticText "Fourth rule"
+  paragraph
+    StaticText "Fifth rule"
+  paragraph
+    StaticText "Seventh rule, in a media rule"
+  paragraph
+    StaticText "Ninth rule"
+  paragraph
+    StaticText "Last rule"
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "added: [true,\".r0 { margin-left: 10px; padding-top: 2px; }\",\".r1:hover { margin-left: 1px; }\",\"@media (min-width: 100px) {\\n .r2 { margin-left: 12px; }\\n}\",\".r3 { margin-left: 13px; }\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "computed: [\"block 10px 2px\",\"block 13px 0px\",\"block 14px 2px\",\"block 16px 0px\",\"block 18px 2px\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "selectorText: [\".other { margin-left: 18px; padding-top: 2px; }\",\".other\",\"block 18px 2px\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "selectorText back: [\".r8 { margin-left: 18px; padding-top: 2px; }\",\"block 18px 2px\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "setProperty: [\".r4 { margin-left: 44px; padding-top: 2px; }\",\"block 44px 2px\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "removeProperty: [\".r4 { margin-left: 44px; }\",\"block 44px 0px\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "style.cssText: [\".r4 { padding-top: 7px; margin-left: 3px; }\",2,\"block 3px 7px\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "in a media rule: [\"@media (min-width: 100px) {\\n .r6 { margin-left: 66px; }\\n}\",\"block 66px 0px\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "inserted in a media rule: [2,\"block 66px 6px\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "deleted from a media rule: [\"@media (min-width: 100px) {\\n .r6 { padding-top: 6px; }\\n}\",\"block 0px 6px\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "deleteRule: [true,\".r4 { padding-top: 7px; margin-left: 3px; }\",\"block 0px 0px\",\"block 3px 7px\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "disabled: [true,true,\"block 0px 0px\",\"block 0px 0px\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "enabled: [\"block 10px 2px\",\"block 3px 7px\",\"block 0px 6px\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "inserted first: [\".r0 { padding-top: 9px; }\",\".r0 { margin-left: 10px; padding-top: 2px; }\",\"block 10px 2px\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "all: [true,\".last { margin-left: 5px; padding-top: 5px; }\",true,\"block 5px 5px\",\"block 10px 2px\",\"block 3px 7px\"]"
