@@ -3,6 +3,7 @@
 use super::split_top_level;
 use crate::dom::{Document, NodeId};
 
+#[derive(PartialEq)]
 pub(crate) struct Selector {
     /// Compound selectors from left to right, each with the combinator that
     /// joins it to the previous one.
@@ -52,6 +53,7 @@ enum Combinator {
     SubsequentSibling,
 }
 
+#[derive(PartialEq)]
 enum Simple {
     Universal,
     Type(String),

@@ -1,5 +1,5 @@
 {
-  "description": "スクリプトが読み込み後に DOM を少しずつ変える文書(入れ子の flex の中にカードを並べる。既定は 6 枚、/?cards=100 で約 2,000 要素、規則は約 1,000)。兄弟結合子、:nth-child()、:first-child、:has()、:empty を使う規則があり、要素の追加・削除、属性とテキストの変更のあと、計算し直す要素が変更の届く範囲に収まることを tests/bidi/style_partial.test.ts が確かめる。",
+  "description": "スクリプトが読み込み後に DOM を少しずつ変える文書(入れ子の flex の中にカードを並べる。既定は 6 枚、/?cards=100 で約 2,000 要素、規則は約 1,000)。兄弟結合子、:nth-child()、:first-child、:has()、:empty を使う規則があり、要素の追加・削除、属性とテキストの変更のあと、計算し直す要素が変更の届く範囲に収まることを tests/bidi/style_partial.test.ts が確かめる。同じテストが、スクリプトが規則を足したとき(insertRule、style 要素、あとから読む late.css)に、足された規則に一致する要素だけを計算し直すことも確かめる。",
   "pages": [
     { "name": "index", "path": "/", "a11y": "pass", "image": "pass", "snapshot": "pass" }
   ]

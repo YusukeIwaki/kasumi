@@ -6,9 +6,12 @@ mod media;
 mod selector;
 mod supports;
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 pub(crate) use container::ContainerQuery;
 pub(crate) use selector::{Dependencies, Key, PseudoElement, Reach, Selector, State, Structure};
 
+#[derive(PartialEq)]
 pub(crate) struct Declaration {
     /// Lowercase property name.
     pub name: String,
@@ -16,6 +19,7 @@ pub(crate) struct Declaration {
     pub important: bool,
 }
 
+#[derive(PartialEq)]
 pub(crate) struct Rule {
     pub selectors: Vec<Selector>,
     pub declarations: Vec<Declaration>,
@@ -40,6 +44,9 @@ pub(crate) struct Stylesheet {
     /// The text ended in the middle of a rule, a block or a comment: text
     /// that follows it would not be parsed as rules of its own.
     open: bool,
+    /// A number no other sheet has. It stays when text is added to the
+    /// sheet ([`Self::append`]).
+    pub serial: u64,
 }
 
 impl Stylesheet {
@@ -54,11 +61,30 @@ impl Stylesheet {
         *self = parser.sheet;
         true
     }
+
+    /// Which of the rules of this sheet `old` lacks, in ascending order, if
+    /// `old` has nothing that this sheet lacks: its rules are all here, in
+    /// the same order and the same layers, with new ones among them
+    /// (scripts insert rules anywhere in a sheet, one at a time).
+    pub fn grown_from(&self, old: &Stylesheet) -> Option<Vec<u32>> {
+        if self.layers != old.layers || self.rules.len() < old.rules.len() {
+            return None;
+        }
+        let mut added = Vec::with_capacity(self.rules.len() - old.rules.len());
+        let mut known = old.rules.iter().peekable();
+        for (index, rule) in self.rules.iter().enumerate() {
+            match known.next_if(|known| *known == rule) {
+                Some(_) => {}
+                None => added.push(index as u32),
+            }
+        }
+        known.next().is_none().then_some(added)
+    }
 }
 
 /// The cascade layers of a style sheet or of a document (CSS Cascade 5
 /// §6.4), in the order they were first named.
-#[derive(Default)]
+#[derive(Clone, Default, PartialEq)]
 pub(crate) struct Layers {
     /// The path of each layer: `a.b` is `["a", "b"]`. The parents of a layer
     /// come before it.
@@ -142,7 +168,10 @@ impl Layers {
 pub(crate) use media::matches as media_matches;
 
 pub(crate) fn parse_stylesheet(source: &str) -> Stylesheet {
-    let mut parser = Parser { sheet: Stylesheet::default(), containers: Vec::new() };
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    let serial = NEXT.fetch_add(1, Ordering::Relaxed);
+    let sheet = Stylesheet { serial, ..Stylesheet::default() };
+    let mut parser = Parser { sheet, containers: Vec::new() };
     parser.parse(source);
     parser.sheet
 }

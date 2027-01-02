@@ -173,3 +173,54 @@ for (const query of ["", "?plain"]) {
     }
   }, 60000);
 }
+
+// Rules that scripts add to the style sheets go the same way (#241): a rule
+// that only colors leaves the layout as it is, a rule that moves boxes does
+// not, wherever in the sheets the rule is put.
+traceTest("a rule added to the style sheets keeps the layout only if it moves no box", async () => {
+  const page = await open("/?cards=30");
+  try {
+    const title = box("#card-3 .title");
+    const before = (await page.step(`return [${title}, ${box("#card-4")}];`)).value as number[][];
+
+    const colored = await page.step(`const sheet = document.styleSheets[0];
+      sheet.insertRule("#card-3 .title { color: rgb(1, 2, 3); }", sheet.cssRules.length);
+      return [${title}, ${box("#card-4")}];`);
+    expect(colored.value).toEqual(before);
+    expect([colored.kept, colored.boxes]).toEqual([["Paint"], []]);
+
+    // At the end of the sheet: the title is taller, and the card with it.
+    const padded = await page.step(`const sheet = document.styleSheets[0];
+      sheet.insertRule("#card-3 .title { padding-top: 20px; }", sheet.cssRules.length);
+      return [${title}, ${box("#card-3")}];`);
+    const [paddedTitle] = padded.value as number[][];
+    expect(paddedTitle![3]).toBe(before[0]![3]! + 20);
+    expect([padded.kept, padded.boxes.length]).toEqual([[], 1]);
+
+    // Among the rules of the sheet, which gives the engine the whole text.
+    const widened = await page.step(`const sheet = document.styleSheets[0];
+      sheet.insertRule("#card-4 { width: 300px; }", 3); return ${box("#card-4")};`);
+    expect((widened.value as number[])[2]).toBe(before[1]![2]! + 60);
+    expect([widened.kept, widened.boxes.length]).toEqual([[], 1]);
+
+    // In a `style` element of its own: the rows of a list get a box less.
+    const hidden = await page.step(`const style = document.createElement("style");
+      style.textContent = "#list-5-0 .tag { display: none; }"; document.head.append(style);
+      return document.querySelector("#list-5-0 .tag").getBoundingClientRect().width;`);
+    expect(hidden.value).toBe(0);
+    expect([hidden.kept, hidden.boxes.length]).toEqual([[], 1]);
+
+    // A rule for a pseudo-element that has a box.
+    const generated = await page.step(`const sheet = document.styleSheets[0];
+      sheet.insertRule('#card-6 .title::after { content: " and more"; }', sheet.cssRules.length);
+      return ${box("#card-6 .title")};`);
+    expect([generated.kept, generated.boxes.length]).toEqual([[], 1]);
+
+    // A rule that matches nothing.
+    const unused = await page.step(`const sheet = document.styleSheets[0];
+      sheet.insertRule(".nothing-has-this { width: 1px; }", 0); return ${title};`);
+    expect([unused.kept, unused.boxes]).toEqual([["None"], []]);
+  } finally {
+    await page.close();
+  }
+});
