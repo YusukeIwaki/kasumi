@@ -827,7 +827,7 @@ style layout us=2839 passes=2320 reused=0 kept=13600
 - 使い続けた変更では、レイアウトの回数が 0 になる。残るのはスタイルの部分計算と、箱を引く索引(#261)の分。
 - 箱に届く変更の数字は前後で変わらない(差は計測の揺れ。400 枚の「後」は「前」より 1 割ほど大きく出たが、レイアウトのコードは属性の読み口を 1 つの関数に通しただけで、100 枚では差が出ていない。切り分けてはいない)。
 - `tests/bidi/layout_partial.test.ts` が、変更の種類ごとに「使い続けたか、やり直したか」と配置した箱の数を確かめる(時間は合否に使わない)。
-- release バイナリは 1,710,688 → RELEASE_SIZE バイト。
+- release バイナリ(署名後)は 1,710,688 → 1,710,720 バイト(+32)。
 
 ### メモリ
 
@@ -846,7 +846,7 @@ style layout us=2839 passes=2320 reused=0 kept=13600
 
 `KASUMI_LAYOUT_CHECK=<file>` を付けた計測ビルド(debug)で全テストを走らせた(`KASUMI_LAYOUT_CHECK=/path/to/log KASUMI_STYLE_CHECK=/path/to/log2 bun test`)。前のレイアウトを使い続けるたびに全体もレイアウトして、全矩形を比べる(位置と寸法、順序、`fixed`、当たり判定の領域とテキスト、角の丸みと輪、色の不透明度)。
 
-- CHECK_RESULT
+- `layout check same` 640 件(ファイルに 261、`layout_partial.test.ts` が自分で標準エラーに出させる分が 379)、`layout check differs` 0 件。同じ実行で `style check same` はファイルに 485 件、`differs` 0 件。テストは 1,610 pass、3 skip、1 fail(この Mac で落ちる #246 の 1 件)。
 - `css-dom-changes` の `mixed.html`(種を決めた乱数で要素の追加・削除・移動、クラスと属性とテキストの変更、チェックとフォーカスの変更を続ける)で、変更のたびに箱を読む。`?plain` と合わせて、使い続けた回と、やり直した回の両方がある(`layout_partial.test.ts`)。
 - 照合が効いていることは、判定を 1 つずつ外して `differs` が出ることで確かめた: テキストと属性の変更(`Shown`)を見ない、挿入と削除を見ない、算出値の違いを見ない、生成された内容の違いを見ない、`select` の中の `display: none` を箱なしとみなす。
 
