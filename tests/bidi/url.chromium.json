@@ -1,5 +1,5 @@
 {
-  "chromium": "Chrome/159.0.8154.112/@320e043c27115e490236803d38a3bac84239eff5",
+  "chromium": "Chrome/159.0.8154.113/@d5259508ce2741a8a95a777bc5322901f84ffbf2",
   "navigate": [
     {
       "input": "{origin}",
@@ -644,6 +644,406 @@
     {
       "expression": "(() => { const u = new URL(\"mailto:a@b?x=1\"); u.searchParams.set(\"x\", \"2\"); return u.href; })()",
       "result": "\"mailto:a@b?x=2\""
+    },
+    {
+      "expression": "linkParts(link(\"a\"))",
+      "result": "[\"\",\"\",\":\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",null]"
+    },
+    {
+      "expression": "linkParts(link(\"area\"))",
+      "result": "[\"\",\"\",\":\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",null]"
+    },
+    {
+      "expression": "linkParts(link(\"a\", \"\"))",
+      "result": "[\"{origin}/base/dir/page.html?bq=1\",\"{origin}\",\"http:\",\"\",\"\",\"127.0.0.1:{port}\",\"127.0.0.1\",\"{port}\",\"/base/dir/page.html\",\"?bq=1\",\"\",\"\"]"
+    },
+    {
+      "expression": "linkParts(link(\"a\", \"c/d?e#f\"))",
+      "result": "[\"{origin}/base/dir/c/d?e#f\",\"{origin}\",\"http:\",\"\",\"\",\"127.0.0.1:{port}\",\"127.0.0.1\",\"{port}\",\"/base/dir/c/d\",\"?e\",\"#f\",\"c/d?e#f\"]"
+    },
+    {
+      "expression": "linkParts(link(\"area\", \"c/d?e#f\"))",
+      "result": "[\"{origin}/base/dir/c/d?e#f\",\"{origin}\",\"http:\",\"\",\"\",\"127.0.0.1:{port}\",\"127.0.0.1\",\"{port}\",\"/base/dir/c/d\",\"?e\",\"#f\",\"c/d?e#f\"]"
+    },
+    {
+      "expression": "linkParts(link(\"a\", \"/x?y#z\"))",
+      "result": "[\"{origin}/x?y#z\",\"{origin}\",\"http:\",\"\",\"\",\"127.0.0.1:{port}\",\"127.0.0.1\",\"{port}\",\"/x\",\"?y\",\"#z\",\"/x?y#z\"]"
+    },
+    {
+      "expression": "linkParts(link(\"a\", \"../up\"))",
+      "result": "[\"{origin}/base/up\",\"{origin}\",\"http:\",\"\",\"\",\"127.0.0.1:{port}\",\"127.0.0.1\",\"{port}\",\"/base/up\",\"\",\"\",\"../up\"]"
+    },
+    {
+      "expression": "linkParts(link(\"a\", \"?q\"))",
+      "result": "[\"{origin}/base/dir/page.html?q\",\"{origin}\",\"http:\",\"\",\"\",\"127.0.0.1:{port}\",\"127.0.0.1\",\"{port}\",\"/base/dir/page.html\",\"?q\",\"\",\"?q\"]"
+    },
+    {
+      "expression": "linkParts(link(\"a\", \"#h\"))",
+      "result": "[\"{origin}/base/dir/page.html?bq=1#h\",\"{origin}\",\"http:\",\"\",\"\",\"127.0.0.1:{port}\",\"127.0.0.1\",\"{port}\",\"/base/dir/page.html\",\"?bq=1\",\"#h\",\"#h\"]"
+    },
+    {
+      "expression": "linkParts(link(\"a\", \"//other.example/p\"))",
+      "result": "[\"http://other.example/p\",\"http://other.example\",\"http:\",\"\",\"\",\"other.example\",\"other.example\",\"\",\"/p\",\"\",\"\",\"//other.example/p\"]"
+    },
+    {
+      "expression": "linkParts(link(\"a\", \"  /trim  \"))",
+      "result": "[\"{origin}/trim\",\"{origin}\",\"http:\",\"\",\"\",\"127.0.0.1:{port}\",\"127.0.0.1\",\"{port}\",\"/trim\",\"\",\"\",\"  /trim  \"]"
+    },
+    {
+      "expression": "linkParts(link(\"a\", \"http://example.com/a/./b/../c?x=1&y=%20#top\"))",
+      "result": "[\"http://example.com/a/c?x=1&y=%20#top\",\"http://example.com\",\"http:\",\"\",\"\",\"example.com\",\"example.com\",\"\",\"/a/c\",\"?x=1&y=%20\",\"#top\",\"http://example.com/a/./b/../c?x=1&y=%20#top\"]"
+    },
+    {
+      "expression": "linkParts(link(\"a\", \"HTTP://EXAMPLE.com:80/a b?q=1 2#x y\"))",
+      "result": "[\"http://example.com/a%20b?q=1%202#x%20y\",\"http://example.com\",\"http:\",\"\",\"\",\"example.com\",\"example.com\",\"\",\"/a%20b\",\"?q=1%202\",\"#x%20y\",\"HTTP://EXAMPLE.com:80/a b?q=1 2#x y\"]"
+    },
+    {
+      "expression": "linkParts(link(\"a\", \"https://example.com:443/\"))",
+      "result": "[\"https://example.com/\",\"https://example.com\",\"https:\",\"\",\"\",\"example.com\",\"example.com\",\"\",\"/\",\"\",\"\",\"https://example.com:443/\"]"
+    },
+    {
+      "expression": "linkParts(link(\"a\", \"https://example.com:8443\"))",
+      "result": "[\"https://example.com:8443/\",\"https://example.com:8443\",\"https:\",\"\",\"\",\"example.com:8443\",\"example.com\",\"8443\",\"/\",\"\",\"\",\"https://example.com:8443\"]"
+    },
+    {
+      "expression": "linkParts(link(\"a\", \"http://user:pa ss@example.com/\"))",
+      "result": "[\"http://user:pa%20ss@example.com/\",\"http://example.com\",\"http:\",\"user\",\"pa%20ss\",\"example.com\",\"example.com\",\"\",\"/\",\"\",\"\",\"http://user:pa ss@example.com/\"]"
+    },
+    {
+      "expression": "linkParts(link(\"area\", \"http://user@example.com:81/p\"))",
+      "result": "[\"http://user@example.com:81/p\",\"http://example.com:81\",\"http:\",\"user\",\"\",\"example.com:81\",\"example.com\",\"81\",\"/p\",\"\",\"\",\"http://user@example.com:81/p\"]"
+    },
+    {
+      "expression": "linkParts(link(\"a\", \"mailto:someone@example.com?subject=a b\"))",
+      "result": "[\"mailto:someone@example.com?subject=a%20b\",\"null\",\"mailto:\",\"\",\"\",\"\",\"\",\"\",\"someone@example.com\",\"?subject=a%20b\",\"\",\"mailto:someone@example.com?subject=a b\"]"
+    },
+    {
+      "expression": "linkParts(link(\"a\", \"tel:+81-3-0000-0000\"))",
+      "result": "[\"tel:+81-3-0000-0000\",\"null\",\"tel:\",\"\",\"\",\"\",\"\",\"\",\"+81-3-0000-0000\",\"\",\"\",\"tel:+81-3-0000-0000\"]"
+    },
+    {
+      "expression": "linkParts(link(\"a\", \"javascript:void(0)\"))",
+      "result": "[\"javascript:void(0)\",\"null\",\"javascript:\",\"\",\"\",\"\",\"\",\"\",\"void(0)\",\"\",\"\",\"javascript:void(0)\"]"
+    },
+    {
+      "expression": "linkParts(link(\"a\", \"data:text/plain,a b#c d\"))",
+      "result": "[\"data:text/plain,a b#c%20d\",\"null\",\"data:\",\"\",\"\",\"\",\"\",\"\",\"text/plain,a b\",\"\",\"#c%20d\",\"data:text/plain,a b#c d\"]"
+    },
+    {
+      "expression": "linkParts(link(\"a\", \"about:blank\"))",
+      "result": "[\"about:blank\",\"null\",\"about:\",\"\",\"\",\"\",\"\",\"\",\"blank\",\"\",\"\",\"about:blank\"]"
+    },
+    {
+      "expression": "linkParts(link(\"a\", \"blob:http://example.com/1234-5678\"))",
+      "result": "[\"blob:http://example.com/1234-5678\",\"http://example.com\",\"blob:\",\"\",\"\",\"\",\"\",\"\",\"http://example.com/1234-5678\",\"\",\"\",\"blob:http://example.com/1234-5678\"]"
+    },
+    {
+      "expression": "linkParts(link(\"a\", \"custom://Host:99/Path?Q#F\"))",
+      "result": "[\"custom://Host:99/Path?Q#F\",\"null\",\"custom:\",\"\",\"\",\"Host:99\",\"Host\",\"99\",\"/Path\",\"?Q\",\"#F\",\"custom://Host:99/Path?Q#F\"]"
+    },
+    {
+      "expression": "linkParts(link(\"a\", \"http://[\"))",
+      "result": "[\"http://[\",\"\",\":\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"http://[\"]"
+    },
+    {
+      "expression": "linkParts(link(\"a\", \"http://a:99999/\"))",
+      "result": "[\"http://a:99999/\",\"\",\":\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"http://a:99999/\"]"
+    },
+    {
+      "expression": "linkParts(link(\"a\", \"://x\"))",
+      "result": "[\"{origin}/base/dir/://x\",\"{origin}\",\"http:\",\"\",\"\",\"127.0.0.1:{port}\",\"127.0.0.1\",\"{port}\",\"/base/dir/://x\",\"\",\"\",\"://x\"]"
+    },
+    {
+      "expression": "[\"a\", \"area\", \"div\"].map((tag) => [\"href\", \"protocol\", \"host\", \"hostname\", \"port\", \"pathname\", \"search\", \"hash\", \"origin\", \"username\", \"password\"].map((name) => typeof document.createElement(tag)[name]))",
+      "result": "[[\"string\",\"string\",\"string\",\"string\",\"string\",\"string\",\"string\",\"string\",\"string\",\"string\",\"string\"],[\"string\",\"string\",\"string\",\"string\",\"string\",\"string\",\"string\",\"string\",\"string\",\"string\",\"string\"],[\"undefined\",\"undefined\",\"undefined\",\"undefined\",\"undefined\",\"undefined\",\"undefined\",\"undefined\",\"undefined\",\"undefined\",\"undefined\"]]"
+    },
+    {
+      "expression": "[\"a\", \"area\"].map((tag) => [String(link(tag, \"/x?y#z\")), link(tag, \"/x?y#z\") + \"\", link(tag, \"/x?y#z\").toString(), String(link(tag)), String(link(tag, \"http://[\")), String(link(tag, \"mailto:a@b\"))])",
+      "result": "[[\"{origin}/x?y#z\",\"{origin}/x?y#z\",\"{origin}/x?y#z\",\"\",\"http://[\",\"mailto:a@b\"],[\"{origin}/x?y#z\",\"{origin}/x?y#z\",\"{origin}/x?y#z\",\"\",\"http://[\",\"mailto:a@b\"]]"
+    },
+    {
+      "expression": "(() => { const a = link(\"a\"); a.href = \"/x?y#z\"; return linkParts(a); })()",
+      "result": "[\"{origin}/x?y#z\",\"{origin}\",\"http:\",\"\",\"\",\"127.0.0.1:{port}\",\"127.0.0.1\",\"{port}\",\"/x\",\"?y\",\"#z\",\"/x?y#z\"]"
+    },
+    {
+      "expression": "(() => { const a = link(\"a\", \"/x\"); a.removeAttribute(\"href\"); return linkParts(a); })()",
+      "result": "[\"\",\"\",\":\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",null]"
+    },
+    {
+      "expression": "(() => { const a = link(\"a\", \"/x\"); a.setAttribute(\"href\", \"http://other.example:8080/y\"); return linkParts(a); })()",
+      "result": "[\"http://other.example:8080/y\",\"http://other.example:8080\",\"http:\",\"\",\"\",\"other.example:8080\",\"other.example\",\"8080\",\"/y\",\"\",\"\",\"http://other.example:8080/y\"]"
+    },
+    {
+      "expression": "(() => { const a = link(\"a\", \"/x\"); return Object.keys(a).concat([\"pathname\" in a, Object.hasOwn(a, \"pathname\")]); })()",
+      "result": "[true,false]"
+    },
+    {
+      "expression": "setLink(undefined, \"protocol\", \"https\")",
+      "result": "[\"\",\"\",\":\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",null]"
+    },
+    {
+      "expression": "setLink(undefined, \"host\", \"example.org:82\")",
+      "result": "[\"\",\"\",\":\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",null]"
+    },
+    {
+      "expression": "setLink(undefined, \"hostname\", \"example.org\")",
+      "result": "[\"\",\"\",\":\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",null]"
+    },
+    {
+      "expression": "setLink(undefined, \"port\", \"8080\")",
+      "result": "[\"\",\"\",\":\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",null]"
+    },
+    {
+      "expression": "setLink(undefined, \"pathname\", \"/p\")",
+      "result": "[\"\",\"\",\":\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",null]"
+    },
+    {
+      "expression": "setLink(undefined, \"search\", \"?q\")",
+      "result": "[\"\",\"\",\":\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",null]"
+    },
+    {
+      "expression": "setLink(undefined, \"hash\", \"#h\")",
+      "result": "[\"\",\"\",\":\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",null]"
+    },
+    {
+      "expression": "setLink(undefined, \"username\", \"me\")",
+      "result": "[\"\",\"\",\":\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",null]"
+    },
+    {
+      "expression": "setLink(undefined, \"password\", \"pw\")",
+      "result": "[\"\",\"\",\":\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",null]"
+    },
+    {
+      "expression": "setLink(undefined, \"origin\", \"http://x\")",
+      "result": "[\"\",\"\",\":\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",null]"
+    },
+    {
+      "expression": "setLink(undefined, \"hash\", \"#h\", \"area\")",
+      "result": "[\"\",\"\",\":\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",null]"
+    },
+    {
+      "expression": "setLink(\"\", \"pathname\", \"/p\")",
+      "result": "[\"{origin}/p?bq=1\",\"{origin}\",\"http:\",\"\",\"\",\"127.0.0.1:{port}\",\"127.0.0.1\",\"{port}\",\"/p\",\"?bq=1\",\"\",\"{origin}/p?bq=1\"]"
+    },
+    {
+      "expression": "setLink(\"\", \"hash\", \"#h\")",
+      "result": "[\"{origin}/base/dir/page.html?bq=1#h\",\"{origin}\",\"http:\",\"\",\"\",\"127.0.0.1:{port}\",\"127.0.0.1\",\"{port}\",\"/base/dir/page.html\",\"?bq=1\",\"#h\",\"{origin}/base/dir/page.html?bq=1#h\"]"
+    },
+    {
+      "expression": "setLink(\"c/d?e#f\", \"protocol\", \"https\")",
+      "result": "[\"https://127.0.0.1:{port}/base/dir/c/d?e#f\",\"https://127.0.0.1:{port}\",\"https:\",\"\",\"\",\"127.0.0.1:{port}\",\"127.0.0.1\",\"{port}\",\"/base/dir/c/d\",\"?e\",\"#f\",\"https://127.0.0.1:{port}/base/dir/c/d?e#f\"]"
+    },
+    {
+      "expression": "setLink(\"c/d?e#f\", \"protocol\", \"custom\")",
+      "result": "[\"{origin}/base/dir/c/d?e#f\",\"{origin}\",\"http:\",\"\",\"\",\"127.0.0.1:{port}\",\"127.0.0.1\",\"{port}\",\"/base/dir/c/d\",\"?e\",\"#f\",\"{origin}/base/dir/c/d?e#f\"]"
+    },
+    {
+      "expression": "setLink(\"c/d?e#f\", \"protocol\", \"1bad\")",
+      "result": "[\"{origin}/base/dir/c/d?e#f\",\"{origin}\",\"http:\",\"\",\"\",\"127.0.0.1:{port}\",\"127.0.0.1\",\"{port}\",\"/base/dir/c/d\",\"?e\",\"#f\",\"{origin}/base/dir/c/d?e#f\"]"
+    },
+    {
+      "expression": "setLink(\"c/d?e#f\", \"host\", \"EXAMPLE.org:82\")",
+      "result": "[\"http://example.org:82/base/dir/c/d?e#f\",\"http://example.org:82\",\"http:\",\"\",\"\",\"example.org:82\",\"example.org\",\"82\",\"/base/dir/c/d\",\"?e\",\"#f\",\"http://example.org:82/base/dir/c/d?e#f\"]"
+    },
+    {
+      "expression": "setLink(\"c/d?e#f\", \"host\", \"\")",
+      "result": "[\"{origin}/base/dir/c/d?e#f\",\"{origin}\",\"http:\",\"\",\"\",\"127.0.0.1:{port}\",\"127.0.0.1\",\"{port}\",\"/base/dir/c/d\",\"?e\",\"#f\",\"c/d?e#f\"]"
+    },
+    {
+      "expression": "setLink(\"c/d?e#f\", \"hostname\", \"EXAMPLE.org\")",
+      "result": "[\"http://example.org:{port}/base/dir/c/d?e#f\",\"http://example.org:{port}\",\"http:\",\"\",\"\",\"example.org:{port}\",\"example.org\",\"{port}\",\"/base/dir/c/d\",\"?e\",\"#f\",\"http://example.org:{port}/base/dir/c/d?e#f\"]"
+    },
+    {
+      "expression": "setLink(\"c/d?e#f\", \"hostname\", \"c:82\")",
+      "result": "[\"{origin}/base/dir/c/d?e#f\",\"{origin}\",\"http:\",\"\",\"\",\"127.0.0.1:{port}\",\"127.0.0.1\",\"{port}\",\"/base/dir/c/d\",\"?e\",\"#f\",\"c/d?e#f\"]"
+    },
+    {
+      "expression": "setLink(\"c/d?e#f\", \"hostname\", \"127.0.0.1\")",
+      "result": "[\"{origin}/base/dir/c/d?e#f\",\"{origin}\",\"http:\",\"\",\"\",\"127.0.0.1:{port}\",\"127.0.0.1\",\"{port}\",\"/base/dir/c/d\",\"?e\",\"#f\",\"{origin}/base/dir/c/d?e#f\"]"
+    },
+    {
+      "expression": "setLink(\"c/d?e#f\", \"host\", location.host)",
+      "result": "[\"{origin}/base/dir/c/d?e#f\",\"{origin}\",\"http:\",\"\",\"\",\"127.0.0.1:{port}\",\"127.0.0.1\",\"{port}\",\"/base/dir/c/d\",\"?e\",\"#f\",\"{origin}/base/dir/c/d?e#f\"]"
+    },
+    {
+      "expression": "setLink(\"c/d?e#f\", \"port\", \"8080\")",
+      "result": "[\"http://127.0.0.1:8080/base/dir/c/d?e#f\",\"http://127.0.0.1:8080\",\"http:\",\"\",\"\",\"127.0.0.1:8080\",\"127.0.0.1\",\"8080\",\"/base/dir/c/d\",\"?e\",\"#f\",\"http://127.0.0.1:8080/base/dir/c/d?e#f\"]"
+    },
+    {
+      "expression": "setLink(\"c/d?e#f\", \"port\", \"80\")",
+      "result": "[\"http://127.0.0.1/base/dir/c/d?e#f\",\"http://127.0.0.1\",\"http:\",\"\",\"\",\"127.0.0.1\",\"127.0.0.1\",\"\",\"/base/dir/c/d\",\"?e\",\"#f\",\"http://127.0.0.1/base/dir/c/d?e#f\"]"
+    },
+    {
+      "expression": "setLink(\"c/d?e#f\", \"port\", \"\")",
+      "result": "[\"http://127.0.0.1/base/dir/c/d?e#f\",\"http://127.0.0.1\",\"http:\",\"\",\"\",\"127.0.0.1\",\"127.0.0.1\",\"\",\"/base/dir/c/d\",\"?e\",\"#f\",\"http://127.0.0.1/base/dir/c/d?e#f\"]"
+    },
+    {
+      "expression": "setLink(\"c/d?e#f\", \"port\", \"x\")",
+      "result": "[\"{origin}/base/dir/c/d?e#f\",\"{origin}\",\"http:\",\"\",\"\",\"127.0.0.1:{port}\",\"127.0.0.1\",\"{port}\",\"/base/dir/c/d\",\"?e\",\"#f\",\"{origin}/base/dir/c/d?e#f\"]"
+    },
+    {
+      "expression": "setLink(\"c/d?e#f\", \"pathname\", \"g h/i?j#k\")",
+      "result": "[\"{origin}/g%20h/i%3Fj%23k?e#f\",\"{origin}\",\"http:\",\"\",\"\",\"127.0.0.1:{port}\",\"127.0.0.1\",\"{port}\",\"/g%20h/i%3Fj%23k\",\"?e\",\"#f\",\"{origin}/g%20h/i%3Fj%23k?e#f\"]"
+    },
+    {
+      "expression": "setLink(\"c/d?e#f\", \"pathname\", \"\")",
+      "result": "[\"{origin}/?e#f\",\"{origin}\",\"http:\",\"\",\"\",\"127.0.0.1:{port}\",\"127.0.0.1\",\"{port}\",\"/\",\"?e\",\"#f\",\"{origin}/?e#f\"]"
+    },
+    {
+      "expression": "setLink(\"c/d?e#f\", \"search\", \"x=1 2&y=#\")",
+      "result": "[\"{origin}/base/dir/c/d?x=1%202&y=%23#f\",\"{origin}\",\"http:\",\"\",\"\",\"127.0.0.1:{port}\",\"127.0.0.1\",\"{port}\",\"/base/dir/c/d\",\"?x=1%202&y=%23\",\"#f\",\"{origin}/base/dir/c/d?x=1%202&y=%23#f\"]"
+    },
+    {
+      "expression": "setLink(\"c/d?e#f\", \"search\", \"\")",
+      "result": "[\"{origin}/base/dir/c/d#f\",\"{origin}\",\"http:\",\"\",\"\",\"127.0.0.1:{port}\",\"127.0.0.1\",\"{port}\",\"/base/dir/c/d\",\"\",\"#f\",\"{origin}/base/dir/c/d#f\"]"
+    },
+    {
+      "expression": "setLink(\"c/d?e#f\", \"search\", \"?\")",
+      "result": "[\"{origin}/base/dir/c/d#f\",\"{origin}\",\"http:\",\"\",\"\",\"127.0.0.1:{port}\",\"127.0.0.1\",\"{port}\",\"/base/dir/c/d\",\"\",\"#f\",\"{origin}/base/dir/c/d#f\"]"
+    },
+    {
+      "expression": "setLink(\"c/d?e#f\", \"hash\", \"new one\")",
+      "result": "[\"{origin}/base/dir/c/d?e#new%20one\",\"{origin}\",\"http:\",\"\",\"\",\"127.0.0.1:{port}\",\"127.0.0.1\",\"{port}\",\"/base/dir/c/d\",\"?e\",\"#new%20one\",\"{origin}/base/dir/c/d?e#new%20one\"]"
+    },
+    {
+      "expression": "setLink(\"c/d?e#f\", \"hash\", \"\")",
+      "result": "[\"{origin}/base/dir/c/d?e\",\"{origin}\",\"http:\",\"\",\"\",\"127.0.0.1:{port}\",\"127.0.0.1\",\"{port}\",\"/base/dir/c/d\",\"?e\",\"\",\"{origin}/base/dir/c/d?e\"]"
+    },
+    {
+      "expression": "setLink(\"c/d?e#f\", \"hash\", \"#\")",
+      "result": "[\"{origin}/base/dir/c/d?e#\",\"{origin}\",\"http:\",\"\",\"\",\"127.0.0.1:{port}\",\"127.0.0.1\",\"{port}\",\"/base/dir/c/d\",\"?e\",\"\",\"{origin}/base/dir/c/d?e#\"]"
+    },
+    {
+      "expression": "setLink(\"c/d?e#f\", \"username\", \"me @:/\")",
+      "result": "[\"http://me%20%40%3A%2F@127.0.0.1:{port}/base/dir/c/d?e#f\",\"{origin}\",\"http:\",\"me%20%40%3A%2F\",\"\",\"127.0.0.1:{port}\",\"127.0.0.1\",\"{port}\",\"/base/dir/c/d\",\"?e\",\"#f\",\"http://me%20%40%3A%2F@127.0.0.1:{port}/base/dir/c/d?e#f\"]"
+    },
+    {
+      "expression": "setLink(\"c/d?e#f\", \"password\", \"p w@:/\")",
+      "result": "[\"http://:p%20w%40%3A%2F@127.0.0.1:{port}/base/dir/c/d?e#f\",\"{origin}\",\"http:\",\"\",\"p%20w%40%3A%2F\",\"127.0.0.1:{port}\",\"127.0.0.1\",\"{port}\",\"/base/dir/c/d\",\"?e\",\"#f\",\"http://:p%20w%40%3A%2F@127.0.0.1:{port}/base/dir/c/d?e#f\"]"
+    },
+    {
+      "expression": "setLink(\"c/d?e#f\", \"origin\", \"http://x\")",
+      "result": "[\"{origin}/base/dir/c/d?e#f\",\"{origin}\",\"http:\",\"\",\"\",\"127.0.0.1:{port}\",\"127.0.0.1\",\"{port}\",\"/base/dir/c/d\",\"?e\",\"#f\",\"c/d?e#f\"]"
+    },
+    {
+      "expression": "setLink(\"c/d?e#f\", \"pathname\", \"/p\", \"area\")",
+      "result": "[\"{origin}/p?e#f\",\"{origin}\",\"http:\",\"\",\"\",\"127.0.0.1:{port}\",\"127.0.0.1\",\"{port}\",\"/p\",\"?e\",\"#f\",\"{origin}/p?e#f\"]"
+    },
+    {
+      "expression": "setLink(\"c/d?e#f\", \"href\", \"g\")",
+      "result": "[\"{origin}/base/dir/g\",\"{origin}\",\"http:\",\"\",\"\",\"127.0.0.1:{port}\",\"127.0.0.1\",\"{port}\",\"/base/dir/g\",\"\",\"\",\"g\"]"
+    },
+    {
+      "expression": "setLink(\"c/d?e#f\", \"href\", \"http://[\")",
+      "result": "[\"http://[\",\"\",\":\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"http://[\"]"
+    },
+    {
+      "expression": "setLink(\"http://a:81/b?q#h\", \"protocol\", \"https:\")",
+      "result": "[\"https://a:81/b?q#h\",\"https://a:81\",\"https:\",\"\",\"\",\"a:81\",\"a\",\"81\",\"/b\",\"?q\",\"#h\",\"https://a:81/b?q#h\"]"
+    },
+    {
+      "expression": "setLink(\"https://a:80/b\", \"protocol\", \"http\")",
+      "result": "[\"http://a/b\",\"http://a\",\"http:\",\"\",\"\",\"a\",\"a\",\"\",\"/b\",\"\",\"\",\"http://a/b\"]"
+    },
+    {
+      "expression": "setLink(\"http://a:81/b?q#h\", \"host\", \"example.org\")",
+      "result": "[\"http://example.org:81/b?q#h\",\"http://example.org:81\",\"http:\",\"\",\"\",\"example.org:81\",\"example.org\",\"81\",\"/b\",\"?q\",\"#h\",\"http://example.org:81/b?q#h\"]"
+    },
+    {
+      "expression": "setLink(\"http://a:81/b?q#h\", \"host\", \"example.org:80\")",
+      "result": "[\"http://example.org/b?q#h\",\"http://example.org\",\"http:\",\"\",\"\",\"example.org\",\"example.org\",\"\",\"/b\",\"?q\",\"#h\",\"http://example.org/b?q#h\"]"
+    },
+    {
+      "expression": "setLink(\"http://a:81/b?q#h\", \"hostname\", \"x/y\")",
+      "result": "[\"http://x:81/b?q#h\",\"http://x:81\",\"http:\",\"\",\"\",\"x:81\",\"x\",\"81\",\"/b\",\"?q\",\"#h\",\"http://x:81/b?q#h\"]"
+    },
+    {
+      "expression": "setLink(\"http://a:81/b?q#h\", \"port\", \"80\")",
+      "result": "[\"http://a/b?q#h\",\"http://a\",\"http:\",\"\",\"\",\"a\",\"a\",\"\",\"/b\",\"?q\",\"#h\",\"http://a/b?q#h\"]"
+    },
+    {
+      "expression": "setLink(\"http://a:81/b?q#h\", \"port\", \"99999\")",
+      "result": "[\"http://a:81/b?q#h\",\"http://a:81\",\"http:\",\"\",\"\",\"a:81\",\"a\",\"81\",\"/b\",\"?q\",\"#h\",\"http://a:81/b?q#h\"]"
+    },
+    {
+      "expression": "setLink(\"http://a:81/b?q#h\", \"pathname\", \"/x/../y\")",
+      "result": "[\"http://a:81/y?q#h\",\"http://a:81\",\"http:\",\"\",\"\",\"a:81\",\"a\",\"81\",\"/y\",\"?q\",\"#h\",\"http://a:81/y?q#h\"]"
+    },
+    {
+      "expression": "setLink(\"http://a:81/b?q#h\", \"search\", \"?z\")",
+      "result": "[\"http://a:81/b?z#h\",\"http://a:81\",\"http:\",\"\",\"\",\"a:81\",\"a\",\"81\",\"/b\",\"?z\",\"#h\",\"http://a:81/b?z#h\"]"
+    },
+    {
+      "expression": "setLink(\"http://a:81/b?q#h\", \"hash\", \"#z\")",
+      "result": "[\"http://a:81/b?q#z\",\"http://a:81\",\"http:\",\"\",\"\",\"a:81\",\"a\",\"81\",\"/b\",\"?q\",\"#z\",\"http://a:81/b?q#z\"]"
+    },
+    {
+      "expression": "setLink(\"http://u:p@a/b\", \"username\", \"\")",
+      "result": "[\"http://:p@a/b\",\"http://a\",\"http:\",\"\",\"p\",\"a\",\"a\",\"\",\"/b\",\"\",\"\",\"http://:p@a/b\"]"
+    },
+    {
+      "expression": "setLink(\"http://u:p@a/b\", \"password\", \"\")",
+      "result": "[\"http://u@a/b\",\"http://a\",\"http:\",\"u\",\"\",\"a\",\"a\",\"\",\"/b\",\"\",\"\",\"http://u@a/b\"]"
+    },
+    {
+      "expression": "setLink(\"http://u:p@a/b\", \"hostname\", \"c\")",
+      "result": "[\"http://u:p@c/b\",\"http://c\",\"http:\",\"u\",\"p\",\"c\",\"c\",\"\",\"/b\",\"\",\"\",\"http://u:p@c/b\"]"
+    },
+    {
+      "expression": "setLink(\"mailto:a@b\", \"pathname\", \"c\")",
+      "result": "[\"mailto:a@b\",\"null\",\"mailto:\",\"\",\"\",\"\",\"\",\"\",\"a@b\",\"\",\"\",\"mailto:a@b\"]"
+    },
+    {
+      "expression": "setLink(\"mailto:a@b\", \"host\", \"c\")",
+      "result": "[\"mailto:a@b\",\"null\",\"mailto:\",\"\",\"\",\"\",\"\",\"\",\"a@b\",\"\",\"\",\"mailto:a@b\"]"
+    },
+    {
+      "expression": "setLink(\"mailto:a@b\", \"username\", \"x\")",
+      "result": "[\"mailto:a@b\",\"null\",\"mailto:\",\"\",\"\",\"\",\"\",\"\",\"a@b\",\"\",\"\",\"mailto:a@b\"]"
+    },
+    {
+      "expression": "setLink(\"mailto:a@b\", \"search\", \"?subject=s\")",
+      "result": "[\"mailto:a@b?subject=s\",\"null\",\"mailto:\",\"\",\"\",\"\",\"\",\"\",\"a@b\",\"?subject=s\",\"\",\"mailto:a@b?subject=s\"]"
+    },
+    {
+      "expression": "setLink(\"mailto:a@b\", \"hash\", \"#h\")",
+      "result": "[\"mailto:a@b#h\",\"null\",\"mailto:\",\"\",\"\",\"\",\"\",\"\",\"a@b\",\"\",\"#h\",\"mailto:a@b#h\"]"
+    },
+    {
+      "expression": "setLink(\"mailto:a@b\", \"protocol\", \"http\")",
+      "result": "[\"http://a@b/\",\"http://b\",\"http:\",\"a\",\"\",\"b\",\"b\",\"\",\"/\",\"\",\"\",\"http://a@b/\"]"
+    },
+    {
+      "expression": "setLink(\"javascript:void(0)\", \"hash\", \"#h\")",
+      "result": "[\"javascript:void(0)#h\",\"null\",\"javascript:\",\"\",\"\",\"\",\"\",\"\",\"void(0)\",\"\",\"#h\",\"javascript:void(0)#h\"]"
+    },
+    {
+      "expression": "setLink(\"http://[\", \"protocol\", \"https\")",
+      "result": "[\"http://[\",\"\",\":\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"http://[\"]"
+    },
+    {
+      "expression": "setLink(\"http://[\", \"host\", \"c\")",
+      "result": "[\"http://[\",\"\",\":\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"http://[\"]"
+    },
+    {
+      "expression": "setLink(\"http://[\", \"pathname\", \"/p\")",
+      "result": "[\"http://[\",\"\",\":\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"http://[\"]"
+    },
+    {
+      "expression": "setLink(\"http://[\", \"search\", \"?q\")",
+      "result": "[\"http://[\",\"\",\":\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"http://[\"]"
+    },
+    {
+      "expression": "setLink(\"http://[\", \"hash\", \"#h\")",
+      "result": "[\"http://[\",\"\",\":\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"http://[\"]"
+    },
+    {
+      "expression": "setLink(\"http://[\", \"username\", \"me\")",
+      "result": "[\"http://[\",\"\",\":\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"http://[\"]"
+    },
+    {
+      "expression": "setLink(\"http://[\", \"hash\", \"#h\", \"area\")",
+      "result": "[\"http://[\",\"\",\":\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"http://[\"]"
     }
   ]
 }

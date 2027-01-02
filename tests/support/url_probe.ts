@@ -37,6 +37,9 @@ export interface UrlExpectations {
 const HELPERS = `
   const parts = (u) => [u.href, u.origin, u.protocol, u.username, u.password, u.host, u.hostname, u.port, u.pathname, u.search, u.hash];
   const set = (href, name, value) => { const u = new URL(href); u[name] = value; return parts(u); };
+  const link = (tag, href) => { const e = document.createElement(tag); if (href !== undefined) e.setAttribute("href", href); return e; };
+  const linkParts = (e) => [...parts(e), e.getAttribute("href")];
+  const setLink = (href, name, value, tag = "a") => { const e = link(tag, href); e[name] = value; return linkParts(e); };
 `;
 
 type Send = (method: string, params: Record<string, unknown>) => Promise<any>;
