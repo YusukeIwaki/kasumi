@@ -378,7 +378,7 @@ pub(crate) fn js_string(text: &str) -> String {
 }
 
 /// Lays out the page for the viewport and returns its rectangles.
-fn lay_out(window: &Window, author: &AuthorStyles) -> Rc<Vec<layout::Rect>> {
+fn lay_out(window: &Window, author: &AuthorStyles) -> Rc<layout::DisplayList> {
     window.layout(author)
 }
 
@@ -590,12 +590,11 @@ impl Runtime {
                             return Err(EngineError::NoSuchNode(node));
                         }
                         let rects = lay_out(&window, &author);
-                        let (x, y, width, height) =
-                            layout::first_area(&rects, &window.document, element)
-                                .ok_or(EngineError::OutOfBounds)?;
+                        let (x, y, width, height) = rects
+                            .first_area(&window.document, element)
+                            .ok_or(EngineError::OutOfBounds)?;
                         // In the viewport, which the document may be scrolled under.
-                        let (left, top) = match layout::is_fixed(&rects, &window.document, element)
-                        {
+                        let (left, top) = match rects.is_fixed(&window.document, element) {
                             true => (0.0, 0.0),
                             false => window.scroll,
                         };
@@ -973,7 +972,13 @@ impl Runtime {
                     window.observed = Some(key);
                 }
                 checked = true;
+                layout::work::take();
                 context.evaluate("__kasumi.checkObservers()");
+                if crate::style::trace() {
+                    // What looking the boxes of the targets up took.
+                    let (lookups, steps) = layout::work::take();
+                    eprintln!("layout lookups {lookups} steps {steps}");
+                }
             }
             if !checked {
                 break;

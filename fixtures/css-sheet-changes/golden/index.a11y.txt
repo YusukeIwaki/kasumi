@@ -1,0 +1,50 @@
+RootWebArea "Style sheets that change one at a time" focused
+  heading "Style sheets that change one at a time" level=1
+    StaticText "Style sheets that change one at a time"
+  paragraph
+    StaticText "Plain"
+  paragraph
+    StaticText "Second"
+  paragraph
+    StaticText "Layered"
+  paragraph
+    StaticText "Imported"
+  paragraph
+    StaticText "Fixed"
+  paragraph
+    StaticText "Added"
+  paragraph
+    StaticText "Grown"
+  paragraph
+    StaticText "Toggle"
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "at first: [\"2px 0px block\",\"2px 0px block\",\"3px 1px block\",\"5px 4px block\",\"100px 7px block\",\"0px 0px block\",\"0px 0px block\",\"0px 0px block\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "style added: [\"2px 0px block\",\"2px 0px block\",\"3px 6px block\",\"5px 4px block\",\"100px 7px block\",\"11px 0px block\",\"0px 0px block\",\"0px 0px block\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "rules added: [true,\"1px 0px block\",true,\"2px 0px block\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "rule added and deleted: [\"0px 0px none\",\"0px 0px block\",true,2]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "style rewritten: [1,\"1px 0px block\",\"22px 0px block\",\"3px 6px block\",\"5px 4px block\",\"100px 7px block\",\"11px 0px block\",\"20px 0px block\",\"0px 0px block\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "style removed: [\"1px 0px block\",\"22px 0px block\",\"3px 1px block\",\"5px 4px block\",\"100px 7px block\",\"0px 0px block\",\"20px 0px block\",\"0px 0px block\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "disabled: [\"0px 0px block\",\"22px 0px block\",\"9px 1px block\",\"5px 4px block\",\"100px 7px block\",\"0px 0px block\",\"0px 0px block\",\"0px 0px block\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "enabled: [\"1px 0px block\",\"22px 0px block\",\"3px 1px block\",\"5px 4px block\",\"100px 7px block\",\"0px 0px block\",\"20px 0px block\",\"0px 0px block\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "media print: [\"1px 0px block\",\"0px 0px block\",\"3px 1px block\",\"5px 4px block\",\"100px 7px block\",\"0px 0px block\",\"20px 0px block\",\"0px 0px block\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "media screen: [\"1px 0px block\",\"22px 0px block\",\"3px 1px block\",\"5px 4px block\",\"100px 7px block\",\"0px 0px block\",\"20px 0px block\",\"0px 0px block\"]"

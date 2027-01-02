@@ -511,11 +511,26 @@ impl Style {
     }
 }
 
+/// A style sheet where a document uses it. The sheet itself says nothing of
+/// the document: it is parsed once for as long as its text stays, and its
+/// rules are not copied.
+struct Part {
+    sheet: Rc<css::Stylesheet>,
+    /// How many rules the sheets before it have.
+    first: u32,
+    /// Where each layer of the sheet is in the [`Layers`] of the document.
+    layers: Vec<usize>,
+}
+
 /// The author style sheets of a document, in cascade order.
 #[derive(Default)]
 pub(crate) struct AuthorStyles {
-    pub rules: Vec<Rule>,
-    pub layers: Layers,
+    parts: Vec<Part>,
+    /// How many rules the sheets have.
+    count: u32,
+    /// Which of `parts` each rule is in, by its place among all rules.
+    part_of: Vec<u32>,
+    layers: Layers,
     /// Made when the styles are first computed: the rules are all in by then.
     index: OnceCell<Index>,
     dependencies: OnceCell<InputRules>,
@@ -525,7 +540,7 @@ pub(crate) struct AuthorStyles {
 struct InputRules {
     dependencies: css::Dependencies,
     /// Indices into the author sheet, not copies of its selectors.
-    selectors: Vec<(usize, usize)>,
+    selectors: Vec<(u32, usize)>,
     containers: bool,
 }
 
@@ -672,6 +687,25 @@ pub(crate) struct Index {
     buckets: HashMap<u64, Vec<Entry>>,
 }
 
+/// The rules an [`Index`] is of.
+#[derive(Clone, Copy)]
+enum Rules<'a> {
+    UserAgent(&'a [Rule]),
+    Author(&'a AuthorStyles),
+}
+
+impl<'a> Rules<'a> {
+    /// The rule at a place among them, and the layer of the document the
+    /// rule is in.
+    #[inline]
+    fn at(self, place: u32) -> (&'a Rule, Option<usize>) {
+        match self {
+            Rules::UserAgent(rules) => (&rules[place as usize], None),
+            Rules::Author(author) => author.rule(place),
+        }
+    }
+}
+
 #[derive(Default)]
 struct Counts {
     candidates: usize,
@@ -680,9 +714,9 @@ struct Counts {
 }
 
 impl Index {
-    fn new(rules: &[Rule]) -> Self {
+    fn new<'a>(rules: impl Iterator<Item = &'a Rule>) -> Self {
         let mut buckets: HashMap<u64, Vec<Entry>> = HashMap::new();
-        for (rule_index, rule) in rules.iter().enumerate() {
+        for (rule_index, rule) in rules.enumerate() {
             for (selector_index, selector) in rule.selectors.iter().enumerate() {
                 let mut ancestors = Features::default();
                 selector.of_ancestors().for_each(|key| ancestors.add(key));
@@ -694,17 +728,18 @@ impl Index {
         Index { buckets }
     }
 
-    /// Calls `found` with each selector of `rules`, which the index is of,
-    /// that could match the element, and its rule. `above` has the features
+    /// Calls `found` with each selector of the rules the index is of that
+    /// could match the element, with its rule and the layer of the rule.
+    /// `rules` gives those for the place of a rule among them. `above` has the features
     /// of the element's ancestors: a selector that needs one they lack is
     /// passed over without walking up to them.
     fn candidates<'a>(
         &self,
-        rules: &'a [Rule],
+        rules: Rules<'a>,
         element: &Element,
         above: &Features,
         stats: &mut Counts,
-        mut found: impl FnMut(u32, &'a Rule, &'a css::Selector),
+        mut found: impl FnMut(u32, &'a Rule, Option<usize>, &'a css::Selector),
     ) {
         let id = element.attribute("id").map(Key::Id);
         let classes = element.attribute("class").unwrap_or("").split_ascii_whitespace();
@@ -718,8 +753,8 @@ impl Index {
                 if !stats.unfiltered && !above.has_all(&entry.ancestors) {
                     stats.excluded += 1;
                 } else {
-                    let rule = &rules[entry.rule as usize];
-                    found(entry.rule, rule, &rule.selectors[entry.selector as usize]);
+                    let (rule, layer) = rules.at(entry.rule);
+                    found(entry.rule, rule, layer, &rule.selectors[entry.selector as usize]);
                 }
             }
         }
@@ -729,8 +764,8 @@ impl Index {
 fn user_agent_rules() -> &'static (Vec<Rule>, Index) {
     static RULES: OnceLock<(Vec<Rule>, Index)> = OnceLock::new();
     RULES.get_or_init(|| {
-        let rules = css::parse_stylesheet(UA_STYLE_SHEET, &mut Layers::default()).rules;
-        let index = Index::new(&rules);
+        let rules = css::parse_stylesheet(UA_STYLE_SHEET).rules;
+        let index = Index::new(rules.iter());
         (rules, index)
     })
 }
@@ -771,6 +806,37 @@ enum Quotes {
 }
 
 impl AuthorStyles {
+    /// Names the layers of a style sheet after those the sheets before it
+    /// have named. Returns where each of them is in the document.
+    pub fn name_layers(&mut self, sheet: &css::Stylesheet) -> Vec<usize> {
+        self.layers.merge(&sheet.layers)
+    }
+
+    /// Adds the rules of a style sheet after those added so far. `layers`
+    /// is what [`Self::name_layers`] returned for the sheet: the sheets it
+    /// imports are added between the two.
+    pub fn add_rules(&mut self, sheet: &Rc<css::Stylesheet>, layers: Vec<usize>) {
+        if !sheet.rules.is_empty() {
+            let part = self.parts.len() as u32;
+            self.part_of.extend(std::iter::repeat_n(part, sheet.rules.len()));
+            self.parts.push(Part { sheet: sheet.clone(), first: self.count, layers });
+            self.count += sheet.rules.len() as u32;
+        }
+    }
+
+    fn rules(&self) -> impl Iterator<Item = &Rule> {
+        self.parts.iter().flat_map(|part| &part.sheet.rules)
+    }
+
+    /// The rule at this place among the rules of all sheets, and the layer
+    /// of the document it is in.
+    #[inline]
+    fn rule(&self, place: u32) -> (&Rule, Option<usize>) {
+        let part = &self.parts[self.part_of[place as usize] as usize];
+        let rule = &part.sheet.rules[(place - part.first) as usize];
+        (rule, rule.layer.map(|layer| part.layers[layer]))
+    }
+
     /// Only the cache key is reduced. Matching and accessibility still see
     /// the actual state of the window.
     pub fn state_key(&self, document: &Document, state: State) -> State {
@@ -789,11 +855,11 @@ impl AuthorStyles {
                     input.dependencies.nonlocal = true;
                 }
             }
-            for (i, rule) in self.rules.iter().enumerate() {
+            for (i, rule) in self.rules().enumerate() {
                 input.containers |= !rule.container.is_empty();
                 for (j, selector) in rule.selectors.iter().enumerate() {
                     if input.dependencies.include(selector) {
-                        input.selectors.push((i, j));
+                        input.selectors.push((i as u32, j));
                     }
                 }
             }
@@ -848,7 +914,7 @@ impl AuthorStyles {
         let mut roots = Vec::new();
         for node in candidates {
             for &(i, j) in &input.selectors {
-                let rule = &self.rules[i];
+                let (rule, _) = self.rule(i);
                 let selector = &rule.selectors[j];
                 if selector.matches(document, old, node) == selector.matches(document, new, node) {
                     continue;
@@ -929,7 +995,7 @@ fn compute_elements(
     let (user_agent_rules, user_agent) = user_agent_rules();
     let indexing =
         started.filter(|_| author.index.get().is_none()).map(|_| std::time::Instant::now());
-    let author_index = author.index.get_or_init(|| Index::new(&author.rules));
+    let author_index = author.index.get_or_init(|| Index::new(author.rules()));
     let index_us = indexing.map_or(0, |start| start.elapsed().as_micros());
     // What the ancestors of each element are, by `NodeId::index`.
     let mut above: Vec<Features> =
@@ -970,8 +1036,13 @@ fn compute_elements(
             ancestors
         };
         let sheets = [
-            (user_agent, &user_agent_rules[..], Level::UserAgent, Level::UserAgentImportant),
-            (author_index, &author.rules[..], Level::Author, Level::AuthorImportant),
+            (
+                user_agent,
+                Rules::UserAgent(user_agent_rules),
+                Level::UserAgent,
+                Level::UserAgentImportant,
+            ),
+            (author_index, Rules::Author(author), Level::Author, Level::AuthorImportant),
         ];
         elements += 1;
         let before = started.map(|_| std::time::Instant::now());
@@ -981,50 +1052,59 @@ fn compute_elements(
             if normal == Level::UserAgent && element.namespace != Namespace::Html {
                 continue;
             }
-            index.candidates(rules, element, &ancestors, &mut counts, |order, rule, selector| {
-                let target = match selector.pseudo_element {
-                    None => &mut matched,
-                    Some(PseudoElement::Before) => &mut generated[0],
-                    Some(PseudoElement::After) => &mut generated[1],
-                    Some(PseudoElement::Marker) => &mut generated[2],
-                    Some(PseudoElement::Other) => return,
-                };
-                tested += 1;
-                if !selector.matches(document, state, node) {
-                    return;
-                }
-                matched_count += 1;
-                // CSS Containment 3 §3.1: each query is answered by the
-                // nearest ancestor that is a container it can ask.
-                let holds = |query: &css::ContainerQuery| {
-                    let mut ancestor = document.parent_element(node);
-                    while let Some(candidate) = ancestor {
-                        let container = styles.containers.get(&candidate.index());
-                        let fits = container.is_some_and(|container| {
-                            query.name.as_ref().is_none_or(|name| container.names.contains(name))
-                                && (container.both_axes || !query.needs_height())
-                        });
-                        if fits {
-                            let size = sizes.and_then(|sizes| sizes.get(&candidate.index()));
-                            return size
-                                .is_some_and(|(width, height)| query.holds(*width, *height));
-                        }
-                        ancestor = document.parent_element(candidate);
-                    }
-                    false
-                };
-                if !rule.container.iter().all(holds) {
-                    return;
-                }
-                let layer = rule.layer.map_or(UNLAYERED, |layer| ranks[layer]);
-                for declaration in &rule.declarations {
-                    let key = match declaration.important {
-                        true => (important, u32::MAX - layer, selector.specificity, order),
-                        false => (normal, layer, selector.specificity, order),
+            index.candidates(
+                rules,
+                element,
+                &ancestors,
+                &mut counts,
+                |order, rule, layer, selector| {
+                    let target = match selector.pseudo_element {
+                        None => &mut matched,
+                        Some(PseudoElement::Before) => &mut generated[0],
+                        Some(PseudoElement::After) => &mut generated[1],
+                        Some(PseudoElement::Marker) => &mut generated[2],
+                        Some(PseudoElement::Other) => return,
                     };
-                    target.push((key, declaration));
-                }
-            });
+                    tested += 1;
+                    if !selector.matches(document, state, node) {
+                        return;
+                    }
+                    matched_count += 1;
+                    // CSS Containment 3 §3.1: each query is answered by the
+                    // nearest ancestor that is a container it can ask.
+                    let holds = |query: &css::ContainerQuery| {
+                        let mut ancestor = document.parent_element(node);
+                        while let Some(candidate) = ancestor {
+                            let container = styles.containers.get(&candidate.index());
+                            let fits = container.is_some_and(|container| {
+                                query
+                                    .name
+                                    .as_ref()
+                                    .is_none_or(|name| container.names.contains(name))
+                                    && (container.both_axes || !query.needs_height())
+                            });
+                            if fits {
+                                let size = sizes.and_then(|sizes| sizes.get(&candidate.index()));
+                                return size
+                                    .is_some_and(|(width, height)| query.holds(*width, *height));
+                            }
+                            ancestor = document.parent_element(candidate);
+                        }
+                        false
+                    };
+                    if !rule.container.iter().all(holds) {
+                        return;
+                    }
+                    let layer = layer.map_or(UNLAYERED, |layer| ranks[layer]);
+                    for declaration in &rule.declarations {
+                        let key = match declaration.important {
+                            true => (important, u32::MAX - layer, selector.specificity, order),
+                            false => (normal, layer, selector.specificity, order),
+                        };
+                        target.push((key, declaration));
+                    }
+                },
+            );
         }
         if let Some(before) = before {
             matching += before.elapsed();
@@ -2982,8 +3062,8 @@ pub(crate) fn trace() -> bool {
 #[cfg(any(debug_assertions, feature = "style-trace"))]
 impl Drop for AuthorStyles {
     fn drop(&mut self) {
-        if trace() && !self.rules.is_empty() {
-            eprintln!("style drop {}", self.rules.len());
+        if trace() && self.count > 0 {
+            eprintln!("style drop {}", self.count);
         }
     }
 }

@@ -153,12 +153,15 @@ pub(crate) struct Window {
     /// The author style sheets as parsed last, what they were parsed from,
     /// and the external ones that were missing then.
     pub authored: RefCell<Option<Authored>>,
+    /// What each of the author style sheets was parsed to when they were
+    /// last collected: a sheet whose text has stayed is not parsed again.
+    pub parsed: RefCell<HashMap<SheetSource, ParsedSheet>>,
     /// The styles computed last, and what they were computed from.
     pub computed: RefCell<Option<(StylesKey, Rc<Styles>)>>,
     /// Built lazily for innerText and reused while computed styles are current.
     pub rendered_text: Option<Box<TextCache>>,
     /// The layout made last, and what it was made from.
-    pub laid_out: RefCell<Option<(StylesKey, Rc<Vec<layout::Rect>>)>>,
+    pub laid_out: RefCell<Option<(StylesKey, Rc<layout::DisplayList>)>>,
     /// The refs the snapshots of the document have given to its elements.
     pub refs: RefCell<crate::snapshot::Refs>,
 }
@@ -306,7 +309,7 @@ impl Window {
     /// The styles and the layout of the document as it is now. The style
     /// sheets are only parsed when what was computed last is out of date:
     /// scripts ask for boxes one element at a time.
-    pub fn laid_out_now(&self) -> (Rc<Styles>, Rc<Vec<layout::Rect>>) {
+    pub fn laid_out_now(&self) -> (Rc<Styles>, Rc<layout::DisplayList>) {
         let key = self.styles_key();
         let fresh = |known: &StylesKey| *known == key;
         let styles = self.computed.borrow().as_ref().filter(|(k, _)| fresh(k)).map(|c| c.1.clone());
@@ -338,11 +341,10 @@ impl Window {
     /// without a box is not.
     pub fn in_view(&mut self, element: NodeId) -> bool {
         let (_, rects) = self.laid_out_now();
-        let Some((x, y, width, height)) = layout::first_area(&rects, &self.document, element)
-        else {
+        let Some((x, y, width, height)) = rects.first_area(&self.document, element) else {
             return false;
         };
-        let (left, top) = match layout::is_fixed(&rects, &self.document, element) {
+        let (left, top) = match rects.is_fixed(&self.document, element) {
             true => (0.0, 0.0),
             false => self.scroll,
         };
@@ -362,12 +364,11 @@ impl Window {
         inline: Alignment,
     ) -> bool {
         let (_, rects) = self.laid_out_now();
-        let Some((x, y, width, height)) = layout::first_area(&rects, &self.document, element)
-        else {
+        let Some((x, y, width, height)) = rects.first_area(&self.document, element) else {
             return false;
         };
         // A fixed box is where it is, wherever the document is scrolled to.
-        if !layout::is_fixed(&rects, &self.document, element) {
+        if !rects.is_fixed(&self.document, element) {
             let viewport = (crate::VIEWPORT.0 as f32, crate::VIEWPORT.1 as f32);
             let to_x = inline.position(x, width, self.scroll.0, viewport.0);
             let to_y = block.position(y, height, self.scroll.1, viewport.1);
@@ -426,7 +427,7 @@ impl Window {
     }
 
     /// The layout of the document for the viewport: its rectangles.
-    pub fn layout(&self, author: &AuthorStyles) -> Rc<Vec<layout::Rect>> {
+    pub fn layout(&self, author: &AuthorStyles) -> Rc<layout::DisplayList> {
         let styles = self.styles(author);
         let key = self.computed.borrow().as_ref().map(|(key, _)| *key);
         let mut laid_out = self.laid_out.borrow_mut();
@@ -434,8 +435,8 @@ impl Window {
             (Some((known, rects)), Some(key)) if *known == key => rects.clone(),
             _ => {
                 let (width, height) = crate::VIEWPORT;
-                let rects =
-                    Rc::new(layout::layout(&self.document, &styles, width as f32, height as f32).0);
+                let rects = layout::layout(&self.document, &styles, width as f32, height as f32).0;
+                let rects = Rc::new(layout::DisplayList::new(rects));
                 *laid_out = key.map(|key| (key, rects.clone()));
                 rects
             }
@@ -486,19 +487,24 @@ pub(crate) fn author_styles(window: &Window, missing: &mut Vec<Url>) -> Rc<Autho
             continue;
         }
         name.hash(&mut hasher);
+        // What the text of the sheet of the element is like. That of an
+        // external sheet stays for as long as it is not requested again.
+        let mut text = DefaultHasher::new();
         if let Some(rules) = window.sheet_rules.get(&node) {
-            rules.hash(&mut hasher);
+            rules.hash(&mut text);
         } else if name == "style" {
             for child in &window.document.node(node).children {
-                if let NodeData::Text(text) = &window.document.node(*child).data {
-                    text.hash(&mut hasher);
+                if let NodeData::Text(piece) = &window.document.node(*child).data {
+                    piece.hash(&mut text);
                 }
             }
         } else {
             element.attribute("rel").hash(&mut hasher);
             element.attribute("href").hash(&mut hasher);
         }
-        sources.push(node);
+        let text = text.finish();
+        text.hash(&mut hasher);
+        sources.push((node, text));
     }
     window.adopted_rules.hash(&mut hasher);
     let key = hasher.finish();
@@ -509,12 +515,20 @@ pub(crate) fn author_styles(window: &Window, missing: &mut Vec<Url>) -> Rc<Autho
         return styles.clone();
     }
 
-    let mut styles = AuthorStyles::default();
-    let mut lacking = Vec::new();
-    for node in sources {
+    // What was collected last shares the sheets: without it, a sheet that
+    // has only grown can be added to in place.
+    window.authored.borrow_mut().take();
+    let mut sheets = Sheets {
+        window,
+        styles: AuthorStyles::default(),
+        lacking: Vec::new(),
+        known: window.parsed.take(),
+        used: HashMap::new(),
+    };
+    for (node, hash) in sources {
         let Some(element) = window.document.element(node) else { continue };
         if let Some(rules) = window.sheet_rules.get(&node) {
-            add_stylesheet(&mut styles, window, &mut lacking, rules, base.as_deref(), 0);
+            sheets.text(SheetSource::Element(node), rules, hash, base.as_deref());
             continue;
         }
         match element.name.as_str() {
@@ -529,14 +543,14 @@ pub(crate) fn author_styles(window: &Window, missing: &mut Vec<Url>) -> Rc<Autho
                         _ => None,
                     })
                     .collect();
-                add_stylesheet(&mut styles, window, &mut lacking, &text, base.as_deref(), 0);
+                sheets.text(SheetSource::Element(node), &text, hash, base.as_deref());
             }
             _ => {
                 if is_preload(element) {
                     if let Some(target) = sheet_of(window, node)
                         && !window.stylesheets.contains_key(&target.href)
                     {
-                        lacking.push(target);
+                        sheets.lacking.push(target);
                     }
                     continue;
                 }
@@ -546,26 +560,150 @@ pub(crate) fn author_styles(window: &Window, missing: &mut Vec<Url>) -> Rc<Autho
                 if let (true, Some(href), Some(base)) =
                     (is_stylesheet, element.attribute("href"), base.as_deref())
                 {
-                    external_stylesheet(&mut styles, window, &mut lacking, base, href, 0);
+                    sheets.external(base, href, 0);
                 }
             }
         }
     }
     // CSSOM §6.2: adopted sheets come after those of the document's elements.
     if !window.adopted_rules.is_empty() {
-        add_stylesheet(
-            &mut styles,
-            window,
-            &mut lacking,
-            &window.adopted_rules,
-            base.as_deref(),
-            0,
-        );
+        let hash = hash_of(&window.adopted_rules);
+        sheets.text(SheetSource::Adopted, &window.adopted_rules, hash, base.as_deref());
     }
+    let Sheets { styles, lacking, used, .. } = sheets;
+    // What a sheet that is no longer there was parsed to goes with it.
+    window.parsed.replace(used);
     let styles = Rc::new(styles);
     missing.extend(lacking.iter().cloned());
     *window.authored.borrow_mut() = Some((key, styles.clone(), lacking));
     styles
+}
+
+fn hash_of(text: &str) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    text.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// Where the text of a style sheet of a document comes from.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub(crate) enum SheetSource {
+    /// A `style` element, or the rules scripts have given the sheet of a
+    /// `style` or `link` element.
+    Element(NodeId),
+    /// The response at this URL.
+    External(String),
+    /// The sheets the document has adopted.
+    Adopted,
+}
+
+/// A style sheet as parsed, and the text it was parsed from: its hash and
+/// its length (those of an external sheet are not looked at: what was parsed
+/// is dropped when a response arrives).
+pub(crate) struct ParsedSheet {
+    hash: u64,
+    length: usize,
+    sheet: Rc<css::Stylesheet>,
+}
+
+/// The author style sheets of a document while they are collected.
+struct Sheets<'a> {
+    window: &'a Window,
+    styles: AuthorStyles,
+    /// External style sheets the page has not asked for yet.
+    lacking: Vec<Url>,
+    /// What the sheets were parsed to when they were last collected.
+    known: HashMap<SheetSource, ParsedSheet>,
+    /// What the sheets collected so far are parsed to.
+    used: HashMap<SheetSource, ParsedSheet>,
+}
+
+impl Sheets<'_> {
+    /// Adds a sheet whose text is in the document. It is only parsed if the
+    /// text is not what it was last time, and if only more text follows
+    /// what it was, only what follows is parsed.
+    fn text(&mut self, source: SheetSource, text: &str, hash: u64, base: Option<&str>) {
+        let known = self.used.remove(&source).or_else(|| self.known.remove(&source));
+        let sheet = match known {
+            Some(known) if known.hash == hash && known.length == text.len() => Some(known.sheet),
+            Some(mut known)
+                if known.length < text.len()
+                    && text.is_char_boundary(known.length)
+                    && hash_of(&text[..known.length]) == known.hash =>
+            {
+                let more = &text[known.length..];
+                let added = Rc::get_mut(&mut known.sheet).is_some_and(|sheet| sheet.append(more));
+                added.then(|| {
+                    trace_parse("more", more.len(), &known.sheet);
+                    known.sheet
+                })
+            }
+            _ => None,
+        };
+        let sheet = sheet.unwrap_or_else(|| {
+            let sheet = Rc::new(css::parse_stylesheet(text));
+            trace_parse("text", text.len(), &sheet);
+            sheet
+        });
+        let parsed = ParsedSheet { hash, length: text.len(), sheet: sheet.clone() };
+        self.used.insert(source, parsed);
+        self.add(&sheet, base, 0);
+    }
+
+    fn external(&mut self, base: &str, reference: &str, depth: u8) {
+        let Ok(target) =
+            url::parse(base, None).and_then(|base| url::parse_fetchable(reference, Some(&base)))
+        else {
+            return;
+        };
+        let window = self.window;
+        match window.stylesheets.get(&target.href) {
+            Some(Stylesheet::Loaded(text)) => {
+                let source = SheetSource::External(target.href.clone());
+                let known = self.used.remove(&source).or_else(|| self.known.remove(&source));
+                let sheet = match known {
+                    Some(known) if known.length == text.len() => known.sheet,
+                    _ => {
+                        if style::trace() {
+                            eprintln!(
+                                "style parse {}",
+                                window.url.as_ref().map_or("", |url| url.href.as_str())
+                            );
+                        }
+                        let sheet = Rc::new(css::parse_stylesheet(text));
+                        trace_parse("external", text.len(), &sheet);
+                        sheet
+                    }
+                };
+                let parsed = ParsedSheet { hash: 0, length: text.len(), sheet: sheet.clone() };
+                self.used.insert(source, parsed);
+                self.add(&sheet, Some(&target.href), depth);
+            }
+            Some(Stylesheet::Loading | Stylesheet::Failed) => {}
+            None => self.lacking.push(target),
+        }
+    }
+
+    /// CSS Cascade §6.1: what a sheet imports comes before its own rules.
+    fn add(&mut self, sheet: &Rc<css::Stylesheet>, base: Option<&str>, depth: u8) {
+        let layers = self.styles.name_layers(sheet);
+        // The depth limit guards against import cycles.
+        if let (Some(base), true) = (base, depth < 8) {
+            for import in &sheet.imports {
+                self.external(base, import, depth + 1);
+            }
+        }
+        self.styles.add_rules(sheet, layers);
+    }
+}
+
+/// In a measuring build, says that text of a style sheet has been parsed:
+/// where it is from (`more`: only what was added at the end of a sheet), how
+/// much of it, and how many rules the sheet has now.
+fn trace_parse(what: &str, bytes: usize, sheet: &css::Stylesheet) {
+    if style::trace() {
+        eprintln!("style parsed {what} {bytes} {}", sheet.rules.len());
+    }
 }
 
 /// What the scripts of a realm have asked of workers, until the event loop
@@ -618,52 +756,6 @@ pub(crate) fn sheet_of(window: &Window, link: NodeId) -> Option<Url> {
         return None;
     }
     url::parse_fetchable(element.attribute("href")?, Some(window.url.as_ref()?)).ok()
-}
-
-fn external_stylesheet(
-    styles: &mut AuthorStyles,
-    window: &Window,
-    missing: &mut Vec<Url>,
-    base: &str,
-    reference: &str,
-    depth: u8,
-) {
-    let Ok(target) =
-        url::parse(base, None).and_then(|base| url::parse_fetchable(reference, Some(&base)))
-    else {
-        return;
-    };
-    match window.stylesheets.get(&target.href) {
-        Some(Stylesheet::Loaded(text)) => {
-            if style::trace() {
-                eprintln!(
-                    "style parse {}",
-                    window.url.as_ref().map_or("", |url| url.href.as_str())
-                );
-            }
-            add_stylesheet(styles, window, missing, text, Some(&target.href), depth);
-        }
-        Some(Stylesheet::Loading | Stylesheet::Failed) => {}
-        None => missing.push(target),
-    }
-}
-
-fn add_stylesheet(
-    styles: &mut AuthorStyles,
-    window: &Window,
-    missing: &mut Vec<Url>,
-    text: &str,
-    base: Option<&str>,
-    depth: u8,
-) {
-    let sheet = css::parse_stylesheet(text, &mut styles.layers);
-    // The depth limit guards against import cycles.
-    if let (Some(base), true) = (base, depth < 8) {
-        for import in &sheet.imports {
-            external_stylesheet(styles, window, missing, base, import, depth + 1);
-        }
-    }
-    styles.rules.extend(sheet.rules);
 }
 
 /// Reports an uncaught exception of a page script.
@@ -1055,9 +1147,9 @@ pub(crate) fn call(window: &mut Window, arguments: &[JsValue]) -> HostResult {
             let id = node(0)?;
             let (styles, rects) = window.laid_out_now();
             // The boxes of the element, one for each line of an inline element.
-            let boxes = layout::boxes(&rects, &window.document, &styles, id);
+            let boxes = rects.boxes(&window.document, &styles, id);
             // In the viewport: the document may be scrolled under it.
-            let (left, top) = match layout::is_fixed(&rects, &window.document, id) {
+            let (left, top) = match rects.is_fixed(&window.document, id) {
                 true => (0.0, 0.0),
                 false => window.scroll,
             };
@@ -1104,10 +1196,7 @@ pub(crate) fn call(window: &mut Window, arguments: &[JsValue]) -> HostResult {
         "computed" => {
             let id = node(0)?;
             let (styles, rects) = window.laid_out_now();
-            let size = rects
-                .iter()
-                .find(|rect| rect.area == Some(id))
-                .map(|rect| (rect.width, rect.height));
+            let size = rects.area(&window.document, id).map(|rect| (rect.width, rect.height));
             let property = string(1)?;
             let value = styles.get(id).and_then(|style| style::resolved(style, property, size));
             JsValue::String(value.unwrap_or_default())

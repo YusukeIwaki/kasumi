@@ -1,0 +1,6 @@
+{
+  "description": "IntersectionObserver と ResizeObserver の対象が数百ある文書(既定は 100 件の箱とその中のインラインのリンク、/?count=400 で件数を変える。/?fixed=0 で position: fixed の帯を外す)。見た目は通知に依らない。対象を増やしても 1 回の確認の仕事が対象数に比例までで収まることと、スクロールの前後の矩形と通知は、tests/bidi/observe_many.test.ts が確かめる。",
+  "pages": [
+    { "name": "index", "path": "/", "a11y": "pass", "image": "pass", "snapshot": "pass" }
+  ]
+}
