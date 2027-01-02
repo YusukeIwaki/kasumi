@@ -134,11 +134,16 @@ li:nth-child(3) { display: none; }
     return document.querySelectorAll("#pool *").length;
   }
   document.addEventListener("DOMContentLoaded", () => {
+    // The rest of the document, which nothing changes: the changes stay a
+    // small part of it.
+    const rest = document.getElementById("rest");
+    for (let i = 0; i < 600; i++) rest.append(document.createElement("i"));
     for (let i = 0; i < 80; i++) pick(containers()).append(makeElement());
   });
 </script>
 </head>
 <body>
+<div id="rest" hidden></div>
 <div id="pool"></div>
 </body>
 </html>

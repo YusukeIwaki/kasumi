@@ -1752,6 +1752,21 @@ impl AuthorStyles {
             }
         }
 
+        // Following the changes costs more for each element than computing
+        // them all in order: it is not worth it for most of a document.
+        let most = styles.elements.iter().flatten().count() / 2;
+        let mut marked = 0;
+        for ((_, index), subtree) in &marking.queue {
+            marked += 1;
+            if *subtree {
+                let inside = document.descendants(NodeId::from_index(*index));
+                marked += inside.iter().filter(|node| document.element(**node).is_some()).count();
+            }
+            if marked > most {
+                return false;
+            }
+        }
+
         if styles.elements.len() < document.len() {
             styles.elements.resize(document.len(), None);
         }
@@ -1812,19 +1827,31 @@ impl AuthorStyles {
         let walked = shown || (styles.flowing > 0 && (moved || !restyled.is_empty()));
         if walked {
             styles.generated = resolve_generated(document, styles);
-        } else {
+        } else if !styles.pending.is_empty() || !styles.generated.is_empty() {
+            // Whether an element and all its ancestors have a box. The
+            // elements come parents first, so mostly the parent is known.
+            let mut boxes: HashMap<usize, bool> = HashMap::new();
             for node in &restyled {
-                let mut rendered = Some(*node);
-                while let Some(ancestor) = rendered.filter(|ancestor| {
-                    styles.get(*ancestor).is_some_and(|style| style.display != Display::None)
-                }) {
-                    rendered = document.parent_element(ancestor);
+                let mut path = vec![*node];
+                let mut known = None;
+                while known.is_none() {
+                    let parent = path.last().and_then(|last| document.parent_element(*last));
+                    known = match parent {
+                        Some(parent) => boxes.get(&parent.index()).copied(),
+                        None => Some(true),
+                    };
+                    path.extend(parent.filter(|_| known.is_none()));
+                }
+                let mut rendered = known == Some(true);
+                for element in path.into_iter().rev() {
+                    let shown = styles.get(element).is_some_and(|s| s.display != Display::None);
+                    rendered = rendered && shown;
+                    boxes.insert(element.index(), rendered);
                 }
                 for pseudo in PSEUDOS {
                     match rendered {
-                        // An ancestor without a box, or the element itself.
-                        Some(_) => drop(styles.generated.remove(&(node.index(), pseudo))),
-                        None => styles.settle(*node, pseudo),
+                        true => styles.settle(*node, pseudo),
+                        false => drop(styles.generated.remove(&(node.index(), pseudo))),
                     }
                 }
             }
