@@ -44,6 +44,6 @@ done
 
 docker run --rm -v "$PWD:/src" -w /src -e KASUMI_BIN=/src/dist/kasumi --entrypoint sh "$test_image" -euc "
   $test_install
-  bun test
   bun tools/jit-check.ts
+  bun test
 "

@@ -103,12 +103,17 @@ jobs:
           sh tools/sign-macos.sh
           target/x86_64-apple-darwin/release/kasumi
           target/aarch64-apple-darwin/release/kasumi
+      - name: TEMPORARY, to check the signature of the arm64 binary on a Mac
+        uses: actions/upload-artifact@v4
+        with:
+          name: unverified-macos-arm64
+          path: target/aarch64-apple-darwin/release/kasumi
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
+      - run: bun tools/jit-check.ts --require target/x86_64-apple-darwin/release/kasumi
       - run: bun test
         env:
           KASUMI_BIN: ${{ github.workspace }}/target/x86_64-apple-darwin/release/kasumi
-      - run: bun tools/jit-check.ts --require target/x86_64-apple-darwin/release/kasumi
       - name: Check the arm64 binary, which cannot run here
         run: |
           lipo -archs target/aarch64-apple-darwin/release/kasumi | grep -x arm64
