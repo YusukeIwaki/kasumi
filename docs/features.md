@@ -90,7 +90,7 @@ kasumi が本当に作りたい部分。どの行もエンジンの機能とし�
 | --- | --- | --- |
 | Chromium と同じアクセシビリティツリー(土台) | ✅ | 「6. アクセシビリティツリー」。`kasumi:accessibility.getTree` |
 | ツリーのロールと名前で要素を探す | ✅ | `browsingContext.locateNodes` の `accessibility` |
-| ref を振って削いだスナップショット | 🟡 | `kasumi:agent.snapshot`。Playwright の ARIA スナップショット(AI モード)と同じ形で、150 ページ中 133 ページが Playwright と一致。残り: 読み込んでいない画像の箱 #191、SVG と MathML の箱 #192、表の CSS などの箱 #193、iframe の中身 #194 |
+| ref を振って削いだスナップショット | 🟡 | `kasumi:agent.snapshot`。名前の参照先を取得ごとに索引化。Playwright の ARIA スナップショット(AI モード)と同じ形で、150 ページ中 133 ページが Playwright と一致。残り: 読み込んでいない画像の箱 #191、SVG と MathML の箱 #192、表の CSS などの箱 #193、iframe の中身 #194 |
 | ref で操作する(クリック、入力、選択、ホバー) | ⬜ | #176 |
 | 操作のあと、落ち着くまで待って、変わったところを返す | ⬜ | #177。今は BiDi の `load` まで。`network.*` のイベントは #53 |
 | 本文をテキスト / Markdown で取り出す | ❓ | #180 |
@@ -173,7 +173,7 @@ kasumi が本当に作りたい部分。どの行もエンジンの機能とし�
 | `position: sticky` | 🟡 | `relative` として扱う。スクロールしても張り付かない(#173) |
 | flex | 🟡 | 縦方向の `flex-shrink` / `flex-basis`(#108) |
 | grid | 🟡 | `subgrid`、`auto` の列の縮小は無い。`masonry` は対象外 |
-| 表(自動レイアウト、`border-collapse`、`colspan` / `rowspan`) | ✅ | `table-layout: fixed`(#135) |
+| 表(自動レイアウト、`border-collapse`、`colspan` / `rowspan`) | ✅ | セルの背景と枠は最終配置で作る。`table-layout: fixed`(#135) |
 | フォーム部品の既定の寸法 | ✅ | |
 | 文字の幅 | ✅ | 文字種ごとの平均字幅(Chromium の実測)。フォントファイルは読まない |
 | 行の折り返しの規則 | 🟡 | 空白で折る、日本語は文字間で折る。禁則や UAX 14 は対象外 |

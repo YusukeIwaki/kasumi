@@ -124,19 +124,22 @@ const FROM_CONTENT_INSIDE: &[&str] = &[
 /// Trims a text and makes one space of each run of white space, but keeps
 /// the no-break spaces inside it.
 fn flat(text: &str) -> String {
-    let chunks = text.split('\u{a0}').map(|chunk| {
-        let mut flat = String::new();
-        let visible = chunk.chars().filter(|c| !matches!(c, '\u{200b}' | '\u{ad}'));
-        for c in visible {
-            match is_space(c) {
-                true if flat.ends_with(' ') => {}
-                true => flat.push(' '),
-                false => flat.push(c),
+    let mut flat = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '\u{200b}' | '\u{ad}' => {}
+            c if flat.is_empty() && is_space(c) => {}
+            '\u{a0}' => flat.push(c),
+            c if is_space(c) => {
+                if !flat.ends_with(' ') {
+                    flat.push(' ');
+                }
             }
+            _ => flat.push(c),
         }
-        flat
-    });
-    chunks.collect::<Vec<_>>().join("\u{a0}").trim_matches(is_space).to_owned()
+    }
+    flat.truncate(flat.trim_end_matches(is_space).len());
+    flat
 }
 
 fn is_blank(text: &str) -> bool {
@@ -187,8 +190,7 @@ fn labels(page: &Page, id: NodeId) -> Vec<NodeId> {
         .filter(|label| match page.attribute(*label, "for") {
             // The first element with the id is the one that is meant.
             Some(target) => {
-                page.attribute(id, "id") == Some(target)
-                    && document.element_by_id(target) == Some(id)
+                page.attribute(id, "id") == Some(target) && page.ids.get(target) == Some(&id)
             }
             None => {
                 let mut inside = document.descendants(*label).into_iter().skip(1);
@@ -265,9 +267,7 @@ fn alternative(page: &Page, id: NodeId, path: Path, seen: &mut HashSet<usize>) -
         return Name::default();
     }
 
-    let has_labelled_by = element.attribute("aria-labelledby").is_some();
     let labelled_by = Some(page.id_refs(id, "aria-labelledby")).filter(|refs| !refs.is_empty());
-    let labelled_by = labelled_by.filter(|_| has_labelled_by);
     if path.labelled_by.is_none() {
         let names = labelled_by.iter().flatten().map(|target| {
             let path = Path {
