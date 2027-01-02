@@ -247,7 +247,7 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | `window.focus()`、別の Window の文書のノードにまたがる `Range` | ✅ | 同一オリジンの iframe との間 |
 | `new Text()` などのコンストラクタ、`elementFromPoint`、切り離された文書の `isConnected` | ⬜ | #213 |
 | `a` / `area` の URL を分解するプロパティ(`protocol`、`host`、`hostname`、`port`、`pathname`、`search`、`hash`、`origin`、`username`、`password`)、`toString()` | ✅ | `href` が無い・解析できないときは空文字列(`protocol` は `":"`) |
-| `HTMLMediaElement` のスタブ(`HTMLVideoElement` / `HTMLAudioElement` / `new Audio()`、`play()` / `pause()` / `load()` / `canPlayType()`、状態と反映属性、空の `TimeRanges`、`textTracks` / `addTextTrack`。メディアは読み込まず、再生もしない) | ✅ | 呼ぶページが例外で壊れないようにするためのもの。何も読み込んでいない Chromium の要素と同じ値を返す。`play()` は解決し、`paused` は true のまま、イベントは発火せず、`canPlayType()` は常に空文字列([engine.md](engine.md) の「スクリプトと DOM」) |
+| `HTMLMediaElement`(`play()` / `pause()` など) | ➖ | いったん対応しない。`video` / `audio` の `play()` / `pause()` / `load()` は、呼ぶと `NotSupportedError`(「kasumi はメディアの再生を実装していない」)を投げる。何もしないスタブを入れると、`play()` の例外で止まっていた広告のスクリプトが最後まで動き、広告の多いページで 1 フローが約 1.6 倍遅くなった([計測](profiling_notes.md#media-stub))。広告や計測のスクリプトをどう扱うかを決めてから見直す |
 | `meta` 要素のプロパティ(`name`、`content`、`httpEquiv`)、`String(node)` がインターフェース名を返すこと | ✅ | |
 | 属性ノード(`Attr`、`getAttributeNode`、`setAttributeNode`、`removeAttributeNode`、`createAttribute`、`attributes` の `NamedNodeMap`) | ✅ | Google のエディタが `getAttributeNode("tabindex").specified` を読む |
 | 検索(`querySelector(All)`、`getElementBy*`、`closest`、`matches`) | ✅ | |

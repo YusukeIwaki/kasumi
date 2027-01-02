@@ -1,8 +1,0 @@
-- generic [active] [ref=e1]:
-  - heading "Clips" [level=1] [ref=e2]
-  - paragraph [ref=e3]: 3 clips, paused, length unknown
-  - list [ref=e4]:
-    - listitem [ref=e5]: Harbor at dawn
-    - listitem [ref=e6]: Night train
-    - listitem [ref=e7]: Tide pools
-  - button "Play" [ref=e8]
