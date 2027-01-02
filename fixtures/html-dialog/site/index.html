@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Dialog</title></head>
+<body>
+<header><h1>Orders</h1></header>
+<main>
+  <p>Order 12 is waiting for a decision.</p>
+  <button id="open">Decide</button>
+  <button id="show">Details</button>
+  <a href="#help">Help</a>
+  <section aria-label="Decision">
+    <dialog id="decide" aria-labelledby="decide-title">
+      <h2 id="decide-title">Decide on order 12</h2>
+      <form method="dialog">
+        <label>Note <input id="note" name="note"></label>
+        <button value="approve">Approve</button>
+        <button id="ask">Reject</button>
+      </form>
+    </dialog>
+  </section>
+</main>
+<dialog id="details">
+  <p>Ordered on Monday.</p>
+  <button id="hide">Close details</button>
+</dialog>
+<dialog id="sure">
+  <p>Reject order 12?</p>
+  <button id="yes">Yes</button>
+</dialog>
+<ul id="log" aria-label="Events"></ul>
+<script>
+const byId = (id) => document.getElementById(id);
+const log = (text) => {
+  const item = document.createElement("li");
+  item.textContent = text;
+  byId("log").appendChild(item);
+};
+const decide = byId("decide");
+const details = byId("details");
+const sure = byId("sure");
+for (const dialog of [decide, details, sure]) {
+  dialog.addEventListener("cancel", () => log(`${dialog.id} cancel`));
+  dialog.addEventListener("close", () => log(`${dialog.id} close: ${dialog.returnValue}`));
+}
+byId("open").addEventListener("click", () => decide.showModal());
+byId("show").addEventListener("click", () => details.show());
+byId("hide").addEventListener("click", () => details.close());
+byId("ask").addEventListener("click", (event) => {
+  event.preventDefault();
+  sure.showModal();
+});
+byId("yes").addEventListener("click", () => {
+  sure.close();
+  decide.close("reject");
+});
+// A component that makes sure its dialogs are closed when it is set up.
+decide.close();
+details.close();
+
+// The states that the scenario reaches by clicking and typing.
+const state = new URLSearchParams(location.search).get("state");
+if (state === "modal") decide.showModal();
+if (state === "shown") details.show();
+if (state === "nested") {
+  decide.showModal();
+  sure.showModal();
+}
+if (state === "cancelled") {
+  byId("open").focus();
+  decide.showModal();
+  decide.requestClose();
+}
+if (state === "approved") {
+  byId("open").focus();
+  decide.showModal();
+  decide.querySelector("[value=approve]").click();
+}
+</script>
+</body>
+</html>

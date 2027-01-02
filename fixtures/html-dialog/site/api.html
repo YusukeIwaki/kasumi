@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Dialog API</title></head>
+<body>
+<button id="opener">Opener</button>
+<dialog id="plain"><button id="inside">Inside</button></dialog>
+<dialog id="by-attribute"><p>Opened by its attribute.</p></dialog>
+<dialog id="ask">
+  <form id="form" method="dialog">
+    <input id="answer" name="answer">
+    <button id="yes" value="yes">Yes</button>
+    <button id="later">Later</button>
+  </form>
+</dialog>
+<dialog id="empty"><p>Nothing to focus.</p></dialog>
+<dialog id="auto"><button id="first">First</button><button id="second" autofocus>Second</button></dialog>
+<ul id="log"></ul>
+<script src="/log.js"></script>
+<script>
+(() => {
+  const byId = (id) => document.getElementById(id);
+  const active = () => document.activeElement.id || document.activeElement.localName;
+  // The events that are fired while the method runs. close and toggle come
+  // later: tests/scenarios/html-dialog.test.ts waits for those.
+  let trace = [];
+  const watch = (dialog) => {
+    for (const type of ["beforetoggle", "cancel", "submit"]) {
+      dialog.addEventListener(type, (event) => {
+        const toggle = type === "beforetoggle" ? `(${event.oldState}>${event.newState})` : "";
+        trace.push(`${type}${toggle}${event.cancelable ? "!" : ""}${event.bubbles ? "^" : ""}`);
+      });
+    }
+  };
+  const settle = (label) => {
+    log(label, trace.join(" ") || "none");
+    trace = [];
+  };
+
+  const plain = byId("plain");
+  watch(plain);
+  log("interface", [typeof HTMLDialogElement, plain instanceof HTMLDialogElement, String(plain)]);
+  log("closed", [plain.open, plain.returnValue, plain.hasAttribute("open")]);
+  attempt("close while closed", () => String(plain.close("ignored")));
+  attempt("requestClose while closed", () => String(plain.requestClose("ignored")));
+  log("returnValue while closed", plain.returnValue);
+  settle("events while closed");
+
+  attempt("show", () => String(plain.show()));
+  log("shown", [plain.open, plain.getAttribute("open"), active()]);
+  attempt("show while shown", () => String(plain.show()));
+  attempt("showModal while shown", () => String(plain.showModal()));
+  settle("events of show");
+  plain.close("done");
+  log("closed with a value", [plain.open, plain.returnValue, active()]);
+  settle("events of close");
+
+  plain.returnValue = 5;
+  log("returnValue set", plain.returnValue);
+  attempt("showModal", () => String(plain.showModal()));
+  log("modal", [plain.open, plain.getAttribute("open"), active()]);
+  attempt("showModal while modal", () => String(plain.showModal()));
+  attempt("show while modal", () => String(plain.show()));
+  plain.close();
+  log("closed without a value", [plain.open, plain.returnValue]);
+  settle("events of showModal and close");
+
+  plain.showModal();
+  plain.addEventListener("cancel", (event) => event.preventDefault(), { once: true });
+  plain.requestClose("kept");
+  log("requestClose, cancelled", [plain.open, plain.returnValue]);
+  plain.requestClose("asked");
+  log("requestClose", [plain.open, plain.returnValue]);
+  settle("events of requestClose");
+
+  plain.addEventListener("beforetoggle", (event) => event.preventDefault(), { once: true });
+  plain.showModal();
+  log("beforetoggle cancelled", plain.open);
+  settle("events of a cancelled showModal");
+
+  const loose = document.createElement("dialog");
+  attempt("showModal while disconnected", () => String(loose.showModal()));
+  attempt("show while disconnected", () => String(loose.show()));
+  log("disconnected", loose.open);
+  loose.close();
+
+  const byAttribute = byId("by-attribute");
+  watch(byAttribute);
+  byAttribute.setAttribute("open", "");
+  log("open attribute", byAttribute.open);
+  attempt("showModal with the attribute", () => String(byAttribute.showModal()));
+  byAttribute.open = false;
+  log("open property cleared", [byAttribute.open, byAttribute.hasAttribute("open")]);
+  byAttribute.open = true;
+  byAttribute.close("by attribute");
+  log("closed after the attribute", [byAttribute.open, byAttribute.returnValue]);
+  settle("events with the attribute");
+
+  const ask = byId("ask");
+  const form = byId("form");
+  watch(ask);
+  byId("opener").focus();
+  ask.showModal();
+  log("focus in a modal dialog", active());
+  byId("yes").click();
+  log("submitted by a button", [ask.open, ask.returnValue, active()]);
+  settle("events of the button");
+  ask.showModal();
+  byId("later").click();
+  log("submitted by a button without a value", [ask.open, ask.returnValue]);
+  ask.showModal();
+  form.requestSubmit();
+  log("requestSubmit", [ask.open, ask.returnValue]);
+  ask.show();
+  form.submit();
+  log("submit", [ask.open, ask.returnValue]);
+  ask.showModal();
+  form.addEventListener("submit", (event) => event.preventDefault(), { once: true });
+  byId("yes").click();
+  log("submit cancelled", ask.open);
+  ask.close();
+  settle("events of the form");
+
+  const empty = byId("empty");
+  empty.showModal();
+  log("focus without a control", active());
+  empty.close();
+  log("focus after closing", active());
+  byId("auto").showModal();
+  log("focus with autofocus", active());
+  byId("auto").close();
+
+  ask.showModal();
+  ask.remove();
+  log("removed while modal", [ask.open, active()]);
+  document.body.insertBefore(ask, byId("log"));
+  attempt("showModal after coming back", () => String(ask.showModal()));
+  ask.close("again");
+  log("closed after coming back", [ask.open, ask.returnValue]);
+  settle("events of the removal");
+  log("ToggleEvent", typeof ToggleEvent);
+})();
+</script>
+</body>
+</html>

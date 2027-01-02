@@ -1639,6 +1639,144 @@
     },
   });
 
+  // ---- dialog (HTML §4.11.4 The dialog element) ----
+  //
+  // Made when the first dialog gets its wrapper, or when a form with
+  // method="dialog" is submitted.
+
+  let dialogApi = null;
+  const dialogs = () => (dialogApi ??= makeDialogs());
+  const makeDialogs = () => {
+    const HTMLDialogElement = htmlElement("HTMLDialogElement", [["open", "boolean"]]);
+    const ToggleEvent = interfaceOf("ToggleEvent");
+    const stateOf = (dialog) => kept(dialog, "dialog", () => ({ returnValue: "", previous: null, toggle: null }));
+    const failure = (method, message) => new DOMException(`Failed to execute '${method}' on 'HTMLDialogElement': ${message}`, "InvalidStateError");
+    // The modal dialogs that are open, in the order they were opened: the
+    // last one is on top, and everything outside it is inert (HTML §6.3.1).
+    // The engine is told which one that is.
+    let modals = [];
+    const setModals = (dialogs) => {
+      modals = dialogs;
+      call("modal", modals.at(-1)?.[ID] ?? null);
+      dialogRemoval = modals.length ? removing : undefined;
+      hookRemoval();
+    };
+    // HTML §4.11.4 "dialog removing steps": a modal dialog that leaves the
+    // document is no longer modal. Its open attribute stays.
+    const removing = (node) => {
+      if (!modals.some((dialog) => node === dialog || node.contains(dialog))) return;
+      setModals(modals.filter((dialog) => node !== dialog && !node.contains(dialog)));
+      // The focus does not come back with the dialog either.
+      if (node.contains(focused())) call("focus", null);
+    };
+    // The modal dialog on top, if one is open. A dialog whose open attribute
+    // a script has taken away no longer keeps the rest of the page inert.
+    const top = () => {
+      if (modals.some((dialog) => !dialog.hasAttribute("open"))) setModals(modals.filter((dialog) => dialog.hasAttribute("open")));
+      return modals.at(-1) ?? null;
+    };
+    const beforeToggle = (dialog, oldState, newState) =>
+      dialog.dispatchEvent(new ToggleEvent("beforetoggle", { cancelable: newState === "open", oldState, newState }));
+    // HTML §4.11.4 "queue a dialog toggle event task": one toggle event for
+    // what happened since the last one, from the state the dialog had then.
+    const queueToggle = (dialog, oldState, newState) => {
+      const state = stateOf(dialog);
+      if (state.toggle) {
+        state.toggle.newState = newState;
+        return;
+      }
+      const pending = (state.toggle = { oldState, newState });
+      schedule(() => {
+        state.toggle = null;
+        dialog.dispatchEvent(new ToggleEvent("toggle", pending));
+      }, 0, false, []);
+    };
+    // HTML §4.11.4 "dialog focusing steps": the first control in the dialog
+    // that can take the focus, one with autofocus before the others, or the
+    // dialog itself.
+    const focusDialog = (dialog) => {
+      const inside = queryAll(dialog, "*").filter((element) => user().isFocusable(element) && !element.closest("[inert], dialog:not([open]), [popover]"));
+      const shown = new Set(ids(call("rendered", inside.map((element) => element[ID]).join(","))));
+      const controls = inside.filter((element) => shown.has(element[ID]));
+      user().moveFocus(controls.find((element) => element.hasAttribute("autofocus")) ?? controls[0] ?? dialog);
+    };
+    const open = (dialog, modal) => {
+      const method = modal ? "showModal" : "show";
+      const state = stateOf(dialog);
+      if (dialog.hasAttribute("open")) {
+        top();
+        if (modals.includes(dialog) === modal) return;
+        throw failure(method, modal ? "The dialog is already open as a non-modal dialog, and therefore cannot be opened as a modal dialog." : "The dialog is already open as a modal dialog, and therefore cannot be opened as a non-modal dialog.");
+      }
+      if (modal && !dialog.isConnected) throw failure(method, "The element is not in a Document.");
+      if (!beforeToggle(dialog, "closed", "open")) return;
+      // What a listener did may have made it too late.
+      if (dialog.hasAttribute("open") || (modal && !dialog.isConnected)) return;
+      queueToggle(dialog, "closed", "open");
+      dialog.setAttribute("open", "");
+      state.previous = focused();
+      if (modal) setModals([...modals.filter((other) => other !== dialog), dialog]);
+      focusDialog(dialog);
+    };
+    // HTML §4.11.4 "close the dialog". `result`: null leaves the return
+    // value as it is.
+    const close = (dialog, result) => {
+      if (!dialog.hasAttribute("open")) return;
+      beforeToggle(dialog, "open", "closed");
+      if (!dialog.hasAttribute("open")) return;
+      queueToggle(dialog, "open", "closed");
+      dialog.removeAttribute("open");
+      const state = stateOf(dialog);
+      const wasModal = modals.includes(dialog);
+      if (wasModal) setModals(modals.filter((other) => other !== dialog));
+      if (result !== null) state.returnValue = result;
+      // The focus goes back to where it was when the dialog opened, unless
+      // it has left a dialog that was not modal since.
+      const previous = state.previous;
+      state.previous = null;
+      const inside = dialog.contains(focused());
+      if (previous && (wasModal || inside) && user().isFocusable(previous)) user().moveFocus(previous);
+      // Like Chromium: what is not shown any more does not keep the focus.
+      else if (inside) user().moveFocus(null);
+      schedule(() => dialog.dispatchEvent(new Event("close")), 0, false, []);
+    };
+    // HTML §4.11.4 requestClose(), and what Escape does to a modal dialog
+    // (HTML §6.13 Close requests and close watchers): a cancel event, and
+    // unless a listener cancels it, the dialog closes. Not implemented: the
+    // closedby attribute, and that a page cannot cancel twice in a row
+    // without the user having done something in between.
+    const requestClose = (dialog, result) => {
+      if (!dialog.hasAttribute("open")) return;
+      if (dialog.dispatchEvent(new Event("cancel", { cancelable: true }))) close(dialog, result);
+    };
+    const given = (value) => (value === undefined ? null : String(value));
+    Object.defineProperties(HTMLDialogElement.prototype, {
+      returnValue: {
+        configurable: true,
+        enumerable: true,
+        get() { return stateOf(this).returnValue; },
+        set(value) { stateOf(this).returnValue = String(value); },
+      },
+      show: { configurable: true, enumerable: true, writable: true, value() { open(this, false); } },
+      showModal: { configurable: true, enumerable: true, writable: true, value() { open(this, true); } },
+      close: { configurable: true, enumerable: true, writable: true, value(returnValue = undefined) { close(this, given(returnValue)); } },
+      requestClose: { configurable: true, enumerable: true, writable: true, value(returnValue = undefined) { requestClose(this, given(returnValue)); } },
+    });
+    return { HTMLDialogElement, top, close, requestClose };
+  };
+  // HTML §4.10.21.3 Form submission algorithm, from the point where the
+  // submit event was not cancelled. A form with method="dialog" closes the
+  // dialog it is in and goes nowhere; the engine sends any other (js/form.rs).
+  const sendForm = (form, submitter) => {
+    const method = (submitter?.getAttribute("formmethod") ?? form.getAttribute("method") ?? "").trim().toLowerCase();
+    if (method !== "dialog") return void call("submit", form[ID], submitter?.[ID] ?? null);
+    const dialog = form.closest("dialog");
+    // The dialog's return value becomes the value of the button that was
+    // used, if it has one. Like Chromium, and unlike the standard: without
+    // a button, it becomes the empty string.
+    if (dialog) dialogs().close(dialog, submitter ? submitter.getAttribute("value") : "");
+  };
+
   // ---- Interfaces made on first use ----
   //
   // An interface costs every realm that has it some memory, and a document
@@ -1656,6 +1794,8 @@
         return "HTMLAreaElement";
       case "img":
         return "HTMLImageElement";
+      case "dialog":
+        return "HTMLDialogElement";
       case "iframe":
         return "HTMLIFrameElement";
       case "canvas":
@@ -1735,7 +1875,7 @@
   // HTMLElement objects too.
   const PLAIN_ELEMENTS = new Set(
     ("abbr acronym address area article aside audio b base basefont bdi bdo big blockquote body br caption center cite code col colgroup data datalist dd del " +
-      "details dfn dialog dir div dl dt em embed fieldset figcaption figure font footer frame frameset h1 h2 h3 h4 h5 h6 head header hgroup hr html i ins kbd " +
+      "details dfn dir div dl dt em embed fieldset figcaption figure font footer frame frameset h1 h2 h3 h4 h5 h6 head header hgroup hr html i ins kbd " +
       "legend li listing main map mark marquee menu meter nav nobr noembed noframes noscript object ol optgroup output p param picture plaintext pre progress " +
       "q rb rp rt rtc ruby s samp search section selectedcontent slot small source span strike strong sub summary sup template time track tt u ul var video " +
       "wbr xmp").split(" "),
@@ -2909,7 +3049,15 @@
 
   // DOM §6 Traversal. Walk the live tree, without snapshotting descendants.
   let traversal;
+  // What is told of a node before it leaves where it is: the node iterators
+  // and the modal dialogs, while there are any.
   let beforeRemoval;
+  let iteratorRemoval;
+  let dialogRemoval;
+  const hookRemoval = () => {
+    const [iterator, dialog] = [iteratorRemoval, dialogRemoval];
+    beforeRemoval = iterator && dialog ? (node) => (iterator(node), dialog(node)) : (iterator ?? dialog);
+  };
   const makeTraversal = () => {
     const ACCEPT = 1, REJECT = 2, SKIP = 3;
     // An interface that only holds constants: a function that cannot be called.
@@ -3059,10 +3207,14 @@
         this.#reference = root;
         const ref = new WeakRef(this);
         iterators.add(ref);
-        beforeRemoval = notify;
+        iteratorRemoval = notify;
+        hookRemoval();
         cleanup ??= new FinalizationRegistry((ref) => {
           iterators.delete(ref);
-          if (!iterators.size) beforeRemoval = undefined;
+          if (!iterators.size) {
+            iteratorRemoval = undefined;
+            hookRemoval();
+          }
         });
         cleanup.register(this, ref);
       }
@@ -3212,7 +3364,7 @@
             },
           },
           // HTML §4.10.3: submit() sends the form without a submit event.
-          submit: { configurable: true, writable: true, value() { if (this.isConnected) call("submit", this[ID], null); } },
+          submit: { configurable: true, writable: true, value() { if (this.isConnected) sendForm(this, null); } },
           requestSubmit: { configurable: true, writable: true, value(submitter = null) { user().submit(this, submitter); } },
         });
         return validationMethods(type);
@@ -3468,6 +3620,17 @@
             this.submitter = init.submitter ?? null;
           }
         };
+      // HTML §6.12 The ToggleEvent interface.
+      case "ToggleEvent":
+        return class ToggleEvent extends Event {
+          constructor(type, init = {}) {
+            super(type, init);
+            this.oldState = String(init.oldState ?? "");
+            this.newState = String(init.newState ?? "");
+          }
+        };
+      case "HTMLDialogElement":
+        return dialogs().HTMLDialogElement;
       default:
         return htmlElement(name);
     }
@@ -3585,7 +3748,9 @@
     "HTMLTableCellElement",
     "SVGElement",
     "MathMLElement",
+    "HTMLDialogElement",
     "SubmitEvent",
+    "ToggleEvent",
     "ValidityState",
     "PageTransitionEvent",
     "PopStateEvent",
@@ -6194,6 +6359,8 @@
     // HTML §6.6.2 focusable areas, for the elements that are focusable by default.
     const isFocusable = (element) => {
       if (!(element instanceof Element) || !element.isConnected || isDisabled(element)) return false;
+      // What is outside the modal dialog on top is inert (HTML §6.3.1).
+      if (dialogApi?.top()?.contains(element) === false) return false;
       if (element.hasAttribute("tabindex")) return true;
       // An editing host (HTML §6.8.1) takes the focus.
       if (element instanceof HTMLElement && editableState(element) !== "inherit" && element.isContentEditable) return true;
@@ -6322,7 +6489,7 @@
       if (!form || !form.isConnected) return;
       if (!form.noValidate && !submitter?.formNoValidate && !validate(form, true)) return;
       const event = new (interfaceOf("SubmitEvent"))("submit", { bubbles: true, cancelable: true, submitter });
-      if (fire(form, event)) call("submit", form[ID], submitter?.[ID] ?? null);
+      if (fire(form, event)) sendForm(form, submitter ?? null);
     };
 
     const radioGroup = (radio) => {
@@ -6366,6 +6533,14 @@
       button,
       buttons: down ? [1, 4, 2][button] ?? 0 : 0,
     });
+    // The element the pointer acts on. While a modal dialog is open, its
+    // ::backdrop covers everything outside it, and what happens there
+    // happens to the dialog.
+    const aimed = (id) => {
+      const target = id < 0 ? document.documentElement : wrap(id);
+      const modal = dialogApi?.top();
+      return modal && !modal.contains(target) ? modal : target;
+    };
     // Dispatches an event that comes from the user. Returns false if it was cancelled.
     const fire = (target, event) => {
       event.isTrusted = true;
@@ -6741,7 +6916,7 @@
       // that is laid out (UI Events §3.7.2). Unless a listener cancels the
       // event, the document scrolls by as much: nothing else scrolls (#67).
       wheel(id, x, y, deltaX, deltaY) {
-        const target = id < 0 ? (document.documentElement ?? document) : wrap(id);
+        const target = aimed(id) ?? document;
         const init = { ...mouseInit(x, y, 0, false), detail: 0, deltaX, deltaY };
         if (fire(target, new (interfaceOf("WheelEvent"))("wheel", init))) scrollDocument([deltaX, deltaY], true);
       },
@@ -6749,7 +6924,7 @@
       // events visit only the part of each path outside the common ancestor.
       pointerMove(id, x, y, buttons) {
         // Where nothing is laid out, the pointer is over the root element.
-        const target = id < 0 ? document.documentElement : wrap(id);
+        const target = aimed(id);
         const from = hovered;
         hovered = target;
         const path = node => node ? [node, ...ancestors(node).filter(n => n instanceof Element)] : [];
@@ -6784,7 +6959,7 @@
       // Focus, UI Events §3.5 Mouse events, Pointer Events §4.2).
       pointerDown(id, x, y, button) {
         call("keyboardFocus", false);
-        const target = wrap(id);
+        const target = aimed(id);
         pressed = target;
         detail = button === 0 && lastClick?.target === target && Date.now() - lastClick.time < 500
           && Math.abs(x - lastClick.x) <= 2 && Math.abs(y - lastClick.y) <= 2 ? lastClick.detail + 1 : 1;
@@ -6798,7 +6973,9 @@
         if (!focus) return;
         // By default, the press moves the focus to what was pressed, or away.
         let receiver = target;
-        while (receiver && !isFocusable(receiver)) receiver = receiver.parentNode;
+        // Like Chromium: a dialog takes the focus when it is pressed, though Tab does not stop at it.
+        const takesPress = (element) => isFocusable(element) || (element.localName === "dialog" && dialogApi?.top()?.contains(element) !== false);
+        while (receiver && !takesPress(receiver)) receiver = receiver.parentNode;
         moveFocus(receiver instanceof Element ? receiver : null);
         tabStart = target;
         // The caret goes where the click was; without text geometry, to the end.
@@ -6820,6 +6997,9 @@
         spaced = null;
         if (!fire(target, keyEvent("keydown", key, code))) return;
         if (key === "Tab") return moveFocusByTab(modifiers.shiftKey);
+        // HTML §6.13 Close requests: Escape asks the modal dialog on top to close.
+        const modal = key === "Escape" ? dialogApi?.top() : null;
+        if (modal) return dialogApi.requestClose(modal, null);
         const typed = [...key].length === 1 && !modifiers.ctrlKey && !modifiers.metaKey;
         const link = target.localName === "a" && target.hasAttribute("href");
         // keypress is only for keys that produce characters; Chromium leaves it out for Enter on a link.
@@ -6848,7 +7028,7 @@
       // A mouse button came up over the element with this id. A click follows
       // on the element that saw both the press and the release.
       pointerUp(id, x, y, button) {
-        const target = wrap(id);
+        const target = aimed(id);
         // Like Chromium: no click if what was pressed has been taken out of
         // the document since.
         const from = pressed;

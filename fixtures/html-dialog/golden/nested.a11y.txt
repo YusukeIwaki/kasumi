@@ -1,0 +1,6 @@
+RootWebArea "Dialog" focused
+  dialog modal
+    paragraph
+      StaticText "Reject order 12?"
+    button "Yes" focused
+      StaticText "Yes"
