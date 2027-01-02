@@ -1,0 +1,12 @@
+{
+  "description": "dialog 要素の開閉: show() / showModal() / close() / requestClose() と open 属性、returnValue、close / cancel / toggle イベント、method=\"dialog\" のフォーム。モーダルの間は外側が a11y ツリーから外れ、フォーカスが中へ移る。クリックと Escape は tests/scenarios/html-dialog.test.ts で確かめ、その結果を、同じ状態を最初から持つページ(?state=)のゴールデンと比べる。",
+  "pages": [
+    { "name": "index", "path": "/", "a11y": "pass", "image": "pass", "snapshot": "pass" },
+    { "name": "modal", "path": "/?state=modal", "a11y": "pass", "image": "failing", "snapshot": "failing" },
+    { "name": "shown", "path": "/?state=shown", "a11y": "pass", "image": "failing", "snapshot": "pass" },
+    { "name": "nested", "path": "/?state=nested", "a11y": "pass", "image": "failing", "snapshot": "failing" },
+    { "name": "cancelled", "path": "/?state=cancelled", "a11y": "pass", "image": "pass", "snapshot": "pass" },
+    { "name": "approved", "path": "/?state=approved", "a11y": "pass", "image": "pass", "snapshot": "pass" },
+    { "name": "api", "path": "/api.html", "a11y": "pass", "image": "pass", "snapshot": "pass" }
+  ]
+}

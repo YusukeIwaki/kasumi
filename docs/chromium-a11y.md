@@ -30,6 +30,7 @@
 - `display: list-item` の要素は、タグに関係なく `listitem` になる。
 - リストマーカーは、持ち主が `listitem` のときだけ `ListMarker`。`role` で別のロールになった `li` では、同じ文字列が `StaticText` として出る。
 - `select` は `combobox` > `MenuListPopup` > `option`。`multiple` か `size` が 2 以上なら `listbox` > `option`。`optgroup` は `label` を名前にした `group` として `option` を包み、`select` の中の `hr` は `separator` になる。
+- モーダルの `dialog`(`showModal()`)が開いている間、ツリーにあるのはいちばん上の `dialog` とその中身だけ。外側は `dialog` の祖先も含めて無視され、`dialog` は `RootWebArea` の直下に来て `modal` が付く。モーダルが重なっているときは、下の `dialog` も外側として消える。`show()` で開いたものは元の位置に出て、`modal` は付かない(`fixtures/html-dialog`)。
 - `details` は `group`、`summary` は `DisclosureTriangle`(開いていれば `expanded`)。`address` も `group`。
 - `dl` / `dt` / `dd` は `DescriptionList` / `term` / `definition`。`figcaption` は `Figcaption`、`abbr` は `Abbr`、`legend` は `Legend`。
 - `textarea` の中の文字は、行ごとに 1 つの `StaticText` になる(空の行は出ない)。`value` は改行を含む全体。

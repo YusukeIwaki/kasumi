@@ -67,8 +67,14 @@ impl AxNode {
     }
 }
 
-/// `focused`: the element that has the focus, if one has.
-pub(crate) fn build(document: &Document, styles: &Styles, focused: Option<NodeId>) -> AxNode {
+/// `focused`: the element that has the focus, if one has. `modal`: the modal
+/// dialog on top, if one is open.
+pub(crate) fn build(
+    document: &Document,
+    styles: &Styles,
+    focused: Option<NodeId>,
+    modal: Option<NodeId>,
+) -> AxNode {
     let html = document.child_element(Document::ROOT, "html");
     let title = html
         .and_then(|html| document.child_element(html, "head"))
@@ -90,8 +96,9 @@ pub(crate) fn build(document: &Document, styles: &Styles, focused: Option<NodeId
     if let Some(body) = html.and_then(|html| document.child_element(html, "body")) {
         let text = text::render(document, styles, body);
         let (owner, owned) = ownership(document);
-        let builder = Builder { document, styles, text, focused, owner, owned };
-        root.children = builder.node(body, &Context::default());
+        let builder = Builder { document, styles, text, focused, modal, owner, owned };
+        let context = Context { inert: modal.is_some(), ..Context::default() };
+        root.children = builder.node(body, &context);
     }
     root
 }
@@ -136,6 +143,8 @@ struct Context {
     fallback: bool,
     /// Where in a formula the node is, which decides what becomes of its text.
     math: mathml::Text,
+    /// Outside the modal dialog: inert (HTML §6.3.1), so not in the tree.
+    inert: bool,
 }
 
 struct Builder<'a> {
@@ -143,6 +152,8 @@ struct Builder<'a> {
     styles: &'a Styles,
     text: text::RenderedText,
     focused: Option<NodeId>,
+    /// The modal dialog on top: the only part of the document in the tree.
+    modal: Option<NodeId>,
     /// `aria-owns`: the element that owns an element, by [`NodeId::index`].
     owner: HashMap<usize, NodeId>,
     /// `aria-owns`: what an element owns, in the order it lists them.
@@ -286,7 +297,7 @@ impl Builder<'_> {
     /// The accessibility nodes for a DOM node and its subtree.
     fn node(&self, id: NodeId, context: &Context) -> Vec<AxNode> {
         let element = match &self.document.node(id).data {
-            NodeData::Text(_) if context.suppress_text => return Vec::new(),
+            NodeData::Text(_) if context.suppress_text || context.inert => return Vec::new(),
             NodeData::Text(_) if context.math != mathml::Text::Outside => {
                 return self.math_text(id, context);
             }
@@ -311,6 +322,20 @@ impl Builder<'_> {
         {
             return Vec::new();
         }
+        let mut context = *context;
+        if context.inert {
+            if self.modal == Some(id) {
+                context.inert = false;
+            } else if self.modal.is_some_and(|modal| self.document.is_inclusive_ancestor(id, modal))
+            {
+                // Chromium ignores what is inert: the dialog hangs from the root.
+                let children = self.document.node(id).children.iter();
+                return children.flat_map(|child| self.node(*child, &context)).collect();
+            } else {
+                return Vec::new();
+            }
+        }
+        let context = &context;
         if !style.visible {
             // An invisible box is ignored, but its descendants may be visible again.
             return self.children(id, context);
@@ -411,6 +436,9 @@ impl Builder<'_> {
         roles::properties(self, id, element, role, &context, &mut node);
         if self.focused == Some(id) {
             node.set("focused");
+        }
+        if self.modal == Some(id) {
+            node.set("modal");
         }
         vec![node]
     }

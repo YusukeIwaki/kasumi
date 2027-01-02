@@ -79,6 +79,7 @@ Chromium の実挙動を記録して比べるテスト(`*.cases.ts` と `*.chrom
 | `bun tools/image-scores.ts [fixture...]` | 画像のスコアを出し、`*.actual.png` を残す |
 | `bun tools/dom-diff.ts <fixture>` | パースした DOM を Chromium と比べる |
 | `bun tools/style-time.ts` | スタイル計算の時間を測る |
+| `bun tools/layout-time.ts [binary] [fixture] [path] [rounds]` | レイアウト 1 回の時間と、箱を配置した回数を測る(`style-trace` のビルドで) |
 | `bun tools/psl-update.ts` | Public Suffix List の表を作り直す(外部に取りに行く) |
 
 ## 文書

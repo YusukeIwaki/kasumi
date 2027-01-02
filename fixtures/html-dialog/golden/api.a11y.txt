@@ -1,0 +1,151 @@
+RootWebArea "Dialog API" focused
+  button "Opener"
+    StaticText "Opener"
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "interface: [\"function\",true,\"[object HTMLDialogElement]\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "closed: [false,\"\",false]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "close while closed: undefined"
+    listitem level=1
+      ListMarker "• "
+      StaticText "requestClose while closed: undefined"
+    listitem level=1
+      ListMarker "• "
+      StaticText "returnValue while closed:"
+    listitem level=1
+      ListMarker "• "
+      StaticText "events while closed: none"
+    listitem level=1
+      ListMarker "• "
+      StaticText "show: undefined"
+    listitem level=1
+      ListMarker "• "
+      StaticText "shown: [true,\"\",\"inside\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "show while shown: undefined"
+    listitem level=1
+      ListMarker "• "
+      StaticText "showModal while shown: InvalidStateError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "events of show: beforetoggle(closed>open)!"
+    listitem level=1
+      ListMarker "• "
+      StaticText "closed with a value: [false,\"done\",\"body\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "events of close: beforetoggle(open>closed)"
+    listitem level=1
+      ListMarker "• "
+      StaticText "returnValue set: 5"
+    listitem level=1
+      ListMarker "• "
+      StaticText "showModal: undefined"
+    listitem level=1
+      ListMarker "• "
+      StaticText "modal: [true,\"\",\"inside\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "showModal while modal: undefined"
+    listitem level=1
+      ListMarker "• "
+      StaticText "show while modal: InvalidStateError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "closed without a value: [false,\"5\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "events of showModal and close: beforetoggle(closed>open)! beforetoggle(open>closed)"
+    listitem level=1
+      ListMarker "• "
+      StaticText "requestClose, cancelled: [true,\"5\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "requestClose: [false,\"asked\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "events of requestClose: beforetoggle(closed>open)! cancel! cancel! beforetoggle(open>closed)"
+    listitem level=1
+      ListMarker "• "
+      StaticText "beforetoggle cancelled: false"
+    listitem level=1
+      ListMarker "• "
+      StaticText "events of a cancelled showModal: beforetoggle(closed>open)!"
+    listitem level=1
+      ListMarker "• "
+      StaticText "showModal while disconnected: InvalidStateError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "show while disconnected: undefined"
+    listitem level=1
+      ListMarker "• "
+      StaticText "disconnected: true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "open attribute: true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "showModal with the attribute: InvalidStateError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "open property cleared: [false,false]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "closed after the attribute: [false,\"by attribute\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "events with the attribute: beforetoggle(open>closed)"
+    listitem level=1
+      ListMarker "• "
+      StaticText "focus in a modal dialog: answer"
+    listitem level=1
+      ListMarker "• "
+      StaticText "submitted by a button: [false,\"yes\",\"opener\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "events of the button: beforetoggle(closed>open)! submit!^ beforetoggle(open>closed)"
+    listitem level=1
+      ListMarker "• "
+      StaticText "submitted by a button without a value: [false,\"yes\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "requestSubmit: [false,\"\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "submit: [false,\"\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "submit cancelled: true"
+    listitem level=1
+      ListMarker "• "
+      StaticText "events of the form: beforetoggle(closed>open)! submit!^ beforetoggle(open>closed) beforetoggle(closed>open)! submit!^ beforetoggle(open>closed) beforetoggle(closed>open)! beforetoggle(open>closed) beforetoggle(closed>open)! submit!^ beforetoggle(open>closed)"
+    listitem level=1
+      ListMarker "• "
+      StaticText "focus without a control: empty"
+    listitem level=1
+      ListMarker "• "
+      StaticText "focus after closing: opener"
+    listitem level=1
+      ListMarker "• "
+      StaticText "focus with autofocus: second"
+    listitem level=1
+      ListMarker "• "
+      StaticText "removed while modal: [true,\"body\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "showModal after coming back: InvalidStateError"
+    listitem level=1
+      ListMarker "• "
+      StaticText "closed after coming back: [false,\"again\"]"
+    listitem level=1
+      ListMarker "• "
+      StaticText "events of the removal: beforetoggle(closed>open)! beforetoggle(open>closed)"
+    listitem level=1
+      ListMarker "• "
+      StaticText "ToggleEvent: function"

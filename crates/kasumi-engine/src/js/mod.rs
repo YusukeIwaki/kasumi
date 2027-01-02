@@ -62,6 +62,9 @@ pub(crate) struct Window {
     pub message_pending: bool,
     /// The element that has the focus, if one has.
     pub focused: Option<NodeId>,
+    /// The modal dialog on top, as the scripts' side keeps track of it
+    /// (`showModal()`): what is outside it is inert.
+    pub modal: Option<NodeId>,
     pub keyboard_focus: bool,
     pub hovered: Option<NodeId>,
     pub active: Option<NodeId>,
@@ -269,6 +272,15 @@ impl Window {
     /// The focused element, as long as it is still in the document.
     pub fn focus(&self) -> Option<NodeId> {
         self.focused.filter(|node| self.document.is_inclusive_ancestor(Document::ROOT, *node))
+    }
+
+    /// The modal dialog that makes the rest of the document inert
+    /// (HTML §6.3.1), as long as it is in the document and open.
+    pub fn modal(&self) -> Option<NodeId> {
+        self.modal.filter(|node| {
+            self.document.is_inclusive_ancestor(Document::ROOT, *node)
+                && self.document.element(*node).is_some_and(|e| e.attribute("open").is_some())
+        })
     }
 
     /// What the styles and the layout of the document depend on.
@@ -1508,7 +1520,7 @@ pub(crate) fn call(window: &mut Window, arguments: &[JsValue]) -> HostResult {
             // Style sheets that have not arrived yet contribute nothing.
             let author = author_styles(window, &mut Vec::new());
             let styles = window.styles(&author);
-            let tree = a11y::build(&window.document, &styles, window.focus());
+            let tree = a11y::build(&window.document, &styles, window.focus(), window.modal());
             let mut found = Vec::new();
             tree.visit(&mut |node| {
                 let Some(source) = node.source else { return };
@@ -1563,6 +1575,11 @@ pub(crate) fn call(window: &mut Window, arguments: &[JsValue]) -> HostResult {
         "focused" => optional_node(window.focus()),
         "focus" => {
             window.focused = optional(0)?;
+            JsValue::Undefined
+        }
+        // `showModal()` and what ends it: the modal dialog on top, if any.
+        "modal" => {
+            window.modal = optional(0)?;
             JsValue::Undefined
         }
         "navigate" => {

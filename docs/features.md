@@ -69,7 +69,7 @@ kasumi は、AI エージェントが大量のページを同時に読んで操�
 | --- | --- | --- |
 | 1. 開ける | 普通のサイトが、壊れずに最後まで読み込まれる。ここが無いと何も始まらない | #20(ES modules)、#22、#28、#129(Shadow DOM)、#190、#206、#148、#124、#50、#101 ❓、#102 ❓、#123 ❓、#140 ❓、#141 ❓、#147 ❓ |
 | 2. 読める | エージェントが、少ないトークンで正しくページを読める | #191・#192・#193・#194(スナップショットの残り)、#196、#177(落ち着くまで待つ)、#53、#180 ❓(本文の取り出し)、#85 ❓、#86、#54 |
-| 3. 操作できる | エージェントが、利用者と同じことを ref でできる | #176(ref で操作)、#149(`select`)、#144(`dialog` など)、#132 ❓(トランジションの完了)、#145、#150、#154、#159、#160、#67、#136、#212(`contenteditable` の残り)、#153 ❓、#170、#171、#172、#189、#215、#40、#41 |
+| 3. 操作できる | エージェントが、利用者と同じことを ref でできる | #176(ref で操作)、#149(`select`)、#144(`dialog` など)、#253、#255、#256、#132 ❓(トランジションの完了)、#145、#150、#154、#159、#160、#67、#136、#212(`contenteditable` の残り)、#153 ❓、#170、#171、#172、#189、#215、#40、#41 |
 | 4. 多数を、状態を持って | 300 コンテキストを別々のログインで、止まらずに動かす | #157(ユーザーコンテキスト)、#169、#125(HTTP キャッシュ)、#52、#35、#126、#31、#32 |
 | 5. つなぐ | BiDi 以外の入口と、組み込み | #178(MCP)、#181 ❓(WebMCP)、#33、#3 ❓、#168 ❓ |
 | 6. 見た目 | スクリーンショットを撮られたときの絵を Chromium に近づける。スナップショットには現れないので後回し | #179 ❓(見られるまで読み込まない)、#15(画像)、#137、#138、#133 ❓、#131、#130、#135、#108、#173、#182、#97、#64、#161 ❓ |
@@ -90,7 +90,7 @@ kasumi が本当に作りたい部分。どの行もエンジンの機能とし�
 | --- | --- | --- |
 | Chromium と同じアクセシビリティツリー(土台) | ✅ | 「6. アクセシビリティツリー」。`kasumi:accessibility.getTree` |
 | ツリーのロールと名前で要素を探す | ✅ | `browsingContext.locateNodes` の `accessibility` |
-| ref を振って削いだスナップショット | 🟡 | `kasumi:agent.snapshot`。名前の参照先を取得ごとに索引化。Playwright の ARIA スナップショット(AI モード)と同じ形で、150 ページ中 133 ページが Playwright と一致。残り: 読み込んでいない画像の箱 #191、SVG と MathML の箱 #192、表の CSS などの箱 #193、iframe の中身 #194 |
+| ref を振って削いだスナップショット | 🟡 | `kasumi:agent.snapshot`。名前の参照先を取得ごとに索引化。Playwright の ARIA スナップショット(AI モード)と同じ形で、150 ページ中 133 ページが Playwright と一致。残り: 中に書かれている名前の扱い #254、読み込んでいない画像の箱 #191、SVG と MathML の箱 #192、表の CSS などの箱 #193、iframe の中身 #194 |
 | ref で操作する(クリック、入力、選択、ホバー) | ⬜ | #176 |
 | 操作のあと、落ち着くまで待って、変わったところを返す | ⬜ | #177。今は BiDi の `load` まで。`network.*` のイベントは #53 |
 | 本文をテキスト / Markdown で取り出す | ❓ | #180 |
@@ -169,9 +169,9 @@ kasumi が本当に作りたい部分。どの行もエンジンの機能とし�
 | --- | --- | --- |
 | ブロックとインライン(余白の相殺、折り返し、`white-space`、`vertical-align`) | 🟡 | `line-height: normal` の行の高さの丸め(16px で 18.4px、Chromium は 18px。#182) |
 | float、`clear` | 🟡 | 簡易版。別々の箱に入ったフロートも、同じ側に並ぶ |
-| 位置指定(`relative` / `absolute` / `fixed`)、`z-index` と重なりの順序 | 🟡 | 絶対配置で、`left` と `right` から伸びた幅に `min-width` / `max-width` が効かない。中身で決まる高さでは、パーセントの `min-height` / `max-height` が 0 になる(#243) |
+| 位置指定(`relative` / `absolute` / `fixed`)、`z-index` と重なりの順序 | 🟡 | 絶対配置で、`left` と `right` から伸びた幅に `min-width` / `max-width` が効かない。中身で決まる高さでは、パーセントの `min-height` / `max-height` が 0 になる(#243)。stretch で配置し直した flex の項目が、同じ `z-index` の後ろの兄弟より上に重なる(#251) |
 | `position: sticky` | 🟡 | `relative` として扱う。スクロールしても張り付かない(#173) |
-| flex | 🟡 | 縦方向の `flex-shrink` / `flex-basis`(#108)。横方向で同じ子を何度も配置する(#238) |
+| flex | 🟡 | 縦方向の `flex-shrink` / `flex-basis`(#108) |
 | grid | 🟡 | `subgrid`、`auto` の列の縮小は無い。`masonry` は対象外 |
 | 表(自動レイアウト、`border-collapse`、`colspan` / `rowspan`) | ✅ | セルの背景と枠は最終配置で作る。`table-layout: fixed`(#135) |
 | フォーム部品の既定の寸法 | ✅ | |
@@ -213,7 +213,7 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | `display` / `visibility` / `hidden` / `aria-hidden` の反映 | ✅ | |
 | 生成内容、テキストの行と空白の扱い | ✅ | |
 | フォーカスの状態 | ✅ | `label` が包む見えない入力は #196 |
-| `details` / `dialog`、MathML、SVG、`canvas`、iframe | 🟡 | iframe の中身は子コンテキストのツリー。並んだ iframe や canvas の間の空白が `StaticText " "` として出る(#210) |
+| `details` / `dialog`、MathML、SVG、`canvas`、iframe | 🟡 | モーダルの `dialog` が開いている間は、その外側をツリーから除く(`dialog` に `modal` が付く)。iframe の中身は子コンテキストのツリー。並んだ iframe や canvas の間の空白が `StaticText " "` として出る(#210) |
 | メディア要素のコントロール、SVG の `use` | ⬜ | #86 |
 | `haspopup` / `current` / 説明(`description`)/ `activedescendant` | ❓ | #85。ゴールデンの形式の変更 |
 | `inert`、`popover`、`contenteditable` | ✅ | 不活性な部分木と閉じたポップオーバーを除外し、編集可能な要素の状態を返す(編集できる要素は中身が値になり、テキストボックスは複数行) |
@@ -268,7 +268,7 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | Shadow DOM(`attachShadow`、スロット)、カスタム要素(`customElements`) | 🟡 | カスタム要素はある(`define` / `get` / `getName` / `whenDefined` / `upgrade`、`connectedCallback` / `disconnectedCallback` / `attributeChangedCallback`、パーサ・`createElement`・`new`・マークアップの挿入での昇格)。Shadow DOM、`extends`、`ElementInternals`、`adoptedCallback`、`:defined` は #129 |
 | `Range`、`Selection`、`TreeWalker` / `NodeIterator` | ✅ | 選択は文書に 1 つで、スクリプトから作る・読む。テキスト入力欄の中をキーで選ぶこともできる。一部だけ範囲に入ったテキストの箱は、字幅が同じとみなして行の箱を按分する |
 | `window` の名前付きアクセス | ✅ | `id` と一部の要素の `name` で引ける。重複はライブな `HTMLCollection`。子フレームの Window は #159 |
-| `dialog` の `showModal()`、`popover`、`details` の開閉 | ⬜ | #144。a11y のロールはあるが、開閉の API と既定の動作が無い |
+| `dialog` の `showModal()`、`popover`、`details` の開閉 | 🟡 | `dialog` はある: `show()` / `showModal()` / `close()` / `requestClose()`、`returnValue`、`beforetoggle` / `toggle` / `cancel` / `close` イベント、`method="dialog"` のフォーム、フォーカスの移動と復帰、Escape、モーダルの外を操作できなくすること。最前面の層での表示(中央寄せ、`::backdrop`、`:modal`)と `closedby` / `commandfor` は #253。`popover` は #255、`details` は #256(どちらも #144 から分けた) |
 | `alert` / `confirm` / `prompt` | ⬜ | #145。BiDi の `browsingContext.userPromptOpened` / `handleUserPrompt` と一緒に |
 | `crypto.getRandomValues` / `randomUUID` | ✅ | OS の乱数を使う。`randomUUID` は HTTPS とローカルの信頼できる URL で利用できる |
 | `crypto.subtle`、IndexedDB、Cache API | ❓ | #147。ログインや状態管理で使うサイトがある。自作すると大きい |

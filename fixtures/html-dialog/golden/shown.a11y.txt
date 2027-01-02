@@ -1,0 +1,20 @@
+RootWebArea "Dialog" focused
+  banner
+    heading "Orders" level=1
+      StaticText "Orders"
+  main
+    paragraph
+      StaticText "Order 12 is waiting for a decision."
+    button "Decide"
+      StaticText "Decide"
+    button "Details"
+      StaticText "Details"
+    link "Help"
+      StaticText "Help"
+    region "Decision"
+  dialog
+    paragraph
+      StaticText "Ordered on Monday."
+    button "Close details" focused
+      StaticText "Close details"
+  list "Events"
