@@ -528,6 +528,8 @@ pub(crate) struct AuthorStyles {
     parts: Vec<Part>,
     /// How many rules the sheets have.
     count: u32,
+    /// Which of `parts` each rule is in, by its place among all rules.
+    part_of: Vec<u32>,
     layers: Layers,
     /// Made when the styles are first computed: the rules are all in by then.
     index: OnceCell<Index>,
@@ -685,9 +687,24 @@ pub(crate) struct Index {
     buckets: HashMap<u64, Vec<Entry>>,
 }
 
-/// Gives the rule at a place among the rules an [`Index`] is of, and the
-/// layer of the document the rule is in.
-type RuleAt<'a> = dyn Fn(u32) -> (&'a Rule, Option<usize>) + 'a;
+/// The rules an [`Index`] is of.
+#[derive(Clone, Copy)]
+enum Rules<'a> {
+    UserAgent(&'a [Rule]),
+    Author(&'a AuthorStyles),
+}
+
+impl<'a> Rules<'a> {
+    /// The rule at a place among them, and the layer of the document the
+    /// rule is in.
+    #[inline]
+    fn at(self, place: u32) -> (&'a Rule, Option<usize>) {
+        match self {
+            Rules::UserAgent(rules) => (&rules[place as usize], None),
+            Rules::Author(author) => author.rule(place),
+        }
+    }
+}
 
 #[derive(Default)]
 struct Counts {
@@ -718,7 +735,7 @@ impl Index {
     /// passed over without walking up to them.
     fn candidates<'a>(
         &self,
-        rules: &RuleAt<'a>,
+        rules: Rules<'a>,
         element: &Element,
         above: &Features,
         stats: &mut Counts,
@@ -736,7 +753,7 @@ impl Index {
                 if !stats.unfiltered && !above.has_all(&entry.ancestors) {
                     stats.excluded += 1;
                 } else {
-                    let (rule, layer) = rules(entry.rule);
+                    let (rule, layer) = rules.at(entry.rule);
                     found(entry.rule, rule, layer, &rule.selectors[entry.selector as usize]);
                 }
             }
@@ -800,6 +817,8 @@ impl AuthorStyles {
     /// imports are added between the two.
     pub fn add_rules(&mut self, sheet: &Rc<css::Stylesheet>, layers: Vec<usize>) {
         if !sheet.rules.is_empty() {
+            let part = self.parts.len() as u32;
+            self.part_of.extend(std::iter::repeat_n(part, sheet.rules.len()));
             self.parts.push(Part { sheet: sheet.clone(), first: self.count, layers });
             self.count += sheet.rules.len() as u32;
         }
@@ -811,9 +830,9 @@ impl AuthorStyles {
 
     /// The rule at this place among the rules of all sheets, and the layer
     /// of the document it is in.
+    #[inline]
     fn rule(&self, place: u32) -> (&Rule, Option<usize>) {
-        // No part is empty: the last that starts at or before the place.
-        let part = &self.parts[self.parts.partition_point(|part| part.first <= place) - 1];
+        let part = &self.parts[self.part_of[place as usize] as usize];
         let rule = &part.sheet.rules[(place - part.first) as usize];
         (rule, rule.layer.map(|layer| part.layers[layer]))
     }
@@ -960,9 +979,9 @@ fn same_coverage(old: &Style, new: &Style) -> bool {
 /// A subset is only supplied when the changed rules set color alone.
 /// Custom properties, grids and generated text then remain valid.
 /// On false the caller must discard the partial result and compute afresh.
-fn compute_elements<'a>(
+fn compute_elements(
     document: &Document,
-    author: &'a AuthorStyles,
+    author: &AuthorStyles,
     state: State,
     sizes: Option<&ContainerSizes>,
     styles: &mut Styles,
@@ -974,8 +993,6 @@ fn compute_elements<'a>(
     let (mut elements, mut tested, mut matched_count) = (0usize, 0usize, 0usize);
     let mut matching = std::time::Duration::ZERO;
     let (user_agent_rules, user_agent) = user_agent_rules();
-    let user_agent_rule: &RuleAt = &|place| (&user_agent_rules[place as usize], None);
-    let author_rule: &RuleAt<'a> = &|place| author.rule(place);
     let indexing =
         started.filter(|_| author.index.get().is_none()).map(|_| std::time::Instant::now());
     let author_index = author.index.get_or_init(|| Index::new(author.rules()));
@@ -1019,8 +1036,13 @@ fn compute_elements<'a>(
             ancestors
         };
         let sheets = [
-            (user_agent, user_agent_rule, Level::UserAgent, Level::UserAgentImportant),
-            (author_index, author_rule, Level::Author, Level::AuthorImportant),
+            (
+                user_agent,
+                Rules::UserAgent(user_agent_rules),
+                Level::UserAgent,
+                Level::UserAgentImportant,
+            ),
+            (author_index, Rules::Author(author), Level::Author, Level::AuthorImportant),
         ];
         elements += 1;
         let before = started.map(|_| std::time::Instant::now());
