@@ -9,6 +9,7 @@
 
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { KEYS, click, locateByRole, type, waitFor } from "../support/actions";
+import type { AXNode } from "../support/a11y";
 import type { Json } from "../support/bidi";
 import { expectA11yToMatchGolden } from "../support/golden";
 import { type Kasumi, launchWithSession } from "../support/kasumi";
@@ -47,9 +48,21 @@ const results = (count: number) =>
     return links;
   });
 
-/** Resolves once the route has changed to an article with this heading. */
-const article = (title: string) =>
-  waitFor(async () => (await locateByRole(kasumi.bidi, context, "heading", { name: title }))[0]);
+/**
+ * Resolves once the route change to the page with this title is over: the
+ * router pushes the URL, React commits the page, and only then does the route
+ * announcer read the new title out. Waiting for something of the new page is
+ * not enough, since the announcement comes a task or more later (and a search
+ * result already has a heading with the title of its article).
+ */
+const announced = (title: string) =>
+  waitFor(async () => {
+    const { root } = await kasumi.bidi.send("kasumi:accessibility.getTree", { context });
+    const announces = (node: AXNode, inAlert = false): boolean =>
+      (inAlert && node.name === title) ||
+      (node.children ?? []).some((child) => announces(child, inAlert || node.role === "alert"));
+    return announces(root as AXNode) || undefined;
+  });
 
 /** Resolves once React has hydrated the page: the route announcer is its last addition. */
 const hydrated = () => waitFor(async () => (await locateByRole(kasumi.bidi, context, "alert"))[0]);
@@ -84,6 +97,7 @@ test("searching from the header lists the matching articles", async () => {
   await type(bidi, context, `ios mdm${KEYS.Enter}`);
 
   expect(await results(3)).toHaveLength(3);
+  await announced("ios mdm の検索結果 | Kiji");
   expect(await url()).toBe("/search?q=ios+mdm");
   // The same route change, seen from outside: no new document.
   expect(bidi.events.filter(({ method }) => method === "browsingContext.load")).toHaveLength(1);
@@ -102,7 +116,7 @@ test("the first result opens its article", async () => {
   const { bidi } = kasumi;
   const [first] = await results(3);
   await click(bidi, context, first!);
-  await article("はじめての iOS MDM: 端末を登録するまで");
+  await announced("はじめての iOS MDM: 端末を登録するまで | Kiji");
 
   expect(await url()).toBe("/hinata/articles/ios-mdm-first-steps");
   await expectA11yToMatchGolden(
@@ -121,7 +135,7 @@ test("going back shows the results again, and the second one opens too", async (
   expect(await url()).toBe("/search?q=ios+mdm");
 
   await click(bidi, context, second!);
-  await article("iOS の MDM で配る構成プロファイルの設計メモ");
+  await announced("iOS の MDM で配る構成プロファイルの設計メモ | Kiji");
   expect(await url()).toBe("/sora/articles/ios-mdm-profile-design");
   await expectA11yToMatchGolden(
     bidi,
