@@ -169,9 +169,9 @@ kasumi が本当に作りたい部分。どの行もエンジンの機能とし�
 | --- | --- | --- |
 | ブロックとインライン(余白の相殺、折り返し、`white-space`、`vertical-align`) | 🟡 | `line-height: normal` の行の高さの丸め(16px で 18.4px、Chromium は 18px。#182) |
 | float、`clear` | 🟡 | 簡易版。別々の箱に入ったフロートも、同じ側に並ぶ |
-| 位置指定(`relative` / `absolute` / `fixed`)、`z-index` と重なりの順序 | 🟡 | 絶対配置で、`left` と `right` から伸びた幅に `min-width` / `max-width` が効かない。中身で決まる高さでは、パーセントの `min-height` / `max-height` が 0 になる(#243) |
+| 位置指定(`relative` / `absolute` / `fixed`)、`z-index` と重なりの順序 | 🟡 | 絶対配置で、`left` と `right` から伸びた幅に `min-width` / `max-width` が効かない。中身で決まる高さでは、パーセントの `min-height` / `max-height` が 0 になる(#243)。stretch で配置し直した flex の項目が、同じ `z-index` の後ろの兄弟より上に重なる(#251) |
 | `position: sticky` | 🟡 | `relative` として扱う。スクロールしても張り付かない(#173) |
-| flex | 🟡 | 縦方向の `flex-shrink` / `flex-basis`(#108)。横方向で同じ子を何度も配置する(#238) |
+| flex | 🟡 | 縦方向の `flex-shrink` / `flex-basis`(#108) |
 | grid | 🟡 | `subgrid`、`auto` の列の縮小は無い。`masonry` は対象外 |
 | 表(自動レイアウト、`border-collapse`、`colspan` / `rowspan`) | ✅ | セルの背景と枠は最終配置で作る。`table-layout: fixed`(#135) |
 | フォーム部品の既定の寸法 | ✅ | |
