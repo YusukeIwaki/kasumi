@@ -301,8 +301,15 @@ impl Document {
         self.revision
     }
 
+    /// The style sheets of the document are no longer what they were, by
+    /// other means than a change to the tree (CSSOM). Whoever computes the
+    /// styles sees that in the sheets: the record of changes goes on.
+    pub fn sheets_changed(&mut self) {
+        self.revision = next_revision();
+    }
+
     /// Something outside the tree that the styles depend on has changed
-    /// (CSSOM, the validity of a control).
+    /// (the validity of a control).
     pub fn invalidate_styles(&mut self) {
         self.revision = next_revision();
         let changes = self.changes.get_mut();

@@ -5,14 +5,14 @@
 use super::scan;
 
 /// The prelude of an `@container` rule.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ContainerQuery {
     /// The container has to have this name.
     pub name: Option<String>,
     condition: Condition,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 enum Condition {
     Not(Box<Condition>),
     All(Vec<Condition>),
@@ -28,7 +28,7 @@ enum Condition {
     Unknown,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 enum Comparison {
     Less,
     LessOrEqual,

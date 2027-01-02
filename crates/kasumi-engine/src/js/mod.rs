@@ -409,17 +409,15 @@ impl Window {
             // The document has changed, or more of the state than colors
             // depend on: the elements that can reach are computed again.
             let changes = self.document.take_changes();
-            reason = if known.1 != key.1 {
-                "sheet-arrived"
-            } else if self.computed_with.get() != author.serial() {
-                "sheets-changed"
-            } else if changes.since != known.0 {
+            reason = if changes.since != known.0 {
                 "unrecorded"
             } else if let Some(list) = changes.list {
                 let unique = Rc::make_mut(styles);
                 let states = (known.2, key.2);
-                match author.update(&self.document, &list, states, state, unique) {
+                let with = self.computed_with.get();
+                match author.update(&self.document, &list, states, state, unique, with) {
                     Ok(()) => {
+                        self.computed_with.set(author.serial());
                         let whole = || style::compute(&self.document, author, state, None, "check");
                         style::check(unique, whole);
                         *known = key;
@@ -548,13 +546,14 @@ pub(crate) fn author_styles(window: &Window, missing: &mut Vec<Url>) -> Rc<Autho
 
     // What was collected last shares the sheets: without it, a sheet that
     // has only grown can be added to in place.
-    window.authored.borrow_mut().take();
+    let old = window.authored.borrow_mut().take().map(|(_, styles, _)| styles.outline());
     let mut sheets = Sheets {
         window,
         styles: AuthorStyles::default(),
         lacking: Vec::new(),
         known: window.parsed.take(),
         used: HashMap::new(),
+        grown: HashMap::new(),
     };
     for (node, hash) in sources {
         let Some(element) = window.document.element(node) else { continue };
@@ -601,7 +600,10 @@ pub(crate) fn author_styles(window: &Window, missing: &mut Vec<Url>) -> Rc<Autho
         let hash = hash_of(&window.adopted_rules);
         sheets.text(SheetSource::Adopted, &window.adopted_rules, hash, base.as_deref());
     }
-    let Sheets { styles, lacking, used, .. } = sheets;
+    let Sheets { mut styles, lacking, used, grown, .. } = sheets;
+    if let Some(old) = old {
+        styles.follow(&old, &grown, window.computed_with.get());
+    }
     // What a sheet that is no longer there was parsed to goes with it.
     window.parsed.replace(used);
     let styles = Rc::new(styles);
@@ -647,6 +649,9 @@ struct Sheets<'a> {
     known: HashMap<SheetSource, ParsedSheet>,
     /// What the sheets collected so far are parsed to.
     used: HashMap<SheetSource, ParsedSheet>,
+    /// The sheets parsed anew from text that has only gained rules
+    /// ([`AuthorStyles::follow`]).
+    grown: HashMap<u64, (u64, Vec<u32>)>,
 }
 
 impl Sheets<'_> {
@@ -655,25 +660,36 @@ impl Sheets<'_> {
     /// what it was, only what follows is parsed.
     fn text(&mut self, source: SheetSource, text: &str, hash: u64, base: Option<&str>) {
         let known = self.used.remove(&source).or_else(|| self.known.remove(&source));
+        let mut replaced = None;
         let sheet = match known {
             Some(known) if known.hash == hash && known.length == text.len() => Some(known.sheet),
-            Some(mut known)
-                if known.length < text.len()
+            Some(mut known) => {
+                let more = (known.length < text.len()
                     && text.is_char_boundary(known.length)
-                    && hash_of(&text[..known.length]) == known.hash =>
-            {
-                let more = &text[known.length..];
-                let added = Rc::get_mut(&mut known.sheet).is_some_and(|sheet| sheet.append(more));
-                added.then(|| {
+                    && hash_of(&text[..known.length]) == known.hash)
+                    .then(|| &text[known.length..]);
+                let added = more.filter(|more| {
+                    Rc::get_mut(&mut known.sheet).is_some_and(|sheet| sheet.append(more))
+                });
+                if let Some(more) = added {
                     trace_parse("more", more.len(), &known.sheet);
-                    known.sheet
-                })
+                    Some(known.sheet)
+                } else {
+                    replaced = Some(known.sheet);
+                    None
+                }
             }
-            _ => None,
+            None => None,
         };
         let sheet = sheet.unwrap_or_else(|| {
             let sheet = Rc::new(css::parse_stylesheet(text));
             trace_parse("text", text.len(), &sheet);
+            // A script has put rules in among those of the sheet.
+            if let Some(old) = replaced
+                && let Some(added) = sheet.grown_from(&old)
+            {
+                self.grown.insert(sheet.serial, (old.serial, added));
+            }
             sheet
         });
         let parsed = ParsedSheet { hash, length: text.len(), sheet: sheet.clone() };
@@ -1343,7 +1359,7 @@ pub(crate) fn call(window: &mut Window, arguments: &[JsValue]) -> HostResult {
                 }
                 _ => window.sheet_rules.remove(&id),
             };
-            window.document.invalidate_styles();
+            window.document.sheets_changed();
             JsValue::Undefined
         }
         // One more rule at the end of such a sheet: scripts add rules one at
@@ -1356,7 +1372,7 @@ pub(crate) fn call(window: &mut Window, arguments: &[JsValue]) -> HostResult {
                 rules.push('\n');
             }
             rules.push_str(rule);
-            window.document.invalidate_styles();
+            window.document.sheets_changed();
             JsValue::Undefined
         }
         "customDefined" => {
@@ -1365,7 +1381,7 @@ pub(crate) fn call(window: &mut Window, arguments: &[JsValue]) -> HostResult {
         }
         "adoptSheets" => {
             window.adopted_rules = string(0)?.to_owned();
-            window.document.invalidate_styles();
+            window.document.sheets_changed();
             JsValue::Undefined
         }
         // The text of the style sheet a `link` element refers to, once it is there.

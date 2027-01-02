@@ -536,6 +536,36 @@ pub(crate) struct AuthorStyles {
     index: OnceCell<Index>,
     dependencies: OnceCell<InputRules>,
     serial: Serial,
+    /// What these sheets add to those they were collected after, if that
+    /// is all that differs ([`Self::follow`]).
+    since: Option<Since>,
+    /// Why there is no `since`, for the measuring builds.
+    unrelated: &'static str,
+}
+
+/// The rules a document has gained since it had other style sheets.
+#[derive(Clone)]
+struct Since {
+    /// The [`AuthorStyles::serial`] of those sheets.
+    base: u64,
+    /// The places, among the rules of all sheets, of the rules they lacked
+    /// or had elsewhere in the order, ascending. All other rules were
+    /// there, in the same order among themselves and in the same layers.
+    added: Vec<u32>,
+}
+
+/// What is kept of the style sheets of a document when they are collected
+/// again, to tell what the new ones add ([`AuthorStyles::follow`]). It does
+/// not hold on to the sheets: text can only be added to a sheet in place
+/// when nothing else has it.
+pub(crate) struct Outline {
+    serial: u64,
+    /// The sheets that had rules: [`css::Stylesheet::serial`], how many
+    /// rules, and where their layers were in the document.
+    parts: Vec<(u64, u32, Vec<usize>)>,
+    layers: Layers,
+    since: Option<Since>,
+    unrelated: &'static str,
 }
 
 /// A number no other [`AuthorStyles`] has.
@@ -895,6 +925,138 @@ impl AuthorStyles {
 
     fn rules(&self) -> impl Iterator<Item = &Rule> {
         self.parts.iter().flat_map(|part| &part.sheet.rules)
+    }
+
+    pub fn outline(&self) -> Outline {
+        let part =
+            |part: &Part| (part.sheet.serial, part.sheet.rules.len() as u32, part.layers.clone());
+        Outline {
+            serial: self.serial.0,
+            parts: self.parts.iter().map(part).collect(),
+            layers: self.layers.clone(),
+            since: self.since.clone(),
+            unrelated: self.unrelated,
+        }
+    }
+
+    /// Works out which rules these sheets add to `old`, the sheets the
+    /// document had before them, so that styles computed with those can be
+    /// brought up to date ([`Self::update`]). To be called once all sheets
+    /// are added.
+    ///
+    /// That can be told when nothing is lost: every sheet of `old` is still
+    /// there with the rules it had, and the layers are the same. A sheet
+    /// that is elsewhere in the order counts as added: the rules that are
+    /// not added are in the order they were in.
+    ///
+    /// `grown`: the sheets that were parsed anew from text that has only
+    /// gained rules, by their serial, with the serial of the sheet they
+    /// replace and which rules are new ([`css::Stylesheet::grown_from`]).
+    /// `used`: the serial of the sheets the styles of the document were last
+    /// computed with. If those are not `old`, what `old` had added to them
+    /// counts as added here too.
+    pub fn follow(&mut self, old: &Outline, grown: &HashMap<u64, (u64, Vec<u32>)>, used: u64) {
+        let (base, earlier) = match &old.since {
+            _ if old.serial == used => (old.serial, &[][..]),
+            Some(since) => (since.base, &since.added[..]),
+            None => {
+                self.unrelated = old.unrelated;
+                return;
+            }
+        };
+        // Naming a layer can reorder the rules of other sheets.
+        if self.layers != old.layers {
+            self.unrelated = "layers-changed";
+            return;
+        }
+        // Which sheet of `old` each sheet is, or has grown from.
+        let mut by_serial: HashMap<u64, Vec<usize>> = HashMap::new();
+        for (index, part) in old.parts.iter().enumerate().rev() {
+            by_serial.entry(part.0).or_default().push(index);
+        }
+        let mut origins = Vec::with_capacity(self.parts.len());
+        let mut found = 0;
+        for part in &self.parts {
+            let serial = part.sheet.serial;
+            let replaced = grown.get(&serial).map_or(serial, |(replaced, _)| *replaced);
+            let origin = by_serial.get_mut(&replaced).and_then(|indices| {
+                let known = &old.parts[*indices.last()?];
+                let holds =
+                    part.sheet.rules.len() as u32 >= known.1 && part.layers.starts_with(&known.2);
+                holds.then(|| indices.pop()).flatten()
+            });
+            found += usize::from(origin.is_some());
+            origins.push(origin);
+        }
+        if found < old.parts.len() {
+            self.unrelated = "rules-removed";
+            return;
+        }
+        // The sheets that stay where they are among each other: as many
+        // rules as can be, in ascending order of where they were.
+        let known: Vec<(usize, usize)> = origins
+            .iter()
+            .enumerate()
+            .filter_map(|(index, origin)| origin.map(|origin| (index, origin)))
+            .collect();
+        let mut kept = vec![false; self.parts.len()];
+        if known.windows(2).all(|pair| pair[0].1 < pair[1].1) {
+            known.iter().for_each(|(index, _)| kept[*index] = true);
+        } else {
+            // The most rules a run ending with each sheet has, and the
+            // sheet before it in that run.
+            let mut runs: Vec<(u32, Option<usize>)> = Vec::with_capacity(known.len());
+            for (at, (_, origin)) in known.iter().enumerate() {
+                let before = (0..at)
+                    .filter(|before| known[*before].1 < *origin)
+                    .max_by_key(|before| runs[*before].0);
+                let rules = old.parts[*origin].1 + before.map_or(0, |before| runs[before].0);
+                runs.push((rules, before));
+            }
+            let mut last = (0..known.len()).max_by_key(|at| runs[*at].0);
+            while let Some(at) = last {
+                kept[known[at].0] = true;
+                last = runs[at].1;
+            }
+        }
+        // Where the rules of each sheet of `old` began.
+        let mut firsts = Vec::with_capacity(old.parts.len());
+        let mut count = 0;
+        for part in &old.parts {
+            firsts.push(count);
+            count += part.1;
+        }
+        let mut added = Vec::new();
+        for (index, part) in self.parts.iter().enumerate() {
+            let count = part.sheet.rules.len() as u32;
+            let Some(origin) = origins[index].filter(|_| kept[index]) else {
+                added.extend(part.first..part.first + count);
+                continue;
+            };
+            let (was, first) = (old.parts[origin].1, firsts[origin]);
+            // The rules the sheet has gained, and where those it had are now.
+            let tail: Vec<u32>;
+            let new = match grown.get(&part.sheet.serial) {
+                Some((_, new)) => new,
+                None => {
+                    tail = (was..count).collect();
+                    &tail
+                }
+            };
+            added.extend(new.iter().map(|at| part.first + at));
+            let within: Vec<u32> = earlier
+                .iter()
+                .filter(|place| (first..first + was).contains(*place))
+                .map(|place| place - first)
+                .collect();
+            if !within.is_empty() {
+                let stayed: Vec<u32> =
+                    (0..count).filter(|at| new.binary_search(at).is_err()).collect();
+                added.extend(within.iter().map(|at| part.first + stayed[*at as usize]));
+            }
+        }
+        added.sort_unstable();
+        self.since = Some(Since { base, added });
     }
 
     /// The rule at this place among the rules of all sheets, and the layer
@@ -1667,6 +1829,9 @@ impl AuthorStyles {
     /// the document before `changes`, with these style sheets. `old` and
     /// `new`: the state the cache keys of then and now have (what of the
     /// input state the sheets depend on). `state`: the state as it is.
+    /// `with`: the serial of the style sheets `styles` were computed with.
+    /// If those are not these, the elements that the rules these add to
+    /// them match are computed again too.
     ///
     /// An error: it cannot be told what the changes reach, or they reach
     /// most of the document, and the styles are to be computed afresh. It
@@ -1678,8 +1843,16 @@ impl AuthorStyles {
         (old, new): (State, State),
         state: State,
         styles: &mut Styles,
+        with: u64,
     ) -> Result<(), &'static str> {
         let started = trace().then(std::time::Instant::now);
+        let added = match &self.since {
+            _ if with == self.serial.0 => &[][..],
+            Some(since) if since.base == with => &since.added[..],
+            Some(_) => return Err("sheets-unrelated"),
+            None if self.unrelated.is_empty() => return Err("sheets-unknown"),
+            None => return Err(self.unrelated),
+        };
         let input = self.input_rules();
         let structure = &input.structure;
         // Container queries need a layout, validity looks across the whole
@@ -1758,6 +1931,36 @@ impl AuthorStyles {
         if old != new {
             for node in pointed.into_iter().filter(|node| connected(*node)) {
                 marking.path(node);
+            }
+        }
+        // The elements a new rule matches, or whose pseudo-elements it
+        // matches. Nothing else is different for the rule being there: the
+        // rules that were there are in the order and the layers they were
+        // in, and what the descendants inherit follows from the elements.
+        if !added.is_empty() {
+            let mut selectors: HashMap<u64, Vec<&css::Selector>> = HashMap::new();
+            for place in added {
+                for selector in &self.rule(*place).0.selectors {
+                    if selector.pseudo_element != Some(PseudoElement::Other) {
+                        selectors.entry(hash_of(selector.key())).or_default().push(selector);
+                    }
+                }
+            }
+            for node in document.elements() {
+                let Some(element) = document.element(node) else { continue };
+                let id = element.attribute("id").map(Key::Id);
+                let classes = element.attribute("class").unwrap_or("").split_ascii_whitespace();
+                let mut keys = id
+                    .into_iter()
+                    .chain(classes.map(Key::Class))
+                    .chain([Key::Type(element.name.as_str()), Key::Any]);
+                let matches = |key| {
+                    let list = selectors.get(&hash_of(key));
+                    list.is_some_and(|list| list.iter().any(|s| s.matches(document, state, node)))
+                };
+                if keys.any(matches) {
+                    marking.add(node, false);
+                }
             }
         }
 
@@ -1867,11 +2070,12 @@ impl AuthorStyles {
         }
         if let Some(start) = started {
             eprintln!(
-                "style partial revision={} changes={} restyled={} changed={changed} walked={walked} total_us={}",
+                "style partial revision={} changes={} restyled={} changed={changed} walked={walked} total_us={} rules={}",
                 document.revision(),
                 changes.len(),
                 restyled.len(),
-                start.elapsed().as_micros()
+                start.elapsed().as_micros(),
+                added.len()
             );
         }
         Ok(())

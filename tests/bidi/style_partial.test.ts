@@ -13,6 +13,8 @@ interface Step {
   value: unknown;
   /** How many elements each update of the styles computed again. */
   restyled: number[];
+  /** How many rules each update took as added to the style sheets. */
+  rules: number[];
   /** How many times the whole document was computed. */
   whole: number;
 }
@@ -42,7 +44,14 @@ async function open(cards: number) {
     const restyled = lines("style partial ")
       .slice(partial)
       .map((line) => Number(/ restyled=(\d+) /.exec(line)![1]));
-    return { value, restyled, whole: counts()[1] - whole };
+    const rules = lines("style partial ")
+      .slice(partial)
+      .map((line) => Number(/ rules=(\d+)/.exec(line)![1]));
+    return { value, restyled, rules, whole: counts()[1] - whole };
+  };
+  // Waits for what a script of the page promises, without reading styles.
+  const wait = async (expression: string) => {
+    await bidi.send("script.evaluate", { target: { context }, expression, awaitPromise: true });
   };
   // The styles and the layout of the document as loaded.
   const elements = await evaluate("document.body.getBoundingClientRect(), document.querySelectorAll('*').length");
@@ -56,7 +65,7 @@ async function open(cards: number) {
     await app.close();
     await server.stop();
   };
-  return { step, elements, close };
+  return { step, wait, elements, close };
 }
 
 const sum = (numbers: number[]) => numbers.reduce((total, n) => total + n, 0);
@@ -172,11 +181,109 @@ traceTest("how much is recomputed does not depend on the size of the document", 
   }
 });
 
+// Rules that scripts add to the style sheets (#241): the elements the new
+// rules match are computed again, and what inherits from them.
+traceTest("rules added to the style sheets recompute the styles of what they match", async () => {
+  const page = await open(100);
+  const title = (card: number) => color(`#card-${card} .title`);
+  try {
+    // At the end of a sheet, as CSS-in-JS does: the one title.
+    const append = await page.step(`const sheet = document.styleSheets[0];
+      sheet.insertRule("#card-3 .title { color: rgb(1, 2, 3); }", sheet.cssRules.length); return ${title(3)};`);
+    expect(append).toEqual({ value: "rgb(1, 2, 3)", restyled: [1], rules: [1], whole: 0 });
+
+    // Among the rules of a sheet, in two places before the styles are read:
+    // the two tags of a list, and a label.
+    const insert = await page.step(`const sheet = document.styleSheets[0];
+      sheet.insertRule("#list-3-0 .tag { color: rgb(9, 9, 9); }", 0);
+      sheet.insertRule("#list-3-1 .row:first-child .label { color: rgb(8, 8, 8); }", 5);
+      return [${color("#list-3-0 .tag")}, ${color("#list-3-1 .label")}, ${color("#list-4-0 .tag")}];`);
+    expect(insert).toEqual({
+      value: ["rgb(9, 9, 9)", "rgb(8, 8, 8)", "rgb(0, 0, 0)"],
+      restyled: [3],
+      rules: [2],
+      whole: 0,
+    });
+
+    // A `style` element with a custom property that a card's labels use:
+    // the card asks its subtree what it inherits (19 elements), and the new
+    // element and its siblings in the head are looked at as for any insertion.
+    const head = await page.step("return document.head.children.length");
+    const element = await page.step(`const style = document.createElement("style");
+      style.textContent = "#card-4 { --accent: rgb(0, 128, 0); } #card-4 .label { color: var(--accent); }";
+      document.head.append(style); return ${color("#card-4 .label")};`);
+    expect(element).toEqual({
+      value: "rgb(0, 128, 0)",
+      restyled: [19 + (head.value as number) + 1],
+      rules: [2],
+      whole: 0,
+    });
+
+    // Two sheets that disagree, and then the first moved after the second:
+    // its rules count as added where they are now.
+    const two = await page.step(`for (const shade of ["rgb(10, 0, 0)", "rgb(0, 10, 0)"]) {
+        const style = document.createElement("style"); style.className = "shade";
+        style.textContent = "#card-5 .title { color: " + shade + "; }"; document.head.append(style);
+      } return ${title(5)};`);
+    expect([two.value, two.rules, two.whole]).toEqual(["rgb(0, 10, 0)", [2], 0]);
+    const moved = await page.step(`document.head.append(document.querySelector(".shade")); return ${title(5)};`);
+    expect([moved.value, moved.rules, moved.whole]).toEqual(["rgb(10, 0, 0)", [1], 0]);
+    expect(sum(moved.restyled)).toBeLessThan(20);
+
+    // An external sheet that arrives later: the four tags of a card.
+    await page.wait(`new Promise((resolve) => { const link = document.createElement("link");
+      link.rel = "stylesheet"; link.href = "/late.css"; link.onload = resolve; document.head.append(link); })`);
+    const late = await page.step(`return ${color("#card-7 .tag")};`);
+    expect([late.value, late.rules.at(-1), late.whole]).toEqual(["rgb(0, 0, 170)", 2, 0]);
+    expect(sum(late.restyled)).toBeLessThan(20);
+
+    // A rule for a pseudo-element: its element.
+    const generated = await page.step(`const sheet = document.styleSheets[0];
+      sheet.insertRule('#card-8 .title::after { content: " (8)"; }', sheet.cssRules.length);
+      return getComputedStyle(document.querySelector("#card-8 .title"), "::after").content;`);
+    expect([generated.restyled, generated.rules, generated.whole]).toEqual([[1], [1], 0]);
+
+    // What cannot be told from the rules that were added is computed for
+    // the whole document: a rule that is gone, a layer that is new, and a
+    // rule that most of the document matches.
+    const removed = await page.step(`const sheet = document.styleSheets[0];
+      sheet.deleteRule(sheet.cssRules.length - 1); sheet.deleteRule(sheet.cssRules.length - 1); return ${title(3)};`);
+    expect(removed).toEqual({ value: "rgb(34, 34, 34)", restyled: [], rules: [], whole: 1 });
+    const layer = await page.step(`const sheet = document.styleSheets[0];
+      sheet.insertRule("@layer low { #card-9 .title { color: rgb(7, 7, 7); } }", sheet.cssRules.length); return ${title(9)};`);
+    expect(layer).toEqual({ value: "rgb(34, 34, 34)", restyled: [], rules: [], whole: 1 });
+    const wide = await page.step(`const sheet = document.styleSheets[0];
+      sheet.insertRule(".row, .label, .tag { color: rgb(6, 6, 6); }", sheet.cssRules.length); return ${color("#list-9-0 .label")};`);
+    expect(wide).toEqual({ value: "rgb(6, 6, 6)", restyled: [], rules: [], whole: 1 });
+  } finally {
+    await page.close();
+  }
+});
+
 // Changes picked at random, in a document whose rules have every kind of
 // selector that makes an element depend on others, with the pointer moving
 // in between: each update must come to what the whole computation does.
 // "?plain": the same without counters and quotes, so that the content of
 // pseudo-elements is brought up to date one element at a time.
+// Rules a script adds to the sheet of mixed.html while the document changes.
+const ADDED = [
+  ".b + .c { color: #123456; }",
+  ".x:has(.z) > .u { margin-left: 5px; }",
+  "li:nth-child(2) { padding-left: 4px; }",
+  ".v2 .use { --gap: 7px; }",
+  ".k::before { content: '#'; }",
+  ".c > .contents { display: block; }",
+  ".d:hover { color: #010101; }",
+  ".e:empty { display: none; }",
+  ".u { --tone: #00aa00; }",
+  "ol.n > li::after { content: counter(n); }",
+  ".gi { grid-column: left; }",
+  ".big .em { font-size: 10px; }",
+  ".a ~ .m { padding: 1px; }",
+  ".z:first-child { color: #020202; }",
+  ":focus-within > .i { margin: 2px; }",
+];
+
 for (const query of ["", "?plain"]) {
   traceTest(`updates after mixed changes are the same as the whole computation ${query}`, async () => {
     const server = await serveFixture("css-dom-changes");
@@ -189,6 +296,12 @@ for (const query of ["", "?plain"]) {
       const evaluate = async (expression: string) =>
         (await bidi.send("script.evaluate", { target: { context }, expression, awaitPromise: false })).result.value;
       for (let round = 0; round < 30; round++) {
+        // A rule among those of the sheet, which the next read finds added.
+        const rule = ADDED[round % ADDED.length]!;
+        if (query === "" || !rule.includes("counter(")) {
+          await evaluate(`{ const sheet = document.styleSheets[0];
+            sheet.insertRule(${JSON.stringify(rule)}, ${round * 7} % (sheet.cssRules.length + 1)); }`);
+        }
         // Reads after every change, and after every third and ninth.
         await evaluate(`mutate(${round + 1}, 30, ${[1, 3, 9][round % 3]})`);
         const point = { x: 20 + ((round * 37) % 400), y: 5 + ((round * 53) % 300) };
