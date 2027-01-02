@@ -1,6 +1,6 @@
 // Measures memory and time with many browsing contexts open at once.
 //
-//   cargo build --release && bun tools/many-contexts.ts [count]
+//   cargo build --release && bun tools/many-contexts.ts [count] [fixture]
 //
 // The binary is KASUMI_BIN, or target/release/kasumi. On macOS, sign it first
 // (tools/sign-macos.sh): JavaScriptCore does not compile scripts otherwise.
@@ -11,6 +11,7 @@ import { BidiClient } from "../tests/support/bidi";
 import { serveFixture } from "../tests/support/server";
 
 const count = Number(process.argv[2] ?? 300);
+const fixture = process.argv[3] ?? "portal-news";
 const binary = process.env.KASUMI_BIN ?? "target/release/kasumi";
 const child = Bun.spawn([binary, "--port", "0"], {
   stdout: "pipe",
@@ -43,7 +44,7 @@ const report = async (label: string, started?: number) => {
   console.log(`${label.padEnd(34)} ${(await rss()).toFixed(0).padStart(5)} MB${time}`);
 };
 
-const server = await serveFixture("portal-news");
+const server = await serveFixture(fixture);
 await report("started");
 const contexts: string[] = [];
 let started = performance.now();
@@ -53,7 +54,7 @@ for (let i = 0; i < count; i++) {
 await report(`${count} empty contexts`, started);
 for (let round = 1; round <= 3; round++) {
   started = performance.now();
-  const path = round % 2 ? "/" : "/news/2";
+  const path = round % 2 || fixture !== "portal-news" ? "/" : "/news/2";
   for (const context of contexts) {
     await bidi.send("browsingContext.navigate", {
       context,

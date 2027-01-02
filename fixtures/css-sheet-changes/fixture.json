@@ -1,0 +1,6 @@
+{
+  "description": "外部シート 3 枚(うち 1 枚は @import、1 枚は規則 1,000 件)と style 要素 2 個を持つ文書で、スクリプトが style を足す、insertRule で末尾に足す、足して消すを繰り返す、1 枚だけ書き換える、1 枚を外す、disabled と media を切り替える(既定 20 回、/?rounds=80 で回数を変える)。その都度 getComputedStyle を読み、シートの順、@layer、@import の順序が保たれることを確かめる。変わっていないシートを解析し直さないことは BiDi テストが回数で確かめる。",
+  "pages": [
+    { "name": "index", "path": "/", "a11y": "pass", "image": "pass", "snapshot": "pass" }
+  ]
+}
