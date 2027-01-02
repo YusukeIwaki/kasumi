@@ -1,4 +1,5 @@
-//! Layout: turns the styled DOM into a display list of filled rectangles.
+//! Layout: turns the styled DOM into a tree of boxes ([`FragmentTree`]),
+//! and that into a display list of filled rectangles.
 //!
 //! This is deliberately coarse. Screenshots are compared with Chromium at a
 //! quarter of the size and blurred, so only where things are and how dark
@@ -40,8 +41,10 @@ pub(crate) struct Rect {
     /// Of a `position: fixed` box or what is in it: placed in the viewport,
     /// and not moved when the document scrolls.
     pub fixed: bool,
-    /// The stacking layer the rectangle is in: an index into the layers of
-    /// the layout, plus one. Zero until a positioned ancestor claims it.
+    /// In a display list, the stacking layer the rectangle is in: an index
+    /// into the layers of the list, plus one, or zero. In a [`FragmentTree`],
+    /// the positioned inline box of its node that the rectangle is in: an
+    /// index into the inline layers of the node, plus one, or zero.
     layer: u32,
 }
 
@@ -64,17 +67,6 @@ impl Rect {
     fn area(node: NodeId, x: f32, y: f32, width: f32, height: f32) -> Rect {
         Rect { x, y, width, height, area: Some(node), ..Rect::BLANK }
     }
-}
-
-/// A group of rectangles that is ordered as one among its siblings
-/// (CSS 2 Appendix E): the box of a positioned element with what is in it.
-#[derive(Clone)]
-struct Layer {
-    /// The enclosing stacking context, once one has claimed the layer.
-    parent: Option<u32>,
-    z: i32,
-    /// Tree order, which decides between equal `z`.
-    order: usize,
 }
 
 /// The element at a point of the viewport, which the document has been
@@ -419,10 +411,376 @@ impl Margin {
     }
 }
 
-/// A laid-out box. Its rectangles are relative to the top left of its border box.
+/// Something placed in a box while the box is laid out: a rectangle in
+/// the coordinates of the box, or a box. They are in painting order.
+#[derive(Clone)]
+enum Item {
+    Rect(Rect),
+    Child(Child),
+}
+
+/// A box placed in another.
+#[derive(Clone, Copy)]
+struct Child {
+    /// The node of the box in the tree.
+    node: u32,
+    /// Where the origin of the box is in its parent: from the origin of
+    /// the parent, or from its content origin if the box is `content`.
+    dx: f32,
+    dy: f32,
+    /// Where the count of boxes stood when the layout of the box began,
+    /// less where it stood when that of its parent began: the tree order of
+    /// the layers in the box follows from the sum along the path to it.
+    order: u32,
+    /// The positioned inline box of the parent that the box is in, as for a
+    /// rectangle in a tree, or zero.
+    layer: u32,
+    /// How many of the rectangles of the parent are painted before it.
+    after: u32,
+    /// Placed in the content box of its parent.
+    content: bool,
+    /// A `position: fixed` box: it and what is in it stay in the viewport.
+    fixed: bool,
+}
+
+/// A box that is ordered as one among its siblings, with what is in it
+/// (CSS 2 Appendix E): a positioned box, or a translucent one.
+#[derive(Clone, Copy)]
+struct Stacking {
+    z: i32,
+    /// A stacking context: the layers inside belong to it.
+    context: bool,
+}
+
+/// The same of a positioned inline box, which has no node of its own: its
+/// words and boxes are among those of the lines it is on.
+#[derive(Clone, Copy)]
+struct InlineLayer {
+    /// The stacking context among the inline layers of the same node that
+    /// claimed it, as an index plus one, or zero.
+    parent: u32,
+    z: i32,
+    context: bool,
+    /// As [`Child::order`], from where the layout of the node began.
+    order: u32,
+}
+
+/// A node of a [`FragmentTree`]: a box, or an anonymous one (the lines of a
+/// run of inline content, the viewport).
+#[derive(Clone, Copy)]
+struct BoxNode {
+    /// Its own rectangles, `rects[first..first + count]` of the tree, and
+    /// the boxes placed in it, `children[first..first + count]`. Each child
+    /// says where it comes among the rectangles.
+    rects: (u32, u32),
+    children: (u32, u32),
+    /// The rectangles in it and in the boxes in it.
+    total: u32,
+    /// Where its content box starts, for the children placed in that.
+    origin: (f32, f32),
+    /// What few boxes have: an index into `effects`, plus one, or zero.
+    effects: u32,
+}
+
+/// What a box does to all that is in it.
+#[derive(Clone, Copy)]
+struct Effects {
+    /// How far `position: relative` moves it.
+    shift: Option<(f32, f32)>,
+    /// Below one: everything in it is that translucent.
+    opacity: f32,
+    stacking: Option<Stacking>,
+    /// Its inline layers: `inline_layers[layers.0..layers.0 + layers.1]`.
+    layers: (u32, u32),
+}
+
+impl Effects {
+    const NONE: Effects = Effects { shift: None, opacity: 1.0, stacking: None, layers: (0, 0) };
+}
+
+/// The layout of a document as a tree: each box holds its own rectangles
+/// and the boxes placed in it, each relative to its own origin, so that a
+/// subtree says the same wherever it is placed. Nothing in a node depends on
+/// what is around the box: where a box is, which layer claims it, whether it
+/// is fixed and where it comes in tree order are all said by the `Child`
+/// that places it, and worked out by [`FragmentTree::flatten`].
+///
+/// The nodes, their rectangles and their children are in arenas, addressed
+/// by index. A node is added when its box is done, after the nodes of the
+/// boxes in it, and its rectangles and its children are contiguous. Boxes
+/// that were laid out to be measured and dropped leave their nodes behind:
+/// nothing refers to them.
+#[derive(Default)]
+pub(crate) struct FragmentTree {
+    nodes: Vec<BoxNode>,
+    rects: Vec<Rect>,
+    children: Vec<Child>,
+    effects: Vec<Effects>,
+    inline_layers: Vec<InlineLayer>,
+    /// The viewport, if anything is in it.
+    root: Option<u32>,
+}
+
+thread_local! {
+    /// The arenas of the last tree that was done with, for the next layout
+    /// on this thread to fill: a layout makes one tree, flattens it and
+    /// drops it, and allocating arenas of megabytes each time costs more
+    /// than the layout of a small change (and the system allocator of macOS
+    /// is slow to give such blocks back).
+    static SPARE: RefCell<FragmentTree> = RefCell::default();
+}
+
+/// The most rectangles an arena may have room for and still be kept for the
+/// next layout: some 10 MB. The tree of a larger document is freed.
+const SPARE_RECTS: usize = 1 << 17;
+
+impl FragmentTree {
+    /// An empty tree, with the arenas of the last one that was recycled.
+    fn spare() -> FragmentTree {
+        SPARE.with(RefCell::take)
+    }
+
+    /// Gives the arenas of a tree that is done with to the next layout.
+    fn recycle(mut self) {
+        if self.rects.capacity() <= SPARE_RECTS {
+            self.nodes.clear();
+            self.rects.clear();
+            self.children.clear();
+            self.effects.clear();
+            self.inline_layers.clear();
+            self.root = None;
+            SPARE.with(|spare| spare.replace(self));
+        }
+    }
+
+    /// Where the next node starts in the arenas: what to tell `push` and `close`.
+    fn open(&self) -> (usize, usize) {
+        (self.rects.len(), self.children.len())
+    }
+
+    /// Adds an item to the node that was opened at `start`.
+    fn push(&mut self, start: (usize, usize), item: Item) {
+        match item {
+            Item::Rect(rect) => self.rects.push(rect),
+            Item::Child(child) => {
+                let after = (self.rects.len() - start.0) as u32;
+                self.children.push(Child { after, ..child });
+            }
+        }
+    }
+
+    /// Makes a node of what was added since `start`, for a box whose
+    /// layout began at `order`, and returns its index. A box with nothing
+    /// in it gets no node.
+    fn close(
+        &mut self,
+        start: (usize, usize),
+        order: usize,
+        origin: (f32, f32),
+        effects: Option<Effects>,
+    ) -> Option<u32> {
+        let rects = self.rects.len() - start.0;
+        let children = self.children.len() - start.1;
+        if rects + children == 0 {
+            return None;
+        }
+        let mut total = rects as u32;
+        for child in &mut self.children[start.1..] {
+            total += self.nodes[child.node as usize].total;
+            child.order -= order as u32;
+        }
+        let effects = effects.map_or(0, |effects| {
+            self.effects.push(effects);
+            self.effects.len() as u32
+        });
+        self.nodes.push(BoxNode {
+            rects: (start.0 as u32, rects as u32),
+            children: (start.1 as u32, children as u32),
+            total,
+            origin,
+            effects,
+        });
+        Some(self.nodes.len() as u32 - 1)
+    }
+
+    /// Makes a node of items that are not in the tree yet.
+    fn add(&mut self, items: Vec<Item>, order: usize, effects: Option<Effects>) -> Option<u32> {
+        let start = self.open();
+        for item in items {
+            self.push(start, item);
+        }
+        self.close(start, order, (0.0, 0.0), effects)
+    }
+
+    /// The rectangles of the document, back to front: the display list.
+    ///
+    /// A rectangle is moved by each box around it in turn, from the
+    /// innermost out, and faded likewise. (Adding the offsets up on the way
+    /// down would be less work, and would round differently.)
+    pub(crate) fn flatten(&self) -> Vec<Rect> {
+        let Some(root) = self.root else { return Vec::new() };
+        let mut flat = Flat {
+            tree: self,
+            rects: Vec::with_capacity(self.nodes[root as usize].total as usize),
+            layers: Vec::new(),
+            moves: Vec::new(),
+            fades: Vec::new(),
+        };
+        flat.node(root, 0, 0, 0, false);
+        stack(&mut flat.rects, &flat.layers);
+        flat.rects
+    }
+}
+
+/// A group of rectangles that is ordered as one among its siblings: what a
+/// [`Stacking`] or an [`InlineLayer`] comes to in a display list.
+struct Layer {
+    /// The enclosing stacking context, as an index plus one.
+    parent: Option<u32>,
+    z: i32,
+    /// Tree order, which decides between equal `z`.
+    order: usize,
+}
+
+struct Flat<'a> {
+    tree: &'a FragmentTree,
+    rects: Vec<Rect>,
+    layers: Vec<Layer>,
+    /// How the boxes around the current one move what is in them, and how
+    /// translucent they make it: outermost first.
+    moves: Vec<(f32, f32)>,
+    fades: Vec<f32>,
+}
+
+impl Flat<'_> {
+    /// Adds the rectangles of a node. `order`: where the count of boxes
+    /// stood when its layout began. `layer` and `context`: the layer and the
+    /// stacking context around it, as indexes plus one, or zero.
+    fn node(&mut self, index: u32, order: usize, mut layer: u32, mut context: u32, fixed: bool) {
+        let tree = self.tree;
+        let node = tree.nodes[index as usize];
+        let effects = match node.effects {
+            0 => Effects::NONE,
+            index => tree.effects[index as usize - 1],
+        };
+        let (moved, faded) = (self.moves.len(), self.fades.len());
+        self.moves.extend(effects.shift);
+        if effects.opacity < 1.0 {
+            self.fades.push(effects.opacity);
+        }
+        let within = |context: u32| (context != 0).then_some(context);
+        if let Some(stacking) = effects.stacking {
+            self.layers.push(Layer { parent: within(context), z: stacking.z, order });
+            layer = self.layers.len() as u32;
+            if stacking.context {
+                context = layer;
+            }
+        }
+        // The inline layers of the node follow, so that the layer `local`
+        // of them is `base + local`.
+        let base = self.layers.len() as u32;
+        let (first, count) = effects.layers;
+        let inline = &tree.inline_layers[first as usize..(first + count) as usize];
+        for local in inline {
+            self.layers.push(Layer {
+                parent: if local.parent != 0 { Some(base + local.parent) } else { within(context) },
+                z: local.z,
+                order: order + local.order as usize,
+            });
+        }
+        let rects = &tree.rects[node.rects.0 as usize..(node.rects.0 + node.rects.1) as usize];
+        let children =
+            &tree.children[node.children.0 as usize..(node.children.0 + node.children.1) as usize];
+        let mut painted = 0;
+        for child in children {
+            self.own(&rects[painted..child.after as usize], base, layer, fixed);
+            painted = child.after as usize;
+            let depth = self.moves.len();
+            if child.content {
+                self.moves.push(node.origin);
+            }
+            self.moves.push((child.dx, child.dy));
+            let (layer, context) = match child.layer {
+                0 => (layer, context),
+                local => {
+                    let inside = &inline[local as usize - 1];
+                    let context = match (inside.context, inside.parent) {
+                        (true, _) => base + local,
+                        (false, 0) => context,
+                        (false, parent) => base + parent,
+                    };
+                    (base + local, context)
+                }
+            };
+            let order = order + child.order as usize;
+            self.node(child.node, order, layer, context, fixed || child.fixed);
+            self.moves.truncate(depth);
+        }
+        self.own(&rects[painted..], base, layer, fixed);
+        self.moves.truncate(moved);
+        self.fades.truncate(faded);
+    }
+
+    /// Adds rectangles of the current node: in the layer `layer`, or in the
+    /// inline layer of the node they name, the first of which is `base + 1`.
+    fn own(&mut self, rects: &[Rect], base: u32, layer: u32, fixed: bool) {
+        for rect in rects {
+            let mut rect = rect.clone();
+            for (dx, dy) in self.moves.iter().rev() {
+                rect.x += dx;
+                rect.y += dy;
+            }
+            // Each rectangle is made translucent on its own: overlaps inside
+            // a box come out a little darker than a faded group would.
+            for opacity in self.fades.iter().rev() {
+                rect.color.a = (f32::from(rect.color.a) * opacity) as u8;
+            }
+            rect.layer = if rect.layer != 0 { base + rect.layer } else { layer };
+            rect.fixed = fixed;
+            self.rects.push(rect);
+        }
+    }
+}
+
+/// Puts the rectangles in painting order (CSS 2 Appendix E, simplified):
+/// within a stacking context, layers with a negative `z-index`, then what
+/// is in the flow, then the other layers by `z-index` and tree order.
+fn stack(rects: &mut [Rect], layers: &[Layer]) {
+    if layers.is_empty() {
+        return;
+    }
+    // The path of each layer from the root: (z, order) of its ancestors and itself.
+    let paths: Vec<Vec<(i32, usize)>> = (0..layers.len())
+        .map(|index| {
+            let mut path = Vec::new();
+            let mut layer = Some(index as u32 + 1);
+            while let Some(id) = layer {
+                let current = &layers[id as usize - 1];
+                path.push((current.z, current.order + 1));
+                layer = current.parent;
+            }
+            path.reverse();
+            // In-flow content sorts before the layers at z = 0.
+            path.push((0, 0));
+            path
+        })
+        .collect();
+    // Every rectangle in a layer shares its key. Preserve painting order
+    // within a layer, including the root's in-flow content.
+    rects.sort_by_key(|rect| match rect.layer {
+        0 => &[(0, 0)][..],
+        id => paths[id as usize - 1].as_slice(),
+    });
+}
+
+/// A laid-out box: what the box that places it needs to know of it. What is
+/// painted of it is in the tree.
 #[derive(Clone, Default)]
 struct Fragment {
-    rects: Vec<Rect>,
+    /// Its node in the tree, if there is anything in it.
+    node: Option<u32>,
+    /// Where the count of boxes stood when its layout began.
+    order: usize,
     /// Where the border box starts, from the left of the containing block.
     x: f32,
     /// The border-box size.
@@ -444,22 +802,36 @@ struct Fragment {
 }
 
 impl Fragment {
-    fn translate(&mut self, dx: f32, dy: f32) {
-        for rect in &mut self.rects {
-            rect.x += dx;
-            rect.y += dy;
+    /// Places the box among `target`, its origin at (`dx`, `dy`).
+    fn place(self, target: &mut Vec<Item>, dx: f32, dy: f32) {
+        if let Some(node) = self.node {
+            target.push(Item::Child(Child {
+                node,
+                dx,
+                dy,
+                // Its parent takes its own count off when it is done.
+                order: self.order as u32,
+                layer: 0,
+                after: 0,
+                content: false,
+                fixed: false,
+            }));
         }
     }
+}
 
-    /// Moves the rectangles into `target`, offset by (`dx`, `dy`).
-    fn place(mut self, target: &mut Vec<Rect>, dx: f32, dy: f32) {
-        self.translate(dx, dy);
-        if target.capacity() == 0 {
-            *target = self.rects;
-        } else {
-            target.append(&mut self.rects);
-        }
-    }
+/// The content of a block container (`Layout::flow`), relative to its
+/// content box.
+#[derive(Default)]
+struct Flow {
+    items: Vec<Item>,
+    height: f32,
+    max_content: f32,
+    margin_top: Margin,
+    margin_bottom: Margin,
+    baseline: Option<f32>,
+    /// As [`Fragment::floats`], from the top of the content.
+    floats: Vec<FloatBox>,
 }
 
 /// Sizes imposed on a box by its parent's layout (flex items, table cells).
@@ -484,8 +856,10 @@ enum Inline {
         /// The lines of `text-decoration`: under the text, through it, how
         /// thick, and their color.
         lines: (bool, bool, f32, Color),
-        /// The stacking layer of the positioned inline box the word is in,
-        /// or zero, and how far `position: relative` moves it.
+        /// The text the word is of, if it is a text of the document.
+        text: Option<NodeId>,
+        /// The inline layer of the positioned inline box the word is in, or
+        /// zero, and how far `position: relative` moves it.
         layer: u32,
         offset: (f32, f32),
     },
@@ -497,6 +871,8 @@ enum Inline {
         fragment: Fragment,
         width: f32,
         align: VerticalAlign,
+        /// As of a word.
+        layer: u32,
     },
     Break,
     /// Where an inline box with something to paint or with edges starts:
@@ -532,13 +908,7 @@ struct BoxPaint {
 /// container asks for the same one.
 struct Kept {
     fragment: Fragment,
-    /// The layers made while the item was laid out, which the rectangles of
-    /// `fragment` are in: the layers of the layout from `first_layer` on.
-    layers: Vec<Layer>,
-    first_layer: usize,
-    /// Where the count of boxes stood before the item, and how many boxes
-    /// were laid out for it.
-    order: usize,
+    /// How many boxes were laid out for it.
     boxes: usize,
 }
 
@@ -553,7 +923,7 @@ type Band = (f32, f32, f32);
 struct Layout<'a> {
     document: &'a Document,
     styles: &'a Styles,
-    layers: RefCell<Vec<Layer>>,
+    tree: RefCell<FragmentTree>,
     /// Counts the boxes laid out, for the tree order of layers.
     sequence: Cell<usize>,
     /// Counts the times a box was laid out, for the trace: more than the
@@ -573,7 +943,7 @@ struct Layout<'a> {
     /// How many flex items deep the box that is being laid out is.
     nesting: Cell<usize>,
     /// For the trace: the items taken from `items` and `measured`, and the
-    /// rectangles held in `items` now and at most.
+    /// rectangles of the items in `items` now and at most.
     reused: Cell<usize>,
     kept: Cell<(usize, usize)>,
 }
@@ -603,10 +973,35 @@ pub(crate) fn layout(
     height: f32,
 ) -> (Vec<Rect>, Color) {
     let started = crate::style::trace().then(std::time::Instant::now);
+    let (tree, background, counts) = arrange(document, styles, width, height);
+    let arranged = started.map(|start| start.elapsed().as_micros());
+    let rects = tree.flatten();
+    if let (Some(start), Some(arranged)) = (started, arranged) {
+        let (passes, reused, kept) = counts;
+        eprintln!(
+            "style layout us={} passes={passes} reused={reused} kept={kept} arrange_us={arranged} nodes={} rects={}",
+            start.elapsed().as_micros(),
+            tree.nodes.len(),
+            tree.rects.len(),
+        );
+    }
+    tree.recycle();
+    (rects, background)
+}
+
+/// Lays out the document for a viewport: the tree of its boxes, the canvas
+/// background, and for the trace the boxes laid out, the items reused and
+/// the most rectangles kept for reuse.
+fn arrange(
+    document: &Document,
+    styles: &Styles,
+    width: f32,
+    height: f32,
+) -> (FragmentTree, Color, (usize, usize, usize)) {
     let layout = Layout {
         document,
         styles,
-        layers: RefCell::new(Vec::new()),
+        tree: RefCell::new(FragmentTree::spare()),
         sequence: Cell::new(0),
         passes: Cell::new(0),
         ambient: RefCell::new(Vec::new()),
@@ -625,24 +1020,18 @@ pub(crate) fn layout(
         kept: Cell::new((0, 0)),
     };
     let Some(html) = document.child_element(Document::ROOT, "html") else {
-        return (Vec::new(), Color::WHITE);
+        return (FragmentTree::default(), Color::WHITE, (0, 0, 0));
     };
     let root = layout.block(html, width, Forced::default());
-    let mut rects = Vec::new();
+    let mut items = Vec::new();
     let (root_x, root_y) = (root.x, root.margin_top.px());
-    root.place(&mut rects, root_x, root_y);
+    root.place(&mut items, root_x, root_y);
     // The viewport is the containing block of fixed boxes, and of absolute
     // boxes without a positioned ancestor (CSS 2 §10.1).
-    layout.out_of_flow(html, true, width, height, 0.0, 0.0, &mut rects);
-    layout.stack(&mut rects);
-    // What is at a point of a text or of generated content is its element.
-    for rect in &mut rects {
-        let Some(owner) = rect.area.and_then(|node| layout.owner(node)) else { continue };
-        if matches!(layout.origin(rect.area.unwrap_or(owner)), Origin::Node) {
-            rect.text = rect.area;
-        }
-        rect.area = Some(owner);
-    }
+    layout.out_of_flow(html, true, width, height, 0.0, 0.0, &mut items);
+    let counts = (layout.passes.get(), layout.reused.get(), layout.kept.get().1);
+    let mut tree = layout.tree.into_inner();
+    tree.root = tree.add(items, 0, None);
 
     // CSS Backgrounds §2.11.1: the root's background, or else the body's, covers the canvas.
     let background = [Some(html), document.child_element(html, "body")]
@@ -652,16 +1041,7 @@ pub(crate) fn layout(
         .map(|style| style.background)
         .find(|color| color.a > 0)
         .unwrap_or(Color::WHITE);
-    if let Some(start) = started {
-        eprintln!(
-            "style layout us={} passes={} reused={} kept={}",
-            start.elapsed().as_micros(),
-            layout.passes.get(),
-            layout.reused.get(),
-            layout.kept.get().1
-        );
-    }
-    (rects, background)
+    (tree, background, counts)
 }
 
 /// An attribute of an element, for the layout to make its box from. Only
@@ -773,56 +1153,6 @@ fn ink(style: &Style, color: Color) -> Color {
 }
 
 impl Layout<'_> {
-    /// Puts the rectangles in painting order (CSS 2 Appendix E, simplified):
-    /// within a stacking context, layers with a negative `z-index`, then what
-    /// is in the flow, then the other layers by `z-index` and tree order.
-    fn stack(&self, rects: &mut [Rect]) {
-        let layers = self.layers.borrow();
-        if layers.is_empty() {
-            return;
-        }
-        // The path of each layer from the root: (z, order) of its ancestors and itself.
-        let paths: Vec<Vec<(i32, usize)>> = (0..layers.len())
-            .map(|index| {
-                let mut path = Vec::new();
-                let mut layer = Some(index as u32 + 1);
-                while let Some(id) = layer {
-                    let current = &layers[id as usize - 1];
-                    path.push((current.z, current.order + 1));
-                    layer = current.parent;
-                }
-                path.reverse();
-                // In-flow content sorts before the layers at z = 0.
-                path.push((0, 0));
-                path
-            })
-            .collect();
-        // Every rectangle in a layer shares its key. Preserve painting order
-        // within a layer, including the root's in-flow content.
-        rects.sort_by_key(|rect| match rect.layer {
-            0 => &[(0, 0)][..],
-            id => paths[id as usize - 1].as_slice(),
-        });
-    }
-
-    /// Makes a layer of the rectangles of a positioned box, or of one that
-    /// is a stacking context for another reason. `first_layer`: the number
-    /// of layers there were before the box was laid out.
-    fn lift(&self, rects: &mut [Rect], z: Option<i32>, context: bool, order: usize, first: usize) {
-        let mut layers = self.layers.borrow_mut();
-        layers.push(Layer { parent: None, z: z.unwrap_or(0), order });
-        let id = layers.len() as u32;
-        for rect in rects.iter_mut().filter(|rect| rect.layer == 0) {
-            rect.layer = id;
-        }
-        if context {
-            // The layers inside that no other context has claimed belong to this one.
-            for layer in &mut layers[first..id as usize - 1] {
-                layer.parent.get_or_insert(id);
-            }
-        }
-    }
-
     fn origin(&self, id: NodeId) -> Origin {
         let Some(extra) = id.index().checked_sub(self.document.len()) else {
             return Origin::Node;
@@ -985,7 +1315,6 @@ impl Layout<'_> {
     ) -> Fragment {
         let ambient = std::mem::take(&mut *self.ambient.borrow_mut());
         let Some(style) = self.style(id) else { return Fragment::default() };
-        let first_layer = self.layers.borrow().len();
         let order = self.sequence.get();
         self.sequence.set(order + 1);
         self.passes.set(self.passes.get() + 1);
@@ -1029,6 +1358,7 @@ impl Layout<'_> {
         let given_height = forced.height.or(specified_height.map(limit_height));
 
         let mut fragment = Fragment {
+            order,
             margin_top: Margin::of(style.margin[TOP].resolve(available)),
             margin_bottom: Margin::of(style.margin[BOTTOM].resolve(available)),
             ..Fragment::default()
@@ -1095,7 +1425,7 @@ impl Layout<'_> {
                         (float.0, 0.0, float.2 + outside(side), float.3 + top_edge)
                     })
                     .collect();
-                content = flow.rects;
+                content = flow.items;
                 content_height = flow.height;
                 max_content = flow.max_content;
                 fragment.margin_top = fragment.margin_top.join(flow.margin_top);
@@ -1141,12 +1471,32 @@ impl Layout<'_> {
         fragment.height = height;
         fragment.max_content = max_content + edges + margin_left + margin_right;
 
-        // The first two table passes only need dimensions. Discard layers
-        // made by descendants along with their temporary rectangles.
+        // The first two table passes only need dimensions.
         if measure_only {
-            self.layers.borrow_mut().truncate(first_layer);
             return fragment;
         }
+
+        // A positioned box is the containing block of its absolute descendants:
+        // its padding box (CSS 2 §10.1).
+        let mut positioned = Vec::new();
+        if style.position != Position::Static {
+            let (cb_width, cb_height) =
+                (width - border[LEFT] - border[RIGHT], height - border[TOP] - border[BOTTOM]);
+            self.out_of_flow(
+                id,
+                false,
+                cb_width,
+                cb_height,
+                border[LEFT],
+                border[TOP],
+                &mut positioned,
+            );
+        }
+        // What is at a point of generated content is its element.
+        let area = self.owner(id).unwrap_or(id);
+        let mut tree = self.tree.borrow_mut();
+        let start = tree.open();
+        let rects = &mut tree.rects;
 
         // CSS Backgrounds §5.5: radii that do not fit are scaled down together.
         let mut radius = style.radius.map(|radius| radius.resolve(width.min(height)).max(0.0));
@@ -1163,7 +1513,7 @@ impl Layout<'_> {
                 for step in 0..steps {
                     let grow = shadow.spread + shadow.blur * (step as f32 / 3.0 - 0.5);
                     let alpha = (f32::from(shadow.color.a) / steps as f32) as u8;
-                    fragment.rects.push(Rect {
+                    rects.push(Rect {
                         x: shadow.x - grow,
                         y: shadow.y - grow,
                         width: width + 2.0 * grow,
@@ -1174,9 +1524,9 @@ impl Layout<'_> {
                     });
                 }
             }
-            fragment.rects.push(Rect::area(id, 0.0, 0.0, width, height));
+            rects.push(Rect::area(area, 0.0, 0.0, width, height));
             if style.background.a > 0 && name != "html" && name != "body" {
-                fragment.rects.push(Rect {
+                rects.push(Rect {
                     x: 0.0,
                     y: 0.0,
                     width,
@@ -1194,7 +1544,7 @@ impl Layout<'_> {
             let even =
                 rounded && (1..4).all(|side| border[side] == border[0] && color(side) == color(0));
             if even && border[0] > 0.0 {
-                fragment.rects.push(Rect {
+                rects.push(Rect {
                     x: 0.0,
                     y: 0.0,
                     width,
@@ -1213,7 +1563,7 @@ impl Layout<'_> {
                 (RIGHT, (width - border[RIGHT], 0.0, border[RIGHT], height)),
             ] {
                 if border[side] > 0.0 && straight {
-                    fragment.rects.push(Rect {
+                    rects.push(Rect {
                         x: rect.0,
                         y: rect.1,
                         width: rect.2,
@@ -1232,7 +1582,7 @@ impl Layout<'_> {
                     ListStyle::Disc | ListStyle::Circle | ListStyle::Square
                 );
                 let marker_width = if numbered { style.font_size * 0.8 } else { size };
-                fragment.rects.push(Rect {
+                rects.push(Rect {
                     x: -style.font_size * 0.6 - marker_width,
                     y: top_edge + (line_height(style) - size) / 2.0,
                     width: marker_width,
@@ -1243,55 +1593,46 @@ impl Layout<'_> {
                 });
             }
             if let Some(element) = element {
-                self.control(element, style, width, height, &mut fragment.rects);
+                self.control(element, style, width, height, rects);
             }
         }
-        for mut rect in content {
-            rect.x += border[LEFT] + padding[LEFT];
-            rect.y += top_edge + shift;
-            fragment.rects.push(rect);
+        for item in content {
+            let item = match item {
+                Item::Rect(mut rect) => {
+                    rect.x += border[LEFT] + padding[LEFT];
+                    rect.y += top_edge + shift;
+                    Item::Rect(rect)
+                }
+                Item::Child(child) => Item::Child(Child { content: true, ..child }),
+            };
+            tree.push(start, item);
+        }
+        for item in positioned {
+            tree.push(start, item);
         }
 
-        if style.position != Position::Static {
-            // A positioned box is the containing block of its absolute descendants:
-            // its padding box (CSS 2 §10.1).
-            let (cb_width, cb_height) =
-                (width - border[LEFT] - border[RIGHT], height - border[TOP] - border[BOTTOM]);
-            self.out_of_flow(
-                id,
-                false,
-                cb_width,
-                cb_height,
-                border[LEFT],
-                border[TOP],
-                &mut fragment.rects,
-            );
-        }
-        if style.position == Position::Relative {
-            // CSS 2 §9.4.3: offset from where the box would have been.
+        // CSS 2 §9.4.3: a relatively positioned box is offset from where it
+        // would have been, with all that is in it.
+        let moved = (style.position == Position::Relative).then(|| {
             let dx = style.inset[LEFT]
                 .resolve_or(available)
                 .or(style.inset[RIGHT].resolve_or(available).map(|v| -v));
             let dy = style.inset[TOP]
                 .resolve_or(0.0)
                 .or(style.inset[BOTTOM].resolve_or(0.0).map(|v| -v));
-            fragment.translate(dx.unwrap_or(0.0), dy.unwrap_or(0.0));
-        }
-        if style.opacity < 1.0 {
-            // Each rectangle is made translucent on its own: overlaps inside
-            // the box come out a little darker than a faded group would.
-            for rect in &mut fragment.rects {
-                rect.color.a = (f32::from(rect.color.a) * style.opacity) as u8;
-            }
-        }
-        let positioned = style.position != Position::Static;
-        if positioned || style.opacity < 1.0 {
-            // CSS 2 §9.9.1: a positioned box with a z-index, or a translucent
-            // box (CSS Color §3.2), is a stacking context.
-            let z = style.z_index.filter(|_| positioned);
-            let context = z.is_some() || style.opacity < 1.0;
-            self.lift(&mut fragment.rects, z, context, order, first_layer);
-        }
+            (dx.unwrap_or(0.0), dy.unwrap_or(0.0))
+        });
+        // CSS 2 §9.9.1: a positioned box is a layer of its own, and with a
+        // z-index a stacking context; so is a translucent box (CSS Color §3.2).
+        let is_positioned = style.position != Position::Static;
+        let stacking = (is_positioned || style.opacity < 1.0).then(|| {
+            let z = style.z_index.filter(|_| is_positioned);
+            Stacking { z: z.unwrap_or(0), context: z.is_some() || style.opacity < 1.0 }
+        });
+        let effects = (moved.is_some() || style.opacity < 1.0 || stacking.is_some())
+            .then_some(Effects { shift: moved, opacity: style.opacity, stacking, ..Effects::NONE });
+        let origin = (border[LEFT] + padding[LEFT], top_edge + shift);
+        fragment.node = tree.close(start, order, origin, effects);
         fragment
     }
 
@@ -1306,7 +1647,7 @@ impl Layout<'_> {
         height: f32,
         left: f32,
         top: f32,
-        rects: &mut Vec<Rect>,
+        items: &mut Vec<Item>,
     ) {
         let mut boxes = Vec::new();
         self.positioned_descendants(id, viewport, false, &mut boxes);
@@ -1397,12 +1738,12 @@ impl Layout<'_> {
                 (None, Some(b)) => height - b - fragment.height - fragment.margin_bottom.px(),
                 (None, None) => fragment.margin_top.px(),
             };
-            let placed = rects.len();
-            fragment.place(rects, left + x, top + y);
-            if style.position == Position::Fixed {
-                for rect in &mut rects[placed..] {
-                    rect.fixed = true;
-                }
+            let placed = items.len();
+            fragment.place(items, left + x, top + y);
+            if style.position == Position::Fixed
+                && let Some(Item::Child(child)) = items.get_mut(placed)
+            {
+                child.fixed = true;
             }
         }
     }
@@ -1445,8 +1786,8 @@ impl Layout<'_> {
         open_top: bool,
         open_bottom: bool,
         outer_floats: Vec<FloatBox>,
-    ) -> Fragment {
-        let mut flow = Fragment::default();
+    ) -> Flow {
+        let mut flow = Flow::default();
         let mut cursor = 0.0f32;
         // The bottom margin of the previous block child, waiting to collapse.
         let mut pending = Margin::default();
@@ -1459,7 +1800,7 @@ impl Layout<'_> {
             floats.iter().filter(|f| f.0 == left && f.3 > y).map(|f| f.2).sum()
         };
 
-        let mut float_rects: Vec<Rect> = Vec::new();
+        let mut float_items: Vec<Item> = Vec::new();
         let children = self.children(id);
         let mut index = 0;
         while index < children.len() {
@@ -1500,7 +1841,7 @@ impl Layout<'_> {
                 let top = y + fragment.margin_top.px();
                 // CSS 2 Appendix E: floats are painted over the backgrounds
                 // of the blocks in the flow.
-                fragment.place(&mut float_rects, x, top);
+                fragment.place(&mut float_items, x, top);
                 continue;
             }
             if self.is_inline_level(child) {
@@ -1525,7 +1866,7 @@ impl Layout<'_> {
                     flow.max_content = flow.max_content.max(lines.max_content);
                     let height = lines.height;
                     flow.baseline = lines.baseline.map(|baseline| cursor + baseline);
-                    lines.place(&mut flow.rects, 0.0, cursor);
+                    lines.place(&mut flow.items, 0.0, cursor);
                     cursor += height;
                 }
                 continue;
@@ -1620,7 +1961,7 @@ impl Layout<'_> {
                 let x = fragment.x + offset;
                 let top = cursor + before;
                 floats.extend(fragment.floats.iter().map(|f| (f.0, f.1, f.2, f.3 + top)));
-                fragment.place(&mut flow.rects, x, top);
+                fragment.place(&mut flow.items, x, top);
                 continue;
             }
             // Adjoining vertical margins collapse into one.
@@ -1637,7 +1978,7 @@ impl Layout<'_> {
                 flow.baseline = Some(cursor + baseline);
             }
             floats.extend(fragment.floats.iter().map(|f| (f.0, f.1, f.2, f.3 + cursor)));
-            fragment.place(&mut flow.rects, x, cursor);
+            fragment.place(&mut flow.items, x, cursor);
             cursor += height;
         }
 
@@ -1657,7 +1998,7 @@ impl Layout<'_> {
             // Those that reach below the box are beside what follows it.
             flow.floats = floats[outer_count..].iter().filter(|f| f.3 > cursor).copied().collect();
         }
-        flow.rects.append(&mut float_rects);
+        flow.items.append(&mut float_items);
         flow.height = cursor;
         flow
     }
@@ -1665,9 +2006,11 @@ impl Layout<'_> {
     /// Lays out a run of inline-level nodes into line boxes `width` wide
     /// (CSS 2 §9.4.2), shortened beside the floats in `bands`.
     fn inline(&self, nodes: &[NodeId], container: &Style, width: f32, bands: &[Band]) -> Fragment {
+        let order = self.sequence.get();
         let mut items = Vec::new();
+        let mut layers = Vec::new();
         for node in nodes {
-            self.inline_items(*node, container, width, &mut items);
+            self.inline_items(*node, container, width, &mut items, &mut layers);
         }
         // Spaces at the end of the run do not take up room.
         while matches!(items.last(), Some(Inline::Space { .. })) {
@@ -1680,7 +2023,9 @@ impl Layout<'_> {
                 .fold((0.0, 0.0), |sum, band| (sum.0 + band.1, sum.1 + band.2))
         };
 
-        let mut fragment = Fragment::default();
+        let mut fragment = Fragment { order, ..Fragment::default() };
+        // What is painted of the lines, from the top left of the first.
+        let mut painted_items: Vec<Item> = Vec::new();
         let mut line: Vec<(f32, Inline)> = Vec::new();
         let mut line_width = 0.0f32;
         // The inline boxes that are open where a line starts: what to paint,
@@ -1689,7 +2034,8 @@ impl Layout<'_> {
         let mut open: Vec<(BoxPaint, f32, bool)> = Vec::new();
         let mut finish = |line: &mut Vec<(f32, Inline)>,
                           line_width: &mut f32,
-                          fragment: &mut Fragment| {
+                          fragment: &mut Fragment,
+                          output: &mut Vec<Item>| {
             while matches!(line.last(), Some((_, Inline::Space { .. }))) {
                 if let Some((start, _)) = line.pop() {
                     *line_width = start;
@@ -1834,21 +2180,29 @@ impl Layout<'_> {
                 paint(still, line_end, false, &mut painted[*slot]);
                 (still.1, still.2) = (0.0, false);
             }
-            fragment.rects.extend(painted.into_iter().flatten());
+            output.extend(painted.into_iter().flatten().map(Item::Rect));
             for (start, item) in line.drain(..) {
                 match item {
                     Inline::Start { .. } | Inline::End { .. } => {}
                     Inline::Word {
-                        width, font_size, color, owner, lines, layer, offset, ..
+                        width,
+                        font_size,
+                        color,
+                        owner,
+                        text,
+                        lines,
+                        layer,
+                        offset,
+                        ..
                     } => {
-                        let first = fragment.rects.len();
+                        let first = output.len();
                         if let Some(owner) = owner {
                             let area = Rect::area(owner, shift + start, top, width, height);
-                            fragment.rects.push(area);
+                            output.push(Item::Rect(Rect { text, ..area }));
                         }
                         // The band between the baseline and the x-height, where most ink is.
                         let ink = font_size * 0.5;
-                        fragment.rects.push(Rect {
+                        output.push(Item::Rect(Rect {
                             x: shift + start,
                             y: baseline - font_size * 0.49,
                             width,
@@ -1856,25 +2210,27 @@ impl Layout<'_> {
                             color,
                             area: None,
                             ..Rect::BLANK
-                        });
+                        }));
                         let (under, through, thickness, line_color) = lines;
                         let offsets = [(under, font_size * 0.1), (through, -font_size * 0.28)];
                         for (_, offset) in offsets.into_iter().filter(|(drawn, _)| *drawn) {
-                            fragment.rects.push(Rect {
+                            output.push(Item::Rect(Rect {
                                 x: shift + start,
                                 y: baseline + offset,
                                 width,
                                 height: thickness,
                                 color: line_color,
                                 ..Rect::BLANK
-                            });
+                            }));
                         }
-                        for rect in &mut fragment.rects[first..] {
-                            (rect.x, rect.y) = (rect.x + offset.0, rect.y + offset.1);
-                            rect.layer = layer;
+                        for item in &mut output[first..] {
+                            if let Item::Rect(rect) = item {
+                                (rect.x, rect.y) = (rect.x + offset.0, rect.y + offset.1);
+                                rect.layer = layer;
+                            }
                         }
                     }
-                    Inline::Box { fragment: inner, align, .. } => {
+                    Inline::Box { fragment: inner, align, layer, .. } => {
                         let (outer, inner_baseline) = extent(&inner);
                         let margin_top = match align {
                             VerticalAlign::Baseline => baseline - inner_baseline,
@@ -1886,7 +2242,11 @@ impl Layout<'_> {
                             VerticalAlign::Bottom => top + height - outer,
                         };
                         let (x, y) = (shift + start + inner.x, margin_top + inner.margin_top.px());
-                        inner.place(&mut fragment.rects, x, y);
+                        let placed = output.len();
+                        inner.place(output, x, y);
+                        if let Some(Item::Child(child)) = output.get_mut(placed) {
+                            child.layer = layer;
+                        }
                     }
                     Inline::Space { .. } | Inline::Break => {}
                 }
@@ -1908,7 +2268,7 @@ impl Layout<'_> {
                         // An empty line still takes up a line's height.
                         fragment.height += line_height(container);
                     }
-                    finish(&mut line, &mut line_width, &mut fragment);
+                    finish(&mut line, &mut line_width, &mut fragment, &mut painted_items);
                     continue;
                 }
             };
@@ -1928,7 +2288,7 @@ impl Layout<'_> {
                 if let Some((start, _)) = starts.last() {
                     line_width = *start;
                 }
-                finish(&mut line, &mut line_width, &mut fragment);
+                finish(&mut line, &mut line_width, &mut fragment, &mut painted_items);
                 for (_, start) in starts.into_iter().rev() {
                     if let Inline::Start { width, .. } = &start {
                         let width = *width;
@@ -1943,11 +2303,27 @@ impl Layout<'_> {
             line.push((line_width, item));
             line_width += item_width;
         }
-        finish(&mut line, &mut line_width, &mut fragment);
+        finish(&mut line, &mut line_width, &mut fragment, &mut painted_items);
+        let mut tree = self.tree.borrow_mut();
+        let first = tree.inline_layers.len();
+        tree.inline_layers.extend(
+            layers.iter().map(|layer| InlineLayer { order: layer.order - order as u32, ..*layer }),
+        );
+        let effects = (!layers.is_empty())
+            .then_some(Effects { layers: (first as u32, layers.len() as u32), ..Effects::NONE });
+        fragment.node = tree.add(painted_items, order, effects);
         fragment
     }
 
-    fn words(&self, text: &str, style: &Style, owner: Option<NodeId>, items: &mut Vec<Inline>) {
+    /// `owner`: the element the words are an area of, and `node` the text
+    /// they are of, if it is a text of the document.
+    fn words(
+        &self,
+        text: &str,
+        style: &Style,
+        (owner, node): (Option<NodeId>, Option<NodeId>),
+        items: &mut Vec<Inline>,
+    ) {
         let height = line_height(style);
         let color = ink(style, style.color);
         let mut word = String::new();
@@ -1959,6 +2335,7 @@ impl Layout<'_> {
                     line_height: height,
                     color,
                     owner,
+                    text: node,
                     lines: (
                         style.underline,
                         style.line_through,
@@ -2001,15 +2378,25 @@ impl Layout<'_> {
     }
 
     /// Flattens an inline-level node into words, spaces and atomic boxes.
-    fn inline_items(&self, id: NodeId, inherited: &Style, available: f32, items: &mut Vec<Inline>) {
+    /// `layers`: the layers of the positioned inline boxes of the run.
+    fn inline_items(
+        &self,
+        id: NodeId,
+        inherited: &Style,
+        available: f32,
+        items: &mut Vec<Inline>,
+        layers: &mut Vec<InlineLayer>,
+    ) {
         if let Some(text) = self.text(id) {
-            // The words of a text of the document are its own until the
-            // layout is done; those of generated content are the element's.
-            let owner = match self.origin(id) {
-                Origin::Node => Some(id),
-                _ => self.owner(id),
+            // What is at a point of a text or of generated content is its
+            // element; the words of a text of the document say which text.
+            let area = match (self.origin(id), self.owner(id)) {
+                (Origin::Node, Some(owner)) => (Some(owner), Some(id)),
+                (Origin::Node, None) => (Some(id), None),
+                (_, owner) => (owner, None),
             };
-            return self.words(text, inherited, owner.filter(|_| inherited.visible), items);
+            let area = if inherited.visible { area } else { (None, None) };
+            return self.words(text, inherited, area, items);
         }
         let Some(style) = self.style(id) else { return };
         let element = self.element(id);
@@ -2021,7 +2408,7 @@ impl Layout<'_> {
         }
         if style.display == Display::Inline && intrinsic.is_none() {
             let first = items.len();
-            let first_layer = self.layers.borrow().len();
+            let first_layer = layers.len();
             let order = self.sequence.get();
             self.sequence.set(order + 1);
             // The box itself: its edges take room in the line, and its
@@ -2054,7 +2441,7 @@ impl Layout<'_> {
                 items.push(Inline::Start { width: edge(LEFT), paint });
             }
             for child in self.children(id) {
-                self.inline_items(child, style, available, items);
+                self.inline_items(child, style, available, items, layers);
             }
             if boxed {
                 items.push(Inline::End { width: edge(RIGHT) });
@@ -2071,12 +2458,16 @@ impl Layout<'_> {
                 .resolve_or(0.0)
                 .or(style.inset[BOTTOM].resolve_or(0.0).map(|v| -v));
             let moved = (dx.unwrap_or(0.0), dy.unwrap_or(0.0));
-            let mut layers = self.layers.borrow_mut();
-            layers.push(Layer { parent: None, z: style.z_index.unwrap_or(0), order });
+            let context = style.z_index.is_some();
+            let z = style.z_index.unwrap_or(0);
+            layers.push(InlineLayer { parent: 0, z, context, order: order as u32 });
             let id = layers.len() as u32;
-            if style.z_index.is_some() {
+            if context {
+                // The layers inside that no other context has claimed belong to this one.
                 for layer in &mut layers[first_layer..id as usize - 1] {
-                    layer.parent.get_or_insert(id);
+                    if layer.parent == 0 {
+                        layer.parent = id;
+                    }
                 }
             }
             for item in &mut items[first..] {
@@ -2087,12 +2478,10 @@ impl Layout<'_> {
                         }
                         *offset = (offset.0 + moved.0, offset.1 + moved.1);
                     }
-                    Inline::Box { fragment, .. } => {
-                        for rect in &mut fragment.rects {
-                            (rect.x, rect.y) = (rect.x + moved.0, rect.y + moved.1);
-                            if rect.layer == 0 {
-                                rect.layer = id;
-                            }
+                    Inline::Box { fragment, layer, .. } => {
+                        self.wrap(fragment, moved, None);
+                        if *layer == 0 {
+                            *layer = id;
                         }
                     }
                     Inline::Start { paint, .. } => {
@@ -2136,16 +2525,28 @@ impl Layout<'_> {
         }
         let margins = self.horizontal_margins(id, available);
         let width = fragment.width + margins;
-        items.push(Inline::Box { fragment, width, align: style.vertical_align });
+        items.push(Inline::Box { fragment, width, align: style.vertical_align, layer: 0 });
     }
 
-    /// Images are not decoded yet: a neutral placeholder of the right size.
+    /// Puts a box into an anonymous one, at `offset` in it, with a rectangle
+    /// after it if one is given: for what is done to a box after it is laid
+    /// out, which its own node does not say.
+    fn wrap(&self, fragment: &mut Fragment, offset: (f32, f32), after: Option<Rect>) {
+        let mut items = Vec::new();
+        fragment.clone().place(&mut items, offset.0, offset.1);
+        items.extend(after.map(Item::Rect));
+        fragment.node = self.tree.borrow_mut().add(items, fragment.order, None);
+    }
+
+    /// Images are not decoded yet: a neutral placeholder of the right size,
+    /// over the box. It is not part of the box: what the box does to its
+    /// content (`position: relative`, `opacity`, its layer) leaves it alone.
     fn image_placeholder(&self, style: &Style, fragment: &mut Fragment) {
         if !style.visible {
             return;
         }
         let (width, height) = (fragment.width, fragment.height);
-        fragment.rects.push(Rect {
+        let placeholder = Rect {
             x: 0.0,
             y: 0.0,
             width,
@@ -2153,7 +2554,8 @@ impl Layout<'_> {
             color: Color { r: 200, g: 200, b: 200, a: 255 },
             area: None,
             ..Rect::BLANK
-        });
+        };
+        self.wrap(fragment, (0.0, 0.0), Some(placeholder));
     }
 
     /// The text a form control shows, and whether it is a placeholder.
@@ -2326,7 +2728,7 @@ impl Layout<'_> {
         style: &Style,
         width: f32,
         height: Option<f32>,
-        output: &mut Vec<Rect>,
+        output: &mut Vec<Item>,
     ) -> (f32, f32) {
         let Some(grid) = self.styles.grid(id) else { return (0.0, 0.0) };
         let (row_gap, column_gap) = (style.gap[0], style.gap[1]);
@@ -2686,15 +3088,17 @@ impl Layout<'_> {
     ///   laid out anew.
     /// - the document, the styles and the generated text, which do not
     ///   change during a layout.
-    /// - where the counts of layers and boxes stand, which `block` writes
-    ///   into the layers it makes and into the rectangles in them. Those are
-    ///   kept with the fragment and renumbered for each use, so that a layer
-    ///   sorts among the others (`stack`) as if the item had been laid out
-    ///   where it is used.
+    /// - where the count of boxes stands, which gives the layers their tree
+    ///   order. The node of the item holds that of what is in it as
+    ///   differences from its own, so only the count for the item itself is
+    ///   taken anew for each use, and moved on by the boxes that were laid
+    ///   out for it: a layer sorts among the others (`stack`) as if the
+    ///   item had been laid out where it is used.
     ///
-    /// What the ancestors do to the rectangles afterwards (moving them,
-    /// claiming them for a layer, fading them, marking them fixed) is done to
-    /// the copy they are handed.
+    /// The rectangles are not copied: each use places the same node of the
+    /// tree. What the boxes around it do to the item (moving it, claiming it
+    /// for a layer, fading it, marking it fixed) is not written into the
+    /// node, but worked out when the tree is flattened.
     ///
     /// Only an item inside another item is kept: a container that is not in
     /// one is laid out once by the rows of flex around it, and asks for each
@@ -2716,44 +3120,18 @@ impl Layout<'_> {
             (node.index(), available.to_bits(), width.map(f32::to_bits), height.map(f32::to_bits));
         if let Some(kept) = self.items.borrow().get(&key) {
             self.reused.set(self.reused.get() + 1);
-            let mut layers = self.layers.borrow_mut();
             let order = self.sequence.get();
             self.sequence.set(order + kept.boxes);
-            // Layer identifiers are indexes plus one, so those of the kept
-            // layers start after `first_layer`.
-            let first = kept.first_layer as u32;
-            let moved = |layer: u32| layer - first + layers.len() as u32;
-            let mut fragment = kept.fragment.clone();
-            for rect in fragment.rects.iter_mut().filter(|rect| rect.layer != 0) {
-                rect.layer = moved(rect.layer);
-            }
-            let copies: Vec<Layer> = kept
-                .layers
-                .iter()
-                .map(|layer| Layer {
-                    parent: layer.parent.map(moved),
-                    z: layer.z,
-                    order: layer.order - kept.order + order,
-                })
-                .collect();
-            layers.extend(copies);
-            return fragment;
+            return Fragment { order, ..kept.fragment.clone() };
         }
-        let first_layer = self.layers.borrow().len();
         let order = self.sequence.get();
         let fragment = self.nested(|| self.block(node, available, forced));
+        let rects =
+            fragment.node.map_or(0, |node| self.tree.borrow().nodes[node as usize].total as usize);
         let (held, most) = self.kept.get();
-        let held = held + fragment.rects.len();
+        let held = held + rects;
         self.kept.set((held, most.max(held)));
-        let kept = Kept {
-            fragment: fragment.clone(),
-            // None of these layers has a parent outside the item yet: the
-            // contexts around it claim them after it is laid out.
-            layers: self.layers.borrow()[first_layer..].to_vec(),
-            first_layer,
-            order,
-            boxes: self.sequence.get() - order,
-        };
+        let kept = Kept { fragment: fragment.clone(), boxes: self.sequence.get() - order };
         self.items.borrow_mut().insert(key, kept);
         fragment
     }
@@ -2772,9 +3150,7 @@ impl Layout<'_> {
             self.reused.set(self.reused.get() + 1);
             return *max_content;
         }
-        let first_layer = self.layers.borrow().len();
         let max_content = measure();
-        self.layers.borrow_mut().truncate(first_layer);
         self.measured.borrow_mut().insert(key, max_content);
         max_content
     }
@@ -2827,7 +3203,7 @@ impl Layout<'_> {
         style: &Style,
         width: f32,
         height: Option<f32>,
-        output: &mut Vec<Rect>,
+        output: &mut Vec<Item>,
     ) -> (f32, f32) {
         let items: Vec<NodeId> =
             self.children(id).into_iter().filter(|node| !self.is_blank_text(*node)).collect();
@@ -3026,7 +3402,7 @@ impl Layout<'_> {
         style: &Style,
         width: f32,
         height: Option<f32>,
-        output: &mut Vec<Rect>,
+        output: &mut Vec<Item>,
     ) -> (f32, f32) {
         let mut fragments = Vec::new();
         // The boxes among the items that grow: where each is in `fragments`,
@@ -3108,7 +3484,7 @@ impl Layout<'_> {
         style: &Style,
         available: f32,
         auto: bool,
-        output: &mut Vec<Rect>,
+        output: &mut Vec<Item>,
     ) -> (f32, f32) {
         let mut captions = Vec::new();
         let mut rows = Vec::new();
@@ -3256,7 +3632,7 @@ impl Layout<'_> {
             if let Some(background) =
                 self.style(*row).map(|style| style.background).filter(|color| color.a > 0)
             {
-                output.push(Rect {
+                output.push(Item::Rect(Rect {
                     x: spacing,
                     y: *top,
                     width: used - 2.0 * spacing,
@@ -3264,7 +3640,7 @@ impl Layout<'_> {
                     color: background,
                     area: None,
                     ..Rect::BLANK
-                });
+                }));
             }
         }
         for cell in &cells {

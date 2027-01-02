@@ -76,6 +76,23 @@ await report("all navigated at once", started);
 started = performance.now();
 for (const context of contexts) await bidi.send("kasumi:accessibility.getTree", { context });
 await report("accessibility tree of each", started);
+// The accessibility tree takes no layout. A layout of each, of the page that
+// was asked for: its display list stays with the context.
+if (page !== "/") {
+  for (const context of contexts) {
+    await bidi.send("browsingContext.navigate", { context, url: server.origin + page, wait: "complete" });
+  }
+  await report("all navigated again");
+}
+started = performance.now();
+for (const context of contexts) {
+  await bidi.send("script.evaluate", {
+    target: { context },
+    expression: "document.documentElement.getBoundingClientRect().height",
+    awaitPromise: false,
+  });
+}
+await report("layout of each", started);
 
 bidi.close();
 child.kill();
