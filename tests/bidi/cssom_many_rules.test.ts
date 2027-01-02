@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
-import { launchWithSession } from "../support/kasumi";
 import { serveFixture } from "../support/server";
+import { launchTraced, traceTest } from "../support/trace";
 
 // What the prelude told the engine about the sheet while the page added `count` rules.
 async function addRules(count: number) {
   const server = await serveFixture("cssom-many-rules");
-  const app = await launchWithSession({}, { KASUMI_STYLE_TRACE: "on" });
+  const app = await launchTraced();
   const { bidi } = app;
   try {
     const { context } = await bidi.send("browsingContext.create", { type: "tab" });
@@ -33,7 +33,7 @@ async function addRules(count: number) {
   }
 }
 
-test("rules added at the end are told to the engine alone, and the rules before them are not serialized again", async () => {
+traceTest("rules added at the end are told to the engine alone, and the rules before them are not serialized again", async () => {
   const [small, middle, large] = await Promise.all([addRules(100), addRules(200), addRules(400)]);
   for (const [count, run] of [[100, small], [200, middle], [400, large]] as const) {
     // Of the count + 2 rules added to the sheet, the first goes with the whole

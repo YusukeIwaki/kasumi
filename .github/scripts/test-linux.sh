@@ -5,6 +5,8 @@
 # 1. On clean images, the packages docs/install.md names are enough to start it.
 # 2. The whole test suite passes against it, inside a container. The log also
 #    says whether JavaScriptCore compiles scripts there (tools/jit-check.ts).
+#    A release build does not write the style trace: the tests that read it
+#    are skipped, and Bun counts them (tests/support/trace.ts).
 #
 # usage: test-linux.sh <gnu|musl>
 set -eu
@@ -42,7 +44,7 @@ for image in $images; do
   echo "::endgroup::"
 done
 
-docker run --rm -v "$PWD:/src" -w /src -e KASUMI_BIN=/src/dist/kasumi --entrypoint sh "$test_image" -euc "
+docker run --rm -v "$PWD:/src" -w /src -e KASUMI_BIN=/src/dist/kasumi -e KASUMI_NO_TRACE=1 --entrypoint sh "$test_image" -euc "
   $test_install
   bun tools/jit-check.ts
   bun test

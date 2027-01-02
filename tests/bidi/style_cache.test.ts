@@ -2,10 +2,11 @@ import { expect, test } from "bun:test";
 import { clickAndWaitForLoad, locateByRole } from "../support/actions";
 import { launchWithSession } from "../support/kasumi";
 import { serveFixture } from "../support/server";
+import { launchTraced, traceTest } from "../support/trace";
 
-test("snapshot and pointer actions reuse the external sheet of each document", async () => {
+traceTest("snapshot and pointer actions reuse the external sheet of each document", async () => {
   const server = await serveFixture("css-large-sheet");
-  const app = await launchWithSession({}, { KASUMI_STYLE_TRACE: "on" });
+  const app = await launchTraced();
   const { bidi } = app;
   try {
     const { context } = await bidi.send("browsingContext.create", { type: "tab" });

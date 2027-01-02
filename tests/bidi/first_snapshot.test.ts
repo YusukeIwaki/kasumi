@@ -1,11 +1,11 @@
-import { expect, test } from "bun:test";
+import { expect } from "bun:test";
 import { clickAndWaitForLoad } from "../support/actions";
-import { launchWithSession } from "../support/kasumi";
 import { serveFixture } from "../support/server";
+import { launchTraced, traceTest } from "../support/trace";
 
-test("a pointer navigation reuses the first snapshot layout and computes a new one for the destination", async () => {
+traceTest("a pointer navigation reuses the first snapshot layout and computes a new one for the destination", async () => {
   const server = await serveFixture("css-large-sheet");
-  const app = await launchWithSession({}, { KASUMI_STYLE_TRACE: "on" });
+  const app = await launchTraced();
   const { bidi } = app;
   try {
     const { context } = await bidi.send("browsingContext.create", { type: "tab" });

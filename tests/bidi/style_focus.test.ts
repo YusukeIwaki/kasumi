@@ -1,14 +1,14 @@
-import { expect, test } from "bun:test";
+import { expect } from "bun:test";
 import { click, locateByRole, type } from "../support/actions";
-import { launchWithSession } from "../support/kasumi";
 import { serveFixture } from "../support/server";
+import { launchTraced, traceTest } from "../support/trace";
 
 for (const action of ["Tab", "click"]) {
   for (const sheet of ["plain", "dependent", "unrelated"]) {
-    test(`${action} with ${sheet} focus rules reuses only unaffected styles`, async () => {
+    traceTest(`${action} with ${sheet} focus rules reuses only unaffected styles`, async () => {
       const server = await serveFixture("css-large-sheet");
       const baseline = process.env.STYLE_BASELINE === "1";
-      const app = await launchWithSession({}, { KASUMI_STYLE_TRACE: baseline ? "full-state" : "keys" });
+      const app = await launchTraced(baseline ? "full-state" : "keys");
       const { bidi } = app;
       try {
         const { context } = await bidi.send("browsingContext.create", { type: "tab" });
