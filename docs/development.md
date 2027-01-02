@@ -6,7 +6,7 @@ kasumi を直す・足す人(とエージェント)のための手順。ルー�
 
 - Rust(stable)、[Bun](https://bun.sh/)
 - Linux: `libjavascriptcoregtk-4.1-dev`、`libssl-dev`、`pkg-config`。テストは `openssl` コマンドで証明書を作る
-- macOS: 追加のパッケージは要らない(JavaScriptCore と TLS は OS のもの)
+- macOS: 追加のパッケージは要らない(JavaScriptCore と TLS は OS のもの)。ビルドのあとに署名が要る(下の「macOS での署名」)
 - ゴールデンの採取にだけ Chromium が要る(`KASUMI_CHROME` でパスを指定。無ければ `/usr/bin/google-chrome`)
 
 ```sh
@@ -15,10 +15,23 @@ cargo build            # target/debug/kasumi
 cargo build --release  # target/release/kasumi
 ```
 
+### macOS での署名
+
+macOS の JavaScriptCore は、`com.apple.security.cs.allow-jit` の entitlement を持つプロセスでしか JIT を使わない。`cargo build` が作ったままのバイナリはリンカーの署名だけなので、スクリプトがすべてインタープリタで動く(単純なループで約 50 倍遅い。[計測](profiling_notes.md#jit))。ビルドのたびに、entitlement(`crates/kasumi/macos.entitlements`)を付けてアドホック署名し直す。証明書は要らない。
+
+```sh
+cargo build --release && sh tools/sign-macos.sh target/release/kasumi
+```
+
+- `bun run test` は、debug ビルドを署名してからテストする。`cargo build` と `bun test` を別々に走らせるときは、間に `sh tools/sign-macos.sh target/debug/kasumi` を入れる(入れなくてもテストは通るが、配るものと違う動き方になる)。
+- cargo はリンクし直すたびに署名を付け直すので、署名はビルドのたびに消える。スクリプトは、署名済みなら何もしない。macOS 以外でも何もしない。
+- 時間やメモリを測るときは、署名したかどうかを記録に書く。`bun tools/jit-check.ts [binary]` で JIT が効いているかが分かる。
+- JIT を切って比べるには `JSC_useJIT=false` を環境変数に渡す。
+
 ## コマンド
 
 ```sh
-bun run test                        # cargo build してから全テスト
+bun run test                        # cargo build して(macOS では署名もして)から全テスト
 bun test tests/bidi/script.test.ts  # 1 ファイルだけ(先に cargo build)
 bun run golden <fixture>            # Chromium からゴールデンを採取
 bun run typecheck
@@ -60,6 +73,8 @@ Chromium の実挙動を記録して比べるテスト(`*.cases.ts` と `*.chrom
 | コマンド | 用途 |
 | --- | --- |
 | `bun tools/many-contexts.ts [n]` | n 個のコンテキストを開いて、メモリと時間を測る |
+| `bun tools/jit-check.ts [binary]` | JavaScriptCore の JIT が効いているかを、ループの時間で確かめる |
+| `sh tools/sign-macos.sh <binary>...` | macOS で、JIT の entitlement を付けて署名する |
 | `bun tools/idle-contexts.ts` | ポーリングするページを多数開いて、CPU を測る |
 | `bun tools/image-scores.ts [fixture...]` | 画像のスコアを出し、`*.actual.png` を残す |
 | `bun tools/dom-diff.ts <fixture>` | パースした DOM を Chromium と比べる |

@@ -14,7 +14,7 @@ JavaScriptCore と TLS は OS のものを使うので、Linux ではパッケ�
 
 ## nightly ビルド
 
-1 日 1 回(日本時間の早朝)、main が変わっていれば release ビルドを作り、[`nightly` プレリリース](https://github.com/YusukeIwaki/kasumi/releases/tag/nightly)を置き換えている(`.github/workflows/nightly.yml`)。その環境で全テストを通したものだけを置く。例外は `kasumi-macos-arm64` で、Intel のランナーでクロスコンパイルしており、実行しての確認はしていない(同じソースの `amd64` 版でテストしている)。macOS でテストが落ちた日は、Linux のものだけになる。すぐに欲しいときは、ワークフローを手で実行する。
+1 日 1 回(日本時間の早朝)、main が変わっていれば release ビルドを作り、[`nightly` プレリリース](https://github.com/YusukeIwaki/kasumi/releases/tag/nightly)を置き換えている(`.github/workflows/nightly.yml`)。その環境で全テストを通したものだけを置く。例外は `kasumi-macos-arm64` で、Intel のランナーでクロスコンパイルしており、実行しての確認はしていない(同じソースの `amd64` 版でテストしている。署名は両方にして、`arm64` 版は署名と entitlement があることだけを確かめる)。macOS でテストが落ちた日は、Linux のものだけになる。すぐに欲しいときは、ワークフローを手で実行する。
 
 | ファイル | 動く環境 | 実行時に必要なパッケージ |
 | --- | --- | --- |
@@ -30,6 +30,10 @@ JavaScriptCore と TLS は OS のものを使うので、Linux ではパッケ�
 curl -fsSL https://github.com/YusukeIwaki/kasumi/releases/download/nightly/kasumi-macos-arm64.tar.gz | tar -xz
 ./kasumi --port 9222
 ```
+
+バイナリは、JavaScriptCore の JIT に要る entitlement(`com.apple.security.cs.allow-jit`)を付けてアドホック署名してある。署名はファイルの中にあるので、tar で展開しても、コピーしても保たれる。`codesign -s - -f kasumi` のように entitlement なしで署名し直すと JIT が切れ、スクリプトが数十倍遅くなる(エラーにはならない)。付け直すには、リポジトリの `crates/kasumi/macos.entitlements` を `--entitlements` に渡す。
+
+JIT はメモリを使う(300 BrowsingContext で約 25% 増。[計測](profiling_notes.md#jit))。メモリを優先するなら `JSC_useJIT=false ./kasumi` で切れる。
 
 ## Linux
 
@@ -57,7 +61,7 @@ Alpine なら、`FROM alpine:3.22`、`RUN apk add --no-cache webkit2gtk-4.1`、�
 
 ## ソースからビルドする
 
-[development.md](development.md)。
+[development.md](development.md)。macOS では、ビルドのあとに `sh tools/sign-macos.sh target/release/kasumi` で署名する(しないと JIT が効かない)。
 
 ## 環境変数
 

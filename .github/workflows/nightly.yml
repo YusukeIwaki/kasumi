@@ -11,6 +11,9 @@ on:
     paths:
       - .github/workflows/nightly.yml
       - .github/scripts/**
+      - tools/sign-macos.sh
+      - tools/jit-check.ts
+      - crates/kasumi/macos.entitlements
   # Builds and publishes now, also when main has not changed.
   workflow_dispatch:
 
@@ -93,8 +96,16 @@ jobs:
           rustup update stable --no-self-update && rustup default stable
           rustup target add aarch64-apple-darwin
       - run: cargo build --release --locked --target x86_64-apple-darwin --target aarch64-apple-darwin
+      # JavaScriptCore only interprets in a binary without the entitlement.
+      # The signature is ad hoc, and tar keeps it: it is inside the file.
+      - name: Sign with the entitlement for the JIT
+        run: >
+          sh tools/sign-macos.sh
+          target/x86_64-apple-darwin/release/kasumi
+          target/aarch64-apple-darwin/release/kasumi
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
+      - run: bun tools/jit-check.ts --require target/x86_64-apple-darwin/release/kasumi
       - run: bun test
         env:
           KASUMI_BIN: ${{ github.workspace }}/target/x86_64-apple-darwin/release/kasumi
@@ -102,6 +113,9 @@ jobs:
         run: |
           lipo -archs target/aarch64-apple-darwin/release/kasumi | grep -x arm64
           otool -L target/aarch64-apple-darwin/release/kasumi
+          codesign --verify --strict --verbose target/aarch64-apple-darwin/release/kasumi
+          codesign --display --entitlements - target/aarch64-apple-darwin/release/kasumi 2>&1 |
+            grep com.apple.security.cs.allow-jit
       - run: |
           tar -czf kasumi-macos-amd64.tar.gz -C target/x86_64-apple-darwin/release kasumi
           tar -czf kasumi-macos-arm64.tar.gz -C target/aarch64-apple-darwin/release kasumi
