@@ -341,7 +341,7 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | `browser` | `close` | ✅ | |
 | `browser` | `createUserContext` / `getUserContexts` / `removeUserContext` | ⬜ | #157 |
 | `browsingContext` | `create` / `close` / `getTree` | ✅ | |
-| `browsingContext` | `navigate` / `reload` / `traverseHistory` | ✅ | `http:` / `https:` / `about:blank`。`wait` は仕様どおり |
+| `browsingContext` | `navigate` / `reload` / `traverseHistory` | ✅ | `http:` / `https:` / `about:blank`。`wait` は仕様どおり。BiDi 接続は `TCP_NODELAY` を使う |
 | `browsingContext` | `captureScreenshot` | ✅ | 常に PNG |
 | `browsingContext` | `locateNodes` | 🟡 | `css` / `accessibility` / `innerText`。`xpath` と `context` は `unsupported operation` |
 | `browsingContext` | `setViewport` | ⬜ | #162。1280x1024 固定。モバイル向けの表示を見るための前提 |
