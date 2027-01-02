@@ -190,3 +190,24 @@ test("refs and names survive shared, hidden and cyclic references and mixed boxe
   });
   expect(result.value).toBe("picked");
 });
+
+test("cascade order and relative sizes survive custom properties and font shorthands", async () => {
+  await setContent(`<style>
+    @layer base, top;
+    @layer base { .x { color:red!important; font: bold 12px/2 serif } }
+    @layer top { .x { color:blue!important; font: normal 20px/1.5 sans-serif } }
+    .x { --gap: 2em; padding-left:1em; padding-left:var(--gap) }
+    .x span { font-size:50%; color:inherit; margin-left:initial }
+    .x::before { content:"Go " }
+  </style><a href="#" class="x"><span>now</span></a>`);
+  const { result } = await kasumi.bidi.send("script.evaluate", {
+    target: { context }, awaitPromise: false,
+    expression: `(() => {
+      const a = getComputedStyle(document.querySelector("a"));
+      const s = getComputedStyle(document.querySelector("span"));
+      return [a.color, a.fontSize, a.paddingLeft, s.fontSize, s.color, s.marginLeft].join("|");
+    })()`,
+  });
+  expect(result.value).toBe("rgb(255, 0, 0)|20px|40px|10px|rgb(255, 0, 0)|0px");
+  expect(await snapshot()).toContain('link "Go now"');
+});
