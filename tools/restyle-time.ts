@@ -7,8 +7,11 @@
 // For each kind of change: the time of one change and read (the whole command
 // divided by the rounds), and, if the binary writes the trace, how often the
 // styles of the whole document were computed, how often they were brought up
-// to date, how many elements that computed, and the time inside the style
-// computation and the layout. On macOS, sign the binary first.
+// to date, how many elements that computed, how often the document was laid
+// out and how often the layout of before was kept, how many boxes a round
+// laid out, and the time inside the style computation and the layout. On
+// macOS, sign the binary first. KASUMI_STYLE_TRACE=relayout in the
+// environment: no layout is kept, as before the second stage of #241.
 
 import { BidiClient } from "../tests/support/bidi";
 import { serveFixture } from "../tests/support/server";
@@ -20,7 +23,7 @@ const rounds = Number(process.argv[4] ?? 200);
 const child = Bun.spawn([binary, "--port", "0"], {
   stdout: "pipe",
   stderr: "pipe",
-  env: { ...process.env, KASUMI_STYLE_TRACE: "on" },
+  env: { ...process.env, KASUMI_STYLE_TRACE: process.env.KASUMI_STYLE_TRACE ?? "on" },
 });
 const lines: string[] = [];
 (async () => {
@@ -64,6 +67,14 @@ const CHANGES: Record<string, string> = {
     if (i % 2) title.lastChild.remove(); else title.append(Object.assign(document.createElement("i"), { className: "flag" }));
     title.getBoundingClientRect();`,
   "class of body": `document.body.classList.toggle("wide"); document.body.getBoundingClientRect();`,
+  // What follows leaves every box where it is, as the attribute of a leaf
+  // and the class of a card do (the title of the next card turns red).
+  "tree out of the document": `const list = document.getElementById("list-40-0");
+    const made = document.createElement("div"); made.append(makeRow(), makeRow()); made.className = "list";
+    list.getBoundingClientRect();`,
+  "element into head": `const meta = document.createElement("meta"); meta.name = "seen"; meta.content = i;
+    document.head.append(meta); document.body.getBoundingClientRect(); meta.remove();`,
+  "title of the document": `document.title = "Round " + i; document.body.getBoundingClientRect();`,
 };
 
 const elements = await evaluate("document.body.getBoundingClientRect(), document.querySelectorAll('*').length");
@@ -84,10 +95,13 @@ for (const [name, script] of Object.entries(CHANGES)) {
   const layouts = trace.filter((line) => line.startsWith("style layout "));
   const style = sum([...whole, ...partial].map((line) => number(line, "total_us"))) / rounds;
   const layout = sum(layouts.map((line) => number(line, "us"))) / rounds;
+  const kept = layouts.filter((line) => line.startsWith("style layout kept ")).length;
+  const boxes = sum(layouts.map((line) => number(line, "passes"))) / rounds;
   const restyled = sum(whole.map((line) => number(line, "elements"))) + sum(partial.map((line) => number(line, "restyled")));
   console.log(
     `${name.padEnd(26)} ${each.toFixed(2)} ms each | whole ${whole.length} partial ${partial.length}` +
-      ` elements ${(restyled / rounds).toFixed(1)} | style ${(style / 1000).toFixed(3)} ms layout ${(layout / 1000).toFixed(3)} ms`,
+      ` elements ${(restyled / rounds).toFixed(1)} | laid out ${layouts.length - kept} kept ${kept} boxes ${boxes.toFixed(0)}` +
+      ` | style ${(style / 1000).toFixed(3)} ms layout ${(layout / 1000).toFixed(3)} ms`,
   );
 }
 

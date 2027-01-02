@@ -142,7 +142,7 @@ kasumi が本当に作りたい部分。どの行もエンジンの機能とし�
 
 | 機能 | 状態 | メモ |
 | --- | --- | --- |
-| カスケード(オリジン、重要度、`@layer`、詳細度、順序)、継承、UA スタイルシート | ✅ | 解析済みの規則と索引を文書内で再利用し、一致した宣言を要素ごとに一度だけ並べる。[計測](profiling_notes.md#css)。シートが足されたり書き換わったりしても、テキストが変わっていないシートは解析し直さない([計測](profiling_notes.md#sheet-changes))。DOM が変わったときは、変わった要素と、それに依存しうる要素だけを計算し直す([計測](profiling_notes.md#partial-style)。`@container` や `:valid` を使う文書などは全体)。スタイルシートに規則が足されたとき(`insertRule`、`style` 要素の追加、あとから届いた外部シート)は、足された規則に一致する要素だけを計算し直す([計測](profiling_notes.md#style-fallbacks)。規則が減ったときは全体)。レイアウトは文書が変わるたびに全体をやり直す。変わった部分だけやり直す形にする(#241) |
+| カスケード(オリジン、重要度、`@layer`、詳細度、順序)、継承、UA スタイルシート | ✅ | 解析済みの規則と索引を文書内で再利用し、一致した宣言を要素ごとに一度だけ並べる。[計測](profiling_notes.md#css)。シートが足されたり書き換わったりしても、テキストが変わっていないシートは解析し直さない([計測](profiling_notes.md#sheet-changes))。DOM が変わったときは、変わった要素と、それに依存しうる要素だけを計算し直す([計測](profiling_notes.md#partial-style)。`@container` や `:valid` を使う文書などは全体)。スタイルシートに規則が足されたとき(`insertRule`、`style` 要素の追加、あとから届いた外部シート)は、足された規則に一致する要素だけを計算し直す([計測](profiling_notes.md#style-fallbacks)。規則が減ったときは全体)。レイアウトは、変更が箱に届かないとき(文書に繋がっていないノードや箱を持たない場所の変更、レイアウトが読まない属性、色だけの変更)は前の結果を使う([計測](profiling_notes.md#kept-layout))。箱に届く変更では文書全体をやり直す。変わった部分だけやり直す形にする(#241) |
 | セレクタ(結合子、属性、構造の疑似クラス、`:is()` / `:where()` / `:not()` / `:has()`) | ✅ | 祖先条件による[照合数の回帰テストと計測](profiling_notes.md#css) |
 | 状態の疑似クラス(`:checked` / `:disabled` / `:focus` / `:focus-visible` / `:focus-within` / `:target`) | ✅ | 依存する規則がなければ入力状態の変化だけでは再計算しない。[計測](profiling_notes.md#css)。色だけが変わる場合は対象の部分木に再計算を限定できる。[クリックの計測](profiling_notes.md#click) |
 | `:hover` / `:active` | ✅ | ポインタが指す要素、主ボタンを押した要素と、それぞれの祖先 |
@@ -247,7 +247,7 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | `window.focus()`、別の Window の文書のノードにまたがる `Range` | ✅ | 同一オリジンの iframe との間 |
 | `new Text()` などのコンストラクタ、`elementFromPoint`、切り離された文書の `isConnected` | ⬜ | #213 |
 | `a` / `area` の URL を分解するプロパティ(`protocol`、`host`、`hostname`、`port`、`pathname`、`search`、`hash`、`origin`、`username`、`password`)、`toString()` | ✅ | `href` が無い・解析できないときは空文字列(`protocol` は `":"`) |
-| `HTMLMediaElement` のスタブ(`HTMLVideoElement` / `HTMLAudioElement` / `new Audio()`、`play()` / `pause()` / `load()` / `canPlayType()`、状態と反映属性、空の `TimeRanges`、`textTracks` / `addTextTrack`。メディアは読み込まず、再生もしない) | ✅ | 呼ぶページが例外で壊れないようにするためのもの。何も読み込んでいない Chromium の要素と同じ値を返す。`play()` は解決し、`paused` は true のまま、イベントは発火せず、`canPlayType()` は常に空文字列([engine.md](engine.md) の「スクリプトと DOM」) |
+| `HTMLMediaElement`(`play()` / `pause()` など) | ➖ | いったん対応しない。`video` / `audio` の `play()` / `pause()` / `load()` は、呼ぶと `NotSupportedError`(「kasumi はメディアの再生を実装していない」)を投げる。何もしないスタブを入れると、`play()` の例外で止まっていた広告のスクリプトが最後まで動き、広告の多いページで 1 フローが約 1.6 倍遅くなった([計測](profiling_notes.md#media-stub))。広告や計測のスクリプトをどう扱うかを決めてから見直す |
 | `meta` 要素のプロパティ(`name`、`content`、`httpEquiv`)、`String(node)` がインターフェース名を返すこと | ✅ | |
 | 属性ノード(`Attr`、`getAttributeNode`、`setAttributeNode`、`removeAttributeNode`、`createAttribute`、`attributes` の `NamedNodeMap`) | ✅ | Google のエディタが `getAttributeNode("tabindex").specified` を読む |
 | 検索(`querySelector(All)`、`getElementBy*`、`closest`、`matches`) | ✅ | |

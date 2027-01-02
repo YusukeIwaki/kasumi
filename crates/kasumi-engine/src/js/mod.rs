@@ -23,7 +23,7 @@ use crate::net::cookie::{self, Jar};
 use crate::net::fetch::{Credentials, Mode, Redirect};
 use crate::net::site;
 use crate::net::url::{self, Url};
-use crate::style::{self, AuthorStyles, Styles};
+use crate::style::{self, AuthorStyles, Damage, Styles};
 use crate::{JsContext, JsException, JsGlobal, JsValue, a11y, html, layout, user_agent};
 pub(crate) use form::{Post, Submission};
 pub(crate) use history::{HistoryView, Move, Position};
@@ -416,10 +416,33 @@ impl Window {
                 let states = (known.2, key.2);
                 let with = self.computed_with.get();
                 match author.update(&self.document, &list, states, state, unique, with) {
-                    Ok(()) => {
+                    Ok(damage) => {
                         self.computed_with.set(author.serial());
-                        let whole = || style::compute(&self.document, author, state, None, "check");
-                        style::check(unique, whole);
+                        let same = style::check(unique, || {
+                            style::compute(&self.document, author, state, None, "check")
+                        });
+                        // Where the boxes are has not changed with the document:
+                        // the layout of before is the layout of now. Its colors
+                        // may be old ones, which nothing reads from here.
+                        if let Some((layout_key, rects)) = self.laid_out.borrow_mut().as_mut()
+                            && *layout_key == *known
+                            && damage != Damage::Layout
+                            && same
+                            && style::trace_mode() != "relayout"
+                        {
+                            let (width, height) = crate::VIEWPORT;
+                            let whole = || {
+                                layout::layout(&self.document, unique, width as f32, height as f32)
+                                    .0
+                            };
+                            if let Some(whole) = layout::check(rects, damage, whole) {
+                                *rects = Rc::new(whole);
+                            }
+                            if style::trace() {
+                                eprintln!("style layout kept damage={damage:?}");
+                            }
+                            *layout_key = key;
+                        }
                         *known = key;
                         return styles.clone();
                     }
@@ -1015,7 +1038,7 @@ pub(crate) fn call(window: &mut Window, arguments: &[JsValue]) -> HostResult {
             {
                 return Err("InvalidCharacterError: invalid attribute name".into());
             }
-            if let Some(element) = window.document.element_mut(id) {
+            if let Some(element) = window.document.attribute_mut(id, &name) {
                 match element.attributes.iter_mut().find(|(key, _)| *key == name) {
                     Some(attribute) => attribute.1 = value,
                     None => element.attributes.push((name, value)),
@@ -1026,7 +1049,7 @@ pub(crate) fn call(window: &mut Window, arguments: &[JsValue]) -> HostResult {
         "removeAttribute" => {
             let id = node(0)?;
             let name = attribute_name(&element(&window.document, id)?, string(1)?);
-            if let Some(element) = window.document.element_mut(id) {
+            if let Some(element) = window.document.attribute_mut(id, &name) {
                 element.remove_attribute(&name);
             }
             JsValue::Undefined
@@ -1037,7 +1060,7 @@ pub(crate) fn call(window: &mut Window, arguments: &[JsValue]) -> HostResult {
             .map_or(JsValue::Null, |value| JsValue::String(value.to_owned())),
         "removeAttributeExact" => {
             let name = string(1)?.to_owned();
-            if let Some(element) = window.document.element_mut(node(0)?) {
+            if let Some(element) = window.document.attribute_mut(node(0)?, &name) {
                 element.remove_attribute(&name);
             }
             JsValue::Undefined
@@ -1074,6 +1097,8 @@ pub(crate) fn call(window: &mut Window, arguments: &[JsValue]) -> HostResult {
             {
                 return Err("NamespaceError: the prefix does not fit the namespace".into());
             }
+            // The attribute that gets the value may have another qualified
+            // name (another prefix): anything of the element may change.
             let Some(element) = window.document.element_mut(id) else {
                 return Ok(JsValue::Undefined);
             };

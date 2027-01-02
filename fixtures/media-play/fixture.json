@@ -1,6 +1,0 @@
-{
-  "description": "video / audio の play() などを呼ぶスクリプトのあとも、ページの残りが描かれること(メディアのスタブ、#242)。メディアは無く(/clip.mp4 と /chime.mp3 は 404)、video は hidden なので、ツリーに現れるのはスクリプトが描いた部分だけ。メディアを取得しないことは tests/scenarios/media-play.test.ts で確かめる。",
-  "pages": [
-    { "name": "index", "path": "/", "a11y": "pass", "image": "pass", "snapshot": "pass" }
-  ]
-}
