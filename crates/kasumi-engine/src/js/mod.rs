@@ -164,6 +164,11 @@ pub(crate) struct Window {
     pub rendered_text: Option<Box<TextCache>>,
     /// The layout made last, and what it was made from.
     pub laid_out: RefCell<Option<(StylesKey, Rc<layout::DisplayList>)>>,
+    /// What the last layout left to make the next one from, if the document
+    /// had been laid out before it, and the nodes that have changed since
+    /// then in a way a layout may see.
+    pub retained: RefCell<Option<layout::Retained>>,
+    pub stale: RefCell<Vec<NodeId>>,
     /// The refs the snapshots of the document have given to its elements.
     pub refs: RefCell<crate::snapshot::Refs>,
 }
@@ -394,8 +399,15 @@ impl Window {
             if known.0 == key.0
                 && known.1 == key.1
                 && let Some(unique) = Rc::get_mut(styles)
-                && author.update_colors(&self.document, known.2, key.2, unique)
+                && author.update_colors(
+                    &self.document,
+                    known.2,
+                    key.2,
+                    unique,
+                    &mut self.stale.borrow_mut(),
+                )
             {
+                self.settle_stale();
                 // Only geometry consumers read this cache. Screenshots
                 // always build a fresh display list with the current ink.
                 if let Some((layout_key, _)) = self.laid_out.borrow_mut().as_mut()
@@ -415,8 +427,12 @@ impl Window {
                 let unique = Rc::make_mut(styles);
                 let states = (known.2, key.2);
                 let with = self.computed_with.get();
-                match author.update(&self.document, &list, states, state, unique, with) {
+                let mut stale = self.stale.borrow_mut();
+                match author.update(&self.document, &list, states, state, unique, with, &mut stale)
+                {
                     Ok(damage) => {
+                        drop(stale);
+                        self.settle_stale();
                         self.computed_with.set(author.serial());
                         let same = style::check(unique, || {
                             style::compute(&self.document, author, state, None, "check")
@@ -431,12 +447,12 @@ impl Window {
                             && style::trace_mode() != "relayout"
                         {
                             let (width, height) = crate::VIEWPORT;
-                            let whole = || {
-                                layout::layout(&self.document, unique, width as f32, height as f32)
-                                    .0
-                            };
-                            if let Some(whole) = layout::check(rects, damage, whole) {
-                                *rects = Rc::new(whole);
+                            let (width, height) = (width as f32, height as f32);
+                            let whole = || layout::reference(&self.document, unique, width, height);
+                            if let Some(whole) =
+                                layout::check(rects, &format!("{damage:?}"), false, whole)
+                            {
+                                *rects = Rc::new(layout::DisplayList::new(whole));
                             }
                             if style::trace() {
                                 eprintln!("style layout kept damage={damage:?}");
@@ -452,8 +468,12 @@ impl Window {
                 changes.lost
             };
         }
-        // What changes from here on is recorded against these styles.
+        // What changes from here on is recorded against these styles. What
+        // has changed up to here is not known box by box: the next layout
+        // is made from nothing.
         self.document.take_changes();
+        self.retained.replace(None);
+        self.stale.borrow_mut().clear();
         self.computed_with.set(author.serial());
         let mut styles = style::compute(&self.document, author, state, None, reason);
         // CSS Containment 3: container queries ask for the sizes of
@@ -478,6 +498,23 @@ impl Window {
         styles
     }
 
+    /// Keeps the list of changed nodes short. Nothing is made from a
+    /// layout that was not kept, and a list this long is of most of the
+    /// document: the next layout is then made from nothing.
+    fn settle_stale(&self) {
+        let mut stale = self.stale.borrow_mut();
+        if self.retained.borrow().is_none() {
+            stale.clear();
+        } else if stale.len() > 4096 {
+            stale.sort_unstable_by_key(|node| node.index());
+            stale.dedup();
+            if stale.len() > 4096 {
+                self.retained.replace(None);
+                stale.clear();
+            }
+        }
+    }
+
     /// The layout of the document for the viewport: its rectangles.
     pub fn layout(&self, author: &AuthorStyles) -> Rc<layout::DisplayList> {
         let styles = self.styles(author);
@@ -486,8 +523,31 @@ impl Window {
         match (&*laid_out, key) {
             (Some((known, rects)), Some(key)) if *known == key => rects.clone(),
             _ => {
-                let (width, height) = crate::VIEWPORT;
-                let rects = layout::layout(&self.document, &styles, width as f32, height as f32).0;
+                let (width, height) = (crate::VIEWPORT.0 as f32, crate::VIEWPORT.1 as f32);
+                let before = self.retained.take();
+                let stale = std::mem::take(&mut *self.stale.borrow_mut());
+                // A document that is laid out a second time has changed
+                // since the first, and may go on to: from here on each
+                // layout leaves what the next one can be made from.
+                let again = laid_out.is_some() && style::trace_mode() != "relayout";
+                let rects = if again {
+                    let (mut rects, mut retained) = layout::relayout(
+                        &self.document,
+                        &styles,
+                        width,
+                        height,
+                        before.as_ref(),
+                        &stale,
+                    );
+                    let whole = || layout::reference(&self.document, &styles, width, height);
+                    if let Some(whole) = layout::check(&rects, "reuse", true, whole) {
+                        (rects, retained) = (whole, None);
+                    }
+                    self.retained.replace(retained);
+                    rects
+                } else {
+                    layout::layout(&self.document, &styles, width, height).0
+                };
                 let rects = Rc::new(layout::DisplayList::new(rects));
                 *laid_out = key.map(|key| (key, rects.clone()));
                 rects
