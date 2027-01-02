@@ -3,6 +3,7 @@ const requests = new WeakMap<Bun.Server<undefined>, number>();
 
 export default async function handle(request: Request, server: Bun.Server<undefined>) {
   const { pathname, search } = new URL(request.url);
+  if (pathname.startsWith("/forecast/")) return forecast(pathname, search);
   if (pathname === "/cascade") {
     return new Response(`<!doctype html><style>
       @import url('/import.css');
@@ -62,4 +63,30 @@ export default async function handle(request: Request, server: Bun.Server<undefi
     return new Response("@layer base, top; @layer top { p { display:none } } @layer base { p {display:block} }",
       { headers: { "Content-Type": "text/css" } });
   }
+}
+
+// Two first snapshots, with a pointer navigation between them.
+function forecast(path: string, search: string) {
+  if (path === "/forecast/style.css") {
+    const rules = search ? "" : `
+      @layer base { .item { color: navy; font: bold 14px/1.3 sans-serif } }
+      .item { position:relative; --gap: .2em; padding:var(--gap); color:teal }
+      .item span { font-size: 90%; margin-left: .1em }
+      tr:nth-child(odd) { background: #eee }
+      td { border: 1px solid gray }
+      a::after { content: " →" }
+    ` + Array.from({ length: 3000 }, (_, i) =>
+      `.region${i} .item { color: blue; padding: 2px }\n`).join("");
+    return new Response((rules + "/*").padEnd(181810) + "*/", {
+      headers: { "Content-Type": "text/css" },
+    });
+  }
+  const head = `<!doctype html><link rel="stylesheet" href="/forecast/style.css${search}">
+    <span hidden id="unit">forecast</span>`;
+  const body = path === "/forecast/list"
+    ? Array.from({ length: 345 }, (_, i) =>
+        `<a class="item" href="/forecast/table${search}"><span>City ${i}</span></a> `).join("")
+    : "<h1>Weekly forecast</h1><table>" + Array.from({ length: 150 }, (_, i) =>
+        `<tr><th id="day${i}">Day ${i}</th><td class="item"><a href="#${i}" aria-labelledby="day${i} unit"><span>Sunny</span></a></td><td>20</td></tr>`).join("") + "</table>";
+  return new Response(head + body, { headers: { "Content-Type": "text/html" } });
 }

@@ -24,10 +24,14 @@ export class BidiClient {
   /** Every event received so far, oldest first. */
   readonly events: BidiEvent[] = [];
 
+  onReceive?: (data: string) => void;
+
   private constructor(private socket: WebSocket) {
-    socket.addEventListener("message", (message) =>
-      this.onMessage(JSON.parse(String(message.data))),
-    );
+    socket.addEventListener("message", (message) => {
+      const data = String(message.data);
+      this.onReceive?.(data);
+      this.onMessage(JSON.parse(data));
+    });
     socket.addEventListener("close", () => {
       for (const { reject } of this.pending.values()) reject(new Error("connection closed"));
       this.pending.clear();
