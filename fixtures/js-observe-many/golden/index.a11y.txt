@@ -1,0 +1,706 @@
+RootWebArea "Many observed targets" focused
+  link "Back to the list"
+    StaticText "Back to the list"
+  heading "Many observed targets" level=1
+    StaticText "Many observed targets"
+  list
+    listitem level=1
+      paragraph
+        StaticText "Entry 0: "
+        link "Read entry 0"
+          StaticText "Read "
+          StaticText "entry 0"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 1: "
+        link "Read entry 1"
+          StaticText "Read "
+          StaticText "entry 1"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 2: "
+        link "Read entry 2"
+          StaticText "Read "
+          StaticText "entry 2"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 3: "
+        link "Read entry 3"
+          StaticText "Read "
+          StaticText "entry 3"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 4: "
+        link "Read entry 4"
+          StaticText "Read "
+          StaticText "entry 4"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 5: "
+        link "Read entry 5"
+          StaticText "Read "
+          StaticText "entry 5"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 6: "
+        link "Read entry 6"
+          StaticText "Read "
+          StaticText "entry 6"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 7: "
+        link "Read entry 7"
+          StaticText "Read "
+          StaticText "entry 7"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 8: "
+        link "Read entry 8"
+          StaticText "Read "
+          StaticText "entry 8"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 9: "
+        link "Read entry 9"
+          StaticText "Read "
+          StaticText "entry 9"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 10: "
+        link "Read entry 10"
+          StaticText "Read "
+          StaticText "entry 10"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 11: "
+        link "Read entry 11"
+          StaticText "Read "
+          StaticText "entry 11"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 12: "
+        link "Read entry 12"
+          StaticText "Read "
+          StaticText "entry 12"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 13: "
+        link "Read entry 13"
+          StaticText "Read "
+          StaticText "entry 13"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 14: "
+        link "Read entry 14"
+          StaticText "Read "
+          StaticText "entry 14"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 15: "
+        link "Read entry 15"
+          StaticText "Read "
+          StaticText "entry 15"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 16: "
+        link "Read entry 16"
+          StaticText "Read "
+          StaticText "entry 16"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 17: "
+        link "Read entry 17"
+          StaticText "Read "
+          StaticText "entry 17"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 18: "
+        link "Read entry 18"
+          StaticText "Read "
+          StaticText "entry 18"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 19: "
+        link "Read entry 19"
+          StaticText "Read "
+          StaticText "entry 19"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 20: "
+        link "Read entry 20"
+          StaticText "Read "
+          StaticText "entry 20"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 21: "
+        link "Read entry 21"
+          StaticText "Read "
+          StaticText "entry 21"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 22: "
+        link "Read entry 22"
+          StaticText "Read "
+          StaticText "entry 22"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 23: "
+        link "Read entry 23"
+          StaticText "Read "
+          StaticText "entry 23"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 24: "
+        link "Read entry 24"
+          StaticText "Read "
+          StaticText "entry 24"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 25: "
+        link "Read entry 25"
+          StaticText "Read "
+          StaticText "entry 25"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 26: "
+        link "Read entry 26"
+          StaticText "Read "
+          StaticText "entry 26"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 27: "
+        link "Read entry 27"
+          StaticText "Read "
+          StaticText "entry 27"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 28: "
+        link "Read entry 28"
+          StaticText "Read "
+          StaticText "entry 28"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 29: "
+        link "Read entry 29"
+          StaticText "Read "
+          StaticText "entry 29"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 30: "
+        link "Read entry 30"
+          StaticText "Read "
+          StaticText "entry 30"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 31: "
+        link "Read entry 31"
+          StaticText "Read "
+          StaticText "entry 31"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 32: "
+        link "Read entry 32"
+          StaticText "Read "
+          StaticText "entry 32"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 33: "
+        link "Read entry 33"
+          StaticText "Read "
+          StaticText "entry 33"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 34: "
+        link "Read entry 34"
+          StaticText "Read "
+          StaticText "entry 34"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 35: "
+        link "Read entry 35"
+          StaticText "Read "
+          StaticText "entry 35"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 36: "
+        link "Read entry 36"
+          StaticText "Read "
+          StaticText "entry 36"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 37: "
+        link "Read entry 37"
+          StaticText "Read "
+          StaticText "entry 37"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 38: "
+        link "Read entry 38"
+          StaticText "Read "
+          StaticText "entry 38"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 39: "
+        link "Read entry 39"
+          StaticText "Read "
+          StaticText "entry 39"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 40: "
+        link "Read entry 40"
+          StaticText "Read "
+          StaticText "entry 40"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 41: "
+        link "Read entry 41"
+          StaticText "Read "
+          StaticText "entry 41"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 42: "
+        link "Read entry 42"
+          StaticText "Read "
+          StaticText "entry 42"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 43: "
+        link "Read entry 43"
+          StaticText "Read "
+          StaticText "entry 43"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 44: "
+        link "Read entry 44"
+          StaticText "Read "
+          StaticText "entry 44"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 45: "
+        link "Read entry 45"
+          StaticText "Read "
+          StaticText "entry 45"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 46: "
+        link "Read entry 46"
+          StaticText "Read "
+          StaticText "entry 46"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 47: "
+        link "Read entry 47"
+          StaticText "Read "
+          StaticText "entry 47"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 48: "
+        link "Read entry 48"
+          StaticText "Read "
+          StaticText "entry 48"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 49: "
+        link "Read entry 49"
+          StaticText "Read "
+          StaticText "entry 49"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 50: "
+        link "Read entry 50"
+          StaticText "Read "
+          StaticText "entry 50"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 51: "
+        link "Read entry 51"
+          StaticText "Read "
+          StaticText "entry 51"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 52: "
+        link "Read entry 52"
+          StaticText "Read "
+          StaticText "entry 52"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 53: "
+        link "Read entry 53"
+          StaticText "Read "
+          StaticText "entry 53"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 54: "
+        link "Read entry 54"
+          StaticText "Read "
+          StaticText "entry 54"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 55: "
+        link "Read entry 55"
+          StaticText "Read "
+          StaticText "entry 55"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 56: "
+        link "Read entry 56"
+          StaticText "Read "
+          StaticText "entry 56"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 57: "
+        link "Read entry 57"
+          StaticText "Read "
+          StaticText "entry 57"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 58: "
+        link "Read entry 58"
+          StaticText "Read "
+          StaticText "entry 58"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 59: "
+        link "Read entry 59"
+          StaticText "Read "
+          StaticText "entry 59"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 60: "
+        link "Read entry 60"
+          StaticText "Read "
+          StaticText "entry 60"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 61: "
+        link "Read entry 61"
+          StaticText "Read "
+          StaticText "entry 61"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 62: "
+        link "Read entry 62"
+          StaticText "Read "
+          StaticText "entry 62"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 63: "
+        link "Read entry 63"
+          StaticText "Read "
+          StaticText "entry 63"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 64: "
+        link "Read entry 64"
+          StaticText "Read "
+          StaticText "entry 64"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 65: "
+        link "Read entry 65"
+          StaticText "Read "
+          StaticText "entry 65"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 66: "
+        link "Read entry 66"
+          StaticText "Read "
+          StaticText "entry 66"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 67: "
+        link "Read entry 67"
+          StaticText "Read "
+          StaticText "entry 67"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 68: "
+        link "Read entry 68"
+          StaticText "Read "
+          StaticText "entry 68"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 69: "
+        link "Read entry 69"
+          StaticText "Read "
+          StaticText "entry 69"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 70: "
+        link "Read entry 70"
+          StaticText "Read "
+          StaticText "entry 70"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 71: "
+        link "Read entry 71"
+          StaticText "Read "
+          StaticText "entry 71"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 72: "
+        link "Read entry 72"
+          StaticText "Read "
+          StaticText "entry 72"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 73: "
+        link "Read entry 73"
+          StaticText "Read "
+          StaticText "entry 73"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 74: "
+        link "Read entry 74"
+          StaticText "Read "
+          StaticText "entry 74"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 75: "
+        link "Read entry 75"
+          StaticText "Read "
+          StaticText "entry 75"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 76: "
+        link "Read entry 76"
+          StaticText "Read "
+          StaticText "entry 76"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 77: "
+        link "Read entry 77"
+          StaticText "Read "
+          StaticText "entry 77"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 78: "
+        link "Read entry 78"
+          StaticText "Read "
+          StaticText "entry 78"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 79: "
+        link "Read entry 79"
+          StaticText "Read "
+          StaticText "entry 79"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 80: "
+        link "Read entry 80"
+          StaticText "Read "
+          StaticText "entry 80"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 81: "
+        link "Read entry 81"
+          StaticText "Read "
+          StaticText "entry 81"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 82: "
+        link "Read entry 82"
+          StaticText "Read "
+          StaticText "entry 82"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 83: "
+        link "Read entry 83"
+          StaticText "Read "
+          StaticText "entry 83"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 84: "
+        link "Read entry 84"
+          StaticText "Read "
+          StaticText "entry 84"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 85: "
+        link "Read entry 85"
+          StaticText "Read "
+          StaticText "entry 85"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 86: "
+        link "Read entry 86"
+          StaticText "Read "
+          StaticText "entry 86"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 87: "
+        link "Read entry 87"
+          StaticText "Read "
+          StaticText "entry 87"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 88: "
+        link "Read entry 88"
+          StaticText "Read "
+          StaticText "entry 88"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 89: "
+        link "Read entry 89"
+          StaticText "Read "
+          StaticText "entry 89"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 90: "
+        link "Read entry 90"
+          StaticText "Read "
+          StaticText "entry 90"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 91: "
+        link "Read entry 91"
+          StaticText "Read "
+          StaticText "entry 91"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 92: "
+        link "Read entry 92"
+          StaticText "Read "
+          StaticText "entry 92"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 93: "
+        link "Read entry 93"
+          StaticText "Read "
+          StaticText "entry 93"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 94: "
+        link "Read entry 94"
+          StaticText "Read "
+          StaticText "entry 94"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 95: "
+        link "Read entry 95"
+          StaticText "Read "
+          StaticText "entry 95"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 96: "
+        link "Read entry 96"
+          StaticText "Read "
+          StaticText "entry 96"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 97: "
+        link "Read entry 97"
+          StaticText "Read "
+          StaticText "entry 97"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 98: "
+        link "Read entry 98"
+          StaticText "Read "
+          StaticText "entry 98"
+        StaticText " when there is time"
+    listitem level=1
+      paragraph
+        StaticText "Entry 99: "
+        link "Read entry 99"
+          StaticText "Read "
+          StaticText "entry 99"
+        StaticText " when there is time"

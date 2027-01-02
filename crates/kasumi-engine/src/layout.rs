@@ -9,7 +9,7 @@
 //! floats in a simplified form, relative, absolute and fixed positioning,
 //! flex containers (CSS Flexbox) and automatic table layout (CSS 2 §17).
 
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 
 use crate::css::PseudoElement;
@@ -142,58 +142,233 @@ pub(crate) fn extent(rects: &[Rect], viewport: (f32, f32)) -> (f32, f32) {
     (right, bottom)
 }
 
-/// Whether the box of the element is fixed in the viewport.
-pub(crate) fn is_fixed(rects: &[Rect], document: &Document, element: NodeId) -> bool {
-    let own =
-        |rect: &&Rect| rect.area.is_some_and(|node| document.is_inclusive_ancestor(element, node));
-    rects.iter().find(own).is_some_and(|rect| rect.fixed)
+/// The work of looking the areas of elements up, for the measuring builds:
+/// how many lookups there were on this thread since it was last asked, and
+/// how many rectangles and nodes they went over.
+#[cfg(any(debug_assertions, feature = "style-trace"))]
+pub(crate) mod work {
+    use std::cell::Cell;
+
+    thread_local! {
+        static WORK: Cell<(u64, u64)> = const { Cell::new((0, 0)) };
+    }
+
+    pub(crate) fn lookup() {
+        WORK.with(|work| work.set((work.get().0 + 1, work.get().1)));
+    }
+
+    pub(crate) fn steps(steps: usize) {
+        WORK.with(|work| work.set((work.get().0, work.get().1 + steps as u64)));
+    }
+
+    pub(crate) fn take() -> (u64, u64) {
+        WORK.with(|work| work.replace((0, 0)))
+    }
 }
 
-/// The boxes of an element (CSSOM View §6 `getClientRects`): its box, or for
-/// an inline element, or a text, one box for each line it has words or boxes on.
-pub(crate) fn boxes(
-    rects: &[Rect],
-    document: &Document,
-    styles: &Styles,
-    element: NodeId,
-) -> Vec<(f32, f32, f32, f32)> {
-    let text = matches!(document.node(element).data, NodeData::Text(_));
-    let inline = styles.get(element).is_some_and(|style| style.display == Display::Inline);
-    if !inline && !text {
-        let area = rects.iter().find(|rect| rect.area == Some(element));
-        return area.map(|rect| (rect.x, rect.y, rect.width, rect.height)).into_iter().collect();
+#[cfg(not(any(debug_assertions, feature = "style-trace")))]
+pub(crate) mod work {
+    pub(crate) fn lookup() {}
+
+    pub(crate) fn steps(_: usize) {}
+
+    pub(crate) fn take() -> (u64, u64) {
+        (0, 0)
     }
-    let mut lines: Vec<(f32, f32, f32, f32)> = Vec::new();
-    let inside = |rect: &&Rect| {
-        rect.width > 0.0
-            && match text {
-                true => rect.text == Some(element),
-                false => {
-                    rect.area.is_some_and(|node| document.is_inclusive_ancestor(element, node))
+}
+
+/// The layout of a document: its rectangles, back to front, and where the
+/// rectangles of each element are among them.
+pub(crate) struct DisplayList {
+    rects: Vec<Rect>,
+    /// Made when the box of an element is first asked for: a document
+    /// that nothing asks about has none.
+    index: OnceCell<Index>,
+}
+
+/// Where the areas of each node are in a display list. Scripts and observers
+/// ask for boxes one element at a time, so an answer must not take going
+/// over all the rectangles.
+struct Index {
+    /// For each node, the first rectangle that is an area of it or of one of
+    /// its descendants, and the first of those that is not empty. `NONE` if
+    /// there is none.
+    first: Box<[u32]>,
+    first_sized: Box<[u32]>,
+    /// The rectangles that are areas, grouped by the node they are an area
+    /// of and in the order of the list within a group: those of node `n`
+    /// are `areas[starts[n]..starts[n + 1]]`.
+    starts: Box<[u32]>,
+    areas: Box<[u32]>,
+}
+
+const NONE: u32 = u32::MAX;
+
+impl Index {
+    fn new(rects: &[Rect], document: &Document) -> Index {
+        let nodes = document.len();
+        let area = |rect: &Rect| rect.area.map(NodeId::index).filter(|node| *node < nodes);
+        let mut first = vec![NONE; nodes];
+        let mut first_sized = vec![NONE; nodes];
+        let mut starts = vec![0u32; nodes + 1];
+        for (at, rect) in rects.iter().enumerate() {
+            let Some(node) = area(rect) else { continue };
+            starts[node + 1] += 1;
+            // The rectangles come in order, so a node that has its first one
+            // has had it from an earlier rectangle, and so have its ancestors.
+            let mark = |first: &mut [u32]| {
+                let mut current = Some(NodeId::from_index(node));
+                while let Some(id) = current.filter(|id| first[id.index()] == NONE) {
+                    work::steps(1);
+                    first[id.index()] = at as u32;
+                    current = document.node(id).parent;
                 }
+            };
+            mark(&mut first);
+            if rect.width > 0.0 && rect.height > 0.0 {
+                mark(&mut first_sized);
             }
-    };
-    for rect in rects.iter().filter(inside) {
-        // What overlaps a line vertically is on it.
-        let line = lines
-            .iter_mut()
-            .find(|line| rect.y < line.1 + line.3 - 0.5 && line.1 < rect.y + rect.height - 0.5);
-        match line {
-            Some(line) => {
-                let right = (line.0 + line.2).max(rect.x + rect.width);
-                let bottom = (line.1 + line.3).max(rect.y + rect.height);
-                (line.0, line.1) = (line.0.min(rect.x), line.1.min(rect.y));
-                (line.2, line.3) = (right - line.0, bottom - line.1);
+        }
+        for node in 0..nodes {
+            starts[node + 1] += starts[node];
+        }
+        let mut next = starts.clone();
+        let mut areas = vec![0u32; starts[nodes] as usize];
+        for (at, rect) in rects.iter().enumerate() {
+            if let Some(node) = area(rect) {
+                areas[next[node] as usize] = at as u32;
+                next[node] += 1;
             }
-            None => lines.push((rect.x, rect.y, rect.width, rect.height)),
+        }
+        work::steps(rects.len() + nodes);
+        Index {
+            first: first.into(),
+            first_sized: first_sized.into(),
+            starts: starts.into(),
+            areas: areas.into(),
         }
     }
-    lines.sort_by(|a, b| a.1.total_cmp(&b.1));
-    lines
+
+    /// The rectangles that are areas of the node itself, in the order of the list.
+    fn own(&self, node: NodeId) -> &[u32] {
+        match node.index() + 1 < self.starts.len() {
+            true => {
+                let (from, to) = (self.starts[node.index()], self.starts[node.index() + 1]);
+                &self.areas[from as usize..to as usize]
+            }
+            false => &[],
+        }
+    }
 }
 
-/// Where the element is: its box, or for an inline element its first word or
-/// box. `(x, y, width, height)`; `None` if the element is not laid out.
+impl std::ops::Deref for DisplayList {
+    type Target = [Rect];
+
+    fn deref(&self) -> &[Rect] {
+        &self.rects
+    }
+}
+
+impl DisplayList {
+    pub(crate) fn new(rects: Vec<Rect>) -> DisplayList {
+        DisplayList { rects, index: OnceCell::new() }
+    }
+
+    /// `document` is the one that was laid out, as it was then.
+    fn index(&self, document: &Document) -> &Index {
+        work::lookup();
+        self.index.get_or_init(|| Index::new(&self.rects, document))
+    }
+
+    fn at(&self, at: Option<&u32>) -> Option<&Rect> {
+        at.filter(|at| **at != NONE).map(|at| &self.rects[*at as usize])
+    }
+
+    /// The box of the element itself: the first rectangle that is its area.
+    pub(crate) fn area(&self, document: &Document, element: NodeId) -> Option<&Rect> {
+        self.at(self.index(document).own(element).first())
+    }
+
+    /// Whether the box of the element is fixed in the viewport: whether the
+    /// first rectangle of the element or of what is in it is.
+    pub(crate) fn is_fixed(&self, document: &Document, element: NodeId) -> bool {
+        let first = self.index(document).first.get(element.index());
+        self.at(first).is_some_and(|rect| rect.fixed)
+    }
+
+    /// The boxes of an element (CSSOM View §6 `getClientRects`): its box, or for
+    /// an inline element, or a text, one box for each line it has words or boxes on.
+    pub(crate) fn boxes(
+        &self,
+        document: &Document,
+        styles: &Styles,
+        element: NodeId,
+    ) -> Vec<(f32, f32, f32, f32)> {
+        let text = matches!(document.node(element).data, NodeData::Text(_));
+        let inline = styles.get(element).is_some_and(|style| style.display == Display::Inline);
+        if !inline && !text {
+            let area = self.area(document, element);
+            return area
+                .map(|rect| (rect.x, rect.y, rect.width, rect.height))
+                .into_iter()
+                .collect();
+        }
+        let index = self.index(document);
+        let sized = |at: &&u32| self.rects[**at as usize].width > 0.0;
+        let mut inside: Vec<u32> = match (text, document.node(element).parent) {
+            // The words of a text are areas of the element the text is in.
+            (true, Some(parent)) => {
+                let own = |at: &&u32| self.rects[**at as usize].text == Some(element);
+                work::steps(index.own(parent).len());
+                index.own(parent).iter().filter(own).filter(sized).copied().collect()
+            }
+            (true, None) => Vec::new(),
+            // The areas of the element and of what is in it, in the order of the list.
+            (false, _) => {
+                let mut inside = Vec::new();
+                let mut stack = vec![element];
+                while let Some(node) = stack.pop() {
+                    work::steps(1 + index.own(node).len());
+                    inside.extend(index.own(node).iter().filter(sized));
+                    stack.extend(&document.node(node).children);
+                }
+                inside.sort_unstable();
+                inside
+            }
+        };
+        let mut lines: Vec<(f32, f32, f32, f32)> = Vec::new();
+        for rect in inside.drain(..).map(|at| &self.rects[at as usize]) {
+            // What overlaps a line vertically is on it.
+            let line = lines
+                .iter_mut()
+                .find(|line| rect.y < line.1 + line.3 - 0.5 && line.1 < rect.y + rect.height - 0.5);
+            match line {
+                Some(line) => {
+                    let right = (line.0 + line.2).max(rect.x + rect.width);
+                    let bottom = (line.1 + line.3).max(rect.y + rect.height);
+                    (line.0, line.1) = (line.0.min(rect.x), line.1.min(rect.y));
+                    (line.2, line.3) = (right - line.0, bottom - line.1);
+                }
+                None => lines.push((rect.x, rect.y, rect.width, rect.height)),
+            }
+        }
+        lines.sort_by(|a, b| a.1.total_cmp(&b.1));
+        lines
+    }
+
+    /// Where the element is: its box, or for an inline element its first word or
+    /// box. `(x, y, width, height)`; `None` if the element is not laid out.
+    pub(crate) fn first_area(
+        &self,
+        document: &Document,
+        element: NodeId,
+    ) -> Option<(f32, f32, f32, f32)> {
+        let first = self.index(document).first_sized.get(element.index());
+        self.at(first).map(|rect| (rect.x, rect.y, rect.width, rect.height))
+    }
+}
+
+/// [`DisplayList::first_area`] for rectangles that are asked about once.
 pub(crate) fn first_area(
     rects: &[Rect],
     document: &Document,
