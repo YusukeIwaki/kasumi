@@ -70,7 +70,7 @@ push の前に、テスト・clippy・fmt・typecheck をすべて通す。
 
 ### 計測ログを読むテスト
 
-スタイルやレイアウトを「何回したか」は、ページからは見えない。そこで、計測ビルド(debug ビルドか、`kasumi-engine` の `style-trace` フィーチャー付きのビルド)は、`KASUMI_STYLE_TRACE` を渡すと標準エラーに `style compute …`、`style layout …` などの行を出す。これを数えるテストは、配る release ビルドでは成り立たない(行が出ない)。nightly は release ビルドに対して全テストを走らせるので、次の形で書く。
+スタイルやレイアウトを「何回したか」は、ページからは見えない。そこで、計測ビルド(debug ビルドか、`kasumi-engine` の `style-trace` フィーチャー付きのビルド)は、`KASUMI_STYLE_TRACE` を渡すと標準エラーに `style compute …`、`style layout …`、`layout lookups …` などの行を出す。これを数えるテストは、配る release ビルドでは成り立たない(行が出ない)。nightly は release ビルドに対して全テストを走らせるので、次の形で書く。
 
 ```ts
 import { launchTraced, traceTest } from "../support/trace";
@@ -83,7 +83,8 @@ traceTest("the sheet is parsed once", async () => {
 });
 ```
 
-- `style …` の行を読むテストは、`test` ではなく `traceTest` で書き、`launchTraced(mode)` で起動する(`tests/support/trace.ts`)。同じファイルの、行を読まないテストは `test` のままにする(release ビルドでも走る)。
+- この行を読むテストは、`test` ではなく `traceTest` で書き、`launchTraced(mode)` で起動する(`tests/support/trace.ts`)。`launchWithSession` に `KASUMI_STYLE_TRACE` を直接渡さない。同じファイルの、行を読まないテストは `test` のままにする(release ビルドでも走る)。
+- ページから見える結果を確かめるテストが、ついでに回数も 1 つ確かめるだけなら、テストは `test` のままにして、その 1 行だけを `if (TRACES) expect(…)` にする。
 - `traceTest` は、テストを走らせる側が `KASUMI_NO_TRACE=1` を渡したときだけ skip する。渡すのは nightly(`nightly.yml` と `.github/scripts/test-linux.sh`)だけで、`bun run test` と CI では必ず走る。skip した件数は `bun test` の最後の `n skip` に出る。
 - バイナリを調べて自動で skip することはしない。計測ビルドが行を出さなくなったときに、テストが黙って消えるため。代わりに `tests/bidi/trace_build.test.ts` が、`KASUMI_NO_TRACE` の有無とバイナリの実際(行を出すか)が合っていることをどのビルドでも確かめる。
 - 手元で release ビルドをテストするとき:

@@ -24,7 +24,7 @@ test(`the binary ${TRACES ? "writes" : "does not write"} the style trace`, async
     // Standard error is read in order: what was written for the styles and
     // the layout has arrived once this line has.
     await app.waitForStderr(/end of the probe$/);
-    const traced = app.stderrLines().filter(line => line.startsWith("style "));
+    const traced = app.stderrLines().filter(line => /^(style|layout) /.test(line));
     if (TRACES) {
       // A release build fails here: run its tests with KASUMI_NO_TRACE=1.
       expect(traced).toContainEqual(expect.stringMatching(/^style compute /));

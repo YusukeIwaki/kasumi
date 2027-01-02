@@ -4,14 +4,14 @@
 
 import { expect, test } from "bun:test";
 import { waitFor } from "../support/actions";
-import { launchWithSession } from "../support/kasumi";
 import { serveFixture } from "../support/server";
+import { launchTraced, traceTest } from "../support/trace";
 
 // Loads the page with `count` entries, scrolls it and changes it, and says
 // what the observers were told and what each check of them took.
 async function observe(count: number, fixed: boolean) {
   const server = await serveFixture("js-observe-many");
-  const app = await launchWithSession({}, { KASUMI_STYLE_TRACE: "on" });
+  const app = await launchTraced();
   const { bidi } = app;
   try {
     const { context } = await bidi.send("browsingContext.create", { type: "tab" });
@@ -71,7 +71,7 @@ async function observe(count: number, fixed: boolean) {
 
 const COUNTS = [100, 200, 400];
 
-test("a check of the observers takes work in proportion to the number of targets", async () => {
+traceTest("a check of the observers takes work in proportion to the number of targets", async () => {
   for (const fixed of [true, false]) {
     const runs = await Promise.all(COUNTS.map((count) => observe(count, fixed)));
     for (const [index, run] of runs.entries()) {

@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
-import { launchWithSession } from "../support/kasumi";
 import { serveFixture } from "../support/server";
+import { launchTraced, TRACES, traceTest } from "../support/trace";
 
 // What the engine parsed while the page changed its sheets `rounds` times each way.
 async function changeSheets(rounds: number) {
   const server = await serveFixture("css-sheet-changes");
-  const app = await launchWithSession({}, { KASUMI_STYLE_TRACE: "on" });
+  const app = await launchTraced();
   const { bidi } = app;
   try {
     const { context } = await bidi.send("browsingContext.create", { type: "tab" });
@@ -36,7 +36,7 @@ async function changeSheets(rounds: number) {
   }
 }
 
-test("a sheet is parsed again only when its text changes, and a rule added at its end is parsed alone", async () => {
+traceTest("a sheet is parsed again only when its text changes, and a rule added at its end is parsed alone", async () => {
   const [few, many] = await Promise.all([changeSheets(20), changeSheets(80)]);
   const fixed = (await (await fetch((await serveOnce()).origin + "/fixed.css")).text()).length;
   for (const [rounds, run] of [[20, few], [80, many]] as const) {
@@ -86,7 +86,7 @@ test("the order of sheets, layers and imports stays while sheets change", async 
 
 test("a sheet that arrives late takes its place, and a sheet at the same address is read again in the next document", async () => {
   const server = await serveFixture("css-sheet-changes");
-  const app = await launchWithSession({}, { KASUMI_STYLE_TRACE: "on" });
+  const app = await launchTraced();
   const { bidi } = app;
   try {
     const { context } = await bidi.send("browsingContext.create", { type: "tab" });
@@ -120,7 +120,7 @@ test("a sheet that arrives late takes its place, and a sheet at the same address
       ["3px 1px block", "100px 7px block", "0px"],
     ]);
     // The late sheet is one more to parse: the others are not parsed for it.
-    expect(app.stderrLines().filter(line => line.startsWith("style parse "))).toHaveLength(4);
+    if (TRACES) expect(app.stderrLines().filter(line => line.startsWith("style parse "))).toHaveLength(4);
 
     for (const padding of ["1px", "2px"]) {
       await bidi.send("browsingContext.navigate", { context, url: server.origin + "/changing", wait: "complete" });
