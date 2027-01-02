@@ -1,0 +1,17 @@
+RootWebArea "Clips" focused
+  heading "Clips" level=1
+    StaticText "Clips"
+  paragraph
+    StaticText "3 clips, paused, length unknown"
+  list
+    listitem level=1
+      ListMarker "• "
+      StaticText "Harbor at dawn"
+    listitem level=1
+      ListMarker "• "
+      StaticText "Night train"
+    listitem level=1
+      ListMarker "• "
+      StaticText "Tide pools"
+  button "Play"
+    StaticText "Play"

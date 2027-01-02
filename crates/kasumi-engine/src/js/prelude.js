@@ -1800,6 +1800,10 @@
         return "HTMLIFrameElement";
       case "canvas":
         return "HTMLCanvasElement";
+      case "video":
+        return "HTMLVideoElement";
+      case "audio":
+        return "HTMLAudioElement";
       case "link":
         return "HTMLLinkElement";
       case "script":
@@ -1874,10 +1878,10 @@
   // with an interface of their own that is not made here: they are plain
   // HTMLElement objects too.
   const PLAIN_ELEMENTS = new Set(
-    ("abbr acronym address area article aside audio b base basefont bdi bdo big blockquote body br caption center cite code col colgroup data datalist dd del " +
+    ("abbr acronym address area article aside b base basefont bdi bdo big blockquote body br caption center cite code col colgroup data datalist dd del " +
       "details dfn dir div dl dt em embed fieldset figcaption figure font footer frame frameset h1 h2 h3 h4 h5 h6 head header hgroup hr html i ins kbd " +
       "legend li listing main map mark marquee menu meter nav nobr noembed noframes noscript object ol optgroup output p param picture plaintext pre progress " +
-      "q rb rp rt rtc ruby s samp search section selectedcontent slot small source span strike strong sub summary sup template time track tt u ul var video " +
+      "q rb rp rt rtc ruby s samp search section selectedcontent slot small source span strike strong sub summary sup template time track tt u ul var " +
       "wbr xmp").split(" "),
   );
 
@@ -2917,7 +2921,7 @@
   const becomeWorker = (name) => {
     inWorker = true;
     // The interfaces and objects of documents and windows.
-    const ofWindows = /^(HTML\w*|SVG\w*|Node|NodeList|NodeFilter|NodeIterator|TreeWalker|Element|Document|DocumentFragment|DocumentType|DOMImplementation|XMLDocument|Text|Comment|CDATASection|ProcessingInstruction|CharacterData|Attr|NamedNodeMap|DOMTokenList|DOMStringMap|Window|History|Location|Storage|Range|StaticRange|Selection|Image|Option|Audio|MutationObserver|MutationRecord|ResizeObserver\w*|IntersectionObserver\w*|CanvasRenderingContext2D|CanvasGradient|CanvasPattern|Path2D|TextMetrics|UIEvent|MouseEvent|PointerEvent|KeyboardEvent|FocusEvent|InputEvent|WheelEvent|CompositionEvent|SubmitEvent|PopStateEvent|HashChangeEvent|PageTransitionEvent|StorageEvent|ClipboardEvent|DragEvent|TouchEvent|CSS\w*|StyleSheet|MediaQueryList\w*|Screen|ShadowRoot|CustomElementRegistry|DataTransfer\w*|window|document|parent|top|frames|frameElement|opener|history|localStorage|sessionStorage|screen|customElements|visualViewport|alert|confirm|prompt|print|open|focus|blur|getComputedStyle|getSelection|matchMedia|scroll|scrollTo|scrollBy|scrollX|scrollY|pageXOffset|pageYOffset|innerWidth|innerHeight|outerWidth|outerHeight|devicePixelRatio|requestAnimationFrame|cancelAnimationFrame|requestIdleCallback|cancelIdleCallback|event|length|closed|status|on(?!message|messageerror|error|unhandledrejection|rejectionhandled|online|offline|languagechange)\w+)$/;
+    const ofWindows = /^(HTML\w*|SVG\w*|Node|NodeList|NodeFilter|NodeIterator|TreeWalker|Element|Document|DocumentFragment|DocumentType|DOMImplementation|XMLDocument|Text|Comment|CDATASection|ProcessingInstruction|CharacterData|Attr|NamedNodeMap|DOMTokenList|DOMStringMap|Window|History|Location|Storage|Range|StaticRange|Selection|Image|Option|Audio|TimeRanges|TextTrack\w*|MutationObserver|MutationRecord|ResizeObserver\w*|IntersectionObserver\w*|CanvasRenderingContext2D|CanvasGradient|CanvasPattern|Path2D|TextMetrics|UIEvent|MouseEvent|PointerEvent|KeyboardEvent|FocusEvent|InputEvent|WheelEvent|CompositionEvent|SubmitEvent|PopStateEvent|HashChangeEvent|PageTransitionEvent|StorageEvent|ClipboardEvent|DragEvent|TouchEvent|CSS\w*|StyleSheet|MediaQueryList\w*|Screen|ShadowRoot|CustomElementRegistry|DataTransfer\w*|window|document|parent|top|frames|frameElement|opener|history|localStorage|sessionStorage|screen|customElements|visualViewport|alert|confirm|prompt|print|open|focus|blur|getComputedStyle|getSelection|matchMedia|scroll|scrollTo|scrollBy|scrollX|scrollY|pageXOffset|pageYOffset|innerWidth|innerHeight|outerWidth|outerHeight|devicePixelRatio|requestAnimationFrame|cancelAnimationFrame|requestIdleCallback|cancelIdleCallback|event|length|closed|status|on(?!message|messageerror|error|unhandledrejection|rejectionhandled|online|offline|languagechange)\w+)$/;
     for (const key of Object.getOwnPropertyNames(globalThis)) if (ofWindows.test(key)) delete globalThis[key];
     class WorkerGlobalScope extends EventTarget {
       constructor() {
@@ -3250,6 +3254,188 @@
       detach() {} // DOM §6.1: retained for compatibility, does nothing.
     }
     return { NodeFilter, TreeWalker, NodeIterator };
+  };
+
+  // ---- Media elements (HTML §4.8.8 to §4.8.11) ----
+  //
+  // Stubs: no media is fetched and nothing plays (docs/features.md, #242).
+  // They are here so that a page that calls play() goes on with the rest of
+  // its script. An element answers as one in Chromium that has loaded
+  // nothing yet, with these exceptions:
+  // - play() resolves. Chromium leaves the promise pending without a source
+  //   and rejects it when the source cannot be loaded; a script that awaits
+  //   it would stop there, or report an unhandled rejection.
+  // - `paused` stays true and no event is fired (Chromium clears it in play()
+  //   and fires play, waiting, pause, emptied, volumechange, ratechange even
+  //   without a source): nothing here tells a page that something plays.
+  // - canPlayType() is always "": nothing can be played.
+  // - `networkState` stays NETWORK_EMPTY and `error` null with a `src`.
+  // - `muted` follows the attribute until a script sets it (Chromium reads
+  //   the attribute only when the element is made).
+  // - `textTracks` holds what addTextTrack() made, not the `track` children.
+  //
+  // Made when the first video or audio gets its wrapper, or when a script
+  // names one of the interfaces.
+  let media;
+  const makeMedia = () => {
+    const STATE = Symbol("media");
+    const stateOf = (element) => (element[STATE] ??= { currentTime: 0, volume: 1, muted: null, playbackRate: 1, defaultPlaybackRate: 1, preservesPitch: true, srcObject: null });
+    const finite = (name, value) => {
+      const number = Number(value);
+      if (!Number.isFinite(number)) throw new TypeError(`Failed to set the '${name}' property on 'HTMLMediaElement': The provided double value is non-finite.`);
+      return number;
+    };
+    const tagged = (type) => {
+      Object.defineProperty(type.prototype, Symbol.toStringTag, { configurable: true, value: type.name });
+      return type;
+    };
+    // HTML §4.8.11.14: the ranges of a resource that has none.
+    const TimeRanges = tagged(class TimeRanges {
+      constructor(key) {
+        if (key !== KEY) throw new TypeError("Illegal constructor");
+      }
+      get length() { return 0; }
+      start(index) { throw new DOMException(`Failed to execute 'start' on 'TimeRanges': The index provided (${index >>> 0}) is greater than or equal to the maximum bound (0).`, "IndexSizeError"); }
+      end(index) { throw new DOMException(`Failed to execute 'end' on 'TimeRanges': The index provided (${index >>> 0}) is greater than or equal to the maximum bound (0).`, "IndexSizeError"); }
+    });
+    // HTML §4.8.11.11: text tracks. Cues are kept, and never become active.
+    const TextTrackCueList = tagged(class TextTrackCueList {
+      constructor(key, cues) {
+        if (key !== KEY) throw new TypeError("Illegal constructor");
+        this[NODES] = cues;
+      }
+      get length() { return this[NODES]().length; }
+      getCueById(id) { return this[NODES]().find((cue) => cue.id === String(id)) ?? null; }
+      [Symbol.iterator]() { return this[NODES]()[Symbol.iterator](); }
+    });
+    const TextTrack = tagged(class TextTrack extends EventTarget {
+      #cues = [];
+      #list = new TextTrackCueList(KEY, () => this.#cues);
+      #active = new TextTrackCueList(KEY, () => []);
+      #mode = "hidden";
+      constructor(key, kind, label, language) {
+        if (key !== KEY) throw new TypeError("Illegal constructor");
+        super();
+        Object.defineProperties(this, {
+          kind: { enumerable: true, value: kind },
+          label: { enumerable: true, value: label },
+          language: { enumerable: true, value: language },
+          id: { enumerable: true, value: "" },
+        });
+        this.oncuechange = null;
+      }
+      get mode() { return this.#mode; }
+      set mode(value) { if (["disabled", "hidden", "showing"].includes(value)) this.#mode = value; }
+      get cues() { return this.#mode === "disabled" ? null : this.#list; }
+      get activeCues() { return this.#mode === "disabled" ? null : this.#active; }
+      addCue(cue) { this.#cues = [...this.#cues.filter((other) => other !== cue), cue]; }
+      removeCue(cue) {
+        if (!this.#cues.includes(cue)) throw new DOMException("Failed to execute 'removeCue' on 'TextTrack': The specified cue is not listed in the TextTrack's list of cues.", "NotFoundError");
+        this.#cues = this.#cues.filter((other) => other !== cue);
+      }
+    });
+    const TextTrackList = tagged(class TextTrackList extends EventTarget {
+      #tracks = [];
+      constructor(key) {
+        if (key !== KEY) throw new TypeError("Illegal constructor");
+        super();
+        this.onchange = this.onaddtrack = this.onremovetrack = null;
+      }
+      get length() { return this.#tracks.length; }
+      getTrackById(id) { return this.#tracks.find((track) => track.id === String(id)) ?? null; }
+      [Symbol.iterator]() { return this.#tracks[Symbol.iterator](); }
+      [NODES](track) {
+        this[this.#tracks.length] = track;
+        this.#tracks.push(track);
+      }
+    });
+
+    class HTMLMediaElement extends HTMLElement {
+      // What a script has set is kept and read back, and changes nothing else.
+      get currentTime() { return stateOf(this).currentTime; }
+      set currentTime(value) { stateOf(this).currentTime = finite("currentTime", value); }
+      get volume() { return stateOf(this).volume; }
+      set volume(value) {
+        const volume = finite("volume", value);
+        if (volume < 0 || volume > 1) throw new DOMException(`Failed to set the 'volume' property on 'HTMLMediaElement': The volume provided (${volume}) is outside the range [0, 1].`, "IndexSizeError");
+        stateOf(this).volume = volume;
+      }
+      get muted() { return stateOf(this).muted ?? this.hasAttribute("muted"); }
+      set muted(value) { stateOf(this).muted = Boolean(value); }
+      get playbackRate() { return stateOf(this).playbackRate; }
+      set playbackRate(value) { stateOf(this).playbackRate = finite("playbackRate", value); }
+      get defaultPlaybackRate() { return stateOf(this).defaultPlaybackRate; }
+      set defaultPlaybackRate(value) { stateOf(this).defaultPlaybackRate = finite("defaultPlaybackRate", value); }
+      get preservesPitch() { return stateOf(this).preservesPitch; }
+      set preservesPitch(value) { stateOf(this).preservesPitch = Boolean(value); }
+      get srcObject() { return stateOf(this).srcObject; }
+      set srcObject(value) { stateOf(this).srcObject = value ?? null; }
+      // HTML §4.8.11.5: missing or unknown is Chromium's default, "metadata".
+      get preload() {
+        const value = this.getAttribute("preload")?.toLowerCase();
+        return value === "" ? "auto" : ["none", "metadata", "auto"].includes(value) ? value : "metadata";
+      }
+      set preload(value) { this.setAttribute("preload", String(value)); }
+      get crossOrigin() {
+        const value = this.getAttribute("crossorigin");
+        return value === null ? null : value.toLowerCase() === "use-credentials" ? "use-credentials" : "anonymous";
+      }
+      set crossOrigin(value) { value === null ? this.removeAttribute("crossorigin") : this.setAttribute("crossorigin", String(value)); }
+      get controlsList() { return kept(this, "controlsList", () => new (interfaceOf("DOMTokenList"))(KEY, this, "controlslist")); }
+      set controlsList(value) { this.controlsList.value = value; }
+      get currentSrc() { return ""; }
+      get error() { return null; }
+      get networkState() { return 0; }
+      get readyState() { return 0; }
+      get seeking() { return false; }
+      get duration() { return NaN; }
+      get paused() { return true; }
+      get ended() { return false; }
+      get buffered() { return new TimeRanges(KEY); }
+      get played() { return new TimeRanges(KEY); }
+      get seekable() { return new TimeRanges(KEY); }
+      get textTracks() { return kept(this, "textTracks", () => new TextTrackList(KEY)); }
+      addTextTrack(kind, label = "", language = "") {
+        if (!["subtitles", "captions", "descriptions", "chapters", "metadata"].includes(kind)) {
+          throw new TypeError(`Failed to execute 'addTextTrack' on 'HTMLMediaElement': The provided value '${kind}' is not a valid enum value of type TextTrackKind.`);
+        }
+        const track = new TextTrack(KEY, kind, String(label), String(language));
+        this.textTracks[NODES](track);
+        return track;
+      }
+      // Nothing is fetched and nothing plays: see the top of this section.
+      play() { return Promise.resolve(); }
+      pause() {}
+      load() {}
+      canPlayType() { return ""; }
+    }
+    reflect(HTMLMediaElement, [
+      ["src", "url"], ["autoplay", "boolean"], ["loop", "boolean"], ["controls", "boolean"],
+      ["defaultMuted", "boolean", "muted"], ["disableRemotePlayback", "boolean"],
+    ]);
+    const constants = {};
+    ["NETWORK_EMPTY", "NETWORK_IDLE", "NETWORK_LOADING", "NETWORK_NO_SOURCE"].forEach((name, value) => (constants[name] = { enumerable: true, value }));
+    ["HAVE_NOTHING", "HAVE_METADATA", "HAVE_CURRENT_DATA", "HAVE_FUTURE_DATA", "HAVE_ENOUGH_DATA"].forEach((name, value) => (constants[name] = { enumerable: true, value }));
+    Object.defineProperties(HTMLMediaElement, constants);
+    Object.defineProperties(HTMLMediaElement.prototype, constants);
+
+    class HTMLVideoElement extends HTMLMediaElement {
+      get videoWidth() { return 0; }
+      get videoHeight() { return 0; }
+    }
+    reflect(HTMLVideoElement, [["width", "number"], ["height", "number"], ["poster", "url"], ["playsInline", "boolean"]]);
+    class HTMLAudioElement extends HTMLMediaElement {}
+    // HTML §4.8.10: `new Audio(src)` makes an `audio` element that preloads.
+    const Audio = function (src) {
+      if (!new.target) throw new TypeError("Failed to construct 'Audio': Please use the 'new' operator, this DOM object constructor cannot be called as a function.");
+      const audio = document.createElement("audio");
+      audio.setAttribute("preload", "auto");
+      if (src !== undefined) audio.setAttribute("src", String(src));
+      return audio;
+    };
+    Object.defineProperty(Audio, "length", { value: 0 });
+    Audio.prototype = HTMLAudioElement.prototype;
+    return { HTMLMediaElement, HTMLVideoElement, HTMLAudioElement, Audio, TimeRanges, TextTrack, TextTrackList, TextTrackCueList };
   };
 
   const makeInterface = (name) => {
@@ -3679,6 +3865,15 @@
         };
       case "HTMLDialogElement":
         return dialogs().HTMLDialogElement;
+      case "HTMLMediaElement":
+      case "HTMLVideoElement":
+      case "HTMLAudioElement":
+      case "Audio":
+      case "TimeRanges":
+      case "TextTrack":
+      case "TextTrackList":
+      case "TextTrackCueList":
+        return (media ??= makeMedia())[name];
       default:
         return htmlElement(name);
     }
@@ -3797,6 +3992,14 @@
     "SVGElement",
     "MathMLElement",
     "HTMLDialogElement",
+    "HTMLMediaElement",
+    "HTMLVideoElement",
+    "HTMLAudioElement",
+    "Audio",
+    "TimeRanges",
+    "TextTrack",
+    "TextTrackList",
+    "TextTrackCueList",
     "SubmitEvent",
     "ToggleEvent",
     "ValidityState",
