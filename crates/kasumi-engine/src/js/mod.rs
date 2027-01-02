@@ -161,7 +161,7 @@ pub(crate) struct Window {
     /// Built lazily for innerText and reused while computed styles are current.
     pub rendered_text: Option<Box<TextCache>>,
     /// The layout made last, and what it was made from.
-    pub laid_out: RefCell<Option<(StylesKey, Rc<Vec<layout::Rect>>)>>,
+    pub laid_out: RefCell<Option<(StylesKey, Rc<layout::DisplayList>)>>,
     /// The refs the snapshots of the document have given to its elements.
     pub refs: RefCell<crate::snapshot::Refs>,
 }
@@ -309,7 +309,7 @@ impl Window {
     /// The styles and the layout of the document as it is now. The style
     /// sheets are only parsed when what was computed last is out of date:
     /// scripts ask for boxes one element at a time.
-    pub fn laid_out_now(&self) -> (Rc<Styles>, Rc<Vec<layout::Rect>>) {
+    pub fn laid_out_now(&self) -> (Rc<Styles>, Rc<layout::DisplayList>) {
         let key = self.styles_key();
         let fresh = |known: &StylesKey| *known == key;
         let styles = self.computed.borrow().as_ref().filter(|(k, _)| fresh(k)).map(|c| c.1.clone());
@@ -341,11 +341,10 @@ impl Window {
     /// without a box is not.
     pub fn in_view(&mut self, element: NodeId) -> bool {
         let (_, rects) = self.laid_out_now();
-        let Some((x, y, width, height)) = layout::first_area(&rects, &self.document, element)
-        else {
+        let Some((x, y, width, height)) = rects.first_area(&self.document, element) else {
             return false;
         };
-        let (left, top) = match layout::is_fixed(&rects, &self.document, element) {
+        let (left, top) = match rects.is_fixed(&self.document, element) {
             true => (0.0, 0.0),
             false => self.scroll,
         };
@@ -365,12 +364,11 @@ impl Window {
         inline: Alignment,
     ) -> bool {
         let (_, rects) = self.laid_out_now();
-        let Some((x, y, width, height)) = layout::first_area(&rects, &self.document, element)
-        else {
+        let Some((x, y, width, height)) = rects.first_area(&self.document, element) else {
             return false;
         };
         // A fixed box is where it is, wherever the document is scrolled to.
-        if !layout::is_fixed(&rects, &self.document, element) {
+        if !rects.is_fixed(&self.document, element) {
             let viewport = (crate::VIEWPORT.0 as f32, crate::VIEWPORT.1 as f32);
             let to_x = inline.position(x, width, self.scroll.0, viewport.0);
             let to_y = block.position(y, height, self.scroll.1, viewport.1);
@@ -429,7 +427,7 @@ impl Window {
     }
 
     /// The layout of the document for the viewport: its rectangles.
-    pub fn layout(&self, author: &AuthorStyles) -> Rc<Vec<layout::Rect>> {
+    pub fn layout(&self, author: &AuthorStyles) -> Rc<layout::DisplayList> {
         let styles = self.styles(author);
         let key = self.computed.borrow().as_ref().map(|(key, _)| *key);
         let mut laid_out = self.laid_out.borrow_mut();
@@ -437,8 +435,8 @@ impl Window {
             (Some((known, rects)), Some(key)) if *known == key => rects.clone(),
             _ => {
                 let (width, height) = crate::VIEWPORT;
-                let rects =
-                    Rc::new(layout::layout(&self.document, &styles, width as f32, height as f32).0);
+                let rects = layout::layout(&self.document, &styles, width as f32, height as f32).0;
+                let rects = Rc::new(layout::DisplayList::new(rects));
                 *laid_out = key.map(|key| (key, rects.clone()));
                 rects
             }
@@ -1149,9 +1147,9 @@ pub(crate) fn call(window: &mut Window, arguments: &[JsValue]) -> HostResult {
             let id = node(0)?;
             let (styles, rects) = window.laid_out_now();
             // The boxes of the element, one for each line of an inline element.
-            let boxes = layout::boxes(&rects, &window.document, &styles, id);
+            let boxes = rects.boxes(&window.document, &styles, id);
             // In the viewport: the document may be scrolled under it.
-            let (left, top) = match layout::is_fixed(&rects, &window.document, id) {
+            let (left, top) = match rects.is_fixed(&window.document, id) {
                 true => (0.0, 0.0),
                 false => window.scroll,
             };
@@ -1198,10 +1196,7 @@ pub(crate) fn call(window: &mut Window, arguments: &[JsValue]) -> HostResult {
         "computed" => {
             let id = node(0)?;
             let (styles, rects) = window.laid_out_now();
-            let size = rects
-                .iter()
-                .find(|rect| rect.area == Some(id))
-                .map(|rect| (rect.width, rect.height));
+            let size = rects.area(&window.document, id).map(|rect| (rect.width, rect.height));
             let property = string(1)?;
             let value = styles.get(id).and_then(|style| style::resolved(style, property, size));
             JsValue::String(value.unwrap_or_default())

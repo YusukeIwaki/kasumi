@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Many observed targets</title>
+<style>
+body { margin: 0; font: 16px/20px sans-serif; }
+h1 { margin: 40px 10px 10px; font-size: 24px; line-height: 30px; }
+#bar { position: fixed; top: 0; left: 0; width: 100%; height: 30px; background: #246; }
+#bar a { color: #fff; }
+ul { margin: 0; padding: 0; list-style: none; }
+.card { height: 58px; margin: 10px; border: 1px solid #888; }
+.card p { margin: 8px; }
+</style>
+</head>
+<body>
+<h1>Many observed targets</h1>
+<ul id="list"></ul>
+<script>
+// How many entries there are, and whether a fixed bar is over them:
+// /?count=400&fixed=0.
+const query = new URLSearchParams(location.search);
+const count = Number(query.get("count") ?? 100);
+if (query.get("fixed") !== "0") {
+  const bar = document.body.insertBefore(document.createElement("div"), document.body.firstChild);
+  bar.id = "bar";
+  bar.innerHTML = '<a id="top" href="#list">Back to the list</a>';
+}
+const list = document.getElementById("list");
+for (let i = 0; i < count; i++) {
+  const card = list.appendChild(document.createElement("li"));
+  card.className = "card";
+  card.id = `card-${i}`;
+  card.innerHTML = `<p>Entry ${i}: <a id="link-${i}" href="#card-${i}">Read <b>entry ${i}</b></a> when there is time</p>`;
+}
+// What the observers have been told: the targets that intersect the
+// viewport now, how often a callback ran, and how many sizes were reported.
+const seen = new Set();
+const told = { intersections: 0, entries: 0, sizes: 0 };
+// A library that loads what a link points to when the link comes into view
+// observes every link; one that shows cards as they appear observes the boxes.
+const links = new IntersectionObserver((entries) => {
+  told.intersections++;
+  told.entries += entries.length;
+  for (const entry of entries) entry.isIntersecting ? seen.add(entry.target.id) : seen.delete(entry.target.id);
+});
+const cards = new IntersectionObserver((entries) => {
+  told.intersections++;
+  told.entries += entries.length;
+  for (const entry of entries) entry.isIntersecting ? seen.add(entry.target.id) : seen.delete(entry.target.id);
+}, { threshold: 1 });
+const sizes = new ResizeObserver((entries) => (told.sizes += entries.length));
+for (const link of document.querySelectorAll("a")) links.observe(link);
+for (const card of document.querySelectorAll(".card")) {
+  cards.observe(card);
+  sizes.observe(card);
+}
+globalThis.state = () => JSON.stringify({ ...told, seen: [...seen].sort() });
+</script>
+</body>
+</html>

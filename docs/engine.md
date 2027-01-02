@@ -359,7 +359,8 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 ### レイアウトを聞く API
 
 - レイアウトの結果は、`getBoundingClientRect`、`offset*`、`client*`、`getComputedStyle` から見える。呼ばれたときにレイアウトし、結果は Document が変わるまで Window が保持する(`Window::laid_out`)。計算済みのスタイルとレイアウトが今の Document のものなら、スタイルシートを読み直さずにそれを使う。
-- インライン要素の矩形は、その要素(と子孫)の単語や箱の矩形を行ごとにまとめたもの(`layout::boxes`)で、`getClientRects` は行ごとに 1 つ、`getBoundingClientRect` はその全体を返す。高さは文字の高さではなく行の高さ。
+- スクリプトとオブザーバーは箱を要素 1 つずつ聞くので、1 回の答えが全矩形の走査にならないようにする。レイアウトの結果(`layout::DisplayList`)は、矩形の列と一緒に「ノード → そのノードの場所を表す矩形」の索引を持つ。索引は、箱を最初に聞かれたときに 1 度だけ作り、レイアウトの結果と一緒に捨てる(箱を聞かれない文書では作らない)。中身は、ノードごとの「自分か子孫の最初の矩形」と「そのうち空でない最初の矩形」(矩形を順に見て、まだ無い祖先にだけ伝える)、それにノードごとにまとめた矩形の番号。固定配置かどうか(`is_fixed`)、最初の箱(`first_area`)、ブロックの箱は索引を引くだけ。インライン要素の行ごとの箱(`boxes`)は、その要素の子孫をたどって矩形の番号を集め、列の順に並べ直してからまとめる(仕事はその要素の中身に比例する)。矩形の並び(描画順)は変えない。計測は [プロファイリングノート](profiling_notes.md#rect-index)
+- インライン要素の矩形は、その要素(と子孫)の単語や箱の矩形を行ごとにまとめたもの(`DisplayList::boxes`)で、`getClientRects` は行ごとに 1 つ、`getBoundingClientRect` はその全体を返す。高さは文字の高さではなく行の高さ。
 - `getComputedStyle` が返すのは、エンジンが算出しているプロパティだけ(それ以外は空文字列)で、`length` と添字で列挙できるのもそのプロパティ(プレリュードの `COMPUTED_PROPERTIES`。`style.rs` の `resolved` に足したらここにも足す)。
 - `getBoundingClientRect` と `getClientRects` はビューポートからの位置、`offsetTop` などは Document の中の位置。
 - `IntersectionObserver`(#91 の決定): 交差は、ビューポート(または `root` の要素の箱)と対象の箱が実際に重なっているかで決める。Chromium は描画の機会ごとに調べるが、kasumi にはそれが無いので、イベントループ(`check_observers`)で、**監視している対象がある Window が、前回調べたときから変わっていたか、スクロールされていたときだけ**レイアウトして調べる。監視が無い Window は、このためにレイアウトしない。`observe()` は Document が変わっていなくても 1 回調べさせる(最初の通知は必ず来る)。Chromium に合わせた点: 比率がいちばん小さいしきい値に届かなければ `isIntersecting` は false、`rootBounds` の辺は整数に丸める。複数のオブザーバーが呼ばれる順は Chromium でも一定しないので、監視を始めた順にしてある。
