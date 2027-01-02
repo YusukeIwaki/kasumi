@@ -1,0 +1,21 @@
+- generic [active] [ref=e1]:
+  - heading "Style sheets that change one at a time" [level=1] [ref=e2]
+  - paragraph [ref=e3]: Plain
+  - paragraph [ref=e4]: Second
+  - paragraph [ref=e5]: Layered
+  - paragraph [ref=e6]: Imported
+  - paragraph [ref=e7]: Fixed
+  - paragraph [ref=e8]: Added
+  - paragraph [ref=e9]: Grown
+  - paragraph [ref=e10]: Toggle
+  - list [ref=e11]:
+    - listitem [ref=e12]: "at first: [\"2px 0px block\",\"2px 0px block\",\"3px 1px block\",\"5px 4px block\",\"100px 7px block\",\"0px 0px block\",\"0px 0px block\",\"0px 0px block\"]"
+    - listitem [ref=e13]: "style added: [\"2px 0px block\",\"2px 0px block\",\"3px 6px block\",\"5px 4px block\",\"100px 7px block\",\"11px 0px block\",\"0px 0px block\",\"0px 0px block\"]"
+    - listitem [ref=e14]: "rules added: [true,\"1px 0px block\",true,\"2px 0px block\"]"
+    - listitem [ref=e15]: "rule added and deleted: [\"0px 0px none\",\"0px 0px block\",true,2]"
+    - listitem [ref=e16]: "style rewritten: [1,\"1px 0px block\",\"22px 0px block\",\"3px 6px block\",\"5px 4px block\",\"100px 7px block\",\"11px 0px block\",\"20px 0px block\",\"0px 0px block\"]"
+    - listitem [ref=e17]: "style removed: [\"1px 0px block\",\"22px 0px block\",\"3px 1px block\",\"5px 4px block\",\"100px 7px block\",\"0px 0px block\",\"20px 0px block\",\"0px 0px block\"]"
+    - listitem [ref=e18]: "disabled: [\"0px 0px block\",\"22px 0px block\",\"9px 1px block\",\"5px 4px block\",\"100px 7px block\",\"0px 0px block\",\"0px 0px block\",\"0px 0px block\"]"
+    - listitem [ref=e19]: "enabled: [\"1px 0px block\",\"22px 0px block\",\"3px 1px block\",\"5px 4px block\",\"100px 7px block\",\"0px 0px block\",\"20px 0px block\",\"0px 0px block\"]"
+    - listitem [ref=e20]: "media print: [\"1px 0px block\",\"0px 0px block\",\"3px 1px block\",\"5px 4px block\",\"100px 7px block\",\"0px 0px block\",\"20px 0px block\",\"0px 0px block\"]"
+    - listitem [ref=e21]: "media screen: [\"1px 0px block\",\"22px 0px block\",\"3px 1px block\",\"5px 4px block\",\"100px 7px block\",\"0px 0px block\",\"20px 0px block\",\"0px 0px block\"]"

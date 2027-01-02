@@ -799,6 +799,7 @@ impl Runtime {
                         window.awaited_sheets.drain(..).partition(|(_, awaited)| *awaited == href);
                     window.awaited_sheets = waiting;
                     window.stylesheets.insert(href.clone(), sheet);
+                    window.parsed.borrow_mut().remove(&js::SheetSource::External(href.clone()));
                     arrived
                         .into_iter()
                         .map(|(link, _)| link)

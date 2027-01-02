@@ -19,22 +19,45 @@ pub(crate) struct Declaration {
 pub(crate) struct Rule {
     pub selectors: Vec<Selector>,
     pub declarations: Vec<Declaration>,
-    /// The cascade layer the rule is in: an index into [`Layers`].
+    /// The cascade layer the rule is in: an index into the [`Layers`] of
+    /// its style sheet.
     pub layer: Option<usize>,
     /// The `@container` rules around the rule: it applies to an element
     /// when each of them holds for the element's container.
     pub container: Vec<ContainerQuery>,
 }
 
+/// A style sheet as parsed. It says nothing of the document it is used in:
+/// a document keeps it for as long as the text of the sheet stays, and puts
+/// its rules and its layers in among those of its other sheets.
 #[derive(Default)]
 pub(crate) struct Stylesheet {
     /// URLs of `@import` rules, in order. Their rules come before `rules`.
     pub imports: Vec<String>,
     pub rules: Vec<Rule>,
+    /// The cascade layers the sheet names, in the order it names them.
+    pub layers: Layers,
+    /// The text ended in the middle of a rule, a block or a comment: text
+    /// that follows it would not be parsed as rules of its own.
+    open: bool,
 }
 
-/// The cascade layers of a document (CSS Cascade 5 §6.4), in the order they
-/// were first named. Style sheets of one document share them.
+impl Stylesheet {
+    /// Parses text that has been added at the end of the text of the sheet,
+    /// if that comes to the same as parsing all of the text again.
+    pub fn append(&mut self, source: &str) -> bool {
+        if self.open {
+            return false;
+        }
+        let mut parser = Parser { sheet: std::mem::take(self), containers: Vec::new() };
+        parser.parse(source);
+        *self = parser.sheet;
+        true
+    }
+}
+
+/// The cascade layers of a style sheet or of a document (CSS Cascade 5
+/// §6.4), in the order they were first named.
 #[derive(Default)]
 pub(crate) struct Layers {
     /// The path of each layer: `a.b` is `["a", "b"]`. The parents of a layer
@@ -69,6 +92,28 @@ impl Layers {
         self.paths.iter().position(|known| *known == path)
     }
 
+    /// Names the layers of a style sheet after those named so far, as the
+    /// document comes to the sheet. Returns where each of them is here.
+    pub fn merge(&mut self, sheet: &Layers) -> Vec<usize> {
+        let anonymous = self.anonymous;
+        self.anonymous += sheet.anonymous;
+        let mut places = Vec::with_capacity(sheet.paths.len());
+        for path in &sheet.paths {
+            // The anonymous layers of a sheet are numbered from one.
+            let part = |part: &String| match part.strip_prefix('#').map(str::parse::<usize>) {
+                Some(Ok(number)) => format!("#{}", anonymous + number),
+                _ => part.clone(),
+            };
+            let path: Vec<String> = path.iter().map(part).collect();
+            let place = self.paths.iter().position(|known| *known == path);
+            places.push(place.unwrap_or(self.paths.len()));
+            if place.is_none() {
+                self.paths.push(path);
+            }
+        }
+        places
+    }
+
     /// The precedence of each layer for normal declarations: a higher rank
     /// wins. CSS Cascade 5 §6.4.3: layers are ordered by when they were first
     /// named, and the rules directly in a layer win over its sublayers.
@@ -96,10 +141,9 @@ impl Layers {
 
 pub(crate) use media::matches as media_matches;
 
-pub(crate) fn parse_stylesheet(source: &str, layers: &mut Layers) -> Stylesheet {
-    let source = strip_comments(source);
-    let mut parser = Parser { sheet: Stylesheet::default(), layers, containers: Vec::new() };
-    parser.rules(&source, None, None);
+pub(crate) fn parse_stylesheet(source: &str) -> Stylesheet {
+    let mut parser = Parser { sheet: Stylesheet::default(), containers: Vec::new() };
+    parser.parse(source);
     parser.sheet
 }
 
@@ -134,27 +178,36 @@ pub(crate) fn parse_declarations(source: &str) -> Vec<Declaration> {
         .collect()
 }
 
-/// CSS Syntax §4.3.2: comments are white space.
-fn strip_comments(source: &str) -> String {
+/// CSS Syntax §4.3.2: comments are white space. Also whether the last
+/// comment ends.
+fn strip_comments(source: &str) -> (String, bool) {
     let mut output = String::with_capacity(source.len());
     let mut rest = source;
+    let mut ended = true;
     while let Some(start) = rest.find("/*") {
         output.push_str(&rest[..start]);
         output.push(' ');
-        rest = rest[start + 2..].find("*/").map_or("", |end| &rest[start + 2 + end + 2..]);
+        let end = rest[start + 2..].find("*/");
+        ended = end.is_some();
+        rest = end.map_or("", |end| &rest[start + 2 + end + 2..]);
     }
     output.push_str(rest);
-    output
+    (output, ended)
 }
 
-struct Parser<'a> {
+struct Parser {
     sheet: Stylesheet,
-    layers: &'a mut Layers,
     /// The `@container` rules the parser is inside of.
     containers: Vec<ContainerQuery>,
 }
 
-impl Parser<'_> {
+impl Parser {
+    fn parse(&mut self, source: &str) {
+        let (source, ended) = strip_comments(source);
+        self.sheet.open |= !ended;
+        self.rules(&source, None, None);
+    }
+
     /// CSS Syntax §5.4.1 Consume a list of rules. Inside a style rule
     /// (CSS Nesting §2), `parent` is its selector list: declarations apply to
     /// what it selects, and nested selectors are relative to it.
@@ -168,6 +221,7 @@ impl Parser<'_> {
             let prelude_end =
                 scan(rest, |c, depth| depth == 0 && (c == '{' || (c == ';' && statement)));
             let Some(prelude_end) = prelude_end else {
+                self.sheet.open |= top_level;
                 declarations.push_str(rest);
                 break;
             };
@@ -185,7 +239,9 @@ impl Parser<'_> {
             }
             let body = &rest[prelude_end + 1..];
             // An unclosed block extends to the end of the style sheet.
-            let block_end = scan(body, |c, depth| depth == 0 && c == '}').unwrap_or(body.len());
+            let block_end = scan(body, |c, depth| depth == 0 && c == '}');
+            self.sheet.open |= block_end.is_none();
+            let block_end = block_end.unwrap_or(body.len());
             let block = &body[..block_end];
             rest = body.get(block_end + 1..).unwrap_or("").trim_start();
 
@@ -198,7 +254,7 @@ impl Parser<'_> {
                     "media" if media::matches(condition) => self.rules(block, layer, parent),
                     "supports" if supports::matches(condition) => self.rules(block, layer, parent),
                     "layer" if parent.is_none() => {
-                        if let Some(layer) = self.layers.declare(layer, condition.trim()) {
+                        if let Some(layer) = self.sheet.layers.declare(layer, condition.trim()) {
                             self.rules(block, Some(layer), None);
                         }
                     }
@@ -240,7 +296,7 @@ impl Parser<'_> {
         }
         if let Some(names) = keyword_rest(at_rule, "layer") {
             for name in names.split(',').filter(|name| !name.trim().is_empty()) {
-                self.layers.declare(layer, name.trim());
+                self.sheet.layers.declare(layer, name.trim());
             }
         }
     }
@@ -339,7 +395,7 @@ fn scan(text: &str, stop: impl Fn(char, usize) -> bool) -> Option<usize> {
 /// CSS Syntax §5.4.1. Keep the original rule boundaries for CSSOM indices,
 /// including groups whose nested rules the cascade flattens.
 pub(crate) fn rule_texts(source: &str) -> Vec<String> {
-    let source = strip_comments(source);
+    let (source, _) = strip_comments(source);
     let mut rest = source.trim();
     let mut rules = Vec::new();
     while let Some(end) =
