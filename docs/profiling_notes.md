@@ -9,6 +9,7 @@
 - [CSS の回帰計測](#css)
 - [接続から最初のスナップショットまでの計測](#first-snapshot)
 - [一覧をクリックして次の文書を読むまで](#click)
+- [macOS の JIT](#jit)
 
 <a id="複数タブ"></a>
 
@@ -345,3 +346,62 @@ KASUMI_BIN=/path/to/kasumi bun tools/pointer-moves.ts
 | 16・あり・同一 | 0.21 [0.19, 0.23] → 0.13 [0.10, 0.19] | 2 → 2 | 0 → 0 | 28 → 22 | 114 → 44 | 6 → 5 | 80 → 4 |
 | 16・あり・兄弟 | 1.02 [0.97, 1.10] → 0.52 [0.47, 0.66] | 2 → 1 | 91 → 53 | 56 → 49 | 763 → 349 | 51 → 30 | 631 → 107 |
 | 16・あり・別の部分木 | 5.05 [4.85, 5.32] → 3.23 [2.89, 3.64] | 2 → 4 | 781 → 195 | 1646 → 1627 | 2477 → 961 | 211 → 115 | 2883 → 307 |
+
+<a id="jit"></a>
+
+## macOS の JIT(#240)
+
+macOS 27.4、Apple シリコン、`3af88c6`、2027-01-02。システムの JavaScriptCore.framework は、`com.apple.security.cs.allow-jit` の entitlement を持たないプロセスでは JIT を使わず、インタープリタ(LLInt)だけで動く。`cargo build` が作ったバイナリの署名はリンカーが付けたアドホック署名(`flags=0x20002(adhoc,linker-signed)`)で、entitlement は無い。
+
+### 必要な entitlement
+
+release ビルドのコピーを `codesign -s - -f [--entitlements <plist>] [-o runtime] <binary>` で署名し直し、BiDi の `script.evaluate` で次のループを 7 回回した中央値。
+
+```js
+(() => { const t = performance.now(); let s = 0; for (let i = 0; i < 3e7; i++) s += i % 7; return performance.now() - t; })()
+```
+
+| 署名 | hardened runtime なし | `-o runtime` |
+| --- | ---: | ---: |
+| ビルドしたまま(リンカーの署名) | 889 ms | |
+| entitlement なしで署名し直す | 896 ms | 908 ms |
+| `allow-jit` | 17 ms | 17 ms |
+| `allow-unsigned-executable-memory` | 917 ms | 932 ms |
+| `allow-jit` + `allow-unsigned-executable-memory` + `disable-executable-page-protection` | 17 ms | 17 ms |
+
+- **要るのは `allow-jit` だけ。** hardened runtime の有無は関係しない。`allow-unsigned-executable-memory` だけでは効かず、足しても速くならない。
+- debug ビルドでも同じ(876 ms → 18 ms)。JavaScriptCore は OS のものなので、kasumi のビルド設定は関係しない。
+- 署名したバイナリでも `JSC_useJIT=false` で JIT を切れる(895 ms)。逆に、署名していないバイナリに `JSC_useJIT=true` を渡しても効かない。`JSC_useDFGJIT=false`(最適化する段だけを切る)ではループが 71 ms、メモリは下の「JIT あり」と変わらなかった。
+- 署名は Mach-O の中にあるので、`tar -czf` して `tar -xzf`、または `tar -xz` にパイプして展開しても保たれる(`codesign --verify --strict` が通り、ループは 17 ms のまま)。
+- `tools/sign-macos.sh` が `crates/kasumi/macos.entitlements` を付けて署名する。`bun tools/jit-check.ts [binary]` は、同じループを `JSC_useJIT=false` のあり・なしで回して比を出す(署名済み: 18 ms と 968 ms で 54 倍、未署名: 975 ms と 976 ms で 1.0 倍)。
+
+### 300 BrowsingContext のメモリと時間
+
+`bun tools/many-contexts.ts`(release ビルド、ローカルのサーバー)。3 回ずつ測り、RSS は ±1 MB、時間は ±0.1 ms で揃った。表は 1 回目。
+
+| | JIT なし: RSS | 1 つあたり | JIT あり: RSS | 1 つあたり |
+| --- | ---: | ---: | ---: | ---: |
+| 起動直後 | 4 MB | | 4 MB | |
+| 空の BrowsingContext 300 個 | 140 MB | 0.55 ms | 163 MB | 0.44 ms |
+| 順にナビゲーション(3 巡) | 254〜266 MB | 1.92〜2.23 ms | 332〜351 MB | 1.80〜2.00 ms |
+| 300 個を同時にナビゲーション | 283 MB | 1.86 ms | 364 MB | 1.62 ms |
+| a11y ツリーを順に取得 | 328 MB | 0.97 ms | 410 MB | 0.98 ms |
+
+- JIT ありでは RSS が 23〜85 MB(16〜32%)多い。空の BrowsingContext 1 つあたり約 0.08 MB、ページを読んだあとで約 0.27 MB。プレリュードとページのスクリプトのうち、何度も呼ばれる関数の機械語を BrowsingContext ごとに持つ分とみられる(内訳は測っていない)。
+- 時間は 0〜20% 短い。このフィクスチャ(`portal-news`)はスクリプトが軽く、差は小さい。スクリプトが重いページでは差が大きい(Qiita のトップから記事までが 1694 ms → 1019 ms。#240 の計測)。
+- 署名したバイナリに `JSC_useJIT=false` を渡すと、JIT なしの列と同じ値に戻る(141 / 254〜267 / 284 / 329 MB)。
+- Linux の値(「複数タブのメモリと処理時間」)は、Linux の JavaScriptCore が JIT を使っているなら、すでに JIT ありの値である。
+
+### テストの時間
+
+全テスト(`bun test`、debug ビルド、1395 件)を JIT なし・ありで 2 回ずつ: 182.2 秒、182.3 秒 と 176.7 秒、183.4 秒。差は測れる大きさではない(テストのページはスクリプトが軽く、時間の大半は待ちとプロセスの起動)。`bun run test` は debug ビルドも署名する。時間のためではなく、配るバイナリと同じ動き方でテストするため。
+
+### Linux
+
+**未確認。** この調査は Mac でしており、Linux(JavaScriptCore GTK)で JIT が有効かは実測していない。確かめ方は、その環境で次を実行する。`JSC_useJIT=false` を渡したときとの比が 3 倍以上なら「JIT: on」と出る。
+
+```sh
+cargo build --release && bun tools/jit-check.ts
+```
+
+nightly のワークフローは、配る Linux のバイナリ(gnu / musl、amd64 / arm64)ごとに、テストのあとでこれを実行してログに出す(`.github/scripts/test-linux.sh`。結果では落とさない)。macOS の amd64 版は `--require` を付けて実行し、JIT が効いていなければ落とす。arm64 版は実行できないので、署名と entitlement があることだけを確かめる。

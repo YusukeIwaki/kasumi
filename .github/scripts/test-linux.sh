@@ -3,7 +3,8 @@
 # host, from the root of the repository, after `bun install`.
 #
 # 1. On clean images, the packages docs/install.md names are enough to start it.
-# 2. The whole test suite passes against it, inside a container.
+# 2. The whole test suite passes against it, inside a container. The log also
+#    says whether JavaScriptCore compiles scripts there (tools/jit-check.ts).
 #
 # usage: test-linux.sh <gnu|musl>
 set -eu
@@ -44,4 +45,5 @@ done
 docker run --rm -v "$PWD:/src" -w /src -e KASUMI_BIN=/src/dist/kasumi --entrypoint sh "$test_image" -euc "
   $test_install
   bun test
+  bun tools/jit-check.ts
 "

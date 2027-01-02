@@ -487,7 +487,7 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 - 文字コード: 読むのは UTF-8 だけ。Shift_JIS、EUC-JP、windows-1252 などの変換表は持たず、`encoding_rs` などのクレートも入れない。UTF-8 以外が宣言された Document も UTF-8 として読み、読めないバイトは U+FFFD にする。宣言(BOM、`Content-Type` の `charset`、`meta` の先読み)は `net/encoding.rs` がブラウザと同じ手順で判定し、UTF-8 以外なら標準エラーに `kasumi: warning: …` を出す。判定とデコードは分けてあるので、表を足すときはデコードだけを差し替える。困るサイトが出たら、そのとき必要な表だけ足すかを改めて判断する。
 - Unicode データ: クレートは入れない。今は Rust の標準ライブラリで足りている。IDNA は必要になってから(#37)。必要になった箇所だけ、簡易規則か小さな表を自作する。
 - 画像のデコード(#15、後回し): PNG と JPEG だけ自作する。PNG は自作の inflate を使う。JPEG は、縮小してぼかして比べるだけなので、粗い解像度だけ取り出す軽い実装でよい。WebP と AVIF は対応せず、`Accept` ヘッダーでも名乗らない。どの形式でも寸法だけは読み、レイアウトに反映する。
-- JavaScriptCore のリンクは `crates/kasumi-js/build.rs` が決める。macOS / iOS はシステムのフレームワーク、Linux は `pkg-config` で `javascriptcoregtk-4.1`。それ以外(Android など)は `KASUMI_JSC_LIB_DIR` で自前ビルドを指す。
+- JavaScriptCore のリンクは `crates/kasumi-js/build.rs` が決める。macOS / iOS はシステムのフレームワーク、Linux は `pkg-config` で `javascriptcoregtk-4.1`。macOS のフレームワークは、`com.apple.security.cs.allow-jit` の entitlement を付けて署名したバイナリでしか JIT を使わないので、ビルドのあとに署名する(`tools/sign-macos.sh`。[計測](profiling_notes.md#jit))。それ以外(Android など)は `KASUMI_JSC_LIB_DIR` で自前ビルドを指す。
 
 外部クレートを足したくなったら、release バイナリの増分を添えて `needs-human` の issue にする。
 
