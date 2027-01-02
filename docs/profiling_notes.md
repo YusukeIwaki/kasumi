@@ -390,18 +390,26 @@ release ビルドのコピーを `codesign -s - -f [--entitlements <plist>] [-o 
 - JIT ありでは RSS が 23〜85 MB(16〜32%)多い。空の BrowsingContext 1 つあたり約 0.08 MB、ページを読んだあとで約 0.27 MB。プレリュードとページのスクリプトのうち、何度も呼ばれる関数の機械語を BrowsingContext ごとに持つ分とみられる(内訳は測っていない)。
 - 時間は 0〜20% 短い。このフィクスチャ(`portal-news`)はスクリプトが軽く、差は小さい。スクリプトが重いページでは差が大きい(Qiita のトップから記事までが 1694 ms → 1019 ms。#240 の計測)。
 - 署名したバイナリに `JSC_useJIT=false` を渡すと、JIT なしの列と同じ値に戻る(141 / 254〜267 / 284 / 329 MB)。
-- Linux の値(「複数タブのメモリと処理時間」)は、Linux の JavaScriptCore が JIT を使っているなら、すでに JIT ありの値である。
+- Linux では JIT が有効なので(下の「Linux と macOS amd64」)、Linux の値(「複数タブのメモリと処理時間」)はすでに JIT ありの値である。
 
 ### テストの時間
 
 全テスト(`bun test`、debug ビルド、1395 件)を JIT なし・ありで 2 回ずつ: 182.2 秒、182.3 秒 と 176.7 秒、183.4 秒。差は測れる大きさではない(テストのページはスクリプトが軽く、時間の大半は待ちとプロセスの起動)。`bun run test` は debug ビルドも署名する。時間のためではなく、配るバイナリと同じ動き方でテストするため。
 
-### Linux
+### Linux と macOS amd64(CI)
 
-**未確認。** この調査は Mac でしており、Linux(JavaScriptCore GTK)で JIT が有効かは実測していない。確かめ方は、その環境で次を実行する。`JSC_useJIT=false` を渡したときとの比が 3 倍以上なら「JIT: on」と出る。
+この Mac では確かめられないので、nightly のワークフロー(GitHub のランナー、release ビルド、[#247 の実行](https://github.com/YusukeIwaki/kasumi/actions/runs/53260474439))で `bun tools/jit-check.ts` を走らせた。同じループの 5 回の中央値。
 
-```sh
-cargo build --release && bun tools/jit-check.ts
-```
+| バイナリ | そのまま | `JSC_useJIT=false` | 比 |
+| --- | ---: | ---: | ---: |
+| linux-amd64-gnu(Debian の JavaScriptCore GTK) | 31 ms | 328 ms | 10.6 |
+| linux-amd64-musl(Alpine) | 38 ms | 395 ms | 10.4 |
+| linux-arm64-gnu | 20 ms | 733 ms | 36.6 |
+| linux-arm64-musl | 22 ms | 1197 ms | 54.4 |
+| macos-amd64(署名済み) | 79 ms | 1199 ms | 15.2 |
 
-nightly のワークフローは、配る Linux のバイナリ(gnu / musl、amd64 / arm64)ごとに、テストのあとでこれを実行してログに出す(`.github/scripts/test-linux.sh`。結果では落とさない)。macOS の amd64 版は `--require` を付けて実行し、JIT が効いていなければ落とす。arm64 版は実行できないので、署名と entitlement があることだけを確かめる。
+- **Linux では、何もしなくても JIT が有効。** 署名に当たる手順は要らない。
+- macOS amd64 も、署名したバイナリで JIT が効く。署名しない amd64 のバイナリがどうなるかは測っていない。
+- Intel のランナーで署名した arm64 のバイナリを成果物から取り出し、この Mac で動かした: `codesign --verify --strict` が通り、entitlement があり、18 ms と 960 ms(53 倍)。クロスコンパイルした側で署名してよい。
+- nightly は、Linux のバイナリごとにテストの前でこれを実行してログに出す(`.github/scripts/test-linux.sh`。結果では落とさない)。macOS の amd64 版は `--require` を付け、JIT が効いていなければ落とす。arm64 版は実行できないので、署名と entitlement があることだけを確かめる。
+- 手元の Linux で確かめるには `cargo build --release && bun tools/jit-check.ts`。
