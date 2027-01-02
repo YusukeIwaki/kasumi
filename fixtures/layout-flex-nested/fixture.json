@@ -1,0 +1,12 @@
+{
+  "description": "4 段に入れ子になった横方向の flex を 100 組: 幅が自動のリンク、固定幅のアイコン、折り返すテキストに、幅、float、stretch、position の変化を付けたもの。",
+  "pages": [
+    {
+      "name": "index",
+      "path": "/",
+      "a11y": "pass",
+      "image": "pass",
+      "snapshot": "pass"
+    }
+  ]
+}

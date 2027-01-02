@@ -19,6 +19,7 @@ use crate::style::{
     Styles, TOP, TextAlign, Track, VerticalAlign,
 };
 
+#[derive(Clone)]
 pub(crate) struct Rect {
     pub x: f32,
     pub y: f32,
@@ -67,6 +68,7 @@ impl Rect {
 
 /// A group of rectangles that is ordered as one among its siblings
 /// (CSS 2 Appendix E): the box of a positioned element with what is in it.
+#[derive(Clone)]
 struct Layer {
     /// The enclosing stacking context, once one has claimed the layer.
     parent: Option<u32>,
@@ -243,7 +245,7 @@ impl Margin {
 }
 
 /// A laid-out box. Its rectangles are relative to the top left of its border box.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Fragment {
     rects: Vec<Rect>,
     /// Where the border box starts, from the left of the containing block.
@@ -351,6 +353,25 @@ struct BoxPaint {
     offset: (f32, f32),
 }
 
+/// A flex item as it came out of one layout, kept for the next time its
+/// container asks for the same one.
+struct Kept {
+    fragment: Fragment,
+    /// The layers made while the item was laid out, which the rectangles of
+    /// `fragment` are in: the layers of the layout from `first_layer` on.
+    layers: Vec<Layer>,
+    first_layer: usize,
+    /// Where the count of boxes stood before the item, and how many boxes
+    /// were laid out for it.
+    order: usize,
+    boxes: usize,
+}
+
+/// What the layout of a flex item depends on: the item, the width of its
+/// containing block, and the border-box width and height forced on it, as
+/// the bits of the numbers.
+type ItemKey = (usize, u32, Option<u32>, Option<u32>);
+
 /// A float beside which lines are shortened: (bottom edge, left inset, right inset).
 type Band = (f32, f32, f32);
 
@@ -360,11 +381,26 @@ struct Layout<'a> {
     layers: RefCell<Vec<Layer>>,
     /// Counts the boxes laid out, for the tree order of layers.
     sequence: Cell<usize>,
+    /// Counts the times a box was laid out, for the trace: more than the
+    /// boxes there are, as far as parents lay their children out again.
+    passes: Cell<usize>,
     /// The floats beside the block that is laid out next, for its flow to pick up.
     ambient: RefCell<Vec<FloatBox>>,
     /// The text of the `::before` and `::after` boxes, by element and
     /// whether it is `::after`.
     generated: HashMap<(usize, bool), String>,
+    /// The flex items laid out inside the item that is being laid out, and
+    /// the max-content widths measured of them, for `Layout::item` and
+    /// `Layout::item_max_content`. They are dropped when the outermost row
+    /// of flex around them is done, and with the layout at the latest.
+    items: RefCell<HashMap<ItemKey, Kept>>,
+    measured: RefCell<HashMap<(usize, u32), f32>>,
+    /// How many flex items deep the box that is being laid out is.
+    nesting: Cell<usize>,
+    /// For the trace: the items taken from `items` and `measured`, and the
+    /// rectangles held in `items` now and at most.
+    reused: Cell<usize>,
+    kept: Cell<(usize, usize)>,
 }
 
 /// What a node of the box tree stands for. `::before` and `::after` have no
@@ -397,6 +433,7 @@ pub(crate) fn layout(
         styles,
         layers: RefCell::new(Vec::new()),
         sequence: Cell::new(0),
+        passes: Cell::new(0),
         ambient: RefCell::new(Vec::new()),
         generated: styles
             .generated_text()
@@ -406,6 +443,11 @@ pub(crate) fn layout(
                 PseudoElement::Marker | PseudoElement::Other => None,
             })
             .collect(),
+        items: RefCell::new(HashMap::new()),
+        measured: RefCell::new(HashMap::new()),
+        nesting: Cell::new(0),
+        reused: Cell::new(0),
+        kept: Cell::new((0, 0)),
     };
     let Some(html) = document.child_element(Document::ROOT, "html") else {
         return (Vec::new(), Color::WHITE);
@@ -436,7 +478,13 @@ pub(crate) fn layout(
         .find(|color| color.a > 0)
         .unwrap_or(Color::WHITE);
     if let Some(start) = started {
-        eprintln!("style layout us={}", start.elapsed().as_micros());
+        eprintln!(
+            "style layout us={} passes={} reused={} kept={}",
+            start.elapsed().as_micros(),
+            layout.passes.get(),
+            layout.reused.get(),
+            layout.kept.get().1
+        );
     }
     (rects, background)
 }
@@ -709,6 +757,7 @@ impl Layout<'_> {
         let first_layer = self.layers.borrow().len();
         let order = self.sequence.get();
         self.sequence.set(order + 1);
+        self.passes.set(self.passes.get() + 1);
         let element = self.element(id);
         let name = element.map_or("", |element| element.name.as_str());
         let padding = style.padding.map(|size| size.resolve(available));
@@ -2385,6 +2434,125 @@ impl Layout<'_> {
         (height, max_content)
     }
 
+    /// Lays out an item of a row of flex, or takes the layout from the last
+    /// time it was asked for with the same `available` width of the
+    /// containing block and the same forced `width` and `height`.
+    ///
+    /// A container lays an item out to measure it, again at the width it
+    /// gets, and again when it is stretched; a container that is an item
+    /// itself does all of that each time it is laid out, so a row nested
+    /// four deep would lay its items out dozens of times. What `block` makes
+    /// of a box depends on nothing but:
+    ///
+    /// - the box and its arguments, which are the key. `Forced::center` is
+    ///   not in it: only table cells set it, and flex items never do.
+    /// - the floats beside it (`ambient`). There are none here: a flex
+    ///   container is a formatting context of its own, so its `block` took
+    ///   them and handed none on. An item that did have floats beside it is
+    ///   laid out anew.
+    /// - the document, the styles and the generated text, which do not
+    ///   change during a layout.
+    /// - where the counts of layers and boxes stand, which `block` writes
+    ///   into the layers it makes and into the rectangles in them. Those are
+    ///   kept with the fragment and renumbered for each use, so that a layer
+    ///   sorts among the others (`stack`) as if the item had been laid out
+    ///   where it is used.
+    ///
+    /// What the ancestors do to the rectangles afterwards (moving them,
+    /// claiming them for a layer, fading them, marking them fixed) is done to
+    /// the copy they are handed.
+    ///
+    /// Only an item inside another item is kept: a container that is not in
+    /// one is laid out once by the rows of flex around it, and asks for each
+    /// layout of an item once. (A table, a grid, a column of flex or a box
+    /// that fits its content may lay such a container out a few times, and
+    /// its items with it: that does not multiply as nested rows do.)
+    fn item(
+        &self,
+        node: NodeId,
+        available: f32,
+        width: Option<f32>,
+        height: Option<f32>,
+    ) -> Fragment {
+        let forced = Forced { width, height, center: false };
+        if self.nesting.get() == 0 || !self.ambient.borrow().is_empty() {
+            return self.nested(|| self.block(node, available, forced));
+        }
+        let key: ItemKey =
+            (node.index(), available.to_bits(), width.map(f32::to_bits), height.map(f32::to_bits));
+        if let Some(kept) = self.items.borrow().get(&key) {
+            self.reused.set(self.reused.get() + 1);
+            let mut layers = self.layers.borrow_mut();
+            let order = self.sequence.get();
+            self.sequence.set(order + kept.boxes);
+            // Layer identifiers are indexes plus one, so those of the kept
+            // layers start after `first_layer`.
+            let first = kept.first_layer as u32;
+            let moved = |layer: u32| layer - first + layers.len() as u32;
+            let mut fragment = kept.fragment.clone();
+            for rect in fragment.rects.iter_mut().filter(|rect| rect.layer != 0) {
+                rect.layer = moved(rect.layer);
+            }
+            let copies: Vec<Layer> = kept
+                .layers
+                .iter()
+                .map(|layer| Layer {
+                    parent: layer.parent.map(moved),
+                    z: layer.z,
+                    order: layer.order - kept.order + order,
+                })
+                .collect();
+            layers.extend(copies);
+            return fragment;
+        }
+        let first_layer = self.layers.borrow().len();
+        let order = self.sequence.get();
+        let fragment = self.nested(|| self.block(node, available, forced));
+        let (held, most) = self.kept.get();
+        let held = held + fragment.rects.len();
+        self.kept.set((held, most.max(held)));
+        let kept = Kept {
+            fragment: fragment.clone(),
+            // None of these layers has a parent outside the item yet: the
+            // contexts around it claim them after it is laid out.
+            layers: self.layers.borrow()[first_layer..].to_vec(),
+            first_layer,
+            order,
+            boxes: self.sequence.get() - order,
+        };
+        self.items.borrow_mut().insert(key, kept);
+        fragment
+    }
+
+    /// The max-content width of an item of a row of flex, margins included:
+    /// what `block` finds when it lays the item out in a containing block
+    /// `available` wide. Measured once for each width, for the reasons given
+    /// at `item`. The layout it takes is dropped, with its layers.
+    fn item_max_content(&self, node: NodeId, available: f32) -> f32 {
+        let measure = || self.nested(|| self.block(node, available, Forced::default()).max_content);
+        if self.nesting.get() == 0 || !self.ambient.borrow().is_empty() {
+            return measure();
+        }
+        let key = (node.index(), available.to_bits());
+        if let Some(max_content) = self.measured.borrow().get(&key) {
+            self.reused.set(self.reused.get() + 1);
+            return *max_content;
+        }
+        let first_layer = self.layers.borrow().len();
+        let max_content = measure();
+        self.layers.borrow_mut().truncate(first_layer);
+        self.measured.borrow_mut().insert(key, max_content);
+        max_content
+    }
+
+    /// Runs the layout of a flex item, which is what `nesting` counts.
+    fn nested<T>(&self, layout: impl FnOnce() -> T) -> T {
+        self.nesting.set(self.nesting.get() + 1);
+        let result = layout();
+        self.nesting.set(self.nesting.get() - 1);
+        result
+    }
+
     /// The width of the widest word in a box, with the edges of the box: an
     /// approximation of its min-content width (CSS Sizing §5.1).
     fn min_content(&self, id: NodeId) -> f32 {
@@ -2471,9 +2639,7 @@ impl Layout<'_> {
                 let base = match (item.flex_basis.resolve_or(width), item.width.resolve_or(width)) {
                     (Some(basis), _) => outer(basis).max(edges),
                     (None, Some(specified)) => outer(specified),
-                    (None, None) => {
-                        self.block(*node, width, Forced::default()).max_content - margins
-                    }
+                    (None, None) => self.item_max_content(*node, width) - margins,
                 };
                 Item {
                     node: *node,
@@ -2530,11 +2696,11 @@ impl Layout<'_> {
                 .iter()
                 .map(|item| match self.style(item.node).filter(|_| self.is_box(item.node)) {
                     Some(item_style) => {
-                        let forced = Forced { width: Some(item.used), ..Forced::default() };
                         let stretch = item_style.align_self.unwrap_or(style.align_items)
                             == Align::Stretch
                             && item_style.height == Size::Auto;
-                        (self.block(item.node, item.used + item.margins, forced), stretch)
+                        let available = item.used + item.margins;
+                        (self.item(item.node, available, Some(item.used), None), stretch)
                     }
                     None => {
                         let mut fragment =
@@ -2557,14 +2723,14 @@ impl Layout<'_> {
             for (index, item) in line.iter().enumerate() {
                 let (fragment, stretch) = &fragments[index];
                 if *stretch && outer_height(fragment) < line_height - 0.5 {
-                    let forced = Forced {
-                        width: Some(item.used),
-                        height: Some(
-                            line_height - fragment.margin_top.px() - fragment.margin_bottom.px(),
-                        ),
-                        center: false,
-                    };
-                    fragments[index].0 = self.block(item.node, item.used + item.margins, forced);
+                    let height =
+                        line_height - fragment.margin_top.px() - fragment.margin_bottom.px();
+                    fragments[index].0 = self.item(
+                        item.node,
+                        item.used + item.margins,
+                        Some(item.used),
+                        Some(height),
+                    );
                 }
             }
 
@@ -2608,6 +2774,14 @@ impl Layout<'_> {
                 }
             }
             y += line_height;
+        }
+        if self.nesting.get() == 0 {
+            // No row of flex lays this container out again, so what is kept
+            // of the items in it has no further use (dropping it is always
+            // safe: the items are laid out anew if they are asked for).
+            self.items.borrow_mut().clear();
+            self.measured.borrow_mut().clear();
+            self.kept.set((0, self.kept.get().1));
         }
         (y, max_content)
     }
