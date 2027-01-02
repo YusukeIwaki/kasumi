@@ -142,7 +142,7 @@ kasumi が本当に作りたい部分。どの行もエンジンの機能とし�
 
 | 機能 | 状態 | メモ |
 | --- | --- | --- |
-| カスケード(オリジン、重要度、`@layer`、詳細度、順序)、継承、UA スタイルシート | ✅ | 解析済みの規則と索引を文書内で再利用し、一致した宣言を要素ごとに一度だけ並べる。[計測](profiling_notes.md#css) |
+| カスケード(オリジン、重要度、`@layer`、詳細度、順序)、継承、UA スタイルシート | ✅ | 解析済みの規則と索引を文書内で再利用し、一致した宣言を要素ごとに一度だけ並べる。[計測](profiling_notes.md#css)。`style` が足されると変わっていないシートも解析し直す(#239)。DOM が変わると文書全体を計算し直す(#241 ❓) |
 | セレクタ(結合子、属性、構造の疑似クラス、`:is()` / `:where()` / `:not()` / `:has()`) | ✅ | 祖先条件による[照合数の回帰テストと計測](profiling_notes.md#css) |
 | 状態の疑似クラス(`:checked` / `:disabled` / `:focus` / `:focus-visible` / `:focus-within` / `:target`) | ✅ | 依存する規則がなければ入力状態の変化だけでは再計算しない。[計測](profiling_notes.md#css)。色だけが変わる場合は対象の部分木に再計算を限定できる。[クリックの計測](profiling_notes.md#click) |
 | `:hover` / `:active` | ✅ | ポインタが指す要素、主ボタンを押した要素と、それぞれの祖先 |
@@ -159,7 +159,7 @@ kasumi が本当に作りたい部分。どの行もエンジンの機能とし�
 | `transform` | ❓ | #133。平行移動(`translate`)だけを位置に反映する案。回転・拡大・3D は対象外 |
 | `filter`、`backdrop-filter`、`mask`、`clip-path`、ブレンド | ➖ | |
 | 印刷用(`@page`、`@media print`) | ➖ | |
-| スクリプトからのスタイルシート(`document.styleSheets`、`CSSStyleSheet`、`adoptedStyleSheets`) | ✅ | `insertRule` / `deleteRule`、規則の `style` と `selectorText` の書き換え、`new CSSStyleSheet()` と `replaceSync`、`disabled`。規則の `cssText` は書かれたままの値で返す(ブラウザの正規化した形ではない)。Shadow DOM の `adoptedStyleSheets` は #129 |
+| スクリプトからのスタイルシート(`document.styleSheets`、`CSSStyleSheet`、`adoptedStyleSheets`) | ✅ | `insertRule` / `deleteRule`、規則の `style` と `selectorText` の書き換え、`new CSSStyleSheet()` と `replaceSync`、`disabled`。規則の `cssText` は書かれたままの値で返す(ブラウザの正規化した形ではない)。Shadow DOM の `adoptedStyleSheets` は #129。`insertRule` のたびにシート全体を文字列に作り直す(#237) |
 
 ## 4. レイアウト
 
@@ -169,9 +169,9 @@ kasumi が本当に作りたい部分。どの行もエンジンの機能とし�
 | --- | --- | --- |
 | ブロックとインライン(余白の相殺、折り返し、`white-space`、`vertical-align`) | 🟡 | `line-height: normal` の行の高さの丸め(16px で 18.4px、Chromium は 18px。#182) |
 | float、`clear` | 🟡 | 簡易版。別々の箱に入ったフロートも、同じ側に並ぶ |
-| 位置指定(`relative` / `absolute` / `fixed`)、`z-index` と重なりの順序 | ✅ | |
+| 位置指定(`relative` / `absolute` / `fixed`)、`z-index` と重なりの順序 | 🟡 | 絶対配置で `top` と `bottom` の両方があるとき、高さが 0 になる(#236) |
 | `position: sticky` | 🟡 | `relative` として扱う。スクロールしても張り付かない(#173) |
-| flex | 🟡 | 縦方向の `flex-shrink` / `flex-basis`(#108) |
+| flex | 🟡 | 縦方向の `flex-shrink` / `flex-basis`(#108)。横方向で同じ子を何度も配置する(#238) |
 | grid | 🟡 | `subgrid`、`auto` の列の縮小は無い。`masonry` は対象外 |
 | 表(自動レイアウト、`border-collapse`、`colspan` / `rowspan`) | ✅ | セルの背景と枠は最終配置で作る。`table-layout: fixed`(#135) |
 | フォーム部品の既定の寸法 | ✅ | |
@@ -375,7 +375,7 @@ Playwright や Puppeteer など既存のクライアントからそのまま繋�
 | 重いスクリプトを動かすコンテキストが他を止めない(エンジンスレッドの複数化) | ⬜ | #52 |
 | 注目していない文書のタイマーの間引き | ✅ | `MessageChannel` のメッセージと通信の応答は間引かない |
 | バイナリサイズ・メモリ・起動時間を CI で記録する、予算を決める | ⬜ | #35 |
-| nightly ビルド(Linux gnu / musl、macOS) | ✅ | [install.md](install.md) |
+| nightly ビルド(Linux gnu / musl、macOS) | 🟡 | [install.md](install.md)。macOS では JavaScriptCore の JIT が無効(#240) |
 | インプロセス API、C ABI、JNI(Android) | ⬜ | #33。JavaScriptCore の入手は #3 ❓ |
 | Windows | ❓ | #168。JavaScriptCore の入手が要る |
 
