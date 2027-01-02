@@ -2362,7 +2362,8 @@ fn apply(style: &mut Style, name: &str, value: &str, inherited: &Style) {
                 style.border_spacing = px;
             }
         }
-        "margin" | "padding" => {
+        // `inset` (CSS Positioning §3.2) takes its sides like `margin`.
+        "margin" | "padding" | "inset" => {
             let Some(sizes) = tokens(value)
                 .iter()
                 .map(|token| edge_length(token, style.font_size))
@@ -2378,7 +2379,11 @@ fn apply(style: &mut Style, name: &str, value: &str, inherited: &Style) {
                 [top, right, bottom, left] => [top, right, bottom, left],
                 _ => return,
             };
-            if name == "margin" { style.margin = sides } else { style.padding = sides }
+            match name {
+                "margin" => style.margin = sides,
+                "padding" => style.padding = sides,
+                _ => style.inset = sides,
+            }
         }
         name if name.starts_with("margin-") || name.starts_with("padding-") => {
             let Some((property, side)) =

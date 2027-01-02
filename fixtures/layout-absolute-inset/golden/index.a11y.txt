@@ -1,0 +1,20 @@
+RootWebArea "Absolute boxes between top and bottom" focused
+  heading "Cards" level=1
+    StaticText "Cards"
+  link "Open the first article"
+  heading "First article" level=2
+    StaticText "First article"
+  paragraph
+    StaticText "A card in block flow."
+  link "Open the second article"
+  heading "Second article" level=2
+    StaticText "Second article"
+  paragraph
+    StaticText "A card that is a flex column."
+  paragraph
+    StaticText "Behind the backdrop."
+  dialog "Confirm"
+    paragraph
+      StaticText "Are you sure?"
+    button "OK"
+      StaticText "OK"

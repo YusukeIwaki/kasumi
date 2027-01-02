@@ -169,7 +169,7 @@ kasumi が本当に作りたい部分。どの行もエンジンの機能とし�
 | --- | --- | --- |
 | ブロックとインライン(余白の相殺、折り返し、`white-space`、`vertical-align`) | 🟡 | `line-height: normal` の行の高さの丸め(16px で 18.4px、Chromium は 18px。#182) |
 | float、`clear` | 🟡 | 簡易版。別々の箱に入ったフロートも、同じ側に並ぶ |
-| 位置指定(`relative` / `absolute` / `fixed`)、`z-index` と重なりの順序 | 🟡 | 絶対配置で `top` と `bottom` の両方があるとき、高さが 0 になる(#236) |
+| 位置指定(`relative` / `absolute` / `fixed`)、`z-index` と重なりの順序 | 🟡 | 絶対配置で、`left` と `right` から伸びた幅に `min-width` / `max-width` が効かない。中身で決まる高さでは、パーセントの `min-height` / `max-height` が 0 になる(#243) |
 | `position: sticky` | 🟡 | `relative` として扱う。スクロールしても張り付かない(#173) |
 | flex | 🟡 | 縦方向の `flex-shrink` / `flex-basis`(#108)。横方向で同じ子を何度も配置する(#238) |
 | grid | 🟡 | `subgrid`、`auto` の列の縮小は無い。`masonry` は対象外 |
@@ -190,7 +190,7 @@ kasumi が本当に作りたい部分。どの行もエンジンの機能とし�
 | 背景色、枠線、`border-radius`、`opacity`、`box-shadow`、下線 | ✅ | 近似 |
 | 文字 | ✅ | グリフではなく、x ハイトの帯として塗る |
 | PNG の出力、範囲の指定(ビューポート / 文書 / 矩形 / 要素) | ✅ | |
-| 画像(`img`、`background-image`) | ⬜ | #15。撮るときに取得する(#179 ❓) |
+| 画像(`img`、`background-image`) | ⬜ | #15。撮るときに取得する(#179 ❓)。`display: block` の `img` が固有の寸法にならない(#244) |
 | グラデーション | ⬜ | #137。代表色 1 色で塗る案 |
 | インラインの SVG | ⬜ | #15 と一緒に。大きさだけをレイアウトに反映し、中身は描かない |
 | iframe の中身 | ⬜ | #138。今は空白 |
@@ -348,7 +348,7 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | `browsingContext` | `handleUserPrompt`、`userPromptOpened` / `userPromptClosed` | ⬜ | #145 |
 | `browsingContext` | `activate`、`print` | ➖ | |
 | `browsingContext` | イベント: `contextCreated` / `contextDestroyed` / `navigationStarted` / `navigationCommitted` / `fragmentNavigated` / `historyUpdated` / `navigationFailed` / `navigationAborted` / `domContentLoaded` / `load` | ✅ | |
-| `script` | `evaluate` / `callFunction` / `disown` / `getRealms` | ✅ | `awaitPromise`、RemoteValue / LocalValue。サンドボックスは無い |
+| `script` | `evaluate` / `callFunction` / `disown` / `getRealms` | ✅ | `awaitPromise`、RemoteValue / LocalValue。サンドボックスは無い。macOS で、コンテキストを閉じたときに待ちが終わるテストが落ちる(#246) |
 | `script` | `addPreloadScript` / `removePreloadScript` | ⬜ | #163。Playwright や Puppeteer が起動時に使う |
 | `script` | イベント: `realmCreated` / `realmDestroyed` / `message` | ⬜ | #164 |
 | `input` | `performActions` / `releaseActions` | ✅ | マウスの移動とボタン、ホイール、キーボード、`scrollIntoView` |
@@ -375,7 +375,7 @@ Playwright や Puppeteer など既存のクライアントからそのまま繋�
 | 重いスクリプトを動かすコンテキストが他を止めない(エンジンスレッドの複数化) | ⬜ | #52 |
 | 注目していない文書のタイマーの間引き | ✅ | `MessageChannel` のメッセージと通信の応答は間引かない |
 | バイナリサイズ・メモリ・起動時間を CI で記録する、予算を決める | ⬜ | #35 |
-| nightly ビルド(Linux gnu / musl、macOS) | 🟡 | [install.md](install.md)。macOS では JavaScriptCore の JIT が無効(#240) |
+| nightly ビルド(Linux gnu / musl、macOS) | 🟡 | [install.md](install.md)。macOS のバイナリは JavaScriptCore の JIT のために署名してある([計測](profiling_notes.md#jit))。release ビルドでテストが落ち、更新が止まっている(#248) |
 | インプロセス API、C ABI、JNI(Android) | ⬜ | #33。JavaScriptCore の入手は #3 ❓ |
 | Windows | ❓ | #168。JavaScriptCore の入手が要る |
 

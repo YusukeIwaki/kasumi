@@ -4,7 +4,7 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "test": "cargo build --quiet && bun test",
+    "test": "cargo build --quiet && sh tools/sign-macos.sh target/debug/kasumi && bun test",
     "golden": "bun tools/golden-capture.ts",
     "typecheck": "tsc --noEmit"
   },

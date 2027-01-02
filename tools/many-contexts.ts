@@ -2,14 +2,17 @@
 //
 //   cargo build --release && bun tools/many-contexts.ts [count]
 //
-// Linux only (reads /proc). Running 300 contexts in parallel is a product goal;
+// The binary is KASUMI_BIN, or target/release/kasumi. On macOS, sign it first
+// (tools/sign-macos.sh): JavaScriptCore does not compile scripts otherwise.
+// Running 300 contexts in parallel is a product goal;
 // this is how to see where it stands.
 
 import { BidiClient } from "../tests/support/bidi";
 import { serveFixture } from "../tests/support/server";
 
 const count = Number(process.argv[2] ?? 300);
-const child = Bun.spawn(["target/release/kasumi", "--port", "0"], {
+const binary = process.env.KASUMI_BIN ?? "target/release/kasumi";
+const child = Bun.spawn([binary, "--port", "0"], {
   stdout: "pipe",
   stderr: "ignore",
 });
@@ -25,8 +28,15 @@ for await (const chunk of child.stdout) {
 }
 const bidi = await BidiClient.connect(endpoint);
 await bidi.send("session.new", { capabilities: {} });
-const rss = async () =>
-  Number((await Bun.file(`/proc/${child.pid}/status`).text()).match(/VmRSS:\s+(\d+)/)![1]) / 1024;
+/** The resident set size in MB: from /proc on Linux, from ps elsewhere. */
+const rss = async () => {
+  if (process.platform === "linux") {
+    const status = await Bun.file(`/proc/${child.pid}/status`).text();
+    return Number(status.match(/VmRSS:\s+(\d+)/)![1]) / 1024;
+  }
+  const ps = Bun.spawn(["ps", "-o", "rss=", "-p", String(child.pid)], { stdout: "pipe" });
+  return Number(await new Response(ps.stdout).text()) / 1024;
+};
 const report = async (label: string, started?: number) => {
   const time =
     started === undefined ? "" : `  ${((performance.now() - started) / count).toFixed(2)} ms each`;

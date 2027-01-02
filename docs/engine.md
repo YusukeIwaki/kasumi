@@ -417,7 +417,7 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
   - grid コンテナ。列と行の指定(px / % / fr / `repeat()` / `minmax()` / `auto-fill`、`min-content` / `max-content` / `fit-content()`)、`gap`、自動配置(§8.5 の順。`grid-auto-flow` の `column` と `dense`)、テンプレートの外の暗黙の列と行(`grid-auto-columns` / `grid-auto-rows`)、線の番号・`span`・名前での配置(`grid-template-areas`、`[名前]`)、`justify-items` / `justify-self` / `place-items` / `place-self`。名前は、スタイル計算のときにコンテナの `Grid` を引いて線の番号に直す(`grid_placement`)ので、レイアウトは番号しか知らない。行の `fr` はコンテナの高さが決まっているときだけ分け合い、そうでなければ中身の高さ。`min-content` は一番長い単語の幅で近似する。幅が足りないときに `auto` の列を縮めること、テンプレートより前(線 1 より手前)の暗黙の列、`subgrid`、`masonry` は無い
   - `position: relative` のインラインの箱は、その語と中の箱を 1 つの層にして `z-index` とずらしを効かせる(`inline_items`)。インラインの箱自身の背景・枠・padding・横の margin は、箱の始まりと終わりを行の中の項目(`Inline::Start` / `Inline::End`)にして扱う: 左右の縁は行の中で幅を取り、背景と枠は箱がある行ごとに、文字の上 0.9em から下 0.25em までの範囲に padding と枠を足した矩形として描く(行の高さには効かない)。行をまたぐ箱は、最初の行にだけ左の縁、最後の行にだけ右の縁が付く。外側の箱を先に描く。`box-decoration-break` と、インラインの箱のヒットテスト(語の無い padding の部分)は無い
   - 行の中の縦位置: 行は「ベースラインより上」と「下」の最大から高さを決める。箱のベースラインは、中の最後の行のもの(無ければ下端)。`vertical-align` の `top` / `middle` / `bottom` / `text-top` / `text-bottom` / 長さ
-  - `position: relative` / `absolute` / `fixed`
+  - `position: relative` / `absolute` / `fixed`。絶対配置・固定配置の箱(`out_of_flow`)は、包含ブロック(位置指定された祖先のパディング箱、無ければビューポート)から寸法と位置を決める(CSS 2 §10.3.7、§10.6.4): `left` と `right` があって幅が `auto` なら幅を、`top` と `bottom` があって高さが `auto` なら高さを、その間いっぱいにする。高さと `min-height` / `max-height` のパーセントは包含ブロックの高さに対する。置換要素は固有の寸法を保つ(§10.3.8、§10.6.5)。両側と寸法が決まっているときは、`auto` のマージンが余りを分け合う(両方なら中央)。それ以外の `auto` のマージンは 0。伸びた幅に `min-width` / `max-width` が効かないこと、中身で決まる高さでパーセントの `min-height` / `max-height` が 0 になることは未実装(#243)
   - float は簡易版。フロートを現在位置の左右に置き(入らなければ先に終わるフロートの下へ)、横にある行を短くする。後続のブロックの中の行にも、フロートの位置を子のフローに渡して効かせる(`Layout::ambient`)。独自の整形コンテキストを持つブロック(`overflow` が `visible` でないもの、flex、grid、表)はフロートの横に幅を縮めて置く 自分でフロートを包まない箱(整形コンテキストを作らない箱)の中のフロートは、箱の下にはみ出す分を外のフローに返す(`Fragment::floats`)。高さ 0 の箱に 1 つずつ入ったフロートも、同じ側に並ぶ。
   - フォーム部品は Chromium の既定寸法を持つ置換要素として扱い、値やチェックの有無を塗り分ける
   - 重なりの順序: 位置指定された箱(と `opacity` が 1 未満の箱)は、自分の矩形を「レイヤー」にする。`z-index` を持つものは重ね合わせコンテキストで、中のレイヤーを抱え込む。最後に `Layout::stack` が、コンテキストごとに「負の `z-index` → フローの中身 → その他を `z-index` と木の順」で矩形を並べ替える。`Rect::area` も一緒に並ぶので、ヒットテストも同じ順序に従う
@@ -487,7 +487,7 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 - 文字コード: 読むのは UTF-8 だけ。Shift_JIS、EUC-JP、windows-1252 などの変換表は持たず、`encoding_rs` などのクレートも入れない。UTF-8 以外が宣言された Document も UTF-8 として読み、読めないバイトは U+FFFD にする。宣言(BOM、`Content-Type` の `charset`、`meta` の先読み)は `net/encoding.rs` がブラウザと同じ手順で判定し、UTF-8 以外なら標準エラーに `kasumi: warning: …` を出す。判定とデコードは分けてあるので、表を足すときはデコードだけを差し替える。困るサイトが出たら、そのとき必要な表だけ足すかを改めて判断する。
 - Unicode データ: クレートは入れない。今は Rust の標準ライブラリで足りている。IDNA は必要になってから(#37)。必要になった箇所だけ、簡易規則か小さな表を自作する。
 - 画像のデコード(#15、後回し): PNG と JPEG だけ自作する。PNG は自作の inflate を使う。JPEG は、縮小してぼかして比べるだけなので、粗い解像度だけ取り出す軽い実装でよい。WebP と AVIF は対応せず、`Accept` ヘッダーでも名乗らない。どの形式でも寸法だけは読み、レイアウトに反映する。
-- JavaScriptCore のリンクは `crates/kasumi-js/build.rs` が決める。macOS / iOS はシステムのフレームワーク、Linux は `pkg-config` で `javascriptcoregtk-4.1`。それ以外(Android など)は `KASUMI_JSC_LIB_DIR` で自前ビルドを指す。
+- JavaScriptCore のリンクは `crates/kasumi-js/build.rs` が決める。macOS / iOS はシステムのフレームワーク、Linux は `pkg-config` で `javascriptcoregtk-4.1`。macOS のフレームワークは、`com.apple.security.cs.allow-jit` の entitlement を付けて署名したバイナリでしか JIT を使わないので、ビルドのあとに署名する(`tools/sign-macos.sh`。[計測](profiling_notes.md#jit))。それ以外(Android など)は `KASUMI_JSC_LIB_DIR` で自前ビルドを指す。
 
 外部クレートを足したくなったら、release バイナリの増分を添えて `needs-human` の issue にする。
 
