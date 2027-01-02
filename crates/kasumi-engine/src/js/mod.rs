@@ -370,36 +370,47 @@ impl Window {
         let state = self.state();
         let key = self.styles_key();
         let mut computed = self.computed.borrow_mut();
-        match &*computed {
-            Some((known, styles)) if *known == key => styles.clone(),
-            _ => {
-                let mut styles = style::compute(&self.document, author, state, None);
-                // CSS Containment 3: container queries ask for the sizes of
-                // boxes. The document is laid out with the styles so far, and
-                // the styles are computed again with those sizes at hand. One
-                // round: a container whose own size depends on a query that
-                // changes it is not followed up.
-                if author.queries_containers() && styles.containers().next().is_some() {
-                    let (width, height) = crate::VIEWPORT;
-                    let rects =
-                        layout::layout(&self.document, &styles, width as f32, height as f32).0;
-                    let mut sizes = style::ContainerSizes::new();
-                    for container in styles.containers() {
-                        let area = rects.iter().find(|rect| rect.area == Some(container));
-                        if let (Some(area), Some(style)) = (area, styles.get(container)) {
-                            sizes.insert(
-                                container.index(),
-                                style.content_box(area.width, area.height),
-                            );
-                        }
-                    }
-                    styles = style::compute(&self.document, author, state, Some(&sizes));
+        if let Some((known, styles)) = &mut *computed {
+            if *known == key {
+                return styles.clone();
+            }
+            if known.0 == key.0
+                && known.1 == key.1
+                && let Some(unique) = Rc::get_mut(styles)
+                && author.update_colors(&self.document, known.2, key.2, unique)
+            {
+                // Only geometry consumers read this cache. Screenshots
+                // always build a fresh display list with the current ink.
+                if let Some((layout_key, _)) = self.laid_out.borrow_mut().as_mut()
+                    && *layout_key == *known
+                {
+                    *layout_key = key;
                 }
-                let styles = Rc::new(styles);
-                *computed = Some((key, styles.clone()));
-                styles
+                *known = key;
+                return styles.clone();
             }
         }
+        let mut styles = style::compute(&self.document, author, state, None);
+        // CSS Containment 3: container queries ask for the sizes of
+        // boxes. The document is laid out with the styles so far, and
+        // the styles are computed again with those sizes at hand. One
+        // round: a container whose own size depends on a query that
+        // changes it is not followed up.
+        if author.queries_containers() && styles.containers().next().is_some() {
+            let (width, height) = crate::VIEWPORT;
+            let rects = layout::layout(&self.document, &styles, width as f32, height as f32).0;
+            let mut sizes = style::ContainerSizes::new();
+            for container in styles.containers() {
+                let area = rects.iter().find(|rect| rect.area == Some(container));
+                if let (Some(area), Some(style)) = (area, styles.get(container)) {
+                    sizes.insert(container.index(), style.content_box(area.width, area.height));
+                }
+            }
+            styles = style::compute(&self.document, author, state, Some(&sizes));
+        }
+        let styles = Rc::new(styles);
+        *computed = Some((key, styles.clone()));
+        styles
     }
 
     /// The layout of the document for the viewport: its rectangles.
@@ -725,6 +736,10 @@ pub(crate) fn call(window: &mut Window, arguments: &[JsValue]) -> HostResult {
         }
         // The template contents of a template element.
         "content" => optional_node(element(&window.document, node(0)?)?.content),
+        "ancestors" => {
+            let parent = |id: &NodeId| window.document.node(*id).parent;
+            node_list(std::iter::successors(parent(&node(0)?), parent))
+        }
         "parent" => optional_node(window.document.node(node(0)?).parent),
         "children" => node_list(window.document.node(node(0)?).children.iter().copied()),
         "data" => match &window.document.node(node(0)?).data {

@@ -233,6 +233,10 @@
   const passiveByDefault = (target, type) =>
     PASSIVE_BY_DEFAULT.includes(type) && (target === windowTarget || target === document || target === document.documentElement || target === document.body);
 
+  // Cross the host boundary once for a whole path. Never keep the path
+  // across dispatches: a listener may move or detach the next target.
+  const ancestors = element => ids(call("ancestors", element[ID])).map(wrap);
+
   class EventTarget {
     addEventListener(type, callback, options) {
       if (callback == null) return;
@@ -254,8 +258,10 @@
     // DOM §2.9 Dispatching events
     dispatchEvent(event) {
       if (!(event instanceof Event)) throw new TypeError("parameter 1 is not of type 'Event'");
-      const path = [];
-      if (this instanceof Node) {
+      const path = this instanceof Element ? ancestors(this) : [];
+      if (this instanceof Element) {
+        if (path.at(-1) === document && event.type !== "load") path.push(windowTarget);
+      } else if (this instanceof Node) {
         for (let node = this.parentNode; node; node = node.parentNode) path.push(node);
         // The load event does not propagate to the window.
         if (this.isConnected && event.type !== "load") path.push(windowTarget);
@@ -315,8 +321,13 @@
   const materialize = (target, type) => {
     const slots = (target[HANDLERS] ??= {});
     if (type in slots) return;
+    const onWindow = WINDOW_HANDLERS.includes(type);
+    if (target === windowTarget && !onWindow) {
+      slots[type] = undefined;
+      return;
+    }
     const element = handlerElement(target);
-    const reflected = element instanceof Element && element.localName === "body" && WINDOW_HANDLERS.includes(type);
+    const reflected = onWindow && element instanceof Element && element.localName === "body";
     const source = element && reflected === (target === windowTarget) ? element.getAttribute(`on${type}`) : null;
     if (source === null) slots[type] = undefined;
     // It was there before any listener a script has added.
@@ -6713,11 +6724,7 @@
         const target = id < 0 ? document.documentElement : wrap(id);
         const from = hovered;
         hovered = target;
-        const path = (node, other) => {
-          const result = [];
-          for (; node && !node.contains(other); node = node.parentElement) result.push(node);
-          return result;
-        };
+        const path = node => node ? [node, ...ancestors(node).filter(n => n instanceof Element)] : [];
         const send = (pointer, element, suffix, relatedTarget = null) => {
           if (!element || (!pointer && buttons && !mirrored)) return;
           const bubbles = suffix !== "enter" && suffix !== "leave";
@@ -6728,8 +6735,13 @@
             : new MouseEvent("mouse" + suffix, init));
         };
         if (target !== from) {
-          const oldPath = path(from, target);
-          const newPath = path(target, from).reverse();
+          const oldPath = path(from);
+          const newPath = path(target);
+          while (oldPath.length && oldPath.at(-1) === newPath.at(-1)) {
+            oldPath.pop();
+            newPath.pop();
+          }
+          newPath.reverse();
           for (const pointer of [true, false]) {
             send(pointer, from, "out", target);
             for (const element of oldPath) send(pointer, element, "leave", target);

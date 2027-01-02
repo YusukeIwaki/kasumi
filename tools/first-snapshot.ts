@@ -1,7 +1,7 @@
-// Linux: bun tools/first-snapshot.ts before after [rounds] [tiny,tabs,list,blank]
+// Linux: bun tools/first-snapshot.ts before after [rounds] [tiny,tabs,list,blank,click]
 import { launch } from "../tests/support/kasumi";
 import { serveFixture } from "../tests/support/server";
-import { clickAndWaitForLoad } from "../tests/support/actions";
+import { click, clickAndWaitForLoad } from "../tests/support/actions";
 import assert from "node:assert/strict";
 
 const [before, after, rounds = "16", modes = "tiny,quiet,tabs,list,blank"] = Bun.argv.slice(2);
@@ -34,7 +34,7 @@ async function run(binary: string, mode: string) {
     }
     if (mode !== "quiet") await bidi.send("session.subscribe", { events: ["browsingContext.load"] });
     const small = mode === "quiet" || mode === "tiny";
-    const url = small ? tiny.origin + "/length" : pages.origin + "/forecast/list" + (mode === "blank" ? "?blank" : "");
+    const url = small ? tiny.origin + "/length" : pages.origin + "/forecast/list" + (mode === "blank" ? "?blank" : mode === "click" ? "?click" : "");
     let bytes = 0;
     const times: number[] = [];
     bidi.onReceive = data => { times.push(now()); bytes += Buffer.byteLength(data); };
@@ -62,7 +62,41 @@ async function run(binary: string, mode: string) {
     const { nodes } = await bidi.send("browsingContext.locateNodes", {
       context, locator: { type: "css", value: 'a[href^="/forecast/table"]' }, maxNodeCount: 1,
     });
-    await clickAndWaitForLoad(bidi, context, nodes[0]);
+    if (mode === "click") {
+      const startClick = now();
+      const responses: number[] = [];
+      let load = 0;
+      let destination: string | undefined;
+      bidi.onReceive = data => {
+        const at = now();
+        const msg = JSON.parse(data);
+        if (msg.type === "success") responses.push(at);
+        if (msg.method === "browsingContext.load" && msg.params.context === context) {
+          destination = msg.params.url;
+          load = at;
+        }
+      };
+      if (binary === before && process.env.POLL_BASELINE === "1") {
+        // Reproduce the former helper only for the single-tab comparison.
+        await click(bidi, context, nodes[0]);
+        while (!load && now() - startClick < 5000) await Bun.sleep(10);
+      } else {
+        await clickAndWaitForLoad(bidi, context, nodes[0]);
+      }
+      const end = now();
+      bidi.onReceive = undefined;
+      assert.equal(responses.length, 2);
+      assert.ok(load);
+      assert.equal(destination, pages.origin + "/forecast/table?click");
+      result.perform = responses[0]! - startClick;
+      result.release = responses[1]! - startClick;
+      result.load = load - startClick;
+      result.extra = end - Math.max(load, responses[1]!);
+      result.click = end - startClick;
+      result.startToClick = end - start;
+    } else {
+      await clickAndWaitForLoad(bidi, context, nodes[0]);
+    }
     const table = await take("table");
     for (const text of ["Weekly forecast", "Day 149 forecast", "Sunny"]) assert.ok(table.includes(text), text);
     result.total = now() - t;

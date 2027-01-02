@@ -98,6 +98,7 @@
 `Event` と BiDi のイベントは 1 対 1 で、`events.rs` が JSON にする。
 
 - Document を替えるナビゲーション: `navigationStarted` → `navigationCommitted` → `domContentLoaded` → `load`。`navigationStarted` の URL は頼まれたもの、以後はリダイレクトで行き着いた先。
+  - テスト用の `clickAndWaitForLoad` は入力を送る前に待機を始め、対象のコンテキストの新しい `load` と `releaseActions` の応答が両方届くと返る。`navigationStarted` も購読していれば、その通知で得た最初のナビゲーション ID と照合する。
 - フラグメントだけのナビゲーションと、同じ Document の中の戻る・進む: `fragmentNavigated`。
 - `history.pushState` / `replaceState`: `historyUpdated`。
 - 中止は `navigationAborted`、失敗は `navigationFailed`。iframe の子の BrowsingContext が破棄されると `contextDestroyed`。`contextCreated` の時点の URL は、Chromium と同じく `about:blank`。

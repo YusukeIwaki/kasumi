@@ -68,7 +68,8 @@ export default async function handle(request: Request, server: Bun.Server<undefi
 // Two first snapshots, with a pointer navigation between them.
 function forecast(path: string, search: string) {
   if (path === "/forecast/style.css") {
-    const rules = search ? "" : `
+    const rules = search === "?blank" ? "" : `
+      ${search === "?click" ? "a:hover { color:#cc3434 } aside a:focus { display:none }" : ""}
       @layer base { .item { color: navy; font: bold 14px/1.3 sans-serif } }
       .item { position:relative; --gap: .2em; padding:var(--gap); color:teal }
       .item span { font-size: 90%; margin-left: .1em }

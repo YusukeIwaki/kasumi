@@ -417,3 +417,28 @@ for (const cause of ["focus", "mousedown"]) {
     expect(await log()).toEndWith("pointerup:back mouseup:back click:parent");
   });
 }
+
+for (const change of [
+  "display:none", "position:absolute;left:300px", "width:0", "pointer-events:none", "z-index:-1",
+]) {
+  test(`release is hit-tested again after pointerdown changes ${change}`, async () => {
+    await evaluate(`document.body.innerHTML = '<style>body{margin:0}div{position:absolute;left:0;top:0;width:90px;height:40px} #front{z-index:2}</style><div id=back></div><div tabindex=0 id=front></div>';
+      front.onpointerdown = () => { front.style.cssText = "${change}"; }`);
+    await pointer([{ type: "pointerMove", x: 30, y: 15 }, { type: "pointerDown", button: 0 }, { type: "pointerUp", button: 0 }]);
+    const events = await log();
+    expect(events).toContain("pointerdown:front");
+    expect(events).toContain("pointerup:back");
+    expect(events).not.toContain("click:front");
+  });
+}
+
+test("a CSSOM edit during the press moves the target before release", async () => {
+  await evaluate(`document.body.innerHTML = '<style>body{margin:0} a{display:block;height:40px} a:hover{color:red}</style><a href="#go" id=front>Link</a><button id=back>Other</button>';
+    front.onpointerdown = () => document.querySelector("style").sheet.insertRule("a {display:none}", 2)`);
+  await clickOn("#front");
+  const events = await log();
+  expect(events).toContain("pointerdown:front");
+  expect(events).not.toContain("pointerup:front");
+  expect(events).not.toContain("click:front");
+  expect(await evaluate("location.hash")).toBe("");
+});
