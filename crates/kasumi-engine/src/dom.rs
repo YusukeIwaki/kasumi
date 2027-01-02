@@ -190,6 +190,8 @@ pub(crate) struct Changes {
     /// nobody has asked yet, there were too many, or something outside the
     /// tree changed ([`Document::invalidate_styles`]).
     pub list: Option<Vec<Change>>,
+    /// Why there is no list, for the measuring builds.
+    pub lost: &'static str,
 }
 
 /// How many changes a document records before it gives up. Whoever reads
@@ -232,7 +234,7 @@ impl Document {
             custom_errors: HashMap::new(),
             pattern_mismatch: Box::default(),
             insertions: None,
-            changes: RefCell::new(Changes { since: 0, list: None }),
+            changes: RefCell::new(Changes { since: 0, list: None, lost: "unasked" }),
             nodes: vec![Node { parent: None, children: Vec::new(), data: NodeData::Document }],
             revision: next_revision(),
         }
@@ -242,7 +244,7 @@ impl Document {
     /// record of them. A document records nothing until this is first
     /// called: a document that is being parsed has nobody to tell.
     pub fn take_changes(&self) -> Changes {
-        let fresh = Changes { since: self.revision, list: Some(Vec::new()) };
+        let fresh = Changes { since: self.revision, list: Some(Vec::new()), lost: "" };
         self.changes.replace(fresh)
     }
 
@@ -255,6 +257,7 @@ impl Document {
         }
         if list.len() == MOST_CHANGES {
             changes.list = None;
+            changes.lost = "many-changes";
         } else {
             list.push(change);
         }
@@ -302,7 +305,10 @@ impl Document {
     /// (CSSOM, the validity of a control).
     pub fn invalidate_styles(&mut self) {
         self.revision = next_revision();
-        self.changes.get_mut().list = None;
+        let changes = self.changes.get_mut();
+        if changes.list.take().is_some() {
+            changes.lost = "outside-tree";
+        }
     }
 
     pub fn node(&self, id: NodeId) -> &Node {

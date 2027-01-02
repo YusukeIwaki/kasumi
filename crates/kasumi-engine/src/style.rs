@@ -1025,7 +1025,7 @@ impl AuthorStyles {
                 (*node, styles.get(*node).copied(), PSEUDOS.map(pseudo))
             })
             .collect();
-        if count > 0 && !compute_elements(document, self, new, None, styles, Some(nodes)) {
+        if count > 0 && !compute_elements(document, self, new, None, styles, Some(nodes), "") {
             for (node, style, pseudos) in kept {
                 styles.elements[node.index()] = style;
                 for (pseudo, style) in PSEUDOS.into_iter().zip(pseudos) {
@@ -1051,14 +1051,16 @@ impl AuthorStyles {
 
 /// `sizes`: the sizes of the query containers, from a layout made with the
 /// styles of a first pass. Without them, rules in `@container` do not apply.
+/// `reason`: why the whole document is computed, for the measuring builds.
 pub(crate) fn compute(
     document: &Document,
     author: &AuthorStyles,
     state: State,
     sizes: Option<&ContainerSizes>,
+    reason: &str,
 ) -> Styles {
     let mut styles = Styles { elements: vec![None; document.len()], ..Styles::default() };
-    compute_elements(document, author, state, sizes, &mut styles, None);
+    compute_elements(document, author, state, sizes, &mut styles, None, reason);
     styles
 }
 
@@ -1080,6 +1082,7 @@ fn compute_elements(
     sizes: Option<&ContainerSizes>,
     styles: &mut Styles,
     subset: Option<Vec<NodeId>>,
+    reason: &str,
 ) -> bool {
     let colors = subset.is_some();
     let mut cascade = Cascade::new(document, author, state, sizes);
@@ -1119,7 +1122,7 @@ fn compute_elements(
     styles.generated = resolve_generated(document, styles);
     if let Some(start) = cascade.started {
         eprintln!(
-            "style compute elements={} candidates={} excluded={} tested={} matched={} index_us={} match_us={} total_us={}",
+            "style compute elements={} candidates={} excluded={} tested={} matched={} index_us={} match_us={} total_us={} reason={reason}",
             cascade.elements,
             cascade.counts.candidates,
             cascade.counts.excluded,
@@ -1665,8 +1668,9 @@ impl AuthorStyles {
     /// `new`: the state the cache keys of then and now have (what of the
     /// input state the sheets depend on). `state`: the state as it is.
     ///
-    /// False: it cannot be told what the changes reach, and the styles are
-    /// to be computed afresh.
+    /// An error: it cannot be told what the changes reach, or they reach
+    /// most of the document, and the styles are to be computed afresh. It
+    /// says why, for the measuring builds.
     pub fn update(
         &self,
         document: &Document,
@@ -1674,18 +1678,23 @@ impl AuthorStyles {
         (old, new): (State, State),
         state: State,
         styles: &mut Styles,
-    ) -> bool {
+    ) -> Result<(), &'static str> {
         let started = trace().then(std::time::Instant::now);
         let input = self.input_rules();
         let structure = &input.structure;
         // Container queries need a layout, validity looks across the whole
         // tree, and such a `:has()` outside the subtree of its element.
-        if input.containers
-            || structure.validity
-            || structure.has_unbounded
-            || old.target != new.target
-        {
-            return false;
+        if input.containers {
+            return Err("container-rules");
+        }
+        if structure.validity {
+            return Err("validity-rules");
+        }
+        if structure.has_unbounded {
+            return Err("unbounded-has");
+        }
+        if old.target != new.target {
+            return Err("target");
         }
         let connected = |node: NodeId| document.is_inclusive_ancestor(Document::ROOT, node);
         let is_element = |node: NodeId| document.element(node).is_some();
@@ -1722,7 +1731,7 @@ impl AuthorStyles {
                     }
                     // The root element: `:root`, and what everything inherits.
                     if !is_element(parent) {
-                        return false;
+                        return Err("root");
                     }
                     if !removal && connected(child) {
                         marking.add(child, true);
@@ -1763,7 +1772,7 @@ impl AuthorStyles {
                 marked += inside.iter().filter(|node| document.element(**node).is_some()).count();
             }
             if marked > most {
-                return false;
+                return Err("most-marked");
             }
         }
 
@@ -1865,7 +1874,7 @@ impl AuthorStyles {
                 start.elapsed().as_micros()
             );
         }
-        true
+        Ok(())
     }
 }
 

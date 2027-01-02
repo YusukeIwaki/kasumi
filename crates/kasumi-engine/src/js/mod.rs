@@ -385,6 +385,8 @@ impl Window {
         let state = self.state();
         let key = self.styles_key();
         let mut computed = self.computed.borrow_mut();
+        // Why the whole document is computed, if it comes to that.
+        let mut reason = "first";
         if let Some((known, styles)) = &mut *computed {
             if *known == key {
                 return styles.clone();
@@ -407,24 +409,32 @@ impl Window {
             // The document has changed, or more of the state than colors
             // depend on: the elements that can reach are computed again.
             let changes = self.document.take_changes();
-            if known.1 == key.1
-                && self.computed_with.get() == author.serial()
-                && changes.since == known.0
-                && let Some(list) = changes.list
-            {
+            reason = if known.1 != key.1 {
+                "sheet-arrived"
+            } else if self.computed_with.get() != author.serial() {
+                "sheets-changed"
+            } else if changes.since != known.0 {
+                "unrecorded"
+            } else if let Some(list) = changes.list {
                 let unique = Rc::make_mut(styles);
                 let states = (known.2, key.2);
-                if author.update(&self.document, &list, states, state, unique) {
-                    style::check(unique, || style::compute(&self.document, author, state, None));
-                    *known = key;
-                    return styles.clone();
+                match author.update(&self.document, &list, states, state, unique) {
+                    Ok(()) => {
+                        let whole = || style::compute(&self.document, author, state, None, "check");
+                        style::check(unique, whole);
+                        *known = key;
+                        return styles.clone();
+                    }
+                    Err(reason) => reason,
                 }
-            }
+            } else {
+                changes.lost
+            };
         }
         // What changes from here on is recorded against these styles.
         self.document.take_changes();
         self.computed_with.set(author.serial());
-        let mut styles = style::compute(&self.document, author, state, None);
+        let mut styles = style::compute(&self.document, author, state, None, reason);
         // CSS Containment 3: container queries ask for the sizes of
         // boxes. The document is laid out with the styles so far, and
         // the styles are computed again with those sizes at hand. One
@@ -440,7 +450,7 @@ impl Window {
                     sizes.insert(container.index(), style.content_box(area.width, area.height));
                 }
             }
-            styles = style::compute(&self.document, author, state, Some(&sizes));
+            styles = style::compute(&self.document, author, state, Some(&sizes), "container-sizes");
         }
         let styles = Rc::new(styles);
         *computed = Some((key, styles.clone()));
