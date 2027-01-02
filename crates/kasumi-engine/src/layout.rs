@@ -669,8 +669,8 @@ impl Layout<'_> {
 
     /// Lays out a box as a block whose width fits its content (CSS 2 §10.3.5),
     /// unless its width is given.
-    fn fit(&self, id: NodeId, available: f32) -> Fragment {
-        let fragment = self.block(id, available, Forced::default());
+    fn fit(&self, id: NodeId, available: f32, height: Option<f32>) -> Fragment {
+        let fragment = self.block(id, available, Forced { height, ..Forced::default() });
         let auto = self
             .style(id)
             .is_some_and(|style| style.width == Size::Auto && style.inner != Inner::Table);
@@ -680,7 +680,7 @@ impl Layout<'_> {
             return self.block(
                 id,
                 available,
-                Forced { width: Some(wanted.max(0.0)), ..Forced::default() },
+                Forced { width: Some(wanted.max(0.0)), height, center: false },
             );
         }
         fragment
@@ -1037,25 +1037,83 @@ impl Layout<'_> {
                     style.inset[side].resolve_or(if side % 2 == 0 { height } else { width })
                 })
                 .collect();
-            let margins = self.horizontal_margins(node, width);
+            let element = self.element(node);
+            let intrinsic = element.and_then(|element| self.intrinsic_size(node, element, style));
+            let padding = style.padding.map(|size| size.resolve(width));
+            let across = style.border[LEFT] + style.border[RIGHT] + padding[LEFT] + padding[RIGHT];
+            let along = style.border[TOP] + style.border[BOTTOM] + padding[TOP] + padding[BOTTOM];
+            let outer = |size: f32, extra: f32| if style.border_box { size } else { size + extra };
+            // Auto margins are zero unless they take up the room that is left.
+            let margin = style.margin.map(|size| size.resolve(width));
+
             // CSS 2 §10.3.7: with both sides and no width, the box fills the gap.
-            let fragment = match (inset[LEFT], inset[RIGHT], style.width) {
-                (Some(l), Some(r), Size::Auto) => {
-                    let forced = Forced {
-                        width: Some((width - l - r - margins).max(0.0)),
-                        ..Forced::default()
-                    };
+            // §10.3.8: a replaced element keeps its own width.
+            let forced_width = match (intrinsic, inset[LEFT], inset[RIGHT], style.width) {
+                (Some((own, _)), _, _, Size::Auto) => Some(own + across),
+                (None, Some(l), Some(r), Size::Auto) => {
+                    Some((width - l - r - margin[LEFT] - margin[RIGHT]).max(0.0))
+                }
+                _ => None,
+            };
+            // CSS 2 §10.6.4: with both sides and no height, the box fills the gap.
+            // §10.6.5: a replaced element keeps its own height. §10.5, §10.7:
+            // percentages are of the height of the containing block.
+            let limit = |border_box: f32| {
+                let border_box = style
+                    .max_height
+                    .resolve_or(height)
+                    .map_or(border_box, |max| border_box.min(outer(max, along)));
+                style
+                    .min_height
+                    .resolve_or(height)
+                    .map_or(border_box, |min| border_box.max(outer(min, along)))
+                    .max(along)
+            };
+            let forced_height = match (style.height.resolve_or(height), inset[TOP], inset[BOTTOM]) {
+                (Some(given), _, _) => Some(limit(outer(given, along))),
+                (None, _, _) if intrinsic.is_some() => intrinsic.map(|(_, own)| limit(own + along)),
+                (None, Some(t), Some(b)) => {
+                    Some(limit(height - t - b - margin[TOP] - margin[BOTTOM]))
+                }
+                _ => None,
+            };
+            let mut fragment = match forced_width {
+                Some(_) => {
+                    let forced =
+                        Forced { width: forced_width, height: forced_height, center: false };
                     self.block(node, width, forced)
                 }
-                _ => self.fit(node, width),
+                None => self.fit(node, width, forced_height),
+            };
+            if intrinsic.is_some() && element.is_some_and(|element| element.name == "img") {
+                self.image_placeholder(style, &mut fragment);
+            }
+            // With both sides and a size, auto margins share what is left
+            // (CSS 2 §10.3.7, §10.6.4). Otherwise they are zero.
+            let share = |start: usize, end: usize, free: f32, centered: f32| match (
+                style.margin[start],
+                style.margin[end],
+            ) {
+                (Size::Auto, Size::Auto) => centered,
+                (Size::Auto, _) => free,
+                _ => margin[start],
             };
             let x = match (inset[LEFT], inset[RIGHT]) {
-                (Some(l), _) => l + fragment.x,
-                (None, Some(r)) => width - r - fragment.width - style.margin[RIGHT].resolve(width),
+                (Some(l), Some(r)) => {
+                    let free = width - l - r - fragment.width - margin[LEFT] - margin[RIGHT];
+                    // Too wide to center: it starts at the left.
+                    l + share(LEFT, RIGHT, free, (free / 2.0).max(0.0))
+                }
+                (Some(l), None) => l + margin[LEFT],
+                (None, Some(r)) => width - r - fragment.width - margin[RIGHT],
                 (None, None) => fragment.x,
             };
             let y = match (inset[TOP], inset[BOTTOM]) {
-                (Some(t), _) => t + fragment.margin_top.px(),
+                (Some(t), Some(b)) => {
+                    let free = height - t - b - fragment.height - margin[TOP] - margin[BOTTOM];
+                    t + share(TOP, BOTTOM, free, free / 2.0)
+                }
+                (Some(t), None) => t + fragment.margin_top.px(),
                 (None, Some(b)) => height - b - fragment.height - fragment.margin_bottom.px(),
                 (None, None) => fragment.margin_top.px(),
             };
@@ -1133,7 +1191,7 @@ impl Layout<'_> {
                 // Simplified CSS 2 §9.5.1: the float goes to its side at the
                 // current position, next to earlier floats that are still alongside.
                 index += 1;
-                let fragment = self.fit(child, width);
+                let fragment = self.fit(child, width, None);
                 let mut y = cursor + pending.px();
                 let outer_width = fragment.max_content.min(width).max(fragment.width);
                 let left = float == Float::Left;
@@ -1791,24 +1849,31 @@ impl Layout<'_> {
                 };
                 self.block(id, available, forced)
             }
-            None => self.fit(id, available),
+            None => self.fit(id, available, None),
         };
-        if name == "img" && style.visible {
-            // Images are not decoded yet: a neutral placeholder of the right size.
-            let (width, height) = (fragment.width, fragment.height);
-            fragment.rects.push(Rect {
-                x: 0.0,
-                y: 0.0,
-                width,
-                height,
-                color: Color { r: 200, g: 200, b: 200, a: 255 },
-                area: None,
-                ..Rect::BLANK
-            });
+        if name == "img" {
+            self.image_placeholder(style, &mut fragment);
         }
         let margins = self.horizontal_margins(id, available);
         let width = fragment.width + margins;
         items.push(Inline::Box { fragment, width, align: style.vertical_align });
+    }
+
+    /// Images are not decoded yet: a neutral placeholder of the right size.
+    fn image_placeholder(&self, style: &Style, fragment: &mut Fragment) {
+        if !style.visible {
+            return;
+        }
+        let (width, height) = (fragment.width, fragment.height);
+        fragment.rects.push(Rect {
+            x: 0.0,
+            y: 0.0,
+            width,
+            height,
+            color: Color { r: 200, g: 200, b: 200, a: 255 },
+            area: None,
+            ..Rect::BLANK
+        });
     }
 
     /// The text a form control shows, and whether it is a placeholder.
@@ -2235,7 +2300,7 @@ impl Layout<'_> {
                     Forced { width: Some(across), height, center: false },
                 ),
                 _ => {
-                    let fitted = self.fit(item.node, across);
+                    let fitted = self.fit(item.node, across, None);
                     match height {
                         Some(_) => {
                             let width = Some(fitted.width);
@@ -2575,7 +2640,7 @@ impl Layout<'_> {
             let fragment = if align == Align::Stretch {
                 self.block(*node, width, Forced::default())
             } else {
-                self.fit(*node, width)
+                self.fit(*node, width, None)
             };
             max_content = max_content.max(fragment.max_content);
             fragments.push((fragment, align));

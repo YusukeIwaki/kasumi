@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Absolute boxes between top and bottom</title>
+<style>
+body { margin: 0; padding: 0 40px 0 20px; font-family: sans-serif; }
+h1 { font-size: 20px; margin: 10px 0; }
+h2 { font-size: 16px; margin: 0 0 8px; }
+p { margin: 0; }
+.rail { position: fixed; top: 0; bottom: 0; right: 0; width: 24px; background: #1c4bb8; }
+.card { position: relative; width: 400px; margin-bottom: 12px; padding: 16px; background: #e8eefc; }
+.column { display: flex; flex-direction: column; padding: 16px 24px; }
+.cover { position: absolute; top: 0; right: 0; bottom: 0; left: 0; }
+.scene { position: relative; width: 500px; height: 220px; margin-bottom: 12px; background: #fdf3d0; }
+.backdrop { position: absolute; inset: 0; background: #333333; opacity: 0.5; }
+.dialog { position: absolute; inset: 0; width: 260px; height: 100px; margin: auto; padding: 10px; background: #ffffff; }
+.cases { display: flex; flex-wrap: wrap; gap: 10px; width: 860px; }
+.stage { position: relative; width: 200px; height: 120px; background: #e8eefc; }
+.stage > * { position: absolute; background: #e03a2f; }
+#both { top: 10px; bottom: 20px; left: 10px; right: 10px; }
+#nested { position: absolute; left: 0; bottom: 0; width: 20px; height: 10px; background: #333333; }
+#inset { inset: 10% 20%; }
+#min { top: 10px; bottom: 10px; left: 0; width: 50px; min-height: 150px; }
+#max { top: 10px; bottom: 10px; left: 60px; width: 50px; max-height: 40px; }
+#max-percent { top: 0; bottom: 0; left: 120px; width: 50px; max-height: 50%; }
+#margin { top: 0; bottom: 0; left: 0; width: 30px; margin: 10px 0 20px; padding: 5px; border: 3px solid #333333; }
+#percent-height { top: 0; left: 60px; width: 30px; height: 50%; }
+#given { top: 10px; bottom: 10px; left: 100px; width: 30px; height: 20px; }
+#auto-margins { top: 10px; bottom: 10px; left: 140px; width: 30px; margin: auto 0; }
+#center { top: 0; right: 0; bottom: 20px; left: 40px; width: 100px; height: 40px; margin: auto; }
+#push-down { top: 0; bottom: 0; left: 0; width: 30px; height: 30px; margin-top: auto; }
+#column { top: 0; bottom: 0; left: 0; width: 60px; display: flex; flex-direction: column; justify-content: flex-end; }
+#last { height: 20px; background: #333333; }
+#image { top: 0; right: 0; bottom: 0; left: 80px; }
+</style>
+</head>
+<body>
+<div class="rail" id="rail"></div>
+<h1>Cards</h1>
+<div class="card" id="card-block"><a class="cover" id="cover-block" href="/articles/1/" aria-label="Open the first article"></a><h2>First article</h2><p>A card in block flow.</p></div>
+<div class="card column" id="card-column"><a class="cover" id="cover-column" href="/articles/2/" aria-label="Open the second article"></a><h2>Second article</h2><p>A card that is a flex column.</p></div>
+<div class="scene" id="scene"><p>Behind the backdrop.</p><div class="backdrop" id="backdrop"></div><div class="dialog" id="dialog" role="dialog" aria-label="Confirm"><p>Are you sure?</p><button>OK</button></div></div>
+<div class="cases">
+  <div class="stage"><div id="both"><div id="nested"></div></div></div>
+  <div class="stage"><div id="inset"></div></div>
+  <div class="stage"><div id="min"></div><div id="max"></div><div id="max-percent"></div></div>
+  <div class="stage"><div id="margin"></div><div id="percent-height"></div><div id="given"></div><div id="auto-margins"></div></div>
+  <div class="stage"><div id="center"></div></div>
+  <div class="stage"><div id="push-down"></div></div>
+  <div class="stage"><div id="column"><div id="last"></div></div></div>
+  <div class="stage"><img id="image" src="/pixel.png" width="40" height="30" alt=""></div>
+</div>
+</body>
+</html>
