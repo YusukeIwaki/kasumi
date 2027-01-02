@@ -161,6 +161,7 @@ HTTP のリダイレクト(301 / 302 / 303 / 307 / 308 で `Location` がある�
 - `history.back()` / `forward()` / `go()` と `Engine::traverse_history` は、行き先が同じ Document のエントリーなら Window をそのままにして `popstate`(フラグメントだけが違えば続けて `hashchange`)を起こし、別の Document なら取り直す。取り直した Document には、そのエントリーの状態が `history.state` として戻る。
 - `pushState` の状態は Window より長生きするので、文字列にして持つ(プレリュードの `serializeState`)。JSON で書けるものに加えて `undefined`、`NaN` など、`Date`、`Map`、`Set`、`BigInt` は元どおりに戻る。循環は `DataCloneError`、それ以外のクラスのオブジェクトはただのオブジェクトになる。
 - スクリプトから見える `URL` クラスは、パースと直列化を `net/url.rs` に任せる(ホスト操作 `url`)。JS 側が持つのは直列化した文字列だけで、各部分は読まれたときにそこから切り出し、設定されたときは組み立て直してもう一度パーサに通す(通らなければ何も変えない)。`searchParams` は初めて読まれたときに作り、URL と互いに更新し合う。期待値は `tests/bidi/url.cases.ts` の `SCRIPT` を Chromium で採ったもの。Chromium に合わせて標準と違えてある点: `search = "?"` は `?` を残さない、special でないスキームから special なスキームへは変えられる。パーサが受けないもの(IPv6、非 ASCII のホスト、`file:`)は `new URL` でも `TypeError` になる。
+- `a` と `area` の URL を分解するプロパティ(`protocol`、`host`、`pathname` など。HTML の HTMLHyperlinkElementUtils)は、読み書きのたびに `href` 属性を文書の URL に対して `URL` にし、その部分を返す・設定する。要素の側に URL を持たない。属性が無いか解析できないときは空文字列(`protocol` は `":"`)で、設定しても何も変わらない。設定すると `href` 属性は URL 全体の直列化になる(部分が拒まれて値が変わらなくても。ただし `host` / `hostname` が値のせいで拒まれたときは属性を書かない。Chromium がそうする)。期待値は同じ `SCRIPT` にある。
 
 正しさは Chromium との一致で確かめる: `fixtures/nav-history` で `tests/bidi/history.cases.ts` の手順を両方で踏み、手順ごとに URL、`history.length`、`history.state`、Document に届いたイベント、BiDi のイベントを比べる(記録は `bun tools/history-capture.ts`。Chromium の側は、比べられるように bfcache を切って採る)。
 

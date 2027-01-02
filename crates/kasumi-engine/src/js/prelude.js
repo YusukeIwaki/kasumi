@@ -3270,8 +3270,56 @@
       case "DOMTokenList":
         return makeTokenList();
       case "HTMLAreaElement":
-      case "HTMLAnchorElement":
-        return htmlElement(name, [["href", "url"], ["target"], ["rel"], ["download"]]);
+      case "HTMLAnchorElement": {
+        const type = htmlElement(name, [["target"], ["rel"], ["download"]]);
+        // HTML §4.6.3 HTMLHyperlinkElementUtils: the parts of the URL the
+        // `href` attribute gives. There is no URL without the attribute, or
+        // when it does not parse; a part is then empty and cannot be set.
+        const urlOf = (element) => {
+          const href = element.getAttribute("href");
+          return href === null ? null : URL.parse(href, location().href);
+        };
+        const define = (property, descriptor) =>
+          Object.defineProperty(type.prototype, property, { configurable: true, ...descriptor });
+        define("href", {
+          get() {
+            // What does not parse is given as it is written.
+            return urlOf(this)?.href ?? this.getAttribute("href") ?? "";
+          },
+          set(value) {
+            this.setAttribute("href", String(value));
+          },
+        });
+        define("origin", {
+          get() {
+            return urlOf(this)?.origin ?? "";
+          },
+        });
+        for (const part of ["protocol", "username", "password", "host", "hostname", "port", "pathname", "search", "hash"]) {
+          define(part, {
+            get() {
+              const url = urlOf(this);
+              return url ? url[part] : part === "protocol" ? ":" : "";
+            },
+            set(value) {
+              const url = urlOf(this);
+              if (!url) return;
+              hostRefused = false;
+              url[part] = value;
+              // The attribute becomes the whole URL, changed or not, unless
+              // it is a host that was refused (as in Chromium).
+              if (!hostRefused) this.setAttribute("href", url.href);
+            },
+          });
+        }
+        define("toString", {
+          writable: true,
+          value() {
+            return this.href;
+          },
+        });
+        return type;
+      }
       case "HTMLImageElement":
         return htmlElement(name, [["src", "url"], ["alt"], ["width", "number"], ["height", "number"]]);
       case "HTMLIFrameElement": {
@@ -4174,6 +4222,9 @@
     text.replace(/[\0-\x20"#<>?`{}/:;=@[\\\]^|\x7f-\u{10ffff}]/gu, (c) =>
       c.isWellFormed() ? encodeURIComponent(c) : "%EF%BF%BD",
     );
+  // Whether the last `host` or `hostname` set on a URL was refused for what
+  // the value is. A hyperlink leaves its attribute alone then.
+  let hostRefused = false;
   class URL {
     #href;
     #parts = null;
@@ -4254,6 +4305,7 @@
       return hostname === null ? "" : hostname + (port === "" ? "" : `:${port}`);
     }
     set host(value) {
+      hostRefused = true;
       if (this.#split.hostname === null) return;
       // The host ends where the path, the query or the fragment would start.
       const special = SPECIAL_SCHEMES.has(this.#split.protocol);
@@ -4261,17 +4313,20 @@
       const colon = /:(\d*)$/.exec(host);
       const hostname = colon ? host.slice(0, colon.index) : host;
       if (hostname === "" && special) return;
+      hostRefused = false;
       this.#change(colon && colon[1] !== "" ? { hostname, port: colon[1] } : { hostname });
     }
     get hostname() {
       return this.#split.hostname ?? "";
     }
     set hostname(value) {
+      hostRefused = true;
       if (this.#split.hostname === null) return;
       const special = SPECIAL_SCHEMES.has(this.#split.protocol);
       const hostname = String(value).split(special ? /[/?#\\]/ : /[/?#]/)[0];
       // A port is not part of it.
       if ((hostname === "" && special) || /:/.test(hostname.replace(/\[.*\]/, ""))) return;
+      hostRefused = false;
       this.#change({ hostname });
     }
     get port() {
