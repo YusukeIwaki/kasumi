@@ -1,0 +1,6 @@
+{
+  "description": "CSS-in-JS のライブラリのように、insertRule で規則を 1 件ずつ末尾に足す(既定 100 件、/?count=400 で件数を変える)。複数の宣言、疑似クラス、@media の規則を混ぜ、途中で selectorText、規則の style、deleteRule、disabled を変えて、直後の cssRules と getComputedStyle が古い内容を残さないことを確かめる。足すたびに既存の規則を作り直さないことは BiDi テストが回数で確かめる。",
+  "pages": [
+    { "name": "index", "path": "/", "a11y": "pass", "image": "pass", "snapshot": "pass" }
+  ]
+}

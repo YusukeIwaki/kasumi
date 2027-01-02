@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Many rules added one at a time</title>
+</head>
+<body>
+<h1>Many rules added one at a time</h1>
+<p class="r0">First rule</p>
+<p class="r3">Fourth rule</p>
+<p class="r4">Fifth rule</p>
+<p class="r6">Seventh rule, in a media rule</p>
+<p class="r8 other">Ninth rule</p>
+<p class="last">Last rule</p>
+<ul id="log"></ul>
+<script>
+function log(label, value) {
+  const item = document.createElement("li");
+  item.textContent = `${label}: ${typeof value === "string" ? value : JSON.stringify(value)}`;
+  document.getElementById("log").appendChild(item);
+}
+const one = (selector) => document.querySelector(selector);
+const computed = (selector) => {
+  const style = getComputedStyle(one(selector));
+  return [style.display, style.marginLeft, style.paddingTop].join(" ");
+};
+// How many rules to add: /?count=400.
+const count = Number(new URLSearchParams(location.search).get("count") ?? 100);
+const sheet = document.head.appendChild(document.createElement("style")).sheet;
+// The rules a CSS-in-JS library adds: one at a time, at the end.
+const add = (i) => {
+  const rule = [
+    `.r${i} { margin-left: ${i + 10}px; padding-top: 2px; }`,
+    `.r${i}:hover { margin-left: 1px; }`,
+    `@media (min-width: 100px) { .r${i} { margin-left: ${i + 10}px; } }`,
+    `.r${i}{margin-left:${i + 10}px}`,
+  ][i % 4];
+  sheet.insertRule(rule, sheet.cssRules.length);
+};
+const half = count / 2;
+for (let i = 0; i < half; i++) add(i);
+log("added", [sheet.cssRules.length === half, sheet.cssRules[0].cssText, sheet.cssRules[1].cssText, sheet.cssRules[2].cssText, sheet.cssRules[3].cssText]);
+log("computed", [computed(".r0"), computed(".r3"), computed(".r4"), computed(".r6"), computed(".r8")]);
+
+// Changes to the rules that are there: what was told before does not stay.
+const ninth = sheet.cssRules[8];
+ninth.selectorText = ".other";
+log("selectorText", [ninth.cssText, sheet.cssRules[8].selectorText, computed(".r8")]);
+ninth.selectorText = ".r8";
+log("selectorText back", [ninth.cssText, computed(".r8")]);
+const fifth = sheet.cssRules[4];
+fifth.style.setProperty("margin-left", "44px");
+log("setProperty", [fifth.cssText, computed(".r4")]);
+fifth.style.removeProperty("padding-top");
+log("removeProperty", [fifth.cssText, computed(".r4")]);
+fifth.style.cssText = "padding-top: 7px; margin-left: 3px";
+log("style.cssText", [fifth.cssText, fifth.style.length, computed(".r4")]);
+const inMedia = sheet.cssRules[6].cssRules[0];
+inMedia.style.marginLeft = "66px";
+log("in a media rule", [sheet.cssRules[6].cssText, computed(".r6")]);
+sheet.cssRules[6].insertRule(".r6 { padding-top: 6px; }", 1);
+log("inserted in a media rule", [sheet.cssRules[6].cssRules.length, computed(".r6")]);
+sheet.cssRules[6].deleteRule(0);
+log("deleted from a media rule", [sheet.cssRules[6].cssText, computed(".r6")]);
+sheet.deleteRule(3);
+log("deleteRule", [sheet.cssRules.length === half - 1, sheet.cssRules[3].cssText, computed(".r3"), computed(".r4")]);
+sheet.disabled = true;
+add(half);
+log("disabled", [sheet.disabled, sheet.cssRules.length === half, computed(".r0"), computed(".r4")]);
+sheet.disabled = false;
+log("enabled", [computed(".r0"), computed(".r4"), computed(".r6")]);
+sheet.insertRule(".r0 { padding-top: 9px; }", 0);
+log("inserted first", [sheet.cssRules[0].cssText, sheet.cssRules[1].cssText, computed(".r0")]);
+
+for (let i = half + 1; i < count; i++) add(i);
+sheet.insertRule(".last { margin-left: 5px; padding-top: 5px; }", sheet.cssRules.length);
+const rules = [...sheet.cssRules];
+log("all", [rules.length === count + 1, rules.at(-1).cssText, rules.at(-2).cssText.length > 0, computed(".last"), computed(".r0"), computed(".r4")]);
+document.documentElement.dataset.done = "true";
+</script>
+</body>
+</html>

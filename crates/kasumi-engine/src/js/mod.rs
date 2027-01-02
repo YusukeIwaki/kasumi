@@ -690,6 +690,18 @@ fn contains_names(document: &Document, root: NodeId) -> bool {
     }
 }
 
+/// In a measuring build, says what the prelude tells about a sheet: how much
+/// text, and how many rules it has parsed and serialized since it last told.
+fn trace_sheet(how: &str, rules: &str, serialized: Option<&JsValue>) {
+    if style::trace() {
+        let serialized = match serialized {
+            Some(JsValue::Number(count)) => *count,
+            _ => 0.0,
+        };
+        eprintln!("style sheet {how} {} {serialized}", rules.len());
+    }
+}
+
 /// Dispatches one call of the host function: `arguments[0]` names the operation.
 pub(crate) fn call(window: &mut Window, arguments: &[JsValue]) -> HostResult {
     let Some(JsValue::String(operation)) = arguments.first() else {
@@ -1197,9 +1209,25 @@ pub(crate) fn call(window: &mut Window, arguments: &[JsValue]) -> HostResult {
         "setSheetRules" => {
             let id = node(0)?;
             match arguments.get(1) {
-                Some(JsValue::String(rules)) => window.sheet_rules.insert(id, rules.clone()),
+                Some(JsValue::String(rules)) => {
+                    trace_sheet("set", rules, arguments.get(2));
+                    window.sheet_rules.insert(id, rules.clone())
+                }
                 _ => window.sheet_rules.remove(&id),
             };
+            window.document.invalidate_styles();
+            JsValue::Undefined
+        }
+        // One more rule at the end of such a sheet: scripts add rules one at
+        // a time, and the rules before it are as the engine was told.
+        "appendSheetRules" => {
+            let rule = string(1)?;
+            trace_sheet("append", rule, arguments.get(2));
+            let rules = window.sheet_rules.entry(node(0)?).or_default();
+            if !rules.is_empty() {
+                rules.push('\n');
+            }
+            rules.push_str(rule);
             window.document.invalidate_styles();
             JsValue::Undefined
         }
