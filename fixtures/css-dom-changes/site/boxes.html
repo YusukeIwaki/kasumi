@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Boxes that change</title>
+<style>
+/* Boxes of every kind that reaches out of itself or depends on what is
+   around it, for changes picked at random: see tests/bidi/layout_reuse.test.ts.
+   "/boxes.html?plain": without counters, whose content is resolved by a
+   walk over the whole document. */
+body { margin: 8px; font-size: 12px; }
+#fixed { position: fixed; top: 0; right: 0; width: 120px; background: #eeeeff; }
+#sticky { position: sticky; top: 0; background: #ffeeee; }
+.region { margin: 6px 0; }
+.fl { float: left; margin: 2px; }
+.fr { float: right; margin: 2px; }
+.cl { clear: both; }
+.ab { position: absolute; top: 4px; right: 6px; }
+.ab2 { position: absolute; left: 10px; right: 10px; bottom: 2px; }
+.fx { position: fixed; bottom: 0; left: 0; }
+.st { position: sticky; top: 2px; }
+.rel { position: relative; left: 3px; top: 2px; }
+.z1 { position: relative; z-index: 1; }
+.z2 { position: relative; z-index: 2; margin-top: -4px; }
+.zn { position: relative; z-index: -1; }
+.op { opacity: 0.5; }
+.ib { display: inline-block; vertical-align: middle; }
+.ov { overflow: hidden; }
+.row { display: flex; gap: 4px; }
+.col { display: flex; flex-direction: column; }
+.wrap { flex-wrap: wrap; }
+.grow { flex-grow: 1; }
+.noshrink { flex-shrink: 0; }
+.basis { flex-basis: 90px; }
+.center { align-items: center; justify-content: center; text-align: center; }
+.start { align-self: flex-start; }
+.grid { display: grid; grid-template-columns: 1fr 2fr 80px; gap: 3px; }
+.span2 { grid-column: span 2; }
+.mt { margin-top: 9px; }
+.mb { margin-bottom: 7px; }
+.neg { margin-top: -5px; }
+.auto { margin-left: auto; margin-right: auto; }
+.pad { padding: 4px 6px; }
+.bord { border: 1px solid #333333; }
+.round { border-radius: 6px; background: #ddeedd; }
+.shadow { box-shadow: 1px 2px 3px #00000055; }
+.bg { background: #eeeecc; }
+.w50 { width: 50%; }
+.w120 { width: 120px; }
+.mw { max-width: 260px; }
+.h30 { height: 30px; }
+.mh { min-height: 24px; }
+.big { font-size: 18px; line-height: 26px; }
+.small { font-size: 9px; }
+.bold { font-weight: bold; }
+.ul { text-decoration: underline; }
+.right { text-align: right; }
+.pre { white-space: pre; }
+.hide { display: none; }
+.invisible { visibility: hidden; }
+.contents { display: contents; }
+.block { display: block; }
+.inline { display: inline; }
+.bi { display: inline; background: #ccddff; border: 1px solid #5566aa; padding: 0 3px; }
+.ri { position: relative; top: -2px; z-index: 1; }
+.red { color: #aa0000; }
+.q::before { content: "> "; color: #0000aa; }
+.q::after { content: " <"; display: inline-block; width: 14px; }
+/* A box of its own in a box that is as wide: the same containing block. */
+.qb::before { content: "before"; display: block; background: #ddddff; }
+.tag:empty { display: none; }
+.hover:hover { background: #ffddaa; }
+.hover:hover > * { margin-left: 2px; }
+.a + .b { margin-top: 6px; }
+.item:first-child { font-weight: bold; }
+.item:nth-child(3n) { padding-left: 5px; }
+.x:has(.y) { border-left: 3px solid #aa0000; }
+ol.n { counter-reset: n; list-style: none; }
+ol.n > li::before { content: counter(n) ". "; counter-increment: n; }
+table.c { border-collapse: collapse; }
+td, th { border: 1px solid #999999; padding: 2px 4px; }
+td.mid { vertical-align: middle; }
+td.bot { vertical-align: bottom; }
+caption { color: #555555; }
+</style>
+<script>
+  const plain = location.search === "?plain";
+  const CLASSES = ["fl", "fr", "cl", "ab", "ab2", "fx", "st", "rel", "z1", "z2", "zn", "op", "ib", "ov", "row",
+    "col", "wrap", "grow", "noshrink", "basis", "center", "start", "grid", "span2", "mt", "mb", "neg", "auto",
+    "pad", "bord", "round", "shadow", "bg", "w50", "w120", "mw", "h30", "mh", "big", "small", "bold", "ul",
+    "right", "pre", "hide", "invisible", "contents", "block", "inline", "bi", "ri", "red", "q", "qb", "tag", "hover",
+    "a", "b", "item", "x", "y", plain ? "pad" : "n"];
+  const TAGS = ["div", "div", "div", "div", "p", "span", "span", "b", "ul", "ol", "li", "li", "img", "input",
+    "select", "button", "br", "table"];
+  const WORDS = ["box", "a longer run of words that may wrap onto another line", "x", "float", "日本語のテキスト",
+    "one two", "line\nbreak", ""];
+  const STYLES = [["width", ["40px", "70%", "auto", "12em"]], ["height", ["18px", "44px", "auto"]],
+    ["margin-top", ["0", "12px", "-3px"]], ["margin-bottom", ["0", "10px"]], ["padding-left", ["0", "9px"]],
+    ["font-size", ["10px", "15px", ""]], ["top", ["6px", "auto"]], ["left", ["5px", "auto"]],
+    ["z-index", ["3", "-2", "auto"]], ["color", ["#004400", "#440044", ""]], ["background", ["#ffeeff", ""]],
+    ["display", ["block", "inline-block", "flex", "none", ""]], ["position", ["relative", "absolute", "static"]],
+    ["float", ["left", "right", "none"]], ["opacity", ["0.4", "1"]], ["min-height", ["20px", "0"]]];
+  function seeded(seed) {
+    return () => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  let random = seeded(1);
+  const pick = (list) => list[Math.floor(random() * list.length)];
+  const make = (name, text) => {
+    const element = document.createElement(name);
+    if (text !== undefined) element.textContent = text;
+    return element;
+  };
+  function makeTable() {
+    const table = make("table");
+    if (random() < 0.5) table.className = "c";
+    if (random() < 0.3) table.append(make("caption", "caption"));
+    const rows = 1 + Math.floor(random() * 3);
+    const columns = 1 + Math.floor(random() * 3);
+    for (let r = 0; r < rows; r++) {
+      const row = table.appendChild(make("tr"));
+      for (let c = 0; c < columns; c++) {
+        const cell = row.appendChild(make("td", pick(WORDS)));
+        if (random() < 0.2) cell.className = pick(["mid", "bot", "big"]);
+        if (random() < 0.15) cell.setAttribute("colspan", "2");
+        if (random() < 0.1) cell.setAttribute("rowspan", "2");
+        if (random() < 0.15) cell.append(makeElement());
+      }
+    }
+    return table;
+  }
+  function makeElement() {
+    const name = pick(TAGS);
+    if (name === "table") return makeTable();
+    const element = document.createElement(name);
+    if (name === "input") {
+      element.type = pick(["checkbox", "text", "range", "submit"]);
+      if (random() < 0.5) element.setAttribute("value", pick(["7", "some value"]));
+    } else if (name === "img") {
+      element.setAttribute("width", pick(["20", "48"]));
+      element.setAttribute("height", pick(["12", "30"]));
+    } else if (name === "select") {
+      for (const text of [pick(WORDS), "option"]) element.append(make("option", text));
+    }
+    for (let i = Math.floor(random() * 3); i > 0; i--) element.classList.add(pick(CLASSES));
+    const holds = !["input", "img", "select", "br"].includes(name);
+    if (holds && random() < 0.6) element.textContent = pick(WORDS);
+    if (holds && random() < 0.2) element.append(makeElement());
+    return element;
+  }
+  const all = () => [...document.querySelectorAll("#pool *")];
+  const VOID = ["input", "img", "select", "option", "br", "table", "tbody", "tr", "caption"];
+  const containers = () => [
+    ...document.querySelectorAll(".region"),
+    ...all().filter((e) => !VOID.includes(e.localName)),
+  ];
+  function change() {
+    const elements = all();
+    const element = pick(elements);
+    const kind = Math.floor(random() * 16);
+    if (!element || kind < 2) {
+      const parent = pick(containers());
+      parent.insertBefore(makeElement(), random() < 0.5 ? pick([...parent.children]) ?? null : null);
+    } else if (kind < 5) {
+      element.classList.toggle(pick(CLASSES));
+    } else if (kind === 5) {
+      if (elements.length > 60) element.remove();
+    } else if (kind === 6) {
+      // Moved, with all that is in it.
+      const parent = pick(containers());
+      if (!element.contains(parent)) parent.insertBefore(element, pick([...parent.children]) ?? null);
+    } else if (kind < 9) {
+      // The text of a text node, or a text node more.
+      const texts = [...element.childNodes].filter((node) => node.nodeType === 3);
+      if (texts.length && random() < 0.7) pick(texts).data = pick(WORDS);
+      else if (!VOID.includes(element.localName)) element.append(pick(WORDS));
+    } else if (kind < 12) {
+      const [name, values] = pick(STYLES);
+      element.style.setProperty(name, pick(values));
+    } else if (kind === 12) {
+      const input = pick(elements.filter((e) => e.localName === "input"));
+      if (input && random() < 0.5) input.checked = !input.checked;
+      else if (input) input.value = pick(WORDS);
+    } else if (kind === 13) {
+      const cell = pick(elements.filter((e) => e.localName === "td"));
+      const image = pick(elements.filter((e) => e.localName === "img"));
+      if (cell && random() < 0.5) cell.setAttribute("colspan", String(1 + Math.floor(random() * 2)));
+      else if (image) image.setAttribute("width", pick(["10", "64"]));
+    } else if (kind === 14) {
+      if (!VOID.includes(element.localName)) element.textContent = pick(WORDS);
+    } else {
+      const parent = pick(containers());
+      const fragment = document.createDocumentFragment();
+      fragment.append(makeElement(), pick(WORDS), makeElement());
+      parent.prepend(fragment);
+    }
+  }
+  // Makes `count` changes, reading a box after every `every` of them.
+  function mutate(seed, count, every) {
+    random = seeded(seed);
+    let read = 0;
+    for (let i = 0; i < count; i++) {
+      change();
+      if (i % every === 0) read += (pick(all()) ?? document.body).getBoundingClientRect().width;
+    }
+    return document.querySelectorAll("#pool *").length;
+  }
+  document.addEventListener("DOMContentLoaded", () => {
+    for (let i = 0; i < 160; i++) pick(containers()).append(makeElement());
+  });
+</script>
+</head>
+<body>
+<div id="fixed">fixed <span class="tag"></span></div>
+<div id="sticky">sticky</div>
+<div id="pool">
+  <!-- Floats, and blocks whose lines run beside them. -->
+  <div class="region">
+    <div class="fl bord pad">left float</div>
+    <div class="fr bord pad h30">right float</div>
+    <p class="mt mb">A paragraph beside the floats, with enough words to wrap onto a second line beside them and then below.</p>
+    <div class="ov bg">A block that makes its own context, beside the floats.</div>
+    <p class="cl">Below the floats.</p>
+  </div>
+  <!-- Margins that collapse through boxes and out of them. -->
+  <div class="region">
+    <div class="mt"><div class="mt"><p class="mt mb">Nested margins.</p></div></div>
+    <div class="neg"><p class="mb">Pulled up.</p></div>
+    <div></div>
+    <div class="mb"><div class="a">a</div><div class="b">b</div></div>
+  </div>
+  <!-- Positioned boxes and the blocks that contain them. -->
+  <div class="region rel bord pad mh">
+    <div class="ab bg pad">absolute</div>
+    <div><div><span class="ab2 small">absolute, two levels down</span></div></div>
+    <p>In a positioned box. <span class="bi ri">raised inline</span> <span class="ib bord pad">inline block</span></p>
+    <div class="z2 bg">over</div><div class="z1 bg shadow">under</div><div class="zn bg">behind</div>
+    <div class="op bg">half <b>opaque</b></div>
+  </div>
+  <!-- Flex rows with stretched and nested items, and a column. -->
+  <div class="region row">
+    <div class="grow bord"><div class="row"><div class="pad bg">nested</div><div class="grow pad">grows</div></div></div>
+    <div class="bord pad big">tall<br>item</div>
+    <div class="bord pad start">not stretched</div>
+    <div class="col bord"><div class="pad">one</div><div class="grow pad bg">two</div></div>
+  </div>
+  <div class="region row wrap"><div class="basis bord">1</div><div class="basis bord">2</div><div class="basis grow bord">3</div><div class="w50 noshrink bord">4</div></div>
+  <div class="region grid"><div class="bord">a</div><div class="bord span2">b</div><div class="bord big">c</div><div class="bord">d</div></div>
+  <!-- A table, lists and generated content. -->
+  <div class="region">
+    <table class="c"><caption>numbers</caption>
+      <tr><th>one</th><th>two</th></tr>
+      <tr><td class="mid">1</td><td rowspan="2" class="bot big">2<br>3</td></tr>
+      <tr><td colspan="1"><span class="q">quoted</span></td></tr>
+    </table>
+    <ul><li class="item">first</li><li class="item">second</li><li class="item">third <ul><li>inner</li></ul></li></ul>
+    <ol class="n"><li>counted</li><li>counted again</li></ol>
+    <div class="qb"><div class="qb">Blocks with a block before them.</div></div>
+    <p class="x q hover">Has <span class="y">y</span> and <input type="checkbox"> <input value="text"> <img width="30" height="20"> <select><option>choice</option></select></p>
+  </div>
+</div>
+</body>
+</html>

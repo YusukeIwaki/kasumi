@@ -16,8 +16,8 @@ use std::collections::HashMap;
 use crate::css::PseudoElement;
 use crate::dom::{Document, Element, NodeData, NodeId, SHOWN_ATTRIBUTES};
 use crate::style::{
-    Align, BOTTOM, Color, Damage, Display, Float, Inner, LEFT, ListStyle, Position, RIGHT, Size,
-    Style, Styles, TOP, TextAlign, Track, VerticalAlign,
+    Align, BOTTOM, Color, Display, Float, Inner, LEFT, ListStyle, Position, RIGHT, Size, Style,
+    Styles, TOP, TextAlign, Track, VerticalAlign,
 };
 
 #[derive(Clone)]
@@ -612,6 +612,77 @@ impl FragmentTree {
         self.close(start, order, (0.0, 0.0), effects)
     }
 
+    /// A copy of what the root reaches, in arenas that are exactly as
+    /// large, and where each node went (`NONE`: nowhere). The nodes of
+    /// boxes that were laid out and dropped are not copied.
+    fn pack(&self) -> (FragmentTree, Vec<u32>) {
+        fn copy(tree: &FragmentTree, index: u32, out: &mut FragmentTree, map: &mut [u32]) -> u32 {
+            if map[index as usize] != NONE {
+                return map[index as usize];
+            }
+            let node = tree.nodes[index as usize];
+            let range = |(first, count): (u32, u32)| first as usize..(first + count) as usize;
+            // The nodes of the children first: those of a node are contiguous.
+            for child in &tree.children[range(node.children)] {
+                copy(tree, child.node, out, map);
+            }
+            let first_child = out.children.len() as u32;
+            let children = tree.children[range(node.children)].iter();
+            out.children
+                .extend(children.map(|child| Child { node: map[child.node as usize], ..*child }));
+            let first_rect = out.rects.len() as u32;
+            out.rects.extend_from_slice(&tree.rects[range(node.rects)]);
+            let mut effects = 0;
+            if node.effects != 0 {
+                let mut own = tree.effects[node.effects as usize - 1];
+                let layers = out.inline_layers.len() as u32;
+                out.inline_layers.extend_from_slice(&tree.inline_layers[range(own.layers)]);
+                own.layers.0 = layers;
+                out.effects.push(own);
+                effects = out.effects.len() as u32;
+            }
+            out.nodes.push(BoxNode {
+                rects: (first_rect, node.rects.1),
+                children: (first_child, node.children.1),
+                effects,
+                ..node
+            });
+            map[index as usize] = out.nodes.len() as u32 - 1;
+            out.nodes.len() as u32 - 1
+        }
+        // What is reachable is counted first, to allocate exactly that
+        // (an arena that is shrunk afterwards may keep its block).
+        let mut map = vec![NONE; self.nodes.len()];
+        let mut seen = vec![false; self.nodes.len()];
+        let (mut nodes, mut rects, mut children, mut effects, mut layers) = (0, 0, 0, 0, 0);
+        let mut stack: Vec<u32> = self.root.into_iter().collect();
+        while let Some(index) = stack.pop() {
+            if std::mem::replace(&mut seen[index as usize], true) {
+                continue;
+            }
+            let node = self.nodes[index as usize];
+            nodes += 1;
+            rects += node.rects.1 as usize;
+            children += node.children.1 as usize;
+            if node.effects != 0 {
+                effects += 1;
+                layers += self.effects[node.effects as usize - 1].layers.1 as usize;
+            }
+            let (first, count) = node.children;
+            stack.extend(
+                self.children[first as usize..(first + count) as usize].iter().map(|c| c.node),
+            );
+        }
+        let mut out = FragmentTree::default();
+        out.nodes.reserve_exact(nodes);
+        out.rects.reserve_exact(rects);
+        out.children.reserve_exact(children);
+        out.effects.reserve_exact(effects);
+        out.inline_layers.reserve_exact(layers);
+        out.root = self.root.map(|root| copy(self, root, &mut out, &mut map));
+        (out, map)
+    }
+
     /// The rectangles of the document, back to front: the display list.
     ///
     /// A rectangle is moved by each box around it in turn, from the
@@ -803,8 +874,8 @@ struct Fragment {
 
 impl Fragment {
     /// Places the box among `target`, its origin at (`dx`, `dy`).
-    fn place(self, target: &mut Vec<Item>, dx: f32, dy: f32) {
-        if let Some(node) = self.node {
+    fn place(self, layout: &Layout, target: &mut Vec<Item>, dx: f32, dy: f32) {
+        if let Some(node) = layout.solid(&self) {
             target.push(Item::Child(Child {
                 node,
                 dx,
@@ -920,6 +991,163 @@ type ItemKey = (usize, u32, Option<u32>, Option<u32>);
 /// A float beside which lines are shortened: (bottom edge, left inset, right inset).
 type Band = (f32, f32, f32);
 
+/// What the layout of a box depends on, besides the box and what is in it:
+/// the width of its containing block and the border-box size forced on it,
+/// as the bits of the numbers, and the kind of layout it is.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+struct BoxKey {
+    /// The element, or the element whose `::before` or `::after` box it is.
+    node: u32,
+    /// One for the box of `::before`, two for that of `::after`, and the bits below.
+    flags: u8,
+    available: u32,
+    width: u32,
+    height: u32,
+}
+
+impl BoxKey {
+    /// A layout for the size alone (`measure_only`).
+    const MEASURED: u8 = 4;
+    /// `Forced::center`.
+    const CENTERED: u8 = 8;
+    /// A width, a height is forced.
+    const WIDTH: u8 = 16;
+    const HEIGHT: u8 = 32;
+}
+
+/// What a layout of a box came to: a [`Fragment`] without floats, and the
+/// boxes that were laid out for it.
+#[derive(Clone, Copy)]
+struct Record {
+    key: BoxKey,
+    /// Its node in the tree, `NO_NODE` if there is nothing in the box, or
+    /// `DROPPED` if the node is gone: nothing placed the box.
+    node: u32,
+    boxes: u32,
+    x: f32,
+    width: f32,
+    height: f32,
+    max_content: f32,
+    margin_top: Margin,
+    margin_bottom: Margin,
+    /// Not a number: the box has no baseline.
+    baseline: f32,
+}
+
+impl Record {
+    const NO_NODE: u32 = u32::MAX;
+    const DROPPED: u32 = u32::MAX - 1;
+}
+
+/// The node of a fragment from here on stands for a box that is yet to be
+/// laid out: the layout was taken from a record whose node was dropped. It
+/// is an index into `Memo::hollow`. See `Layout::solid`.
+const HOLLOW: u32 = 1 << 31;
+
+/// A layout that is kept to make the next one of the same document from:
+/// the tree, and what each layout of a box in it came to.
+pub(crate) struct Retained {
+    tree: FragmentTree,
+    /// In the order of their keys.
+    records: Box<[Record]>,
+}
+
+impl Retained {
+    /// The memory it takes, in bytes.
+    fn size(&self) -> usize {
+        let tree = &self.tree;
+        tree.nodes.len() * std::mem::size_of::<BoxNode>()
+            + tree.rects.len() * std::mem::size_of::<Rect>()
+            + tree.children.len() * std::mem::size_of::<Child>()
+            + tree.effects.len() * std::mem::size_of::<Effects>()
+            + tree.inline_layers.len() * std::mem::size_of::<InlineLayer>()
+            + self.records.len() * std::mem::size_of::<Record>()
+    }
+}
+
+/// The layouts of boxes that are known while a document is laid out: those
+/// of the layout before, as far as the document has not changed under them,
+/// and those made so far. `Layout::layout_block` takes a layout from here if
+/// the same one is asked for again.
+///
+/// What `lay_out` makes of a box depends on nothing but:
+///
+/// - the box, what is in it and the styles of both. A box with a node that
+///   has changed in it (`dirty`) is not taken from the layout before.
+/// - its arguments, which are the key.
+/// - the floats beside it (`ambient`). A box that has any is laid out anew.
+/// - where the count of boxes stands, which only says where the layers in
+///   the box come in tree order: the node holds differences, and the count
+///   is moved on by the boxes that were laid out for the box (see `item`).
+///
+/// What a box does to its surroundings is all in its `Fragment`, which is
+/// what a record holds: margins that collapse, the baseline, the size. A
+/// box whose floats reach out of it is not recorded.
+struct Memo<'a> {
+    /// The records of the layout before, and which of them this one took.
+    old: &'a [Record],
+    used: RefCell<Vec<bool>>,
+    /// For each node of the document, whether it or a node in it has
+    /// changed since the layout before.
+    dirty: Vec<bool>,
+    /// The records of this layout.
+    fresh: RefCell<HashMap<BoxKey, Record, KeyHasher>>,
+    /// The boxes whose layout was taken from a record without its node.
+    hollow: RefCell<Vec<(NodeId, f32, Forced)>>,
+    /// For the trace: the layouts taken from records, and the boxes laid
+    /// out after all because their record had no node.
+    taken: Cell<usize>,
+    solidified: Cell<usize>,
+}
+
+/// Hashes a [`BoxKey`]: its numbers are mixed by multiplying, which is
+/// enough for keys that differ in the node, and much less work than the
+/// default for a table that every box of a layout is put into.
+#[derive(Clone, Copy, Default)]
+struct KeyHasher(u64);
+
+impl std::hash::Hasher for KeyHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        for byte in bytes {
+            self.write_u32(u32::from(*byte));
+        }
+    }
+
+    fn write_u8(&mut self, value: u8) {
+        self.write_u32(u32::from(value));
+    }
+
+    fn write_u32(&mut self, value: u32) {
+        self.0 = (self.0.rotate_left(5) ^ u64::from(value)).wrapping_mul(0x517c_c1b7_2722_0a95);
+    }
+}
+
+impl std::hash::BuildHasher for KeyHasher {
+    type Hasher = KeyHasher;
+
+    fn build_hasher(&self) -> KeyHasher {
+        KeyHasher(0)
+    }
+}
+
+impl Memo<'_> {
+    fn find(&self, key: &BoxKey) -> Option<Record> {
+        if let Some(record) = self.fresh.borrow().get(key) {
+            return Some(*record);
+        }
+        if self.dirty.get(key.node as usize).copied().unwrap_or(true) {
+            return None;
+        }
+        let at = self.old.binary_search_by(|record| record.key.cmp(key)).ok()?;
+        self.used.borrow_mut()[at] = true;
+        Some(self.old[at])
+    }
+}
+
 struct Layout<'a> {
     document: &'a Document,
     styles: &'a Styles,
@@ -934,6 +1162,9 @@ struct Layout<'a> {
     /// The text of the `::before` and `::after` boxes, by element and
     /// whether it is `::after`.
     generated: HashMap<(usize, bool), String>,
+    /// For each node of the document, which of the two it has a box of:
+    /// one for `::before`, two for `::after`. Empty if no node has any.
+    pseudos: Vec<u8>,
     /// The flex items laid out inside the item that is being laid out, and
     /// the max-content widths measured of them, for `Layout::item` and
     /// `Layout::item_max_content`. They are dropped when the outermost row
@@ -946,6 +1177,9 @@ struct Layout<'a> {
     /// rectangles of the items in `items` now and at most.
     reused: Cell<usize>,
     kept: Cell<(usize, usize)>,
+    /// The layouts of boxes that are known, if the layout is one that is
+    /// retained or made from one that was.
+    memo: Option<Memo<'a>>,
 }
 
 /// What a node of the box tree stands for. `::before` and `::after` have no
@@ -972,8 +1206,29 @@ pub(crate) fn layout(
     width: f32,
     height: f32,
 ) -> (Vec<Rect>, Color) {
-    let started = crate::style::trace().then(std::time::Instant::now);
-    let (tree, background, counts) = arrange(document, styles, width, height);
+    whole(document, styles, width, height, true)
+}
+
+/// The same, for a check of another layout against it: it leaves no line
+/// in the trace.
+pub(crate) fn reference(
+    document: &Document,
+    styles: &Styles,
+    width: f32,
+    height: f32,
+) -> Vec<Rect> {
+    whole(document, styles, width, height, false).0
+}
+
+fn whole(
+    document: &Document,
+    styles: &Styles,
+    width: f32,
+    height: f32,
+    traced: bool,
+) -> (Vec<Rect>, Color) {
+    let started = (traced && crate::style::trace()).then(std::time::Instant::now);
+    let (tree, background, counts, _) = arrange(document, styles, width, height, None, None);
     let arranged = started.map(|start| start.elapsed().as_micros());
     let rects = tree.flatten();
     if let (Some(start), Some(arranged)) = (started, arranged) {
@@ -989,47 +1244,208 @@ pub(crate) fn layout(
     (rects, background)
 }
 
-/// Lays out the document for a viewport: the tree of its boxes, the canvas
-/// background, and for the trace the boxes laid out, the items reused and
-/// the most rectangles kept for reuse.
-fn arrange(
+/// Lays out a document that has been laid out before, and returns its
+/// rectangles and what to keep for the next time.
+///
+/// `before`: what the last layout of the document left, if it was one of
+/// these. `stale`: the nodes that have changed since, in a way a layout may
+/// see. A box that none of them is in is not laid out again if the layout
+/// before laid it out with the same arguments: its node is taken as it is,
+/// with all that is in it.
+pub(crate) fn relayout(
     document: &Document,
     styles: &Styles,
     width: f32,
     height: f32,
-) -> (FragmentTree, Color, (usize, usize, usize)) {
+    before: Option<&Retained>,
+    stale: &[NodeId],
+) -> (Vec<Rect>, Option<Retained>) {
+    let started = crate::style::trace().then(std::time::Instant::now);
+    let mut dirty = vec![false; document.len()];
+    for node in stale {
+        let mut current = Some(*node);
+        while let Some(id) = current {
+            match dirty.get_mut(id.index()) {
+                Some(known) if !*known => *known = true,
+                _ => break,
+            }
+            current = document.node(id).parent;
+        }
+    }
+    let old = before.map_or(&[][..], |before| &before.records);
+    let memo = Memo {
+        old,
+        used: RefCell::new(vec![false; old.len()]),
+        dirty,
+        fresh: RefCell::default(),
+        hollow: RefCell::default(),
+        taken: Cell::new(0),
+        solidified: Cell::new(0),
+    };
+    let seed = before.map(|before| &before.tree);
+    let (tree, _, counts, memo) = arrange(document, styles, width, height, Some(memo), seed);
+    let arranged = started.map(|start| start.elapsed().as_micros());
+    let rects = tree.flatten();
+    let flattened = started.map(|start| start.elapsed().as_micros());
+    let solidified = memo.as_ref().map_or(0, |memo| memo.solidified.get());
+    let retained = memo.and_then(|memo| retain(&tree, memo));
+    let retaining = started.map(|start| start.elapsed().as_micros());
+    if let (Some(start), Some(arranged), Some(flattened), Some(retaining)) =
+        (started, arranged, flattened, retaining)
+    {
+        let (passes, reused, kept) = counts;
+        let (records, size) =
+            retained.as_ref().map_or((0, 0), |retained| (retained.records.len(), retained.size()));
+        eprintln!(
+            "style layout us={} passes={passes} reused={reused} kept={kept} arrange_us={arranged} nodes={} rects={} flatten_us={} retain_us={} solidified={solidified} records={records} retained_bytes={size}",
+            start.elapsed().as_micros(),
+            tree.nodes.len(),
+            tree.rects.len(),
+            flattened - arranged,
+            retaining - flattened,
+        );
+    }
+    tree.recycle();
+    (rects, retained)
+}
+
+/// What to keep of a layout for the next one: the part of the tree that is
+/// in use, and the records of this layout and of the one before that still
+/// hold. A record whose node is not in use stays without it.
+fn retain(tree: &FragmentTree, memo: Memo) -> Option<Retained> {
+    let (packed, map) = tree.pack();
+    // The tree of a document this large is not kept, as its arenas are not.
+    if packed.rects.len() > SPARE_RECTS {
+        return None;
+    }
+    let fresh = memo.fresh.into_inner();
+    let used = memo.used.into_inner();
+    let moved = |mut record: Record| {
+        if record.node != Record::NO_NODE && record.node != Record::DROPPED {
+            record.node = match map[record.node as usize] {
+                NONE => Record::DROPPED,
+                node => node,
+            };
+        }
+        record
+    };
+    let in_use = |record: &Record| record.node != Record::NO_NODE && record.node != Record::DROPPED;
+    // What becomes of each record of the layout before. One that this
+    // layout took stays, unless the box was laid out after all. One that
+    // it did not take is of a box that was not asked for, as it is in a box
+    // that was taken whole, or was asked for with other arguments: it stays
+    // if the box has not changed. (Spare: it stays without a node.)
+    #[derive(Clone, Copy, PartialEq)]
+    enum Fate {
+        Gone,
+        Stays,
+        Spare,
+    }
+    let fates: Vec<Fate> = memo
+        .old
+        .iter()
+        .zip(&used)
+        .map(|(record, used)| match (fresh.contains_key(&record.key), used) {
+            (true, _) => Fate::Gone,
+            (false, true) => Fate::Stays,
+            (false, false) if memo.dirty[record.key.node as usize] => Fate::Gone,
+            (false, false) if in_use(&moved(*record)) => Fate::Stays,
+            (false, false) => Fate::Spare,
+        })
+        .collect();
+    // The spare ones are of layouts that were made and dropped, to measure
+    // a box: they are kept for when the box around them is laid out again,
+    // but not without end. Once there are more of them than twice the
+    // other records, they go: the boxes are laid out when asked for.
+    let count = |fate| fates.iter().filter(|known| **known == fate).count();
+    let (spare, others) = (count(Fate::Spare), count(Fate::Stays) + fresh.len());
+    let crowded = spare > 2 * others + 1024;
+    let mut new: Vec<Record> = fresh.values().map(|record| moved(*record)).collect();
+    new.sort_unstable_by_key(|record| record.key);
+    // Both are in the order of their keys, and no key is in both.
+    let mut records = Vec::with_capacity(others + if crowded { 0 } else { spare });
+    let mut new = new.into_iter().peekable();
+    for (old, fate) in memo.old.iter().zip(fates) {
+        if fate == Fate::Gone || (crowded && fate == Fate::Spare) {
+            continue;
+        }
+        while let Some(record) = new.next_if(|record| record.key < old.key) {
+            records.push(record);
+        }
+        records.push(moved(*old));
+    }
+    records.extend(new);
+    Some(Retained { tree: packed, records: records.into_boxed_slice() })
+}
+
+/// Lays out the document for a viewport: the tree of its boxes, the canvas
+/// background, and for the trace the boxes laid out, the items reused and
+/// the most rectangles kept for reuse. `seed`: the tree the records of
+/// `memo` are about, which the new tree starts as.
+fn arrange<'a>(
+    document: &'a Document,
+    styles: &'a Styles,
+    width: f32,
+    height: f32,
+    memo: Option<Memo<'a>>,
+    seed: Option<&FragmentTree>,
+) -> (FragmentTree, Color, (usize, usize, usize), Option<Memo<'a>>) {
+    let mut tree = FragmentTree::spare();
+    if let Some(seed) = seed {
+        // The nodes of the layout before keep their numbers.
+        tree.nodes.extend_from_slice(&seed.nodes);
+        tree.rects.extend_from_slice(&seed.rects);
+        tree.children.extend_from_slice(&seed.children);
+        tree.effects.extend_from_slice(&seed.effects);
+        tree.inline_layers.extend_from_slice(&seed.inline_layers);
+    }
+    let generated: HashMap<(usize, bool), String> = styles
+        .generated_text()
+        .filter_map(|(node, pseudo, text)| match pseudo {
+            PseudoElement::Before => Some(((node, false), text)),
+            PseudoElement::After => Some(((node, true), text)),
+            PseudoElement::Marker | PseudoElement::Other => None,
+        })
+        .collect();
+    let mut pseudos = Vec::new();
+    if !generated.is_empty() {
+        pseudos.resize(document.len(), 0);
+        for (node, after) in generated.keys() {
+            if let Some(which) = pseudos.get_mut(*node) {
+                *which |= 1 << u8::from(*after);
+            }
+        }
+    }
     let layout = Layout {
         document,
         styles,
-        tree: RefCell::new(FragmentTree::spare()),
+        tree: RefCell::new(tree),
         sequence: Cell::new(0),
         passes: Cell::new(0),
         ambient: RefCell::new(Vec::new()),
-        generated: styles
-            .generated_text()
-            .filter_map(|(node, pseudo, text)| match pseudo {
-                PseudoElement::Before => Some(((node, false), text)),
-                PseudoElement::After => Some(((node, true), text)),
-                PseudoElement::Marker | PseudoElement::Other => None,
-            })
-            .collect(),
+        generated,
+        pseudos,
         items: RefCell::new(HashMap::new()),
         measured: RefCell::new(HashMap::new()),
         nesting: Cell::new(0),
         reused: Cell::new(0),
         kept: Cell::new((0, 0)),
+        memo,
     };
     let Some(html) = document.child_element(Document::ROOT, "html") else {
-        return (FragmentTree::default(), Color::WHITE, (0, 0, 0));
+        return (FragmentTree::default(), Color::WHITE, (0, 0, 0), None);
     };
     let root = layout.block(html, width, Forced::default());
     let mut items = Vec::new();
     let (root_x, root_y) = (root.x, root.margin_top.px());
-    root.place(&mut items, root_x, root_y);
+    root.place(&layout, &mut items, root_x, root_y);
     // The viewport is the containing block of fixed boxes, and of absolute
     // boxes without a positioned ancestor (CSS 2 §10.1).
     layout.out_of_flow(html, true, width, height, 0.0, 0.0, &mut items);
-    let counts = (layout.passes.get(), layout.reused.get(), layout.kept.get().1);
+    let mut counts = (layout.passes.get(), layout.reused.get(), layout.kept.get().1);
+    if let Some(memo) = &layout.memo {
+        counts.1 += memo.taken.get();
+    }
     let mut tree = layout.tree.into_inner();
     tree.root = tree.add(items, 0, None);
 
@@ -1041,7 +1457,7 @@ fn arrange(
         .map(|style| style.background)
         .find(|color| color.a > 0)
         .unwrap_or(Color::WHITE);
-    (tree, background, counts)
+    (tree, background, counts, layout.memo)
 }
 
 /// An attribute of an element, for the layout to make its box from. Only
@@ -1053,17 +1469,21 @@ fn shown_attribute<'a>(element: &'a Element, name: &str) -> Option<&'a str> {
 }
 
 /// In a measuring build with `KASUMI_LAYOUT_CHECK`, compares a layout that
-/// was kept over a change to the document with the one `whole` makes of the
-/// document as it is now, says whether they are the same, and gives the
-/// latter if not. The same: every rectangle, in order, but for the hue of
-/// its color, which a kept layout does not follow ([`Damage::Paint`]) and
-/// nothing reads from it. The variable names a file to add the verdicts to,
-/// or `stderr`.
+/// was not made from nothing with the one `whole` makes of the document as
+/// it is now, says whether they are the same, and gives the latter if not.
+/// `how` it was made, for the verdict: kept over a change to the document,
+/// or made from the layout before. The same: every rectangle, in order.
+/// Without `hues`, the hue of its color is left out: a kept layout does not
+/// follow it ([`Damage::Paint`]) and nothing reads it from there. The
+/// variable names a file to add the verdicts to, or `stderr`.
+///
+/// [`Damage::Paint`]: crate::style::Damage::Paint
 pub(crate) fn check(
-    kept: &DisplayList,
-    damage: Damage,
+    made: &[Rect],
+    how: &str,
+    hues: bool,
     whole: impl FnOnce() -> Vec<Rect>,
-) -> Option<DisplayList> {
+) -> Option<Vec<Rect>> {
     static WHERE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     if !cfg!(any(debug_assertions, feature = "style-trace")) {
         return None;
@@ -1082,22 +1502,24 @@ pub(crate) fn check(
                 .collect::<Vec<u32>>()
         };
         bits(a) == bits(b)
-            && (a.area, a.text, a.fixed, a.color.a) == (b.area, b.text, b.fixed, b.color.a)
+            && (a.area, a.text, a.fixed, a.layer, a.color.a)
+                == (b.area, b.text, b.fixed, b.layer, b.color.a)
+            && (!hues || a.color == b.color)
     };
-    let difference = match kept.len() == whole.len() {
-        false => Some(format!("{} rectangles, not {}", kept.len(), whole.len())),
-        true => kept
+    let difference = match made.len() == whole.len() {
+        false => Some(format!("{} rectangles, not {}", made.len(), whole.len())),
+        true => made
             .iter()
             .zip(&whole)
-            .position(|(kept, whole)| !same(kept, whole))
+            .position(|(made, whole)| !same(made, whole))
             .map(|at| format!("rectangle {at} of {:?}", whole[at].area)),
     };
     let verdict = match &difference {
-        Some(difference) => format!("layout check differs after {damage:?}: {difference}\n"),
+        Some(difference) => format!("layout check differs after {how}: {difference}\n"),
         None => "layout check same\n".to_owned(),
     };
     crate::style::report(target, &verdict);
-    difference.map(|_| DisplayList::new(whole))
+    difference.map(|_| whole)
 }
 
 /// An approximation of the advance width of `text`, in pixels. The per-class
@@ -1168,7 +1590,9 @@ impl Layout<'_> {
 
     /// The box of `::before` or `::after` of an element, if it has one.
     fn pseudo(&self, element: NodeId, after: bool) -> Option<NodeId> {
-        self.generated.contains_key(&(element.index(), after)).then(|| {
+        let bit = 1 << u8::from(after);
+        let has = self.pseudos.get(element.index()).is_some_and(|which| which & bit != 0);
+        has.then(|| {
             NodeId::from_index(self.document.len() + element.index() * 4 + usize::from(after))
         })
     }
@@ -1306,6 +1730,9 @@ impl Layout<'_> {
         self.layout_block(id, available, forced, false)
     }
 
+    /// Lays out a box, or takes what is known of its layout: what
+    /// `lay_out` makes of a box depends on nothing but the box and what is
+    /// in it, the arguments, and the floats beside it (see [`Memo`]).
     fn layout_block(
         &self,
         id: NodeId,
@@ -1313,6 +1740,125 @@ impl Layout<'_> {
         forced: Forced,
         measure_only: bool,
     ) -> Fragment {
+        let Some(memo) = &self.memo else {
+            return self.lay_out(id, available, forced, measure_only);
+        };
+        // A box with floats beside it is laid out anew: they are not in the key.
+        let key = match self.ambient.borrow().is_empty() {
+            true => self.box_key(id, available, forced, measure_only),
+            false => None,
+        };
+        let Some(key) = key else {
+            return self.lay_out(id, available, forced, measure_only);
+        };
+        let order = self.sequence.get();
+        if let Some(record) = memo.find(&key) {
+            // As in `item`: the count moves on as if the box had been laid out here.
+            self.sequence.set(order + record.boxes as usize);
+            memo.taken.set(memo.taken.get() + 1);
+            let node = match record.node {
+                Record::NO_NODE => None,
+                Record::DROPPED => {
+                    let mut hollow = memo.hollow.borrow_mut();
+                    hollow.push((id, available, forced));
+                    Some(HOLLOW + hollow.len() as u32 - 1)
+                }
+                node => Some(node),
+            };
+            return Fragment {
+                node,
+                order,
+                x: record.x,
+                width: record.width,
+                height: record.height,
+                max_content: record.max_content,
+                margin_top: record.margin_top,
+                margin_bottom: record.margin_bottom,
+                baseline: (!record.baseline.is_nan()).then_some(record.baseline),
+                floats: Vec::new(),
+            };
+        }
+        let fragment = self.lay_out(id, available, forced, measure_only);
+        self.record(key, &fragment, self.sequence.get() - order);
+        fragment
+    }
+
+    /// The key of a layout of a box with no floats beside it.
+    fn box_key(
+        &self,
+        id: NodeId,
+        available: f32,
+        forced: Forced,
+        measure_only: bool,
+    ) -> Option<BoxKey> {
+        // The box of a pseudo-element goes by its element: its own number
+        // changes with the number of nodes in the document.
+        let (node, kind) = match self.origin(id) {
+            Origin::Node => (id, 0),
+            Origin::Pseudo(element, after) => (element, 1 + u8::from(after)),
+            Origin::PseudoText(..) => return None,
+        };
+        let flags = kind
+            | if measure_only { BoxKey::MEASURED } else { 0 }
+            | if forced.center { BoxKey::CENTERED } else { 0 }
+            | if forced.width.is_some() { BoxKey::WIDTH } else { 0 }
+            | if forced.height.is_some() { BoxKey::HEIGHT } else { 0 };
+        Some(BoxKey {
+            node: node.index() as u32,
+            flags,
+            available: available.to_bits(),
+            width: forced.width.map_or(0, f32::to_bits),
+            height: forced.height.map_or(0, f32::to_bits),
+        })
+    }
+
+    /// Notes what a layout of a box came to, for the next time it is asked
+    /// for. Not of a box whose floats reach out of it: they are placed in
+    /// the coordinates of the flow around it.
+    fn record(&self, key: BoxKey, fragment: &Fragment, boxes: usize) {
+        let Some(memo) = &self.memo else { return };
+        if !fragment.floats.is_empty() {
+            return;
+        }
+        let record = Record {
+            key,
+            node: fragment.node.unwrap_or(Record::NO_NODE),
+            boxes: boxes as u32,
+            x: fragment.x,
+            width: fragment.width,
+            height: fragment.height,
+            max_content: fragment.max_content,
+            margin_top: fragment.margin_top,
+            margin_bottom: fragment.margin_bottom,
+            baseline: fragment.baseline.unwrap_or(f32::NAN),
+        };
+        memo.fresh.borrow_mut().insert(key, record);
+    }
+
+    /// The node of a laid-out box, to place it. If the layout was taken
+    /// from a record whose node was dropped, because nothing placed it the
+    /// last time, the box is laid out now, with the count of boxes where it
+    /// stood when the record was taken: the same layout, in the same order.
+    fn solid(&self, fragment: &Fragment) -> Option<u32> {
+        let node = fragment.node?;
+        let Some(pending) = node.checked_sub(HOLLOW) else { return Some(node) };
+        let memo = self.memo.as_ref()?;
+        let (id, available, forced) = memo.hollow.borrow()[pending as usize];
+        let key = self.box_key(id, available, forced, false)?;
+        // Another use of the same record may have made it already.
+        let made = memo.fresh.borrow().get(&key).map(|record| record.node);
+        if let Some(node) = made {
+            return (node != Record::NO_NODE).then_some(node);
+        }
+        let resume = self.sequence.replace(fragment.order);
+        let solid = self.lay_out(id, available, forced, false);
+        self.record(key, &solid, self.sequence.get() - fragment.order);
+        self.sequence.set(resume);
+        memo.solidified.set(memo.solidified.get() + 1);
+        solid.node
+    }
+
+    fn lay_out(&self, id: NodeId, available: f32, forced: Forced, measure_only: bool) -> Fragment {
         let ambient = std::mem::take(&mut *self.ambient.borrow_mut());
         let Some(style) = self.style(id) else { return Fragment::default() };
         let order = self.sequence.get();
@@ -1739,7 +2285,7 @@ impl Layout<'_> {
                 (None, None) => fragment.margin_top.px(),
             };
             let placed = items.len();
-            fragment.place(items, left + x, top + y);
+            fragment.place(self, items, left + x, top + y);
             if style.position == Position::Fixed
                 && let Some(Item::Child(child)) = items.get_mut(placed)
             {
@@ -1757,7 +2303,15 @@ impl Layout<'_> {
         claimed: bool,
         output: &mut Vec<NodeId>,
     ) {
-        for child in &self.tree_children(id) {
+        // The children in the box tree, as `tree_children` gives them,
+        // without a list of them: this goes over the whole document for
+        // the viewport, in every layout.
+        if !matches!(self.origin(id), Origin::Node) {
+            return;
+        }
+        let (before, after) = (self.pseudo(id, false), self.pseudo(id, true));
+        let children = &self.document.node(id).children;
+        for child in before.iter().chain(children).chain(after.iter()) {
             let Some(style) = self.style(*child) else { continue };
             if style.display == Display::None {
                 continue;
@@ -1841,7 +2395,7 @@ impl Layout<'_> {
                 let top = y + fragment.margin_top.px();
                 // CSS 2 Appendix E: floats are painted over the backgrounds
                 // of the blocks in the flow.
-                fragment.place(&mut float_items, x, top);
+                fragment.place(self, &mut float_items, x, top);
                 continue;
             }
             if self.is_inline_level(child) {
@@ -1866,7 +2420,7 @@ impl Layout<'_> {
                     flow.max_content = flow.max_content.max(lines.max_content);
                     let height = lines.height;
                     flow.baseline = lines.baseline.map(|baseline| cursor + baseline);
-                    lines.place(&mut flow.items, 0.0, cursor);
+                    lines.place(self, &mut flow.items, 0.0, cursor);
                     cursor += height;
                 }
                 continue;
@@ -1961,7 +2515,7 @@ impl Layout<'_> {
                 let x = fragment.x + offset;
                 let top = cursor + before;
                 floats.extend(fragment.floats.iter().map(|f| (f.0, f.1, f.2, f.3 + top)));
-                fragment.place(&mut flow.items, x, top);
+                fragment.place(self, &mut flow.items, x, top);
                 continue;
             }
             // Adjoining vertical margins collapse into one.
@@ -1978,7 +2532,7 @@ impl Layout<'_> {
                 flow.baseline = Some(cursor + baseline);
             }
             floats.extend(fragment.floats.iter().map(|f| (f.0, f.1, f.2, f.3 + cursor)));
-            fragment.place(&mut flow.items, x, cursor);
+            fragment.place(self, &mut flow.items, x, cursor);
             cursor += height;
         }
 
@@ -2243,7 +2797,7 @@ impl Layout<'_> {
                         };
                         let (x, y) = (shift + start + inner.x, margin_top + inner.margin_top.px());
                         let placed = output.len();
-                        inner.place(output, x, y);
+                        inner.place(self, output, x, y);
                         if let Some(Item::Child(child)) = output.get_mut(placed) {
                             child.layer = layer;
                         }
@@ -2533,7 +3087,7 @@ impl Layout<'_> {
     /// out, which its own node does not say.
     fn wrap(&self, fragment: &mut Fragment, offset: (f32, f32), after: Option<Rect>) {
         let mut items = Vec::new();
-        fragment.clone().place(&mut items, offset.0, offset.1);
+        fragment.clone().place(self, &mut items, offset.0, offset.1);
         items.extend(after.map(Item::Rect));
         fragment.node = self.tree.borrow_mut().add(items, fragment.order, None);
     }
@@ -3064,7 +3618,7 @@ impl Layout<'_> {
                 Align::End => across - fragment.width,
                 _ => 0.0,
             };
-            fragment.place(output, x + inset.max(0.0), y + offset.max(0.0));
+            fragment.place(self, output, x + inset.max(0.0), y + offset.max(0.0));
         }
         let height = heights.iter().sum::<f32>() + row_gap * heights.len().saturating_sub(1) as f32;
         (height, max_content)
@@ -3126,8 +3680,10 @@ impl Layout<'_> {
         }
         let order = self.sequence.get();
         let fragment = self.nested(|| self.block(node, available, forced));
-        let rects =
-            fragment.node.map_or(0, |node| self.tree.borrow().nodes[node as usize].total as usize);
+        let rects = fragment
+            .node
+            .filter(|node| *node < HOLLOW)
+            .map_or(0, |node| self.tree.borrow().nodes[node as usize].total as usize);
         let (held, most) = self.kept.get();
         let held = held + rects;
         self.kept.set((held, most.max(held)));
@@ -3377,7 +3933,7 @@ impl Layout<'_> {
                     _ => 0.0,
                 };
                 let (dx, dy) = (x + fragment.x, y + offset.max(0.0) + fragment.margin_top.px());
-                fragment.place(output, dx, dy);
+                fragment.place(self, output, dx, dy);
                 x += item.used + item.margins + column_gap + between;
                 if item.auto_right {
                     x += auto_share;
@@ -3470,7 +4026,7 @@ impl Layout<'_> {
             };
             y += fragment.margin_top.px();
             let (height, margin_bottom) = (fragment.height, fragment.margin_bottom.px());
-            fragment.place(output, x, y);
+            fragment.place(self, output, x, y);
             y += height + margin_bottom + style.gap[0] + between;
         }
         ((y - style.gap[0] - between).max(0.0).max(height.unwrap_or(0.0)), max_content)
@@ -3575,7 +4131,7 @@ impl Layout<'_> {
         for caption in captions {
             let fragment = self.block(caption, used, Forced::default());
             let (x, height) = (fragment.x, fragment.height);
-            fragment.place(output, x, y);
+            fragment.place(self, output, x, y);
             y += height;
         }
         y += spacing;
@@ -3650,7 +4206,7 @@ impl Layout<'_> {
             // Cells are as tall as their rows; where the content goes in
             // them is up to their vertical-align.
             let forced = Forced { width: Some(width), height: Some(height), center: true };
-            self.block(cell.node, width, forced).place(output, x, tops[cell.row]);
+            self.block(cell.node, width, forced).place(self, output, x, tops[cell.row]);
         }
         y += heights.iter().sum::<f32>() + spacing * heights.len() as f32;
         (y, used)

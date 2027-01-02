@@ -1124,6 +1124,7 @@ impl AuthorStyles {
         old: State,
         new: State,
         styles: &mut Styles,
+        stale: &mut Vec<NodeId>,
     ) -> bool {
         let started = trace().then(std::time::Instant::now);
         let input = self.input_rules();
@@ -1178,6 +1179,7 @@ impl AuthorStyles {
             .filter(|&id| document.element(id).is_some())
             .collect();
         let count = nodes.len();
+        let restyled = nodes.clone();
         // What is about to be overwritten: if more than colors turn out to
         // change, the styles go back to what they were, for `update`.
         let kept: Vec<(NodeId, Option<Style>, [Option<Style>; 3])> = nodes
@@ -1200,6 +1202,7 @@ impl AuthorStyles {
             }
             return false;
         }
+        stale.extend(restyled);
         if let Some(start) = started {
             eprintln!(
                 "style update revision={} changed={changed} elements={count} total_us={}",
@@ -1906,7 +1909,11 @@ impl AuthorStyles {
     /// An error: it cannot be told what the changes reach, or they reach
     /// most of the document, and the styles are to be computed afresh. It
     /// says why, for the measuring builds. Else, what the changes mean for
-    /// a layout of the document as it was before them.
+    /// a layout of the document as it was before them, and in `stale` the
+    /// nodes that a layout may see a difference at: those whose own box,
+    /// text or children are not what they were. (An error may leave some
+    /// there: the layout is then made anew.)
+    #[allow(clippy::too_many_arguments)]
     pub fn update(
         &self,
         document: &Document,
@@ -1915,6 +1922,7 @@ impl AuthorStyles {
         state: State,
         styles: &mut Styles,
         with: u64,
+        stale: &mut Vec<NodeId>,
     ) -> Result<Damage, &'static str> {
         let started = trace().then(std::time::Instant::now);
         let added = match &self.since {
@@ -2099,6 +2107,9 @@ impl AuthorStyles {
                 _ => false,
             };
             changed += usize::from(old_style != style);
+            if old_style != style || old_grid.as_ref() != styles.grids.get(&index) {
+                stale.push(node);
+            }
             if damage < Damage::Layout {
                 let new_grid = styles.grids.get(&index);
                 let own = match old_grid.as_ref() == new_grid {
@@ -2129,8 +2140,14 @@ impl AuthorStyles {
                 damage = Damage::Layout;
             }
             for (key, old) in &old {
-                damage = damage.max(Damage::of_generated(Some(old), styles.generated.get(key)));
+                let own = Damage::of_generated(Some(old), styles.generated.get(key));
+                if own != Damage::None {
+                    stale.push(NodeId::from_index(key.0));
+                }
+                damage = damage.max(own);
             }
+            let added = styles.generated.keys().filter(|key| !old.contains_key(key));
+            stale.extend(added.map(|key| NodeId::from_index(key.0)));
         } else if !styles.pending.is_empty() || !styles.generated.is_empty() {
             // Whether an element and all its ancestors have a box. The
             // elements come parents first, so mostly the parent is known.
@@ -2160,12 +2177,25 @@ impl AuthorStyles {
                         false => drop(styles.generated.remove(&key)),
                     }
                     let new = styles.generated.get(&key);
-                    damage = damage.max(Damage::of_generated(old.as_ref(), new));
+                    let own = Damage::of_generated(old.as_ref(), new);
+                    if own != Damage::None {
+                        stale.push(*node);
+                    }
+                    damage = damage.max(own);
                 }
             }
         }
         // What a layout reads of the document besides the styles: the nodes
         // that have boxes, the texts, and some attributes of the elements.
+        for change in changes {
+            match *change {
+                Change::Element(_) | Change::Emptiness(_) => {}
+                Change::Shown(node) => stale.push(node),
+                // The subtree that has moved is as it was, unless its styles
+                // are not, which is told above.
+                Change::Inserted(parent, _) | Change::Removed(parent, _) => stale.push(parent),
+            }
+        }
         for change in changes {
             if damage == Damage::Layout {
                 break;
