@@ -1,0 +1,17 @@
+- generic [active] [ref=e1]:
+  - heading "Cards" [level=1] [ref=e3]
+  - generic [ref=e4]:
+    - link "Open the first article" [ref=e5] [cursor=pointer]:
+      - /url: /articles/1/
+    - heading "First article" [level=2] [ref=e6]
+    - paragraph [ref=e7]: A card in block flow.
+  - generic [ref=e8]:
+    - link "Open the second article" [ref=e9] [cursor=pointer]:
+      - /url: /articles/2/
+    - heading "Second article" [level=2] [ref=e10]
+    - paragraph [ref=e11]: A card that is a flex column.
+  - generic [ref=e12]:
+    - paragraph [ref=e13]: Behind the backdrop.
+    - dialog "Confirm" [ref=e15]:
+      - paragraph [ref=e16]: Are you sure?
+      - button "OK" [ref=e17]

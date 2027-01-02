@@ -1,0 +1,12 @@
+{
+  "description": "top と bottom の両方(または inset)を持つ絶対配置・固定配置の箱の高さ: 全面を覆うリンクのカード、背景つきのモーダル風の箱、min / max、パーセント、margin: auto、置換要素。",
+  "pages": [
+    {
+      "name": "index",
+      "path": "/",
+      "a11y": "pass",
+      "image": "pass",
+      "snapshot": "pass"
+    }
+  ]
+}
