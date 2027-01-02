@@ -69,7 +69,7 @@ kasumi は、AI エージェントが大量のページを同時に読んで操�
 | --- | --- | --- |
 | 1. 開ける | 普通のサイトが、壊れずに最後まで読み込まれる。ここが無いと何も始まらない | #20(ES modules)、#22、#28、#129(Shadow DOM)、#190、#206、#148、#124、#50、#101 ❓、#102 ❓、#123 ❓、#140 ❓、#141 ❓、#147 ❓ |
 | 2. 読める | エージェントが、少ないトークンで正しくページを読める | #191・#192・#193・#194(スナップショットの残り)、#196、#177(落ち着くまで待つ)、#53、#180 ❓(本文の取り出し)、#85 ❓、#86、#54 |
-| 3. 操作できる | エージェントが、利用者と同じことを ref でできる | #176(ref で操作)、#149(`select`)、#144(`dialog` など)、#253、#255、#256、#132 ❓(トランジションの完了)、#145、#150、#154、#159、#160、#67、#136、#212(`contenteditable` の残り)、#153 ❓、#170、#171、#172、#189、#215、#40、#41 |
+| 3. 操作できる | エージェントが、利用者と同じことを ref でできる | #176(ref で操作)、#149(`select`)、#253(`dialog` の最前面の層)、#255(`popover`)、#256(`details`)、#132 ❓(トランジションの完了)、#145、#150、#154、#159、#160、#67、#136、#212(`contenteditable` の残り)、#153 ❓、#170、#171、#172、#189、#215、#40、#41 |
 | 4. 多数を、状態を持って | 300 コンテキストを別々のログインで、止まらずに動かす | #157(ユーザーコンテキスト)、#169、#125(HTTP キャッシュ)、#52、#35、#126、#31、#32 |
 | 5. つなぐ | BiDi 以外の入口と、組み込み | #178(MCP)、#181 ❓(WebMCP)、#33、#3 ❓、#168 ❓ |
 | 6. 見た目 | スクリーンショットを撮られたときの絵を Chromium に近づける。スナップショットには現れないので後回し | #179 ❓(見られるまで読み込まない)、#15(画像)、#137、#138、#133 ❓、#131、#130、#135、#108、#173、#182、#97、#64、#161 ❓ |
@@ -268,7 +268,7 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | Shadow DOM(`attachShadow`、スロット)、カスタム要素(`customElements`) | 🟡 | カスタム要素はある(`define` / `get` / `getName` / `whenDefined` / `upgrade`、`connectedCallback` / `disconnectedCallback` / `attributeChangedCallback`、パーサ・`createElement`・`new`・マークアップの挿入での昇格)。Shadow DOM、`extends`、`ElementInternals`、`adoptedCallback`、`:defined` は #129 |
 | `Range`、`Selection`、`TreeWalker` / `NodeIterator` | ✅ | 選択は文書に 1 つで、スクリプトから作る・読む。テキスト入力欄の中をキーで選ぶこともできる。一部だけ範囲に入ったテキストの箱は、字幅が同じとみなして行の箱を按分する |
 | `window` の名前付きアクセス | ✅ | `id` と一部の要素の `name` で引ける。重複はライブな `HTMLCollection`。子フレームの Window は #159 |
-| `dialog` の `showModal()`、`popover`、`details` の開閉 | 🟡 | `dialog` はある: `show()` / `showModal()` / `close()` / `requestClose()`、`returnValue`、`beforetoggle` / `toggle` / `cancel` / `close` イベント、`method="dialog"` のフォーム、フォーカスの移動と復帰、Escape、モーダルの外を操作できなくすること。最前面の層での表示(中央寄せ、`::backdrop`、`:modal`)と `closedby` / `commandfor` は #253。`popover` は #255、`details` は #256(どちらも #144 から分けた) |
+| `dialog` の `showModal()`、`popover`、`details` の開閉 | 🟡 | `dialog` はある: `show()` / `showModal()` / `close()` / `requestClose()`、`returnValue`、`beforetoggle` / `toggle` / `cancel` / `close` イベント、`method="dialog"` のフォーム、フォーカスの移動と復帰、Escape、モーダルの外を操作できなくすること。最前面の層での表示(中央寄せ、`::backdrop`、`:modal`)と `closedby` / `commandfor` は #253。`popover` は #255、`details` は #256 |
 | `alert` / `confirm` / `prompt` | ⬜ | #145。BiDi の `browsingContext.userPromptOpened` / `handleUserPrompt` と一緒に |
 | `crypto.getRandomValues` / `randomUUID` | ✅ | OS の乱数を使う。`randomUUID` は HTTPS とローカルの信頼できる URL で利用できる |
 | `crypto.subtle`、IndexedDB、Cache API | ❓ | #147。ログインや状態管理で使うサイトがある。自作すると大きい |
