@@ -521,7 +521,38 @@ pub(crate) struct FragmentTree {
     root: Option<u32>,
 }
 
+thread_local! {
+    /// The arenas of the last tree that was done with, for the next layout
+    /// on this thread to fill: a layout makes one tree, flattens it and
+    /// drops it, and allocating arenas of megabytes each time costs more
+    /// than the layout of a small change (and the system allocator of macOS
+    /// is slow to give such blocks back).
+    static SPARE: RefCell<FragmentTree> = RefCell::default();
+}
+
+/// The most rectangles an arena may have room for and still be kept for the
+/// next layout: some 10 MB. The tree of a larger document is freed.
+const SPARE_RECTS: usize = 1 << 17;
+
 impl FragmentTree {
+    /// An empty tree, with the arenas of the last one that was recycled.
+    fn spare() -> FragmentTree {
+        SPARE.with(RefCell::take)
+    }
+
+    /// Gives the arenas of a tree that is done with to the next layout.
+    fn recycle(mut self) {
+        if self.rects.capacity() <= SPARE_RECTS {
+            self.nodes.clear();
+            self.rects.clear();
+            self.children.clear();
+            self.effects.clear();
+            self.inline_layers.clear();
+            self.root = None;
+            SPARE.with(|spare| spare.replace(self));
+        }
+    }
+
     /// Where the next node starts in the arenas: what to tell `push` and `close`.
     fn open(&self) -> (usize, usize) {
         (self.rects.len(), self.children.len())
@@ -954,6 +985,7 @@ pub(crate) fn layout(
             tree.rects.len(),
         );
     }
+    tree.recycle();
     (rects, background)
 }
 
@@ -969,7 +1001,7 @@ fn arrange(
     let layout = Layout {
         document,
         styles,
-        tree: RefCell::new(FragmentTree::default()),
+        tree: RefCell::new(FragmentTree::spare()),
         sequence: Cell::new(0),
         passes: Cell::new(0),
         ambient: RefCell::new(Vec::new()),
