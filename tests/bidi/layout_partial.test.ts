@@ -5,6 +5,11 @@
 // or `style layout us=... passes=n` with the boxes that were laid out), and
 // with KASUMI_LAYOUT_CHECK every kept layout is compared with a layout of
 // the document as it is.
+//
+// After a change that does move boxes, the boxes the change is not in are
+// taken from the layout before (`style layout us=... passes=n ... records=m`:
+// the boxes that were laid out, and what is kept for the next layout). Each
+// such layout is compared likewise, colors included.
 
 import { expect } from "bun:test";
 import type { Kasumi } from "../support/kasumi";
@@ -16,13 +21,12 @@ const CHECKS = { KASUMI_STYLE_CHECK: "stderr", KASUMI_LAYOUT_CHECK: "stderr" };
 /** What the layout did since `from` lines of the trace. */
 function layouts(app: Kasumi, from = 0) {
   const lines = app.stderrLines().slice(from);
-  // The layout the check makes to compare with comes right before its verdict.
-  const made = lines.filter(
-    (line, at) => line.startsWith("style layout us=") && !lines[at + 1]?.startsWith("layout check "),
-  );
+  const made = lines.filter((line) => line.startsWith("style layout us="));
   return {
     /** How many boxes each layout laid out. */
     boxes: made.map((line) => Number(/ passes=(\d+) /.exec(line)![1])),
+    /** How many of them could take boxes from the layout before. */
+    again: made.filter((line) => line.includes(" records=")).length,
     /** Why each layout that was kept could be. */
     kept: lines.filter((line) => line.startsWith("style layout kept ")).map((line) => line.split("damage=")[1]),
     checks: lines.filter((line) => line.startsWith("layout check ")),
@@ -50,9 +54,9 @@ async function open(path: string) {
   const close = async () => {
     await step("return 0");
     // Every layout that was kept is what laying the document out gives.
-    const { kept, checks } = layouts(app);
+    const { kept, again, checks } = layouts(app);
     expect(checks.filter((line) => line !== "layout check same")).toEqual([]);
-    expect(checks).toHaveLength(kept.length);
+    expect(checks).toHaveLength(kept.length + again);
     const styles = app.stderrLines().filter((line) => line.startsWith("style check "));
     expect(styles.filter((line) => line !== "style check same")).toEqual([]);
     await app.close();
@@ -117,7 +121,12 @@ traceTest("a change that moves no box keeps the layout", async () => {
     for (const [name, script] of Object.entries(LAID_OUT)) {
       const step = await page.step(`${script} ${read}`);
       expect([name, step.boxes.length, step.kept]).toEqual([name, 1, []]);
-      expect(step.boxes[0]).toBeGreaterThan(1900);
+      // The second layout of the document is made from nothing, and kept:
+      // the ones after it lay out the boxes around the change, and take
+      // the other cards as they are.
+      if (name === "text") expect(step.boxes[0]).toBeGreaterThan(1900);
+      // (The rule for `::after` changes the title of each of the 100 cards.)
+      else expect([name, step.boxes[0]! < (name === "generated" ? 300 : 40)]).toEqual([name, true]);
       if (["text", "append", "empty"].includes(name)) expect([name, step.value]).not.toEqual([name, before]);
       before = step.value;
     }
