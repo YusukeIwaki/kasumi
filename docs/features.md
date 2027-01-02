@@ -254,7 +254,7 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | イベント(`addEventListener`、伝播、`CustomEvent`、`on*` 属性) | ✅ | キーボード・マウス・ポインタの `getModifierState` に対応。`passive` オプションあり(`window`・`document`・ルート要素・`body` の `wheel` / `touchstart` / `touchmove` は既定で passive)。スタイルシートの `link` は HTML、動的挿入、`href` / `rel` の変更で `load` / `error` を送る |
 | `MutationObserver` | ✅ | 読み込み中にパーサが追加したノードも通知する |
 | `IntersectionObserver`、`ResizeObserver` | ✅ | 監視している対象がある文書だけ、変わったときにレイアウトして調べる |
-| レイアウトの参照(`getBoundingClientRect`、`offset*`、`getComputedStyle`) | ✅ | `getComputedStyle` は算出しているプロパティだけ。`innerText` は表示に応じた空白と改行を返す |
+| レイアウトの参照(`getBoundingClientRect`、`offset*`、`getComputedStyle`) | 🟡 | 要素の矩形を引くたびに全矩形と祖先を走査する(#261)。`getComputedStyle` は算出しているプロパティだけ。`innerText` は表示に応じた空白と改行を返す |
 | フォームの API(`value`、`checked`、`select` の状態、`FormData`、`requestSubmit`) | ✅ | `validity`、`checkValidity` / `reportValidity`、`setCustomValidity`、送信前の検証と `invalid` イベント。`:valid` / `:invalid` / `:required` / `:optional` にも対応 |
 | `fetch`(CORS、ストリーミング)、`Headers` / `Request` / `Response`、`AbortController` | ✅ | |
 | `XMLHttpRequest` | 🟡 | 同期と `responseXML` は無い |
