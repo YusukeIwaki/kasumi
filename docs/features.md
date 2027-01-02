@@ -142,9 +142,9 @@ kasumi が本当に作りたい部分。どの行もエンジンの機能とし�
 
 | 機能 | 状態 | メモ |
 | --- | --- | --- |
-| カスケード(オリジン、重要度、`@layer`、詳細度、順序)、継承、UA スタイルシート | ✅ | 解析済みの規則と索引を文書内で再利用し、一致した宣言を要素ごとに一度だけ並べる。[計測](style-profile.md) |
-| セレクタ(結合子、属性、構造の疑似クラス、`:is()` / `:where()` / `:not()` / `:has()`) | ✅ | 祖先条件による[照合数の回帰テストと計測](style-profile.md) |
-| 状態の疑似クラス(`:checked` / `:disabled` / `:focus` / `:focus-visible` / `:focus-within` / `:target`) | ✅ | 依存する規則がなければ入力状態の変化だけでは再計算しない。[計測](style-profile.md)。色だけが変わる場合は対象の部分木に再計算を限定できる。[クリックの計測](click-profile.md) |
+| カスケード(オリジン、重要度、`@layer`、詳細度、順序)、継承、UA スタイルシート | ✅ | 解析済みの規則と索引を文書内で再利用し、一致した宣言を要素ごとに一度だけ並べる。[計測](profiling_notes.md#css) |
+| セレクタ(結合子、属性、構造の疑似クラス、`:is()` / `:where()` / `:not()` / `:has()`) | ✅ | 祖先条件による[照合数の回帰テストと計測](profiling_notes.md#css) |
+| 状態の疑似クラス(`:checked` / `:disabled` / `:focus` / `:focus-visible` / `:focus-within` / `:target`) | ✅ | 依存する規則がなければ入力状態の変化だけでは再計算しない。[計測](profiling_notes.md#css)。色だけが変わる場合は対象の部分木に再計算を限定できる。[クリックの計測](profiling_notes.md#click) |
 | `:hover` / `:active` | ✅ | ポインタが指す要素、主ボタンを押した要素と、それぞれの祖先 |
 | カスタムプロパティ(`var()`) | 🟡 | `@property`、`getPropertyValue("--x")`(#130) |
 | `@media` | ✅ | 環境は固定: 1280x1024、1 dppx、ライト、ホバーなし、動きの抑制なし |
@@ -369,8 +369,8 @@ Playwright や Puppeteer など既存のクライアントからそのまま繋�
 
 | 機能 | 状態 | メモ |
 | --- | --- | --- |
-| 1 セッションで 300 コンテキスト | ✅ | `bun tools/many-contexts.ts`。数字は [engine.md](engine.md) の「計測」 |
-| コンテキスト間で JavaScriptCore の VM を共有、使われない API の遅延生成 | ✅ | 空のコンテキストで約 0.4 MB。Fetch 関連は初回利用時に解析。[空タブから最初のスナップショットまでの計測](first-snapshot.md) |
+| 1 セッションで 300 コンテキスト | ✅ | `bun tools/many-contexts.ts`。[メモリと処理時間](profiling_notes.md#複数タブ) |
+| コンテキスト間で JavaScriptCore の VM を共有、使われない API の遅延生成 | ✅ | 空のコンテキストで約 0.4 MB。Fetch 関連は初回利用時に解析。[空タブから最初のスナップショットまでの計測](profiling_notes.md#first-snapshot) |
 | 遅いサーバーを待つコンテキストが他を止めない | ✅ | |
 | 重いスクリプトを動かすコンテキストが他を止めない(エンジンスレッドの複数化) | ⬜ | #52 |
 | 注目していない文書のタイマーの間引き | ✅ | `MessageChannel` のメッセージと通信の応答は間引かない |

@@ -73,7 +73,8 @@ Chromium の実挙動を記録して比べるテスト(`*.cases.ts` と `*.chrom
 | [README.md](../README.md) | 何であるか、他との違い、最初の一歩 | 立ち位置か最初の手順が変わったとき。機能の細部は書かない |
 | [features.md](features.md) | 機能一覧と状態 | issue を閉じるたび・作るたび |
 | [protocol.md](protocol.md) | エンジンの外のアーキテクチャ: トランスポート、BiDi の翻訳、`Engine` との境界、コマンドごとの細部 | `kasumi` / `kasumi-bidi` と、`Engine` の公開メソッド・`Event` を変えるたび。同じコミットで |
-| [engine.md](engine.md) | エンジンの中のアーキテクチャ: 言葉、持ち物の関係、イベントループ、各モジュールの仕組み、Chromium や仕様との細かい違い、計測 | `kasumi-engine` / `kasumi-js` / `kasumi-tls` の仕組みを変えるたび。同じコミットで |
+| [engine.md](engine.md) | エンジンの中のアーキテクチャ: 言葉、持ち物の関係、イベントループ、各モジュールの仕組み、Chromium や仕様との細かい違い | `kasumi-engine` / `kasumi-js` / `kasumi-tls` の仕組みを変えるたび。同じコミットで |
+| [profiling_notes.md](profiling_notes.md) | 性能調査の条件、再現手順、計測結果と考察 | 調査ごとにこのファイルへ追記し、設計や機能の説明から該当する節にリンクする |
 | [golden.md](golden.md) | ゴールデンの形式 | 形式を変えたとき(`needs-human`) |
 | [chromium-a11y.md](chromium-a11y.md) | Chromium の a11y ツリーについて分かった規則 | 新しい規則が分かったとき |
 | [install.md](install.md) | 配布物と入れ方 | 配布の形が変わったとき |
