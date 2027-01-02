@@ -159,7 +159,7 @@ kasumi が本当に作りたい部分。どの行もエンジンの機能とし�
 | `transform` | ❓ | #133。平行移動(`translate`)だけを位置に反映する案。回転・拡大・3D は対象外 |
 | `filter`、`backdrop-filter`、`mask`、`clip-path`、ブレンド | ➖ | |
 | 印刷用(`@page`、`@media print`) | ➖ | |
-| スクリプトからのスタイルシート(`document.styleSheets`、`CSSStyleSheet`、`adoptedStyleSheets`) | ✅ | `insertRule` / `deleteRule`、規則の `style` と `selectorText` の書き換え、`new CSSStyleSheet()` と `replaceSync`、`disabled`。規則の `cssText` は書かれたままの値で返す(ブラウザの正規化した形ではない)。Shadow DOM の `adoptedStyleSheets` は #129。末尾への `insertRule` は足した規則だけをエンジンに渡し、既存の規則を作り直さない([計測](profiling_notes.md#cssom-rules))。規則を足し続けたページの RSS の増え方は #249 |
+| スクリプトからのスタイルシート(`document.styleSheets`、`CSSStyleSheet`、`adoptedStyleSheets`) | 🟡 | `insertRule` / `deleteRule`、規則の `style` と `selectorText` の書き換え、`new CSSStyleSheet()` と `replaceSync`、`disabled`。規則の `cssText` は書かれたままの値で返す(ブラウザの正規化した形ではない)。Shadow DOM の `adoptedStyleSheets` は #129。末尾への `insertRule` は足した規則だけをエンジンに渡し、既存の規則を作り直さない([計測](profiling_notes.md#cssom-rules))。規則を足し続けたページの RSS の増え方は #249。CSSOM で変えた `style` 要素のテキストを書き換えても、スクリプトがシートを読むまで前の規則が残る(#259) |
 
 ## 4. レイアウト
 
