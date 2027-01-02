@@ -76,6 +76,10 @@ enum Input {
 /// say, not only in answer to the client, so reading happens on a thread of
 /// its own and this one sleeps on a queue fed by both the client and the engine.
 fn serve(stream: TcpStream, engine: Engine) {
+    // A load event and the following navigate response are often two small writes.
+    if let Err(error) = stream.set_nodelay(true) {
+        eprintln!("kasumi: cannot set TCP_NODELAY on BiDi connection: {error}");
+    }
     let Ok(writer) = stream.try_clone() else { return };
     let writing = Arc::new(Mutex::new(()));
     let Ok(mut incoming) = tungstenite::accept(Half { stream, writing: Arc::clone(&writing) })

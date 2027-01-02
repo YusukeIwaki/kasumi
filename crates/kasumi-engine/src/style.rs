@@ -904,9 +904,12 @@ pub(crate) fn compute(
         }
 
         let parent = document.parent_element(node);
+        // Stable order also breaks ties between declarations in the same rule.
+        // Custom properties and the ordinary cascade use the same order.
+        matched.sort_by_key(|(key, _)| *key);
         let custom = {
             let inherited = parent.and_then(|parent| styles.custom.get(&parent.index()));
-            custom_properties(&mut matched, inherited)
+            custom_properties(&matched, inherited)
         };
         let substituted = substitute_declarations(&matched, custom.as_deref());
         for (index, declaration) in &substituted {
@@ -916,9 +919,8 @@ pub(crate) fn compute(
             styles.custom.insert(node.index(), Rc::clone(custom));
         }
 
-        let parent = parent.and_then(|parent| styles.get(parent)).copied();
-        let inherited = parent.unwrap_or(Style::INITIAL);
-        let style = cascade(&mut matched, &inherited);
+        let inherited = parent.and_then(|parent| styles.get(parent)).unwrap_or(&Style::INITIAL);
+        let style = cascade(&matched, inherited);
         styles.elements[node.index()] = Some(style);
 
         let mut container = Container { names: Vec::new(), both_axes: false };
@@ -1044,7 +1046,8 @@ pub(crate) fn compute(
             for (index, declaration) in &substituted {
                 matched[*index].1 = declaration;
             }
-            let pseudo_style = cascade(&mut matched, &style);
+            matched.sort_by_key(|(key, _)| *key);
+            let pseudo_style = cascade(&matched, &style);
             // The winning declaration is the last valid one.
             let content = matched
                 .iter()
@@ -1384,13 +1387,12 @@ fn resolve_generated(
 }
 
 /// CSS Variables §2: the custom properties of an element are those of its
-/// parent, and what its own declarations set. Sorts the declarations into
-/// cascade order to see which wins. `None` if there are none at all.
-fn custom_properties(matched: &mut [Matched], inherited: Option<&Custom>) -> Option<Custom> {
+/// parent, and what its own declarations set. Takes declarations in
+/// cascade order. `None` if there are none at all.
+fn custom_properties(matched: &[Matched], inherited: Option<&Custom>) -> Option<Custom> {
     if !matched.iter().any(|(_, declaration)| declaration.name.starts_with("--")) {
         return inherited.cloned();
     }
-    matched.sort_by_key(|(key, _)| *key);
     let mut all = inherited.map(|inherited| (**inherited).clone()).unwrap_or_default();
     let own: Vec<&Declaration> =
         matched.iter().map(|(_, d)| *d).filter(|d| d.name.starts_with("--")).collect();
@@ -1448,7 +1450,7 @@ fn substitute_declarations(
 ) -> Vec<(usize, Declaration)> {
     let uses_var = |declaration: &Declaration| {
         !declaration.name.starts_with("--")
-            && declaration.value.to_ascii_lowercase().contains("var(")
+            && declaration.value.as_bytes().windows(4).any(|s| s.eq_ignore_ascii_case(b"var("))
     };
     matched
         .iter()
@@ -1463,26 +1465,24 @@ fn substitute_declarations(
         .collect()
 }
 
-/// Sorts the declarations into cascade order and applies them on top of
-/// what is inherited.
-fn cascade(matched: &mut [Matched], inherited: &Style) -> Style {
-    // Declarations that tie on everything else apply in source order.
-    matched.sort_by_key(|(key, _)| *key);
+/// Applies declarations in cascade order on top of what is inherited.
+fn cascade(matched: &[Matched], inherited: &Style) -> Style {
     let mut style = Style::inherit(inherited);
-    // Lengths in em refer to the element's own font size, so that is settled first.
-    // The `font` shorthand sets it too; the rest of the shorthand waits. The
-    // family comes along, because the default size depends on it.
-    for (_, declaration) in matched.iter() {
+    // Resolve em against the final font size. Keep the rest of each shorthand
+    // for its turn in the cascade, without parsing it twice.
+    let mut fonts = Vec::new();
+    for (_, declaration) in matched {
         match declaration.name.as_str() {
-            "font-size" | "font-family" => apply(&mut style, declaration, inherited),
+            "font-size" | "font-family" => {
+                apply(&mut style, &declaration.name, &declaration.value, inherited)
+            }
             "font" => {
-                if let Some(font) = font_shorthand(&declaration.value) {
-                    for (name, value) in [("font-size", font.size), ("font-family", font.family)] {
-                        let longhand =
-                            Declaration { name: name.to_owned(), value, important: false };
-                        apply(&mut style, &longhand, inherited);
-                    }
+                let font = font_shorthand(&declaration.value);
+                if let Some(font) = &font {
+                    apply(&mut style, "font-size", &font.size, inherited);
+                    apply(&mut style, "font-family", &font.family, inherited);
                 }
+                fonts.push(font);
             }
             _ => {}
         }
@@ -1501,10 +1501,18 @@ fn cascade(matched: &mut [Matched], inherited: &Style) -> Style {
         }
         _ => {}
     }
-    for (_, declaration) in
-        matched.iter().filter(|(_, declaration)| declaration.name != "font-size")
-    {
-        apply(&mut style, declaration, inherited);
+    let mut fonts = fonts.into_iter();
+    for (_, declaration) in matched {
+        match declaration.name.as_str() {
+            "font-size" | "font-family" => {}
+            "font" => {
+                if let Some(Some(font)) = fonts.next() {
+                    apply(&mut style, "font-weight", &font.weight, inherited);
+                    apply(&mut style, "line-height", &font.line_height, inherited);
+                }
+            }
+            name => apply(&mut style, name, &declaration.value, inherited),
+        }
     }
     // CSS 2 §10.8.1: a line height that is a number is inherited as the
     // number, and is that many times the font size of each element.
@@ -1759,10 +1767,15 @@ fn presentational_hints(element: &crate::dom::Element) -> Vec<Declaration> {
 }
 
 /// Applies one declaration. Invalid values are ignored, as if not declared.
-fn apply(style: &mut Style, declaration: &Declaration, inherited: &Style) {
-    let value = declaration.value.to_ascii_lowercase();
-    let value = value.as_str();
-    match declaration.name.as_str() {
+fn apply(style: &mut Style, name: &str, value: &str, inherited: &Style) {
+    let lower;
+    let value = if value.bytes().any(|b| b.is_ascii_uppercase()) {
+        lower = value.to_ascii_lowercase();
+        lower.as_str()
+    } else {
+        value
+    };
+    match name {
         "display" => {
             style.inner = match value {
                 "flex" | "inline-flex" => Inner::Flex,
@@ -1873,18 +1886,6 @@ fn apply(style: &mut Style, declaration: &Declaration, inherited: &Style) {
                 },
             };
         }
-        "font" => {
-            // The size was settled before everything else, in `cascade`.
-            let Some(font) = font_shorthand(value) else { return };
-            for (name, value) in [
-                ("font-weight", font.weight),
-                ("font-family", font.family),
-                ("line-height", font.line_height),
-            ] {
-                let longhand = Declaration { name: name.to_owned(), value, important: false };
-                apply(style, &longhand, inherited);
-            }
-        }
         "font-weight" => {
             style.bold = match value {
                 "bold" | "bolder" => true,
@@ -1969,7 +1970,7 @@ fn apply(style: &mut Style, declaration: &Declaration, inherited: &Style) {
                     None => return,
                 },
             };
-            match declaration.name.as_str() {
+            match name {
                 "width" => style.width = size,
                 "height" => style.height = size,
                 "min-width" => style.min_width = size,
@@ -2011,7 +2012,7 @@ fn apply(style: &mut Style, declaration: &Declaration, inherited: &Style) {
         | "border-top-right-radius"
         | "border-bottom-right-radius"
         | "border-bottom-left-radius" => {
-            let corner = match declaration.name.as_str() {
+            let corner = match name {
                 "border-top-left-radius" => 0,
                 "border-top-right-radius" => 1,
                 "border-bottom-right-radius" => 2,
@@ -2026,10 +2027,10 @@ fn apply(style: &mut Style, declaration: &Declaration, inherited: &Style) {
         "grid-column" => style.grid_area[0] = grid_line(value),
         "grid-row" => style.grid_area[1] = grid_line(value),
         "grid-column-start" | "grid-row-start" | "grid-column-end" | "grid-row-end" => {
-            let axis = usize::from(declaration.name.starts_with("grid-row"));
+            let axis = usize::from(name.starts_with("grid-row"));
             let parsed = grid_line(value);
             let line = &mut style.grid_area[axis];
-            if declaration.name.ends_with("start") {
+            if name.ends_with("start") {
                 (line.start, line.span) = (parsed.start, parsed.span.max(line.span));
             } else {
                 // A lone value parses as a start line.
@@ -2081,7 +2082,7 @@ fn apply(style: &mut Style, declaration: &Declaration, inherited: &Style) {
         }
         "top" | "right" | "bottom" | "left" => {
             if let (Some(side), Some(size)) =
-                (side_index(&declaration.name), edge_length(value, style.font_size))
+                (side_index(name), edge_length(value, style.font_size))
             {
                 style.inset[side] = size;
             }
@@ -2111,7 +2112,7 @@ fn apply(style: &mut Style, declaration: &Declaration, inherited: &Style) {
             else {
                 return;
             };
-            if declaration.name == "place-items" {
+            if name == "place-items" {
                 (style.align_items, style.justify_items) = (block, inline);
             } else {
                 (style.align_self, style.justify_self) = (Some(block), Some(inline));
@@ -2120,7 +2121,7 @@ fn apply(style: &mut Style, declaration: &Declaration, inherited: &Style) {
         "justify-items" | "justify-self" => {
             // `legacy` keeps what is inherited, which is nothing here.
             let Some(align) = alignment(value) else { return };
-            match declaration.name.as_str() {
+            match name {
                 "justify-items" => style.justify_items = align,
                 // `auto` is the container's `justify-items`.
                 _ => style.justify_self = (value != "auto").then_some(align),
@@ -2128,7 +2129,7 @@ fn apply(style: &mut Style, declaration: &Declaration, inherited: &Style) {
         }
         "justify-content" | "align-items" | "align-self" => {
             let Some(align) = alignment(value) else { return };
-            match declaration.name.as_str() {
+            match name {
                 // The initial value of justify-content behaves as flex-start.
                 "justify-content" => {
                     style.justify_content =
@@ -2149,7 +2150,7 @@ fn apply(style: &mut Style, declaration: &Declaration, inherited: &Style) {
             else {
                 return;
             };
-            match (declaration.name.as_str(), sizes.as_slice()) {
+            match (name, sizes.as_slice()) {
                 ("gap", [both]) => style.gap = [*both, *both],
                 ("gap", [row, column]) => style.gap = [*row, *column],
                 ("row-gap", [row]) => style.gap[0] = *row,
@@ -2159,11 +2160,7 @@ fn apply(style: &mut Style, declaration: &Declaration, inherited: &Style) {
         }
         "flex-grow" | "flex-shrink" => {
             let Ok(factor) = value.parse::<f32>() else { return };
-            if declaration.name == "flex-grow" {
-                style.flex_grow = factor
-            } else {
-                style.flex_shrink = factor
-            }
+            if name == "flex-grow" { style.flex_grow = factor } else { style.flex_shrink = factor }
         }
         // CSS Flexbox §7.1: the flex shorthand.
         "flex" => {
@@ -2226,7 +2223,7 @@ fn apply(style: &mut Style, declaration: &Declaration, inherited: &Style) {
                 [top, right, bottom, left] => [top, right, bottom, left],
                 _ => return,
             };
-            if declaration.name == "margin" { style.margin = sides } else { style.padding = sides }
+            if name == "margin" { style.margin = sides } else { style.padding = sides }
         }
         name if name.starts_with("margin-") || name.starts_with("padding-") => {
             let Some((property, side)) =

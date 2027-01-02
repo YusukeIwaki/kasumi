@@ -25,8 +25,8 @@ export interface Kasumi {
  * Starts kasumi on a free port and returns a connected client without a session.
  * `env` is added to the environment of the process.
  */
-export async function launch(env: Record<string, string> = {}): Promise<Kasumi> {
-  const child = Bun.spawn([BINARY, "--port", "0"], {
+export async function launch(env: Record<string, string> = {}, binary = BINARY): Promise<Kasumi> {
+  const child = Bun.spawn([binary, "--port", "0"], {
     stdout: "pipe",
     stderr: "pipe",
     env: { ...process.env, ...env },

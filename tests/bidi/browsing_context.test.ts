@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { type Kasumi, launchWithSession } from "../support/kasumi";
+import { serveFixture } from "../support/server";
 
 let kasumi: Kasumi;
 beforeEach(async () => {
@@ -102,4 +103,51 @@ test("browsingContext.getTree with maxDepth 0 does not tell the children", async
   await kasumi.bidi.send("browsingContext.create", { type: "tab" });
   const { contexts } = await kasumi.bidi.send("browsingContext.getTree", { maxDepth: 0 });
   expect(contexts.map((context: { children: unknown }) => context.children)).toEqual([null, null]);
+});
+
+test("each load precedes its navigate response on a subscribed connection", async () => {
+  const { bidi } = kasumi;
+  const { context } = await bidi.send("browsingContext.create", { type: "tab" });
+  await bidi.send("session.subscribe", { events: ["browsingContext.load"] });
+  const server = await serveFixture("http-basics");
+  try {
+    for (let id = 100; id < 108; id++) {
+      const url = server.origin + "/length?i=" + id;
+      const response = await bidi.sendRaw(JSON.stringify({
+        id, method: "browsingContext.navigate", params: { context, url, wait: "complete" },
+      }));
+      expect(response).toMatchObject({ id, type: "success" });
+      expect(bidi.events).toHaveLength(id - 99);
+      expect(bidi.events.at(-1)).toMatchObject({
+        method: "browsingContext.load", params: { context, url, navigation: response.result.navigation },
+      });
+    }
+  } finally {
+    await server.stop();
+  }
+});
+
+test("fetch interfaces are available in each fresh tab and keep their identity", async () => {
+  const { bidi } = kasumi;
+  for (let i = 0; i < 2; i++) {
+    const { context } = await bidi.send("browsingContext.create", { type: "tab" });
+    const { result } = await bidi.send("script.evaluate", {
+      target: { context }, awaitPromise: false,
+      expression: `(() => {
+        if (!("Headers" in window) || Object.keys(window).includes("Headers")) return false;
+        const NativeEvent = Event;
+        window.Event = class {};
+        const controller = new AbortController();
+        let aborted = false;
+        controller.signal.onabort = event => { aborted = event instanceof NativeEvent; };
+        controller.abort();
+        if (!aborted) return false;
+        const H = Headers;
+        if (H.marker || H !== Headers || !(new Response().headers instanceof H)) return false;
+        H.marker = true;
+        return typeof fetch === "function" && Object.getOwnPropertyNames(window).includes("Request");
+      })()`,
+    });
+    expect(result.value).toBe(true);
+  }
 });

@@ -277,7 +277,11 @@ impl Fragment {
     /// Moves the rectangles into `target`, offset by (`dx`, `dy`).
     fn place(mut self, target: &mut Vec<Rect>, dx: f32, dy: f32) {
         self.translate(dx, dy);
-        target.append(&mut self.rects);
+        if target.capacity() == 0 {
+            *target = self.rects;
+        } else {
+            target.append(&mut self.rects);
+        }
     }
 }
 
@@ -509,15 +513,17 @@ impl Layout<'_> {
                     layer = current.parent;
                 }
                 path.reverse();
+                // In-flow content sorts before the layers at z = 0.
+                path.push((0, 0));
                 path
             })
             .collect();
-        // What is in the flow of a context sorts as z = 0, before every layer.
-        let key = |rect: &Rect| {
-            let path = rect.layer.checked_sub(1).map_or(&[][..], |index| &paths[index as usize]);
-            path.iter().copied().chain([(0, 0)]).collect::<Vec<_>>()
-        };
-        rects.sort_by_cached_key(key);
+        // Every rectangle in a layer shares its key. Preserve painting order
+        // within a layer, including the root's in-flow content.
+        rects.sort_by_key(|rect| match rect.layer {
+            0 => &[(0, 0)][..],
+            id => paths[id as usize - 1].as_slice(),
+        });
     }
 
     /// Makes a layer of the rectangles of a positioned box, or of one that
@@ -688,6 +694,16 @@ impl Layout<'_> {
 
     /// Lays out a box whose containing block is `available` wide.
     fn block(&self, id: NodeId, available: f32, forced: Forced) -> Fragment {
+        self.layout_block(id, available, forced, false)
+    }
+
+    fn layout_block(
+        &self,
+        id: NodeId,
+        available: f32,
+        forced: Forced,
+        measure_only: bool,
+    ) -> Fragment {
         let ambient = std::mem::take(&mut *self.ambient.borrow_mut());
         let Some(style) = self.style(id) else { return Fragment::default() };
         let first_layer = self.layers.borrow().len();
@@ -695,7 +711,7 @@ impl Layout<'_> {
         self.sequence.set(order + 1);
         let element = self.element(id);
         let name = element.map_or("", |element| element.name.as_str());
-        let padding: Vec<f32> = style.padding.iter().map(|size| size.resolve(available)).collect();
+        let padding = style.padding.map(|size| size.resolve(available));
         let border = style.border;
         let edges = padding[LEFT] + padding[RIGHT] + border[LEFT] + border[RIGHT];
         let top_edge = border[TOP] + padding[TOP];
@@ -845,6 +861,13 @@ impl Layout<'_> {
         fragment.height = height;
         fragment.max_content = max_content + edges + margin_left + margin_right;
 
+        // The first two table passes only need dimensions. Discard layers
+        // made by descendants along with their temporary rectangles.
+        if measure_only {
+            self.layers.borrow_mut().truncate(first_layer);
+            return fragment;
+        }
+
         // CSS Backgrounds §5.5: radii that do not fit are scaled down together.
         let mut radius = style.radius.map(|radius| radius.resolve(width.min(height)).max(0.0));
         let widest = (radius[0] + radius[1]).max(radius[2] + radius[3]);
@@ -888,8 +911,9 @@ impl Layout<'_> {
                 Color { a: (f32::from(color.a) * style.border_ink[side]) as u8, ..color }
             };
             // An even border around rounded corners is drawn as a ring.
-            let even = (1..4).all(|side| border[side] == border[0] && color(side) == color(0));
-            if rounded && even && border[0] > 0.0 {
+            let even =
+                rounded && (1..4).all(|side| border[side] == border[0] && color(side) == color(0));
+            if even && border[0] > 0.0 {
                 fragment.rects.push(Rect {
                     x: 0.0,
                     y: 0.0,
@@ -901,7 +925,7 @@ impl Layout<'_> {
                     ..Rect::BLANK
                 });
             }
-            let straight = !(rounded && even);
+            let straight = !even;
             for (side, rect) in [
                 (TOP, (0.0, 0.0, width, border[TOP])),
                 (BOTTOM, (0.0, height - border[BOTTOM], width, border[BOTTOM])),
@@ -2671,7 +2695,8 @@ impl Layout<'_> {
 
         // Each column is as wide as its widest cell would like to be.
         let mut widths = vec![0.0f32; columns];
-        let wanted = |cell: NodeId| self.block(cell, available, Forced::default()).max_content;
+        let wanted =
+            |cell: NodeId| self.layout_block(cell, available, Forced::default(), true).max_content;
         for cell in cells.iter().filter(|cell| cell.columns == 1) {
             widths[cell.column] = widths[cell.column].max(wanted(cell.node));
         }
@@ -2717,7 +2742,13 @@ impl Layout<'_> {
         };
         let natural_height = |cell: &Cell| {
             let width = place(cell).1;
-            self.block(cell.node, width, Forced { width: Some(width), ..Forced::default() }).height
+            self.layout_block(
+                cell.node,
+                width,
+                Forced { width: Some(width), ..Forced::default() },
+                true,
+            )
+            .height
         };
         let mut heights: Vec<f32> = rows
             .iter()

@@ -18,11 +18,14 @@ pub(super) struct Page<'a> {
     hidden: RefCell<HashMap<usize, bool>>,
     /// The box the layout keeps for a node, by [`NodeId::index`]: left, top,
     /// right, bottom.
-    own: HashMap<usize, [f32; 4]>,
+    own: Vec<Option<[f32; 4]>>,
     /// The area that a node and what is in it cover.
-    covered: HashMap<usize, [f32; 4]>,
+    covered: Vec<Option<[f32; 4]>>,
     /// The `label` elements of the document, in tree order.
     pub labels: Vec<NodeId>,
+    /// First element in tree order for each id. Only the target is shared:
+    /// its name depends on the path and the nodes visited along it.
+    pub ids: HashMap<&'a str, NodeId>,
 }
 
 /// The roles of ARIA that an author can give, in the order Playwright lists them.
@@ -225,18 +228,18 @@ pub(super) fn input_type(element: &Element) -> &'static str {
 impl<'a> Page<'a> {
     pub fn new(document: &'a Document, styles: &'a Styles, rects: &'a [layout::Rect]) -> Self {
         // One pass over the layout, so that asking for a box is a lookup.
-        let mut own = HashMap::new();
-        let mut covered: HashMap<usize, [f32; 4]> = HashMap::new();
+        let mut own = vec![None; document.len()];
+        let mut covered = vec![None; document.len()];
         for rect in rects {
             let Some(node) = rect.area else { continue };
             let edges = [rect.x, rect.y, rect.x + rect.width, rect.y + rect.height];
-            own.entry(node.index()).or_insert(edges);
+            own[node.index()].get_or_insert(edges);
             if rect.width <= 0.0 {
                 continue;
             }
             let mut ancestor = Some(node);
             while let Some(current) = ancestor {
-                let area = covered.entry(current.index()).or_insert(edges);
+                let area = covered[current.index()].get_or_insert(edges);
                 *area = [
                     area[0].min(edges[0]),
                     area[1].min(edges[1]),
@@ -250,8 +253,16 @@ impl<'a> Page<'a> {
                 ancestor = document.node(current).parent.filter(|_| !out_of_flow);
             }
         }
-        let labels = document.elements().into_iter();
-        let labels = labels.filter(|node| document.is_element(*node, "label")).collect();
+        let mut labels = Vec::new();
+        let mut ids = HashMap::new();
+        for node in document.elements() {
+            if document.is_element(node, "label") {
+                labels.push(node);
+            }
+            if let Some(id) = document.element(node).and_then(|element| element.attribute("id")) {
+                ids.entry(id).or_insert(node);
+            }
+        }
         Page {
             document,
             styles,
@@ -260,6 +271,7 @@ impl<'a> Page<'a> {
             own,
             covered,
             labels,
+            ids,
         }
     }
 
@@ -348,9 +360,10 @@ impl<'a> Page<'a> {
     /// The elements an attribute names by their ids, each once.
     pub fn id_refs(&self, id: NodeId, attribute: &str) -> Vec<NodeId> {
         let mut found = Vec::new();
-        let names = self.attribute(id, attribute).unwrap_or("").split(' ');
+        let Some(value) = self.attribute(id, attribute) else { return found };
+        let names = value.split(' ');
         for name in names.filter(|name| !name.is_empty()) {
-            if let Some(element) = self.document.element_by_id(name)
+            if let Some(element) = self.ids.get(name).copied()
                 && !found.contains(&element)
             {
                 found.push(element);
@@ -389,7 +402,7 @@ impl<'a> Page<'a> {
     }
 
     fn text_visible(&self, text: NodeId) -> bool {
-        self.covered.get(&text.index()).is_some_and(|area| area[3] > area[1])
+        self.covered[text.index()].is_some_and(|area| area[3] > area[1])
     }
 
     /// Whether the element is left out of the accessibility tree.
@@ -447,8 +460,8 @@ impl<'a> Page<'a> {
         // of better, an element the layout keeps no box for, such as the
         // row of a table.
         let inline = self.is_inline(id);
-        let own = self.own.get(&id.index()).filter(|_| !inline);
-        let area = own.or_else(|| self.covered.get(&id.index()));
+        let own = self.own[id.index()].filter(|_| !inline);
+        let area = own.or(self.covered[id.index()]);
         (area.is_some_and(|area| area[2] > area[0] && area[3] > area[1]), inline)
     }
 
