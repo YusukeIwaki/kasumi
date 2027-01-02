@@ -93,6 +93,19 @@ for (const context of contexts) {
   });
 }
 await report("layout of each", started);
+// A document that changes after it was laid out keeps, from its second
+// layout on, what the next layout is made from (#241): the tree of its boxes.
+for (let round = 1; round <= 3; round++) {
+  started = performance.now();
+  for (const context of contexts) {
+    await bidi.send("script.evaluate", {
+      target: { context },
+      expression: `document.body.append(document.createElement("p")), document.documentElement.getBoundingClientRect().height`,
+      awaitPromise: false,
+    });
+  }
+  await report(`a change and a layout of each (${round})`, started);
+}
 
 bidi.close();
 child.kill();
