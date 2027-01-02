@@ -49,7 +49,7 @@ kasumi は、AI エージェントが大量のページを同時に読んで操�
 5. **時間で変わる見た目は、行き着いた先だけを見せる。** アニメーションとトランジションは途中を描かない。ただし、ページがその完了を待っているもの(`transitionend` など)は、待ちが終わるようにする。
 6. **普通のサイトが起動時に必ず触る API は持つ。機能を確かめてから使う API は、持たないなら正直に「無い」と見せる。** 中身の無い見せかけの実装を置いて、ページを誤った道に進ませない。
 7. **機能はエンジンに置き、プロトコルはアダプタにする。** 今の入口は標準の WebDriver BiDi で、標準に無いものは `kasumi:` の拡張にする。エージェント向けの機能(スナップショット、ref での操作、待つこと)は BiDi の層に書かず、エンジンのメソッドにして、どのアダプタからも同じに使えるようにする。
-8. **コンテキストあたりのメモリと、他のコンテキストを止めないことを、機能と引き換えにしない。** 60fps のための仕組み(差分レイアウト、レイヤー合成)は作らない。
+8. **コンテキストあたりのメモリと、他のコンテキストを止めないことを、機能と引き換えにしない。** 60fps のための仕組み(レイヤー合成、アニメーションのための差分レイアウト)は作らない。DOM が変わったときにスタイルとレイアウトを変わった部分だけやり直すことは、エージェントの待ち時間を減らすために入れる(#241)。
 
 ## 記号
 
@@ -142,7 +142,7 @@ kasumi が本当に作りたい部分。どの行もエンジンの機能とし�
 
 | 機能 | 状態 | メモ |
 | --- | --- | --- |
-| カスケード(オリジン、重要度、`@layer`、詳細度、順序)、継承、UA スタイルシート | ✅ | 解析済みの規則と索引を文書内で再利用し、一致した宣言を要素ごとに一度だけ並べる。[計測](profiling_notes.md#css)。シートが足されたり書き換わったりしても、テキストが変わっていないシートは解析し直さない([計測](profiling_notes.md#sheet-changes))。DOM が変わると文書全体を計算し直す(#241 ❓) |
+| カスケード(オリジン、重要度、`@layer`、詳細度、順序)、継承、UA スタイルシート | ✅ | 解析済みの規則と索引を文書内で再利用し、一致した宣言を要素ごとに一度だけ並べる。[計測](profiling_notes.md#css)。シートが足されたり書き換わったりしても、テキストが変わっていないシートは解析し直さない([計測](profiling_notes.md#sheet-changes))。DOM が変わると文書全体を計算し直す。変わった部分だけやり直す形にする(#241) |
 | セレクタ(結合子、属性、構造の疑似クラス、`:is()` / `:where()` / `:not()` / `:has()`) | ✅ | 祖先条件による[照合数の回帰テストと計測](profiling_notes.md#css) |
 | 状態の疑似クラス(`:checked` / `:disabled` / `:focus` / `:focus-visible` / `:focus-within` / `:target`) | ✅ | 依存する規則がなければ入力状態の変化だけでは再計算しない。[計測](profiling_notes.md#css)。色だけが変わる場合は対象の部分木に再計算を限定できる。[クリックの計測](profiling_notes.md#click) |
 | `:hover` / `:active` | ✅ | ポインタが指す要素、主ボタンを押した要素と、それぞれの祖先 |
@@ -247,6 +247,7 @@ Chromium の `Accessibility.getFullAXTree` を、決まった正規化([golden.m
 | `window.focus()`、別の Window の文書のノードにまたがる `Range` | ✅ | 同一オリジンの iframe との間 |
 | `new Text()` などのコンストラクタ、`elementFromPoint`、切り離された文書の `isConnected` | ⬜ | #213 |
 | `a` / `area` の URL を分解するプロパティ(`protocol`、`host`、`hostname`、`port`、`pathname`、`search`、`hash`、`origin`、`username`、`password`)、`toString()` | ✅ | `href` が無い・解析できないときは空文字列(`protocol` は `":"`) |
+| `HTMLMediaElement` のスタブ(`play()` / `pause()` / `load()` / `canPlayType()` など。メディアは読み込まず、再生もしない) | ⬜ | #242。呼ぶページが例外で壊れないようにするためのもの |
 | `meta` 要素のプロパティ(`name`、`content`、`httpEquiv`)、`String(node)` がインターフェース名を返すこと | ✅ | |
 | 属性ノード(`Attr`、`getAttributeNode`、`setAttributeNode`、`removeAttributeNode`、`createAttribute`、`attributes` の `NamedNodeMap`) | ✅ | Google のエディタが `getAttributeNode("tabindex").specified` を読む |
 | 検索(`querySelector(All)`、`getElementBy*`、`closest`、`matches`) | ✅ | |
