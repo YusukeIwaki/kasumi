@@ -1,0 +1,12 @@
+RootWebArea "Dialog" focused
+  dialog "Decide on order 12" modal
+    heading "Decide on order 12" level=2
+      StaticText "Decide on order 12"
+    form
+      LabelText
+        StaticText "Note "
+        textbox "Note" focused
+      button "Approve"
+        StaticText "Approve"
+      button "Reject"
+        StaticText "Reject"

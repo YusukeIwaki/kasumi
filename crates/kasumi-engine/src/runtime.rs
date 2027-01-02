@@ -452,7 +452,7 @@ impl Runtime {
                     let _ = reply.send(self.shown(&id).map(|(_, window)| {
                         let window = window.borrow();
                         let styles = window.styles(&author);
-                        a11y::build(&window.document, &styles, window.focus())
+                        a11y::build(&window.document, &styles, window.focus(), window.modal())
                     }));
                 }
                 Ok(None) => self.parked.push(Request::AccessibilityTree(id, reply)),

@@ -117,6 +117,7 @@ Engine (ブラウザ)
   | `location` | スクリプトが読んだとき、URL を反映する属性(`a.href` など)を読んだとき |
   | ユーザーの操作(フォーカス、クリックの既定動作、ポインタとキーボード、テキストの編集、Tab の移動) | 最初の入力、`click()`、`focus()` / `blur()`、テキストの選択範囲の API |
   | フォームのコントロールのインターフェース(5 つ) | その要素のラッパーを最初に作ったとき、スクリプトが名前を読んだとき |
+  | `dialog` の開閉(`HTMLDialogElement`、モーダルの積み重ね) | 同上、または `method="dialog"` のフォームが送信されたとき |
   | 表のインターフェース(4 つ) | 同上 |
   | プロパティを持つ要素のインターフェース(`a`、`img` など 7 つ) | 同上 |
   | プロパティを持たない要素のインターフェース(`div` など 14 個) | 同上 |
@@ -180,6 +181,7 @@ HTTP のリダイレクト(301 / 302 / 303 / 307 / 308 で `Location` がある�
 正しさは Chromium との一致で確かめる: `fixtures/nav-form` のフォームを両方で送信し、サーバーに届いた要求と行き着いた URL を比べる(`tests/bidi/form.cases.ts`、記録は `bun tools/form-capture.ts`)。
 
 - 仕様と違って Chromium に合わせた点: ボタンの `formenctype` は `Content-Type` を決めるが、本文が text/plain の形になるのは form 自身の `enctype` も text/plain のときだけで、それ以外は urlencoded になる(multipart は別で、ボタンの指定どおり)。
+- `method="dialog"` のフォームはエンジンに送らず、プレリュードが自分を含む `dialog` を閉じる(`sendForm`)。`returnValue` は押したボタンの `value` 属性で、属性が無ければ変えない。Chromium に合わせて、ボタンを介さない送信(`requestSubmit()` / `submit()`)では空文字列にする(仕様は変えないと言う)。
 - 未対応: 検証結果の吹き出し、`target`(常に同じ BrowsingContext で開く。#154)、ファイル、画像ボタンのクリック位置(0 を送る)、Enter キーなどによる暗黙の送信の一部。
 
 ## iframe
@@ -319,6 +321,11 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 - エンジンからスクリプトへの通知(`DOMContentLoaded`、`load`、`readyState`、入力、`fetch` の応答)は、プレリュードが公開する `__kasumi` を評価して行う。ホスト操作の中からスクリプトは評価できない。
 - プレリュードは全 realm が起動時に評価するので、そこで作るものと動かすものが realm あたりのメモリになる(「realm とメモリ」)。使わない Document が多いものは、最初に使われたときに作る関数(`interfaceOf`、`user`)の中に置く。
 - 期限が来たタイマーは、1 つずつ別々の呼び出しで実行する(`__kasumi.runTimers` が 1 つ実行して戻り、同時に期限が来ていたものが残っていればエンジンがすぐ呼び直す)。JavaScriptCore はいちばん外側の呼び出しが戻るときにマイクロタスクを流すので、タイマーとタイマーの間でマイクロタスクが走る。
+- **`dialog`**(HTML §4.11.4)はプレリュードだけで持つ(最初に使われたときに作る `makeDialogs`)。開いているかどうかは `open` 属性、`returnValue` と「開く前にフォーカスがあった要素」はラッパーに、開いているモーダルの並び(最後がいちばん上)はプレリュードの配列にある。いちばん上が変わるたびにホスト操作 `modal` でエンジンに知らせる(a11y ツリーが見る)。
+  - `show()` / `showModal()` は `beforetoggle`(取り消せる)のあと `open` を付け、フォーカスを中へ移す: `autofocus` のあるもの、無ければ最初のフォーカスできる表示中の要素、どちらも無ければ `dialog` 自身。`close()` は開く前の要素へフォーカスを戻す。閉じた `dialog` への `close()` / `requestClose()` は何もしない。
+  - `toggle` と `close` はタスクで届く(タイマーと同じ待ち行列)。続けて開閉したときの `toggle` は 1 つにまとまり、`oldState` は最初の状態になる。**Chromium は `close` を次のフレームで、`toggle` をタスクで発火するので、2 つの順序は Chromium でも時機による。** kasumi は `toggle`、`close` の順(仕様の順)。
+  - モーダルの `dialog` を文書から外すと、モーダルでなくなる(`open` 属性は残る)。木の変更の関数が呼ぶ `beforeRemoval` に、モーダルが開いている間だけ相乗りする。
+  - Chromium と違う点: スクリプトが開いているモーダルの `open` 属性を外したら、外側を元に戻す(Chromium では未確認)。`cancel` を続けて取り消すことへの制限(close watcher)は無い。最前面の層、`:modal`、`closedby`、`commandfor` は未実装(#253)。
 - **Window の名前付きアクセス**では、JavaScriptCore で空のクラスを使い、realm ごとにグローバルオブジェクト専用のプロトタイプを作る。そこにアクセサを置くので、同名のグローバル変数や Window 自身のプロパティが優先される。スクリプト実行前とパース終了時、名前に関わる DOM の変更時に、文書内の `id` と `embed` / `form` / `iframe` / `img` / `object` の `name` を同期する。参照時に文書順で検索し、複数あればライブな `HTMLCollection` を返す。`iframe` は子の Window を公開するまでは要素を返す(#159)。
 - `MessageChannel` は同じ realm の 2 つの `MessagePort` をつなぐ。`postMessage` は呼び出し時にデータを複製する。受信側が `start()` を呼ぶか `onmessage` を設定するまでメッセージを保留する。配送待ちの有無を `Window::message_pending` に記録し、タイマーの期限とは独立に配送する。マイクロタスクが間に入れるように、イベントループの 1 周で realm ごとに 1 件ずつ送る。転送できるのは ArrayBuffer で、ポート自体の転送には対応しない。
 - `requestIdleCallback` は最初の予約で Window ごとの待ち行列を作る。`runTimers` が期限の来たタイマーを処理した後、1 回に 1 件を呼び出す。空き時間の目安は次のタイマーまで、最長 50 ms。予約の期限を過ぎたものを優先し、その場合は `didTimeout` が真で残り時間は 0 になる。Chromium の描画スケジュールは再現しない。
@@ -377,6 +384,7 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 
 `Engine::accessibility_tree` は、スタイルを計算し(`style::compute`)、DOM と算出値から `AxNode` の木を作る(`a11y::build`)。**レイアウトは使わない。** ロールは Chromium の内部ロール名。Chromium の a11y ツリーについて実験で分かった規則は [chromium-a11y.md](chromium-a11y.md)。
 
+- **モーダルの `dialog`**(`showModal()`)が開いている間は、いちばん上のものとその中身だけをツリーに入れ、`dialog` に `modal` を付ける。外側は祖先も含めて無視するので、`dialog` は `RootWebArea` の直下に来る(Chromium と同じ)。どれがいちばん上かは `Window::modal` にあり、プレリュードがホスト操作 `modal` で知らせる。文書から外れたものと `open` 属性の無いものは数えない。エージェント向けスナップショットは、Playwright と同じく外側も出す。
 - `inert` の部分木は表示したまま a11y ツリーから除く。閉じた `popover` は UA スタイルシートで非表示にする。`contenteditable` の編集モードは子孫に引き継ぎ、`false` で解除する。`editable` は `richtext` または `plaintext`。編集可能な `textbox` は `aria-multiline="false"` がなければ `multiline` になる。
 - `innerText` は a11y ツリーと同じ空白処理と文字変換を使い、ブロックの境界で 1 行、段落で 2 行の改行を要求する。隣り合う要求は大きい方を採り、`br` は 1 個ずつ改行にする。文書から外れた要素や `display: none` の部分木を直接読むときは `textContent` を返す。描画用テキストは最初の参照時に作り、スタイルのキャッシュと同じ鍵で再利用する。
 - テキストの行は `display` から近似している(`a11y/text.rs`)。ブロックレベルの箱の開始と終了を行の区切りとみなし、空白の畳み込みと行頭・行末の空白の除去を行う。
@@ -457,6 +465,7 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 - **既定の動作**は `dispatchEvent` の中にある(DOM の activation behavior)。ユーザーのクリックでも、スクリプトの `element.click()` でも同じに働く: チェックボックスとラジオボタンの切り替え(`input` と `change` の発火、`preventDefault` での巻き戻し)、`label` から部品へのクリックの転送、リンクのナビゲーション、フォームの送信。
 - **リンク**は、ホスト操作 `navigate` が Window に行き先を書き残し、イベントループが次の周回でナビゲーションを始める。`target` が別の BrowsingContext を指すリンクは、まだ何もしない(#154)。
 - **フォーカス**は `Window::focused` にあり、`focus()` / `blur()`、`document.activeElement`、a11y ツリーの `focused` がこれを見る。Chromium と同じく、要素にフォーカスがあるときも `RootWebArea` は `focused` のまま。
+- **モーダルの `dialog` の外**は、フォーカスを取れず(`isFocusable`)、Tab でも回らない。ポインタがそこに当たったときは、`::backdrop` に当たったものとして `dialog` を相手にする(`aimed`。最前面の層が無いあいだの代わり。#253)。Chromium と同じく、押された `dialog` はフォーカスを取る(Tab では止まらない)。
 - 読み込み時の `autofocus` は `load` のハンドラが終わったところで一度処理する。すでにフォーカスがあるときや URL のフラグメントが要素を指すときは移さない。文書順に、表示されていてフォーカスできる最初の候補へ、通常のフォーカス移動と同じ手順で移す。
 - **ホイール**(`PointerAction::Wheel`、#121)は、ビューポートの点にある要素に `wheel` イベント(`WheelEvent`、`deltaMode` はピクセル)を送り、キャンセルされなければ Document を `deltaX` / `deltaY` だけスクロールする。ポインタの位置は変わらない。`window`・`document`・ルート要素・`body` の `wheel` / `touchstart` / `touchmove` のリスナーは既定で passive(`preventDefault()` が効かない)で、`{ passive: false }` を付けたものと、ほかの要素のリスナーだけがスクロールを止められる。動きは 1 回で済ませる。
 - 移動先の要素が変わると、ポインタとマウスの順に `out`、`leave`、`over`、`enter` を送り、最後に `pointermove`、`mousemove` を送る。何もレイアウトされていない点は、Chromium と同じくルート要素の上とみなす。`leave` と `enter` は共通の祖先を除いた経路にだけ送る。移動先と主ボタンの押下先を `css::State` に含め、要素と祖先で `:hover` / `:active` の変化に応じて必要なスタイルとレイアウトを更新する。
@@ -474,6 +483,7 @@ TLS は OS が提供する実装を使う。JavaScriptCore と同じく、同梱
 - **`change`** は、打ち込んだ後にフォーカスが外れるとき(`blur` の前)と、Enter のときに発火する。
 - **Tab** は、`tabindex` が正のものを先に、残りを文書順に回る。無効な部品、`tabindex` が負のもの、表示されていないもの(`display: none` など。ホスト操作 `rendered`)は飛ばす。最後の次は Document の外(`body`)に出て、その次で先頭に戻る。起点は、最後にフォーカスかクリックされた要素。
 - **Enter**: 1 行の欄では、フォームの送信ボタンがあればそれをクリックし、無くて欄が 1 つだけならフォームを送信する。`textarea` では改行。ボタンとリンクではクリック。
+- **Escape**: `keydown` が取り消されなければ、いちばん上のモーダルの `dialog` に閉じるよう求める(`cancel` イベント、取り消されなければ閉じて `close` イベント)。モーダルでない `dialog` は閉じない。
 - **スペース**: キーを離したときに、ボタンをクリックし、チェックボックスとラジオボタンを切り替える。
 - **`contenteditable`**(編集ホスト)では、同じ順でイベントを起こし、`beforeinput` が取り消されなければエンジンが文書を書き換える(`editContent`)。持つのは素のテキストの編集だけ: 文字の挿入(選択範囲があれば置き換え)、Backspace / Delete の 1 文字、Enter での段落分け(`insertParagraph`。ブロックの外のテキストは `div` に入る)、Shift+Enter と `plaintext-only` の改行(`insertLineBreak`)、左右の矢印と Home / End。つぶれてしまう空白を `&nbsp;` と交互に置くこと、空になったブロックに `br` を残すことまで、Chromium の結果に合わせてある(`tests/bidi/contenteditable.test.ts` が記録)。キャレットは文書の `Selection`。`beforeinput` には `getTargetRanges()` が付く。書式、`execCommand`、ブロックの結合は持たない(#152 の仮決定。残りは #212)。エディタのライブラリの多くは `beforeinput` か `keypress` を取り消して自分で書き換えるので、この範囲で動く。
 - **iframe の中のフォーカス**: iframe の文書の要素がフォーカスを取ると、外の文書では iframe 要素がフォーカスを持つ(`__kasumi.frameFocused`。iframe 自身に `focus` イベントは起きない)。キーは、フォーカスが iframe にあればその文書の `keyDown` / `keyUp` に渡す(ホスト操作 `frameWindow` で手が届く同一オリジンの iframe)。a11y ツリーでは、iframe がフォーカスを持つ間、外の文書の `RootWebArea` にも iframe にも `focused` を付けない(Chromium と同じ)。 iframe がフォーカスを得たとき・失ったときは、中の Window に `focus` / `blur` を送る(`__kasumi.windowFocused`)。失うときは、Chromium と同じく、中でフォーカスを持っていた要素もフォーカスを失う。中の文書の `hasFocus()` は、iframe がフォーカスを持つ間だけ真。押されている修飾キーはタブに 1 組で、外の文書が持つ状態をキーと一緒に中へ渡す(中で押して外で離しても、中で押しっぱなしにならない)。
