@@ -158,6 +158,8 @@ pub(crate) struct Window {
     pub parsed: RefCell<HashMap<SheetSource, ParsedSheet>>,
     /// The styles computed last, and what they were computed from.
     pub computed: RefCell<Option<(StylesKey, Rc<Styles>)>>,
+    /// Which style sheets they were computed with ([`AuthorStyles::serial`]).
+    pub computed_with: std::cell::Cell<u64>,
     /// Built lazily for innerText and reused while computed styles are current.
     pub rendered_text: Option<Box<TextCache>>,
     /// The layout made last, and what it was made from.
@@ -402,7 +404,26 @@ impl Window {
                 *known = key;
                 return styles.clone();
             }
+            // The document has changed, or more of the state than colors
+            // depend on: the elements that can reach are computed again.
+            let changes = self.document.take_changes();
+            if known.1 == key.1
+                && self.computed_with.get() == author.serial()
+                && changes.since == known.0
+                && let Some(list) = changes.list
+            {
+                let unique = Rc::make_mut(styles);
+                let states = (known.2, key.2);
+                if author.update(&self.document, &list, states, state, unique) {
+                    style::check(unique, || style::compute(&self.document, author, state, None));
+                    *known = key;
+                    return styles.clone();
+                }
+            }
         }
+        // What changes from here on is recorded against these styles.
+        self.document.take_changes();
+        self.computed_with.set(author.serial());
         let mut styles = style::compute(&self.document, author, state, None);
         // CSS Containment 3: container queries ask for the sizes of
         // boxes. The document is laid out with the styles so far, and
@@ -864,11 +885,7 @@ pub(crate) fn call(window: &mut Window, arguments: &[JsValue]) -> HostResult {
         },
         "setData" => {
             let (id, text) = (node(0)?, string(1)?.to_owned());
-            if let NodeData::Text(data) | NodeData::Comment(data) =
-                &mut window.document.node_mut(id).data
-            {
-                *data = text;
-            }
+            window.document.set_data(id, text);
             JsValue::Undefined
         }
         "createElement" => {

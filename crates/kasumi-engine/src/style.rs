@@ -5,14 +5,15 @@
 //! accessibility tree, which needs to know what is rendered and where lines break.
 
 use std::cell::OnceCell;
-use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::css::{self, Declaration, Key, Layers, PseudoElement, Rule, State};
-use crate::dom::{Document, Element, Namespace, NodeData, NodeId};
+use crate::dom::{Change, Document, Element, Namespace, NodeData, NodeId};
 
 /// The UA style sheet (HTML Standard §15.3), restricted to the computed properties.
 const UA_STYLE_SHEET: &str = r#"
@@ -226,7 +227,7 @@ pub(crate) const RIGHT: usize = 1;
 pub(crate) const BOTTOM: usize = 2;
 pub(crate) const LEFT: usize = 3;
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Style {
     pub display: Display,
     /// `visibility: visible`
@@ -361,7 +362,7 @@ impl GridLine {
 }
 
 /// What `display: grid` needs to know of its container (CSS Grid §7).
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Grid {
     pub columns: Vec<Track>,
     /// `repeat(auto-fill, ...)`: the tracks repeat as often as they fit.
@@ -534,6 +535,17 @@ pub(crate) struct AuthorStyles {
     /// Made when the styles are first computed: the rules are all in by then.
     index: OnceCell<Index>,
     dependencies: OnceCell<InputRules>,
+    serial: Serial,
+}
+
+/// A number no other [`AuthorStyles`] has.
+struct Serial(u64);
+
+impl Default for Serial {
+    fn default() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        Serial(NEXT.fetch_add(1, Ordering::Relaxed))
+    }
 }
 
 #[derive(Default)]
@@ -542,10 +554,54 @@ struct InputRules {
     /// Indices into the author sheet, not copies of its selectors.
     selectors: Vec<(u32, usize)>,
     containers: bool,
+    /// What the selectors of the UA and the author sheets need of the tree
+    /// around an element, and the compound selectors that carry a change
+    /// further than to one element ([`css::Reach`]).
+    structure: css::Structure,
+    sibling_bound: Compounds,
+    has: Compounds,
+    has_deep: Compounds,
+    stateful: Compounds,
+}
+
+/// Compound selectors, by the ids, classes and types they require of an
+/// element to match it.
+#[derive(Default)]
+struct Compounds {
+    /// One of them requires none: any element may match it.
+    any: bool,
+    required: Vec<Features>,
+}
+
+impl Compounds {
+    fn add(&mut self, keys: Vec<Key>) {
+        let mut required = Features::default();
+        keys.iter().for_each(|key| required.add(*key));
+        if keys.is_empty() {
+            self.any = true;
+        } else if !self.required.contains(&required) {
+            self.required.push(required);
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        !self.any && self.required.is_empty()
+    }
+
+    /// Whether one of them could match the element. It may say so when
+    /// none does, never the other way round.
+    fn may_match(&self, element: &Element) -> bool {
+        if self.any || self.required.is_empty() {
+            return self.any;
+        }
+        let own = Features::default().with(element);
+        self.required.iter().any(|required| own.has_all(required))
+    }
 }
 
 /// The computed style of every element, indexed by [`NodeId::index`], and
 /// the content their pseudo-elements generate.
+#[derive(Clone, Default)]
 pub(crate) struct Styles {
     /// The query containers (CSS Containment 3 §2), by [`NodeId::index`].
     containers: HashMap<usize, Container>,
@@ -554,6 +610,15 @@ pub(crate) struct Styles {
     /// The custom properties of each element that has any.
     custom: HashMap<usize, Custom>,
     generated: HashMap<(usize, PseudoElement), Generated>,
+    /// What `generated` is resolved from, kept for [`AuthorStyles::update`]:
+    /// what the elements that say so do to counters, their `quotes`, and the
+    /// content of the pseudo-elements as declared.
+    counters: HashMap<usize, Counters>,
+    quotes: HashMap<usize, Quotes>,
+    pending: HashMap<(usize, PseudoElement), Pending>,
+    /// How many of `pending` have a counter or a quote in their content:
+    /// those depend on everything before them in the document.
+    flowing: usize,
 }
 
 /// The custom properties of an element (CSS Variables §2), by name with the
@@ -562,6 +627,7 @@ pub(crate) struct Styles {
 type Custom = Rc<HashMap<String, String>>;
 
 /// What `container-type` and `container-name` make of an element.
+#[derive(Clone, PartialEq)]
 struct Container {
     names: Vec<String>,
     /// `container-type: size`: the height can be queried too.
@@ -573,6 +639,7 @@ struct Container {
 pub(crate) type ContainerSizes = HashMap<usize, (f32, f32)>;
 
 /// A `::before`, `::after` or `::marker` that has content (CSS Content §2).
+#[derive(Clone, PartialEq)]
 pub(crate) struct Generated {
     pub style: Style,
     pub pieces: Vec<Piece>,
@@ -639,7 +706,7 @@ enum Level {
 
 /// A set of ids, classes and types that may say an element is in it when it
 /// is not, but never the other way round (a Bloom filter).
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq)]
 struct Features([u64; 8]);
 
 impl Features {
@@ -775,13 +842,14 @@ fn user_agent_rules() -> &'static (Vec<Rule>, Index) {
 type Matched<'a> = ((Level, u32, u32, u32), &'a Declaration);
 
 /// What an element's counters are told to do (CSS Lists §4).
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Counters {
     reset: Vec<(String, i64)>,
     increment: Vec<(String, i64)>,
 }
 
 /// Content as declared: counters are resolved once all styles are known.
+#[derive(Clone)]
 enum Content {
     Piece(Piece),
     /// `counter(name, style)`, or with a separator `counters(name, separator, style)`.
@@ -799,6 +867,7 @@ enum Content {
 }
 
 /// The `quotes` property (CSS Content §4.1), where it is declared.
+#[derive(Clone)]
 enum Quotes {
     None,
     /// Pairs of opening and closing marks, by depth.
@@ -849,7 +918,18 @@ impl AuthorStyles {
     fn input_rules(&self) -> &InputRules {
         self.dependencies.get_or_init(|| {
             let mut input = InputRules::default();
+            let structure = &mut input.structure;
+            let sibling_bound = &mut input.sibling_bound;
+            let (has, has_deep, stateful) =
+                (&mut input.has, &mut input.has_deep, &mut input.stateful);
+            let mut found = |reach: css::Reach, keys: Vec<Key>| match reach {
+                css::Reach::Siblings => sibling_bound.add(keys),
+                css::Reach::Has => has.add(keys),
+                css::Reach::HasDeep => has_deep.add(keys),
+                css::Reach::State => stateful.add(keys),
+            };
             for selector in user_agent_rules().0.iter().flat_map(|r| &r.selectors) {
+                selector.survey(structure, &mut found);
                 if input.dependencies.include(selector) {
                     // The incremental check below indexes only author rules.
                     input.dependencies.nonlocal = true;
@@ -858,6 +938,7 @@ impl AuthorStyles {
             for (i, rule) in self.rules().enumerate() {
                 input.containers |= !rule.container.is_empty();
                 for (j, selector) in rule.selectors.iter().enumerate() {
+                    selector.survey(structure, &mut found);
                     if input.dependencies.include(selector) {
                         input.selectors.push((i as u32, j));
                     }
@@ -935,7 +1016,26 @@ impl AuthorStyles {
             .filter(|&id| document.element(id).is_some())
             .collect();
         let count = nodes.len();
+        // What is about to be overwritten: if more than colors turn out to
+        // change, the styles go back to what they were, for `update`.
+        let kept: Vec<(NodeId, Option<Style>, [Option<Style>; 3])> = nodes
+            .iter()
+            .map(|node| {
+                let pseudo = |pseudo| styles.generated(*node, pseudo).map(|made| made.style);
+                (*node, styles.get(*node).copied(), PSEUDOS.map(pseudo))
+            })
+            .collect();
         if count > 0 && !compute_elements(document, self, new, None, styles, Some(nodes)) {
+            for (node, style, pseudos) in kept {
+                styles.elements[node.index()] = style;
+                for (pseudo, style) in PSEUDOS.into_iter().zip(pseudos) {
+                    if let (Some(made), Some(style)) =
+                        (styles.generated.get_mut(&(node.index(), pseudo)), style)
+                    {
+                        made.style = style;
+                    }
+                }
+            }
             return false;
         }
         if let Some(start) = started {
@@ -957,13 +1057,7 @@ pub(crate) fn compute(
     state: State,
     sizes: Option<&ContainerSizes>,
 ) -> Styles {
-    let mut styles = Styles {
-        containers: HashMap::new(),
-        grids: HashMap::new(),
-        elements: vec![None; document.len()],
-        custom: HashMap::new(),
-        generated: HashMap::new(),
-    };
+    let mut styles = Styles { elements: vec![None; document.len()], ..Styles::default() };
     compute_elements(document, author, state, sizes, &mut styles, None);
     styles
 }
@@ -978,7 +1072,7 @@ fn same_coverage(old: &Style, new: &Style) -> bool {
 
 /// A subset is only supplied when the changed rules set color alone.
 /// Custom properties, grids and generated text then remain valid.
-/// On false the caller must discard the partial result and compute afresh.
+/// On false the caller must discard the partial result.
 fn compute_elements(
     document: &Document,
     author: &AuthorStyles,
@@ -987,34 +1081,14 @@ fn compute_elements(
     styles: &mut Styles,
     subset: Option<Vec<NodeId>>,
 ) -> bool {
-    let partial = subset.is_some();
-    let started = trace().then(std::time::Instant::now);
-    let mut counts = Counts { unfiltered: trace_mode() == "unfiltered", ..Counts::default() };
-    let (mut elements, mut tested, mut matched_count) = (0usize, 0usize, 0usize);
-    let mut matching = std::time::Duration::ZERO;
-    let (user_agent_rules, user_agent) = user_agent_rules();
-    let indexing =
-        started.filter(|_| author.index.get().is_none()).map(|_| std::time::Instant::now());
-    let author_index = author.index.get_or_init(|| Index::new(author.rules()));
-    let index_us = indexing.map_or(0, |start| start.elapsed().as_micros());
+    let colors = subset.is_some();
+    let mut cascade = Cascade::new(document, author, state, sizes);
     // What the ancestors of each element are, by `NodeId::index`.
     let mut above: Vec<Features> =
-        vec![Features::default(); if partial { 0 } else { document.len() }];
-    let ranks = author.layers.ranks();
-    // Unlayered rules are in a layer after all others (CSS Cascade 5 §6.4.3),
-    // and for important declarations the order of the layers is reversed.
-    const UNLAYERED: u32 = u32::MAX / 2;
-    let mut counters: HashMap<usize, Counters> = HashMap::new();
-    let mut contents: Vec<Pending> = Vec::new();
-    let mut quotes: HashMap<usize, Quotes> = HashMap::new();
+        vec![Features::default(); if colors { 0 } else { document.len() }];
     // Tree order guarantees that a parent is computed before its children.
     for node in subset.unwrap_or_else(|| document.elements()) {
-        let Some(element) = document.element(node) else {
-            continue;
-        };
-        let mut matched: Vec<Matched> = Vec::new();
-        let mut generated: [Vec<Matched>; 3] = Default::default();
-        let ancestors = if partial {
+        let ancestors = if colors {
             let mut parent = document.parent_element(node);
             let mut features = Features::default();
             while let Some(id) = parent {
@@ -1035,6 +1109,105 @@ fn compute_elements(
             above[node.index()] = ancestors;
             ancestors
         };
+        if !cascade.element(styles, node, &ancestors, colors) {
+            return false;
+        }
+    }
+    if colors {
+        return true;
+    }
+    styles.generated = resolve_generated(document, styles);
+    if let Some(start) = cascade.started {
+        eprintln!(
+            "style compute elements={} candidates={} excluded={} tested={} matched={} index_us={} match_us={} total_us={}",
+            cascade.elements,
+            cascade.counts.candidates,
+            cascade.counts.excluded,
+            cascade.tested,
+            cascade.matched,
+            cascade.index_us,
+            cascade.matching.as_micros(),
+            start.elapsed().as_micros()
+        );
+    }
+    true
+}
+
+/// Unlayered rules are in a layer after all others (CSS Cascade 5 §6.4.3),
+/// and for important declarations the order of the layers is reversed.
+const UNLAYERED: u32 = u32::MAX / 2;
+
+const PSEUDOS: [PseudoElement; 3] =
+    [PseudoElement::Before, PseudoElement::After, PseudoElement::Marker];
+
+/// The cascade of the elements of a document, one at a time, and what it
+/// has cost so far (for the measuring builds).
+struct Cascade<'a> {
+    document: &'a Document,
+    author: &'a AuthorStyles,
+    author_index: &'a Index,
+    state: State,
+    sizes: Option<&'a ContainerSizes>,
+    ranks: Vec<u32>,
+    started: Option<std::time::Instant>,
+    index_us: u128,
+    counts: Counts,
+    elements: usize,
+    tested: usize,
+    matched: usize,
+    matching: std::time::Duration,
+}
+
+impl<'a> Cascade<'a> {
+    fn new(
+        document: &'a Document,
+        author: &'a AuthorStyles,
+        state: State,
+        sizes: Option<&'a ContainerSizes>,
+    ) -> Self {
+        let started = trace().then(std::time::Instant::now);
+        let indexing =
+            started.filter(|_| author.index.get().is_none()).map(|_| std::time::Instant::now());
+        let author_index = author.index.get_or_init(|| Index::new(author.rules()));
+        Cascade {
+            document,
+            author,
+            author_index,
+            state,
+            sizes,
+            ranks: author.layers.ranks(),
+            started,
+            index_us: indexing.map_or(0, |start| start.elapsed().as_micros()),
+            counts: Counts { unfiltered: trace_mode() == "unfiltered", ..Counts::default() },
+            elements: 0,
+            tested: 0,
+            matched: 0,
+            matching: std::time::Duration::ZERO,
+        }
+    }
+
+    /// Computes the style of one element, and everything else `styles` has
+    /// of it but the resolved content of its pseudo-elements. Its parent
+    /// must be up to date. `ancestors`: the features of its ancestors.
+    ///
+    /// `colors`: only the colors are taken from the result, and false is
+    /// returned if more than those would have to change.
+    fn element(
+        &mut self,
+        styles: &mut Styles,
+        node: NodeId,
+        ancestors: &Features,
+        colors: bool,
+    ) -> bool {
+        let (document, author, state, sizes) = (self.document, self.author, self.state, self.sizes);
+        let author_index = self.author_index;
+        let ranks = &self.ranks;
+        let (user_agent_rules, user_agent) = user_agent_rules();
+        let Some(element) = document.element(node) else {
+            return true;
+        };
+        let mut matched: Vec<Matched> = Vec::new();
+        let mut generated: [Vec<Matched>; 3] = Default::default();
         let sheets = [
             (
                 user_agent,
@@ -1044,8 +1217,8 @@ fn compute_elements(
             ),
             (author_index, Rules::Author(author), Level::Author, Level::AuthorImportant),
         ];
-        elements += 1;
-        let before = started.map(|_| std::time::Instant::now());
+        self.elements += 1;
+        let before = self.started.map(|_| std::time::Instant::now());
         for (index, rules, normal, important) in sheets {
             // The UA style sheet is for HTML elements only (HTML §15.3 opens
             // with `@namespace "http://www.w3.org/1999/xhtml"`).
@@ -1055,8 +1228,8 @@ fn compute_elements(
             index.candidates(
                 rules,
                 element,
-                &ancestors,
-                &mut counts,
+                ancestors,
+                &mut self.counts,
                 |order, rule, layer, selector| {
                     let target = match selector.pseudo_element {
                         None => &mut matched,
@@ -1065,11 +1238,11 @@ fn compute_elements(
                         Some(PseudoElement::Marker) => &mut generated[2],
                         Some(PseudoElement::Other) => return,
                     };
-                    tested += 1;
+                    self.tested += 1;
                     if !selector.matches(document, state, node) {
                         return;
                     }
-                    matched_count += 1;
+                    self.matched += 1;
                     // CSS Containment 3 §3.1: each query is answered by the
                     // nearest ancestor that is a container it can ask.
                     let holds = |query: &css::ContainerQuery| {
@@ -1107,7 +1280,7 @@ fn compute_elements(
             );
         }
         if let Some(before) = before {
-            matching += before.elapsed();
+            self.matching += before.elapsed();
         }
         let hints = presentational_hints(element);
         matched.extend(hints.iter().map(|declaration| ((Level::Hint, 0, 0, 0), declaration)));
@@ -1121,7 +1294,7 @@ fn compute_elements(
         // Stable order also breaks ties between declarations in the same rule.
         // Custom properties and the ordinary cascade use the same order.
         matched.sort_by_key(|(key, _)| *key);
-        let custom = if partial {
+        let custom = if colors {
             styles.custom.get(&node.index()).cloned()
         } else {
             let inherited = parent.and_then(|parent| styles.custom.get(&parent.index()));
@@ -1131,18 +1304,18 @@ fn compute_elements(
         for (index, declaration) in &substituted {
             matched[*index].1 = declaration;
         }
-        if !partial && let Some(custom) = &custom {
+        if !colors && let Some(custom) = &custom {
             styles.custom.insert(node.index(), Rc::clone(custom));
         }
 
         let inherited = parent.and_then(|parent| styles.get(parent)).unwrap_or(&Style::INITIAL);
         let style = cascade(&matched, inherited);
-        if partial && !styles.get(node).is_some_and(|old| same_coverage(old, &style)) {
+        if colors && !styles.get(node).is_some_and(|old| same_coverage(old, &style)) {
             return false;
         }
         styles.elements[node.index()] = Some(style);
 
-        if !partial {
+        if !colors {
             let mut container = Container { names: Vec::new(), both_axes: false };
             let mut is_container = false;
             for (_, declaration) in &matched {
@@ -1238,17 +1411,17 @@ fn compute_elements(
             }
         }
 
-        if !partial {
+        if !colors {
             let own = Counters::declared(&matched);
             for (_, declaration) in matched.iter().filter(|(_, d)| d.name == "quotes") {
                 match quotes_of(&declaration.value) {
-                    Some(declared) => drop(quotes.insert(node.index(), declared)),
+                    Some(declared) => drop(styles.quotes.insert(node.index(), declared)),
                     // `auto`, or not valid: the language decides.
-                    None => drop(quotes.remove(&node.index())),
+                    None => drop(styles.quotes.remove(&node.index())),
                 }
             }
             if !own.reset.is_empty() || !own.increment.is_empty() {
-                counters.insert(node.index(), own);
+                styles.counters.insert(node.index(), own);
             }
         }
         let pseudos = [PseudoElement::Before, PseudoElement::After, PseudoElement::Marker];
@@ -1271,7 +1444,7 @@ fn compute_elements(
             }
             matched.sort_by_key(|(key, _)| *key);
             let pseudo_style = cascade(&matched, &style);
-            if partial {
+            if colors {
                 if let Some(existing) = styles.generated.get_mut(&(node.index(), pseudo)) {
                     if !same_coverage(&existing.style, &pseudo_style) {
                         return false;
@@ -1289,28 +1462,388 @@ fn compute_elements(
             // Content that is empty still makes a box, which may be styled.
             if let Some(content) = content.flatten() {
                 let counters = Counters::declared(&matched);
-                contents.push(Pending { node, pseudo, style: pseudo_style, content, counters });
+                styles.hold(Pending { node, pseudo, style: pseudo_style, content, counters });
+            }
+        }
+        true
+    }
+}
+
+impl Pending {
+    /// Whether the content has a counter or a quote: what it comes to
+    /// depends on the elements before this one.
+    fn flows(&self) -> bool {
+        self.content.iter().any(|item| !matches!(item, Content::Piece(_)))
+    }
+}
+
+impl Styles {
+    /// Keeps the declared content of a pseudo-element.
+    fn hold(&mut self, pending: Pending) {
+        self.flowing += usize::from(pending.flows());
+        if let Some(old) = self.pending.insert((pending.node.index(), pending.pseudo), pending) {
+            self.flowing -= usize::from(old.flows());
+        }
+    }
+
+    /// Forgets what the declarations of an element made of it, besides its
+    /// style and the resolved content of its pseudo-elements.
+    fn forget(&mut self, index: usize) {
+        self.custom.remove(&index);
+        self.containers.remove(&index);
+        self.grids.remove(&index);
+        self.counters.remove(&index);
+        self.quotes.remove(&index);
+        for pseudo in PSEUDOS {
+            if let Some(old) = self.pending.remove(&(index, pseudo)) {
+                self.flowing -= usize::from(old.flows());
             }
         }
     }
 
-    if partial {
-        return true;
+    /// The content of a pseudo-element that has no counter and no quote:
+    /// what [`resolve_generated`] makes of it.
+    fn settle(&mut self, node: NodeId, pseudo: PseudoElement) {
+        let key = (node.index(), pseudo);
+        let Some(pending) = self.pending.get(&key) else {
+            self.generated.remove(&key);
+            return;
+        };
+        let texts = pending.content.iter().filter_map(|item| match item {
+            Content::Piece(Piece::Text(text)) if text.is_empty() => None,
+            Content::Piece(piece) => Some(piece.clone()),
+            _ => None,
+        });
+        let pieces: Vec<Piece> = texts.collect();
+        let plain =
+            pending.content.iter().all(|item| matches!(item, Content::Piece(Piece::Text(_))));
+        let generated = Generated { style: pending.style, pieces, plain };
+        self.generated.insert(key, generated);
     }
-    styles.generated = resolve_generated(document, styles, &counters, &quotes, contents);
-    if let Some(start) = started {
-        eprintln!(
-            "style compute elements={elements} candidates={} excluded={} tested={tested} matched={matched_count} index_us={index_us} match_us={} total_us={}",
-            counts.candidates,
-            counts.excluded,
-            matching.as_micros(),
-            start.elapsed().as_micros()
-        );
+
+    /// Where these styles differ from `other`, if they do: for the check of
+    /// [`AuthorStyles::update`] against a computation of the whole document.
+    pub fn difference(&self, other: &Styles) -> Option<String> {
+        fn keys<K: Copy + Ord + Hash + std::fmt::Debug, V: PartialEq>(
+            what: &str,
+            ours: &HashMap<K, V>,
+            theirs: &HashMap<K, V>,
+        ) -> Option<String> {
+            let mut all: Vec<K> = ours.keys().chain(theirs.keys()).copied().collect();
+            all.sort();
+            all.dedup();
+            let differs = all.into_iter().find(|key| ours.get(key) != theirs.get(key))?;
+            Some(format!("{what} of {differs:?}"))
+        }
+        let length = self.elements.len().max(other.elements.len());
+        let style = |styles: &Styles, index: usize| styles.elements.get(index).copied().flatten();
+        if let Some(index) = (0..length).find(|index| style(self, *index) != style(other, *index)) {
+            return Some(format!(
+                "style of {index}: {:?} / {:?}",
+                style(self, index),
+                style(other, index)
+            ));
+        }
+        let generated = |styles: &Styles| -> HashMap<(usize, u8), Generated> {
+            let entries = styles.generated.iter();
+            entries.map(|((node, pseudo), value)| ((*node, *pseudo as u8), value.clone())).collect()
+        };
+        keys("custom properties", &self.custom, &other.custom)
+            .or_else(|| keys("container", &self.containers, &other.containers))
+            .or_else(|| keys("grid", &self.grids, &other.grids))
+            .or_else(|| keys("generated content", &generated(self), &generated(other)))
     }
-    true
+}
+
+/// The elements to compute again after a change, while they are collected.
+struct Marking<'a> {
+    document: &'a Document,
+    input: &'a InputRules,
+    /// By depth and then by [`NodeId::index`], so that parents come before
+    /// their children: whether the descendants are to follow whatever comes
+    /// of the element.
+    queue: BTreeMap<(usize, usize), bool>,
+}
+
+impl Marking<'_> {
+    fn add(&mut self, node: NodeId, subtree: bool) {
+        let parent = |node: &NodeId| self.document.node(*node).parent;
+        let depth = std::iter::successors(parent(&node), parent).count();
+        *self.queue.entry((depth, node.index())).or_default() |= subtree;
+    }
+
+    /// A sibling of what changed: its own matches may be different, and
+    /// those of its descendants if a selector looks at its siblings from
+    /// further down.
+    fn sibling(&mut self, node: NodeId) {
+        if let Some(element) = self.document.element(node) {
+            self.add(node, self.input.sibling_bound.may_match(element));
+        }
+    }
+
+    fn following(&mut self, node: NodeId) {
+        let Some(parent) = self.document.node(node).parent else { return };
+        let siblings = &self.document.node(parent).children;
+        let after = siblings.iter().position(|sibling| *sibling == node).map_or(0, |at| at + 1);
+        for sibling in &siblings[after..] {
+            self.sibling(*sibling);
+        }
+    }
+
+    /// The attributes or the state of an element may be different.
+    fn touch(&mut self, element: NodeId) {
+        self.add(element, true);
+        if self.input.structure.siblings {
+            self.following(element);
+        }
+        self.has(self.document.parent_element(element));
+    }
+
+    /// Something changed below `from`: `:has()` may say otherwise of it
+    /// and its ancestors.
+    fn has(&mut self, mut from: Option<NodeId>) {
+        if self.input.has.is_empty() && self.input.has_deep.is_empty() {
+            return;
+        }
+        while let Some(node) = from {
+            if let Some(element) = self.document.element(node) {
+                if self.input.has_deep.may_match(element) {
+                    self.add(node, true);
+                } else if self.input.has.may_match(element) {
+                    self.add(node, false);
+                }
+            }
+            from = self.document.parent_element(node);
+        }
+    }
+
+    /// The input state may be different for `from` and its ancestors
+    /// (`:hover` and the like hold for the ancestors too).
+    fn path(&mut self, from: NodeId) {
+        let mut current = Some(from);
+        while let Some(node) = current {
+            let Some(element) = self.document.element(node) else { return };
+            let deep =
+                self.input.stateful.may_match(element) || self.input.has_deep.may_match(element);
+            self.add(node, deep);
+            if self.input.structure.state_siblings {
+                self.following(node);
+            }
+            current = self.document.parent_element(node);
+        }
+    }
+}
+
+/// The features of the ancestors of an element. `known` remembers, by
+/// [`NodeId::index`], what the children of the elements asked so far inherit.
+fn features_above(
+    document: &Document,
+    node: NodeId,
+    known: &mut HashMap<usize, Features>,
+) -> Features {
+    let Some(parent) = document.parent_element(node) else {
+        return Features::default();
+    };
+    if let Some(features) = known.get(&parent.index()) {
+        return *features;
+    }
+    let above = features_above(document, parent, known);
+    let features = document.element(parent).map_or(above, |element| above.with(element));
+    known.insert(parent.index(), features);
+    features
+}
+
+impl AuthorStyles {
+    /// A number that tells these style sheets from all others a document has had.
+    pub fn serial(&self) -> u64 {
+        self.serial.0
+    }
+
+    /// Brings `styles` up to date after changes to the document, computing
+    /// only the elements that the changes can reach. `styles` are those of
+    /// the document before `changes`, with these style sheets. `old` and
+    /// `new`: the state the cache keys of then and now have (what of the
+    /// input state the sheets depend on). `state`: the state as it is.
+    ///
+    /// False: it cannot be told what the changes reach, and the styles are
+    /// to be computed afresh.
+    pub fn update(
+        &self,
+        document: &Document,
+        changes: &[Change],
+        (old, new): (State, State),
+        state: State,
+        styles: &mut Styles,
+    ) -> bool {
+        let started = trace().then(std::time::Instant::now);
+        let input = self.input_rules();
+        let structure = &input.structure;
+        // Container queries need a layout, validity looks across the whole
+        // tree, and such a `:has()` outside the subtree of its element.
+        if input.containers
+            || structure.validity
+            || structure.has_unbounded
+            || old.target != new.target
+        {
+            return false;
+        }
+        let connected = |node: NodeId| document.is_inclusive_ancestor(Document::ROOT, node);
+        let is_element = |node: NodeId| document.element(node).is_some();
+        let mut marking = Marking { document, input, queue: BTreeMap::new() };
+        // The elements the input state is about, then and now.
+        let pointed: Vec<NodeId> =
+            [old.hovered, old.active, old.focused, new.hovered, new.active, new.focused]
+                .into_iter()
+                .flatten()
+                .collect();
+        let mut seen = HashSet::new();
+        // Subtrees that are out of the document, and parents whose list of
+        // element children is different.
+        let (mut gone, mut parents) = (Vec::new(), Vec::new());
+        for change in changes.iter().filter(|change| seen.insert(**change)) {
+            match *change {
+                Change::Element(element) => {
+                    if is_element(element) && connected(element) {
+                        marking.touch(element);
+                    }
+                }
+                Change::Emptiness(parent) => {
+                    if structure.empty && is_element(parent) && connected(parent) {
+                        marking.touch(parent);
+                    }
+                }
+                Change::Inserted(parent, child) | Change::Removed(parent, child) => {
+                    let removal = matches!(change, Change::Removed(..));
+                    if removal && !connected(child) {
+                        gone.push(child);
+                    }
+                    if !is_element(child) || !connected(parent) {
+                        continue;
+                    }
+                    // The root element: `:root`, and what everything inherits.
+                    if !is_element(parent) {
+                        return false;
+                    }
+                    if !removal && connected(child) {
+                        marking.add(child, true);
+                    }
+                    if !parents.contains(&parent) {
+                        parents.push(parent);
+                    }
+                    // `:hover` and the like hold for the ancestors of the
+                    // element the pointer is on.
+                    if pointed.iter().any(|node| document.is_inclusive_ancestor(child, *node)) {
+                        marking.path(parent);
+                    }
+                }
+            }
+        }
+        for parent in &parents {
+            if structure.siblings || structure.positions {
+                for child in &document.node(*parent).children {
+                    marking.sibling(*child);
+                }
+            }
+            marking.has(Some(*parent));
+        }
+        if old != new {
+            for node in pointed.into_iter().filter(|node| connected(*node)) {
+                marking.path(node);
+            }
+        }
+
+        if styles.elements.len() < document.len() {
+            styles.elements.resize(document.len(), None);
+        }
+        for root in gone {
+            for node in document.descendants(root) {
+                let index = node.index();
+                if styles.elements[index].take().is_some() {
+                    styles.forget(index);
+                    for pseudo in PSEUDOS {
+                        styles.generated.remove(&(index, pseudo));
+                    }
+                }
+            }
+        }
+        let mut cascade = Cascade::new(document, self, state, None);
+        let mut above = HashMap::new();
+        let mut restyled = Vec::new();
+        let (mut changed, mut shown) = (0, false);
+        while let Some(((depth, index), mut subtree)) = marking.queue.pop_first() {
+            let node = NodeId::from_index(index);
+            if !is_element(node) {
+                continue;
+            }
+            let ancestors = features_above(document, node, &mut above);
+            let old_style = styles.elements[index];
+            let old_custom = styles.custom.get(&index).cloned();
+            let old_grid = styles.grids.get(&index).cloned();
+            styles.forget(index);
+            cascade.element(styles, node, &ancestors, false);
+            restyled.push(node);
+            let style = styles.elements[index];
+            let is = |style: &Option<Style>, display| style.is_some_and(|s| s.display == display);
+            // The pseudo-elements of the descendants come and go with it.
+            shown |=
+                old_style.is_some() && is(&old_style, Display::None) != is(&style, Display::None);
+            // Where a grid item goes is decided by the container, which is
+            // past any ancestors with `display: contents`.
+            subtree |= old_grid.as_ref() != styles.grids.get(&index)
+                || is(&old_style, Display::Contents) != is(&style, Display::Contents);
+            let custom = styles.custom.get(&index);
+            let same_custom = match (&old_custom, custom) {
+                (None, None) => true,
+                (Some(old), Some(new)) => Rc::ptr_eq(old, new) || old == new,
+                _ => false,
+            };
+            changed += usize::from(old_style != style);
+            // What the children inherit.
+            if subtree || old_style != style || !same_custom {
+                for child in &document.node(node).children {
+                    if is_element(*child) {
+                        *marking.queue.entry((depth + 1, child.index())).or_default() |= subtree;
+                    }
+                }
+            }
+        }
+        // Counters and quotes run through the document in tree order.
+        let moved = !parents.is_empty();
+        let walked = shown || (styles.flowing > 0 && (moved || !restyled.is_empty()));
+        if walked {
+            styles.generated = resolve_generated(document, styles);
+        } else {
+            for node in &restyled {
+                let mut rendered = Some(*node);
+                while let Some(ancestor) = rendered.filter(|ancestor| {
+                    styles.get(*ancestor).is_some_and(|style| style.display != Display::None)
+                }) {
+                    rendered = document.parent_element(ancestor);
+                }
+                for pseudo in PSEUDOS {
+                    match rendered {
+                        // An ancestor without a box, or the element itself.
+                        Some(_) => drop(styles.generated.remove(&(node.index(), pseudo))),
+                        None => styles.settle(*node, pseudo),
+                    }
+                }
+            }
+        }
+        if let Some(start) = started {
+            eprintln!(
+                "style partial revision={} changes={} restyled={} changed={changed} walked={walked} total_us={}",
+                document.revision(),
+                changes.len(),
+                restyled.len(),
+                start.elapsed().as_micros()
+            );
+        }
+        true
+    }
 }
 
 /// The content of a pseudo-element, until its counters and quotes are resolved.
+#[derive(Clone)]
 struct Pending {
     node: NodeId,
     pseudo: PseudoElement,
@@ -1439,22 +1972,19 @@ fn counter_text(value: i64, style: &str) -> String {
 fn resolve_generated(
     document: &Document,
     styles: &Styles,
-    counters: &HashMap<usize, Counters>,
-    quotes: &HashMap<usize, Quotes>,
-    contents: Vec<Pending>,
 ) -> HashMap<(usize, PseudoElement), Generated> {
     struct Walk<'a> {
         document: &'a Document,
         styles: &'a Styles,
         counters: &'a HashMap<usize, Counters>,
         quotes: &'a HashMap<usize, Quotes>,
-        pending: HashMap<(usize, PseudoElement), Pending>,
+        pending: &'a HashMap<(usize, PseudoElement), Pending>,
         /// The counters in scope: name, value, and the depth of the element that made it.
         scope: Vec<(String, i64, usize)>,
         quote_depth: usize,
         resolved: HashMap<(usize, PseudoElement), Generated>,
     }
-    impl Walk<'_> {
+    impl<'a> Walk<'a> {
         fn apply(&mut self, own: &Counters, depth: usize) {
             for (name, value) in &own.reset {
                 let sibling = self.scope.iter_mut().rev().find(|c| c.0 == *name && c.2 == depth);
@@ -1497,7 +2027,10 @@ fn resolve_generated(
         }
 
         fn resolve(&mut self, node: NodeId, pseudo: PseudoElement, depth: usize) {
-            let Some(pending) = self.pending.remove(&(node.index(), pseudo)) else { return };
+            let pending: &'a Pending = match self.pending.get(&(node.index(), pseudo)) {
+                Some(pending) => pending,
+                None => return,
+            };
             // The counters of a pseudo-element are those of a child of its
             // element: one it makes is gone after it.
             let outer = self.scope.len();
@@ -1505,21 +2038,21 @@ fn resolve_generated(
             let mut pieces: Vec<Piece> = Vec::new();
             let plain =
                 pending.content.iter().all(|item| matches!(item, Content::Piece(Piece::Text(_))));
-            for item in pending.content {
+            for item in &pending.content {
                 match item {
                     Content::Piece(Piece::Text(text)) if text.is_empty() => {}
-                    Content::Piece(piece) => pieces.push(piece),
+                    Content::Piece(piece) => pieces.push(piece.clone()),
                     Content::Counter { name, style, separator } => {
-                        let mut values = self.scope.iter().filter(|c| c.0 == name).map(|c| c.1);
+                        let mut values = self.scope.iter().filter(|c| c.0 == *name).map(|c| c.1);
                         let text = match separator {
-                            None => counter_text(values.next_back().unwrap_or(0), &style),
+                            None => counter_text(values.next_back().unwrap_or(0), style),
                             Some(separator) => {
                                 let mut all: Vec<String> =
-                                    values.map(|value| counter_text(value, &style)).collect();
+                                    values.map(|value| counter_text(value, style)).collect();
                                 if all.is_empty() {
-                                    all.push(counter_text(0, &style));
+                                    all.push(counter_text(0, style));
                                 }
-                                all.join(&separator)
+                                all.join(separator)
                             }
                         };
                         if !text.is_empty() {
@@ -1527,6 +2060,7 @@ fn resolve_generated(
                         }
                     }
                     Content::Quote { open, silent } => {
+                        let (open, silent) = (*open, *silent);
                         // Closing leaves the depth first: the mark is that of
                         // the level it closes.
                         if !open {
@@ -1600,13 +2134,12 @@ fn resolve_generated(
             self.scope.retain(|counter| counter.2 <= depth);
         }
     }
-    let pending = contents.into_iter().map(|p| ((p.node.index(), p.pseudo), p)).collect();
     let mut walk = Walk {
         document,
         styles,
-        counters,
-        quotes,
-        pending,
+        counters: &styles.counters,
+        quotes: &styles.quotes,
+        pending: &styles.pending,
         scope: Vec::new(),
         quote_depth: 0,
         resolved: HashMap::new(),
@@ -3057,6 +3590,37 @@ pub(crate) fn trace_mode() -> &'static str {
 
 pub(crate) fn trace() -> bool {
     !trace_mode().is_empty()
+}
+
+/// In a measuring build with `KASUMI_STYLE_CHECK`, compares styles that
+/// [`AuthorStyles::update`] has brought up to date with those `whole`
+/// computes for the whole document, says whether they are the same, and
+/// goes on with the latter if not. The variable names a file to add the
+/// verdicts to, or `stderr`.
+pub(crate) fn check(styles: &mut Styles, whole: impl FnOnce() -> Styles) {
+    static WHERE: OnceLock<String> = OnceLock::new();
+    if !cfg!(any(debug_assertions, feature = "style-trace")) {
+        return;
+    }
+    let target = WHERE.get_or_init(|| std::env::var("KASUMI_STYLE_CHECK").unwrap_or_default());
+    if target.is_empty() {
+        return;
+    }
+    let whole = whole();
+    let verdict = match styles.difference(&whole) {
+        Some(difference) => {
+            *styles = whole;
+            format!("style check differs: {difference}\n")
+        }
+        None => "style check same\n".to_owned(),
+    };
+    if target == "stderr" {
+        eprint!("{verdict}");
+    } else if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(target)
+    {
+        use std::io::Write;
+        let _ = file.write_all(verdict.as_bytes());
+    }
 }
 
 #[cfg(any(debug_assertions, feature = "style-trace"))]

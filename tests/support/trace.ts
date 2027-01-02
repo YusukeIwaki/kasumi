@@ -22,7 +22,11 @@ export const TRACES = process.env.KASUMI_NO_TRACE !== "1";
 /** `test`, for a test that needs the trace. Skipped when the binary has none. */
 export const traceTest = test.skipIf(!TRACES);
 
-/** Starts kasumi with a session and the trace in the given mode. */
-export function launchTraced(mode = "on"): Promise<Kasumi> {
-  return launchWithSession({}, { KASUMI_STYLE_TRACE: mode });
+/**
+ * Starts kasumi with a session and the trace in the given mode. `env` is
+ * added to the environment (KASUMI_STYLE_CHECK, which only a measuring build
+ * reads too).
+ */
+export function launchTraced(mode = "on", env: Record<string, string> = {}): Promise<Kasumi> {
+  return launchWithSession({}, { ...env, KASUMI_STYLE_TRACE: mode });
 }

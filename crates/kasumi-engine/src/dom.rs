@@ -3,6 +3,7 @@
 //! Nodes live in an arena and are addressed by [`NodeId`], which stays valid for
 //! the lifetime of the document. That is what JS wrappers will hold on to.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -164,9 +165,43 @@ pub(crate) struct Insertion {
     pub next: Option<NodeId>,
 }
 
+/// One change to the tree of a document, as the styles need to know of it:
+/// enough to tell which elements may match other rules than before.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) enum Change {
+    /// The attributes or the state of this element (its value, its
+    /// checkedness) may be different.
+    Element(NodeId),
+    /// The second node is now a child of the first.
+    Inserted(NodeId, NodeId),
+    /// The second node is no longer a child of the first.
+    Removed(NodeId, NodeId),
+    /// This node got its first child that is not a comment, or lost its
+    /// last (`:empty`).
+    Emptiness(NodeId),
+}
+
+/// What has changed in a document since [`Document::take_changes`] was last
+/// called.
+pub(crate) struct Changes {
+    /// The revision of the document when the record began.
+    pub since: u64,
+    /// In the order they were made. `None`: they were not recorded, because
+    /// nobody has asked yet, there were too many, or something outside the
+    /// tree changed ([`Document::invalidate_styles`]).
+    pub list: Option<Vec<Change>>,
+}
+
+/// How many changes a document records before it gives up. Whoever reads
+/// them then starts afresh, which costs about as much as following so many.
+const MOST_CHANGES: usize = 1024;
+
 pub(crate) struct Document {
     /// Present only during a parser run with child-list observers.
     pub insertions: Option<Vec<Insertion>>,
+    /// See [`Document::take_changes`]. Behind a cell: what is derived from
+    /// the document takes them while it only reads the document.
+    changes: RefCell<Changes>,
     pub custom_errors: HashMap<NodeId, String>,
     /// Patterns are evaluated by the realm with JavaScript regular expressions.
     pub pattern_mismatch: Box<[usize]>,
@@ -197,9 +232,64 @@ impl Document {
             custom_errors: HashMap::new(),
             pattern_mismatch: Box::default(),
             insertions: None,
+            changes: RefCell::new(Changes { since: 0, list: None }),
             nodes: vec![Node { parent: None, children: Vec::new(), data: NodeData::Document }],
             revision: next_revision(),
         }
+    }
+
+    /// The changes to the tree since this was last called, and starts a new
+    /// record of them. A document records nothing until this is first
+    /// called: a document that is being parsed has nobody to tell.
+    pub fn take_changes(&self) -> Changes {
+        let fresh = Changes { since: self.revision, list: Some(Vec::new()) };
+        self.changes.replace(fresh)
+    }
+
+    fn record(&mut self, change: Change) {
+        let changes = self.changes.get_mut();
+        let Some(list) = &mut changes.list else { return };
+        // Scripts set several attributes of an element in a row.
+        if list.last() == Some(&change) {
+            return;
+        }
+        if list.len() == MOST_CHANGES {
+            changes.list = None;
+        } else {
+            list.push(change);
+        }
+    }
+
+    /// Whether no child of `node` is anything but a comment: what `:empty` asks.
+    fn is_hollow(&self, node: NodeId) -> bool {
+        let children = &self.nodes[node.0].children;
+        children.iter().all(|child| matches!(self.nodes[child.0].data, NodeData::Comment(_)))
+    }
+
+    /// Records that `child` has become a child of `parent`. To be called
+    /// before it is put among the children.
+    fn record_insertion(&mut self, parent: NodeId, child: NodeId) {
+        if self.changes.get_mut().list.is_none() {
+            return;
+        }
+        let comment = matches!(self.nodes[child.0].data, NodeData::Comment(_));
+        if !comment && self.is_hollow(parent) {
+            self.record(Change::Emptiness(parent));
+        }
+        self.record(Change::Inserted(parent, child));
+    }
+
+    /// Records that `child` is no longer a child of `parent`. To be called
+    /// after it is taken from the children.
+    fn record_removal(&mut self, parent: NodeId, child: NodeId) {
+        if self.changes.get_mut().list.is_none() {
+            return;
+        }
+        let comment = matches!(self.nodes[child.0].data, NodeData::Comment(_));
+        if !comment && self.is_hollow(parent) {
+            self.record(Change::Emptiness(parent));
+        }
+        self.record(Change::Removed(parent, child));
     }
 
     /// A number that changes whenever the document does, and that no other
@@ -212,6 +302,7 @@ impl Document {
     /// (CSSOM, the validity of a control).
     pub fn invalidate_styles(&mut self) {
         self.revision = next_revision();
+        self.changes.get_mut().list = None;
     }
 
     pub fn node(&self, id: NodeId) -> &Node {
@@ -227,6 +318,7 @@ impl Document {
 
     pub fn element_mut(&mut self, id: NodeId) -> Option<&mut Element> {
         self.revision = next_revision();
+        self.record(Change::Element(id));
         match &mut self.nodes[id.0].data {
             NodeData::Element(element) => Some(element),
             _ => None,
@@ -242,6 +334,7 @@ impl Document {
         self.revision = next_revision();
         let id = NodeId(self.nodes.len());
         self.nodes.push(Node { parent: Some(parent), children: Vec::new(), data });
+        self.record_insertion(parent, id);
         if let Some(records) = &mut self.insertions {
             records.push(Insertion {
                 parent,
@@ -323,6 +416,7 @@ impl Document {
         self.revision = next_revision();
         if let Some(parent) = self.nodes[node.0].parent.take() {
             self.nodes[parent.0].children.retain(|child| *child != node);
+            self.record_removal(parent, node);
         }
     }
 
@@ -343,6 +437,7 @@ impl Document {
             .unwrap_or(siblings.len());
         for (offset, child) in moved.into_iter().enumerate() {
             self.nodes[child.0].parent = Some(parent);
+            self.record_insertion(parent, child);
             if let Some(records) = &mut self.insertions {
                 let siblings = &self.nodes[parent.0].children;
                 let at = index + offset;
@@ -369,9 +464,13 @@ impl Document {
         false
     }
 
-    pub fn node_mut(&mut self, id: NodeId) -> &mut Node {
+    /// Replaces the data of a text or a comment node. Nothing that styles
+    /// look at depends on it.
+    pub fn set_data(&mut self, id: NodeId, text: String) {
         self.revision = next_revision();
-        &mut self.nodes[id.0]
+        if let NodeData::Text(data) | NodeData::Comment(data) = &mut self.nodes[id.0].data {
+            *data = text;
+        }
     }
 
     fn copy_data(data: &NodeData) -> NodeData {
@@ -437,8 +536,10 @@ impl Document {
         self.revision = next_revision();
         if let Some(old) = self.nodes[node.0].parent {
             self.nodes[old.0].children.retain(|child| *child != node);
+            self.record_removal(old, node);
         }
         self.nodes[node.0].parent = Some(parent);
+        self.record_insertion(parent, node);
         self.nodes[parent.0].children.push(node);
     }
 
@@ -446,7 +547,9 @@ impl Document {
     pub fn move_children(&mut self, from: NodeId, to: NodeId) {
         self.revision = next_revision();
         for child in std::mem::take(&mut self.nodes[from.0].children) {
+            self.record_removal(from, child);
             self.nodes[child.0].parent = Some(to);
+            self.record_insertion(to, child);
             self.nodes[to.0].children.push(child);
         }
     }

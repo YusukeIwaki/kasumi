@@ -173,6 +173,190 @@ impl Dependencies {
     }
 }
 
+/// What the selectors of a document need of the tree around an element,
+/// beyond the element itself and its ancestors: what decides which other
+/// elements a change to the tree can reach.
+#[derive(Default)]
+pub(crate) struct Structure {
+    /// A sibling combinator: an element depends on those before it.
+    pub siblings: bool,
+    /// `:nth-child()` and its relatives: an element depends on how many
+    /// siblings it has on either side.
+    pub positions: bool,
+    pub empty: bool,
+    /// `:valid` and `:invalid`, which look far across the tree.
+    pub validity: bool,
+    /// A `:has()` whose answer a change outside the subtree of its element
+    /// can alter, or whose element decides for more than its own subtree.
+    pub has_unbounded: bool,
+    /// A pseudo-class of the input state left of a sibling combinator.
+    pub state_siblings: bool,
+}
+
+/// A compound selector that makes more than its own element depend on a
+/// change, as [`Selector::survey`] reports it.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Reach {
+    /// It is not the subject, and depends on the siblings of its element:
+    /// so do the descendants of that element.
+    Siblings,
+    /// It is the subject and has `:has()`: its element depends on its descendants.
+    Has,
+    /// It has `:has()` and is not the subject: the subtree of its element
+    /// depends on the descendants of the element.
+    HasDeep,
+    /// It tests the input state and is not the subject.
+    State,
+}
+
+/// What a compound selector tests, with what `:is()` and the like in it
+/// test of the same element.
+#[derive(Default)]
+struct Traits {
+    /// It depends on the siblings of its element.
+    siblings: bool,
+    has: bool,
+    state: bool,
+}
+
+impl Combinator {
+    fn is_sibling(self) -> bool {
+        matches!(self, Combinator::NextSibling | Combinator::SubsequentSibling)
+    }
+}
+
+impl Selector {
+    /// Adds what the selector needs of the tree to `structure`, and calls
+    /// `found` with each compound selector that extends the reach of a
+    /// change, with the ids, classes and types it requires of its element
+    /// (none: any element may match it).
+    pub fn survey<'a>(
+        &'a self,
+        structure: &mut Structure,
+        found: &mut dyn FnMut(Reach, Vec<Key<'a>>),
+    ) {
+        self.survey_within(structure, found, None);
+    }
+
+    /// `outer`: the selector is an argument of `:is()` and the like, and
+    /// these are the traits of the compound selector that is in: its subject
+    /// is the same element.
+    fn survey_within<'a>(
+        &'a self,
+        structure: &mut Structure,
+        found: &mut dyn FnMut(Reach, Vec<Key<'a>>),
+        mut outer: Option<&mut Traits>,
+    ) {
+        let last = self.compounds.len() - 1;
+        for (index, (combinator, compound)) in self.compounds.iter().enumerate() {
+            let after_sibling = index > 0 && combinator.is_sibling();
+            let before_sibling = self.compounds[index + 1..].iter().any(|(c, _)| c.is_sibling());
+            structure.siblings |= after_sibling;
+            let mut own = Traits::default();
+            let traits = match (&mut outer, index == last) {
+                (Some(outer), true) => &mut **outer,
+                _ => &mut own,
+            };
+            traits.siblings |= after_sibling;
+            for simple in compound {
+                simple.survey(structure, found, traits);
+            }
+            let keys = || {
+                compound
+                    .iter()
+                    .filter_map(|simple| match simple {
+                        Simple::Id(id) => Some(Key::Id(id)),
+                        Simple::Class(class) => Some(Key::Class(class)),
+                        Simple::Type(name) => Some(Key::Type(name)),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+            };
+            if index == last {
+                // The subject of an argument is judged with the compound
+                // selector the argument is in.
+                if outer.is_none() && own.has {
+                    found(Reach::Has, keys());
+                }
+                continue;
+            }
+            if own.siblings {
+                found(Reach::Siblings, keys());
+            }
+            if own.has {
+                match before_sibling {
+                    true => structure.has_unbounded = true,
+                    false => found(Reach::HasDeep, keys()),
+                }
+            }
+            if own.state {
+                structure.state_siblings |= before_sibling;
+                found(Reach::State, keys());
+            }
+        }
+    }
+
+    /// For a relative selector of `:has()`: what is in it is inside the
+    /// subtree of the element `:has()` is asked of, so only what it tests
+    /// matters, not whom.
+    fn survey_relative(&self, structure: &mut Structure) {
+        // `:has(+ a)` looks at what follows the element.
+        if self.compounds.get(1).is_some_and(|(combinator, _)| combinator.is_sibling()) {
+            structure.has_unbounded = true;
+        }
+        for simple in self.compounds.iter().flat_map(|(_, simples)| simples) {
+            match simple {
+                Simple::Empty => structure.empty = true,
+                Simple::Valid(_) => structure.validity = true,
+                Simple::Any(selectors, _) => {
+                    for selector in selectors {
+                        // What is left of a combinator there may be outside
+                        // the subtree.
+                        structure.has_unbounded |= selector.compounds.len() > 1;
+                        selector.survey_relative(structure);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+impl Simple {
+    fn survey<'a>(
+        &'a self,
+        structure: &mut Structure,
+        found: &mut dyn FnMut(Reach, Vec<Key<'a>>),
+        traits: &mut Traits,
+    ) {
+        match self {
+            Simple::Nth { .. } => {
+                structure.positions = true;
+                traits.siblings = true;
+            }
+            Simple::Empty => structure.empty = true,
+            Simple::Valid(_) => structure.validity = true,
+            Simple::Hover
+            | Simple::Active
+            | Simple::Focus
+            | Simple::FocusVisible
+            | Simple::FocusWithin => traits.state = true,
+            Simple::Has(relatives) => {
+                traits.has = true;
+                for relative in relatives {
+                    relative.survey_relative(structure);
+                }
+            }
+            Simple::Any(selectors, _) => {
+                for selector in selectors {
+                    selector.survey_within(structure, found, Some(&mut *traits));
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 impl Selector {
     /// Returns `None` for selectors that are invalid or not supported.
     pub fn parse(source: &str) -> Option<Selector> {
