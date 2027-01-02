@@ -1792,6 +1792,10 @@
         return "HTMLAnchorElement";
       case "area":
         return "HTMLAreaElement";
+      case "video":
+        return "HTMLVideoElement";
+      case "audio":
+        return "HTMLAudioElement";
       case "img":
         return "HTMLImageElement";
       case "dialog":
@@ -1874,10 +1878,10 @@
   // with an interface of their own that is not made here: they are plain
   // HTMLElement objects too.
   const PLAIN_ELEMENTS = new Set(
-    ("abbr acronym address area article aside audio b base basefont bdi bdo big blockquote body br caption center cite code col colgroup data datalist dd del " +
+    ("abbr acronym address area article aside b base basefont bdi bdo big blockquote body br caption center cite code col colgroup data datalist dd del " +
       "details dfn dir div dl dt em embed fieldset figcaption figure font footer frame frameset h1 h2 h3 h4 h5 h6 head header hgroup hr html i ins kbd " +
       "legend li listing main map mark marquee menu meter nav nobr noembed noframes noscript object ol optgroup output p param picture plaintext pre progress " +
-      "q rb rp rt rtc ruby s samp search section selectedcontent slot small source span strike strong sub summary sup template time track tt u ul var video " +
+      "q rb rp rt rtc ruby s samp search section selectedcontent slot small source span strike strong sub summary sup template time track tt u ul var " +
       "wbr xmp").split(" "),
   );
 
@@ -3320,6 +3324,23 @@
         });
         return type;
       }
+      case "HTMLVideoElement":
+      case "HTMLAudioElement": {
+        // Media is not supported (docs/features.md): nothing is fetched or
+        // played. The methods a page would control playback with say so, by
+        // throwing where they are called, rather than being missing (a
+        // TypeError that says nothing) or pretending that something plays.
+        const type = htmlElement(name, [["src", "url"]]);
+        for (const method of ["play", "pause", "load"]) {
+          Object.defineProperty(type.prototype, method, {
+            configurable: true, enumerable: true, writable: true,
+            value() {
+              throw new DOMException(`Failed to execute '${method}' on 'HTMLMediaElement': kasumi does not implement media playback.`, "NotSupportedError");
+            },
+          });
+        }
+        return type;
+      }
       case "HTMLImageElement":
         return htmlElement(name, [["src", "url"], ["alt"], ["width", "number"], ["height", "number"]]);
       case "HTMLIFrameElement": {
@@ -3764,6 +3785,8 @@
     "HTMLAreaElement",
     "HTMLAnchorElement",
     "HTMLImageElement",
+    "HTMLVideoElement",
+    "HTMLAudioElement",
     "HTMLIFrameElement",
     "HTMLCanvasElement",
     "HTMLLinkElement",
